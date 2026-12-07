@@ -1,0 +1,18 @@
+/* Mini harita, neo tema. GEÇİCİ (bkz. mini-map.ui): görünümü Arayüz Tasarımcısı'nındır. Ortak kurallar: common.css
+   Ekranın sağ üst köşesinde; açıkken harita ve altında konum satırı, kapalıyken tek bir düğme. */
+
+#mini-map { position: absolute; top: 12; right: 12; direction: column; align: end; }
+#open-window { direction: column; gap: 6; padding: 10; background: $surface; radius: 12; border-color: $stroke; shadow: #05070bc9 22 0 5; }
+
+/* Harita yuvarlak bir çerçevenin içinde; iki yanında küçült / büyüt düğmeleri. */
+#map-row { direction: row; align: center; gap: 6; }
+#map-ring { padding: 3; background: $surface-inset; radius: 67; }
+/* Haritayı oyun çizer; parçanın yeri, boyu ve yuvarlaklığı buradan gelir (yarıçap = kenarın yarısı: daire). */
+#map-picture { width: 128; height: 128; radius: 64; background: #0b0e14; content: mini-map; }
+
+.map-step { width: 20; height: 20; justify: center; align: center; background: $surface-raised; radius: 6; border-color: $stroke; }
+.map-step:hover { background: #303b4b; border-color: #56647a; }
+.map-step:pressed { background: $mint; border-color: $mint; }
+.map-step:pressed text { text-color: #171b24; }
+
+#info-row { direction: row; align: center; justify: between; gap: 8; }

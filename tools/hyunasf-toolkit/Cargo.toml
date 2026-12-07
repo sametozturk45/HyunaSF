@@ -1,0 +1,27 @@
+[package]
+workspace = "../../src"
+name = "hyunasf-toolkit"
+description = "HyunaSF ToolKit: desktop interface for the hyunasf-tools commands. The command tree and the argument forms are built from the commands' own clap definitions. Dev tool, not shipped."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "hyunasf-toolkit"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+hyunasf-tools = { path = "../hyunasf-tools" }
+clap = { version = "4", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+# preserve_order: tables keep the column order of the reports.
+serde_json = { version = "1", features = ["preserve_order"] }
+# Pure Rust stack: glow renderer, window system libraries are loaded at run time (no C is compiled).
+eframe = { version = "0.37", default-features = false, features = ["glow", "wayland", "x11", "default_fonts", "clipboard"] }
+# Same egui as eframe's; named only to switch on the bundled monochrome symbol fonts (the arrows and marks in the labels).
+egui = { version = "0.37", default-features = false, features = ["monochrome_emoji_fonts"] }
+egui_extras = { version = "0.37", default-features = false }
+# Only to rasterize the application icon (SVG) for the window; text support is not needed.
+resvg = { version = "0.50", default-features = false }

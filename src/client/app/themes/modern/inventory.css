@@ -1,0 +1,51 @@
+/* Envanter: kompakt ekipman alanı, açıkça ayrılmış sekmeler ve rahat çanta ızgarası. */
+#inventory { right: 22; bottom: 42; width: 192; gap: 9; padding: 12; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 24; padding: 0 1 4 1; }
+#header-buttons { direction: row; gap: 7; align: center; }
+#sort-button { image: "d:/ymir work/ui/game/inventory/refresh_small_button_01.sub"; }
+#sort-button:hover { image: "d:/ymir work/ui/game/inventory/refresh_small_button_02.sub"; }
+#sort-button:pressed { image: "d:/ymir work/ui/game/inventory/refresh_small_button_03.sub"; }
+#equipment-tabs, #bag-tabs { direction: row; gap: 4; }
+#equipment-page-4 { display: none; }
+
+.doll { align-self: center; width: 168; height: 184; background: #111722; radius: 9; border-color: #303a49; }
+.doll slot, .doll button { position: absolute; }
+#weapon { left: 24; top: 5; height: 96; }
+#head { left: 60; top: 5; }
+#costume-sash { left: 96; top: 5; }
+#arrow { left: 132; top: 5; }
+#body { left: 60; top: 41; height: 64; }
+#shield { left: 96; top: 41; }
+#ear { left: 132; top: 41; }
+#wrist { left: 96; top: 73; }
+#neck { left: 132; top: 73; }
+#pendant { left: 24; top: 109; }
+#belt { left: 60; top: 109; }
+#glove { left: 96; top: 109; }
+#unique-1 { left: 24; top: 147; }
+#shoes { left: 60; top: 147; }
+#unique-2 { left: 96; top: 147; }
+#dragon-soul-button { left: 134; top: 109; image: "d:/ymir work/ui/dragonsoul/dss_inventory_button_01.tga"; }
+#dragon-soul-button:hover { image: "d:/ymir work/ui/dragonsoul/dss_inventory_button_02.tga"; }
+#dragon-soul-button:pressed { image: "d:/ymir work/ui/dragonsoul/dss_inventory_button_03.tga"; }
+#mall-button { left: 140; top: 155; image: "d:/ymir work/ui/game/inventory/inv_storage_00.png"; }
+#mall-button:hover { image: "d:/ymir work/ui/game/inventory/inv_storage_01.png"; }
+#mall-button:pressed { image: "d:/ymir work/ui/game/inventory/inv_storage_02.png"; }
+#costume-body { left: 68; top: 44; height: 64; }
+#costume-hair { left: 68; top: 8; }
+#costume-mount { left: 112; top: 8; }
+#costume-weapon { left: 24; top: 8; height: 96; }
+#shining-weapon-1 { left: 24; top: 144; }
+#shining-weapon-2 { left: 68; top: 144; }
+#shining-weapon-3 { left: 112; top: 144; }
+#shining-armor-1 { left: 112; top: 44; }
+#shining-armor-2 { left: 112; top: 80; }
+#buffi-body { left: 68; top: 44; height: 64; }
+#buffi-head { left: 68; top: 8; }
+#buffi-weapon { left: 24; top: 8; height: 96; }
+#buffi-sash { left: 112; top: 8; }
+#buffi-ring-1 { left: 24; top: 144; }
+#buffi-ring-2 { left: 68; top: 144; }
+#buffi-ring-3 { left: 112; top: 144; }
+#bag { columns: 5; rows: 9; cell-size: 32; gap: 0; align-self: center; padding: 4; background: #111722; radius: 9; border-color: #303a49; }
+.item-tooltip { position: absolute; }

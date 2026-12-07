@@ -1,0 +1,10 @@
+[package]
+name = "hyunasf-poly"
+description = "Formula evaluator of the original libpoly (skill, power and handicap formulas such as `1.0 + lvp / (rkp + 1)`). Shared by the db and game services."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fastrand.workspace = true

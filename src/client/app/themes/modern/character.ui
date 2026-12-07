@@ -1,0 +1,154 @@
+// character (karakter penceresi), modern tema. ELLE YAZILMIŞ. Kimlikler klasik temayla aynıdır
+// (docs/client/ui.md, "Kimlik sözleşmesi"); ikonlar eski karakter penceresinden.
+window#character.window {
+    panel#header {
+        text#title.window-title "@CHARACTER_MAIN"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel#page-tabs {
+        button#page-button-1.tab { text "@CHARACTER_MAIN" }
+        button#page-button-2.tab { text "@CHARACTER_SKILL" }
+        button#page-button-3.tab { text "@CHARACTER_ACTION" }
+        button#page-button-4.tab { text "@CHARACTER_QUEST" }
+    }
+    panel#status-page.page {
+        panel#identity {
+            image#face
+            panel#names {
+                text#character-name ""
+                panel#guild-name-slot { text#guild-name "" }
+            }
+            panel#level-box {
+                text.caption "Lv"
+                text#level "1"
+            }
+        }
+        panel#experience-row {
+            text.caption "EXP"
+            text#experience "0"
+            text.caption "/"
+            text#remaining-experience "0"
+        }
+        panel#stat-points-label {
+            text.caption "+"
+            text#stat-points "0"
+        }
+        panel.stat-grid.well {
+            panel.stat-row {
+                image#vitality-icon.stat-icon
+                panel.stat-value { text#vitality "0" }
+                button#vitality-plus.raise-button
+            }
+            panel.stat-row {
+                image#hit-points-icon.stat-icon
+                panel.stat-value { text#hit-points "0/0" }
+            }
+            panel.stat-row {
+                image#intelligence-icon.stat-icon
+                panel.stat-value { text#intelligence "0" }
+                button#intelligence-plus.raise-button
+            }
+            panel.stat-row {
+                image#spell-points-icon.stat-icon
+                panel.stat-value { text#spell-points "0/0" }
+            }
+            panel.stat-row {
+                image#strength-icon.stat-icon
+                panel.stat-value { text#strength "0" }
+                button#strength-plus.raise-button
+            }
+            panel.stat-row {
+                image#attack-icon.stat-icon
+                panel.stat-value { text#attack "0" }
+            }
+            panel.stat-row {
+                image#dexterity-icon.stat-icon
+                panel.stat-value { text#dexterity "0" }
+                button#dexterity-plus.raise-button
+            }
+            panel.stat-row {
+                image#defence-icon.stat-icon
+                panel.stat-value { text#defence "0" }
+            }
+        }
+        panel.stat-grid.well {
+            panel.stat-row {
+                image#moving-speed-icon.stat-icon
+                panel.stat-value { text#moving-speed "0" }
+            }
+            panel.stat-row {
+                image#magic-attack-icon.stat-icon
+                panel.stat-value { text#magic-attack "0" }
+            }
+            panel.stat-row {
+                image#attack-speed-icon.stat-icon
+                panel.stat-value { text#attack-speed "0" }
+            }
+            panel.stat-row {
+                image#magic-defence-icon.stat-icon
+                panel.stat-value { text#magic-defence "0" }
+            }
+            panel.stat-row {
+                image#casting-speed-icon.stat-icon
+                panel.stat-value { text#casting-speed "0" }
+            }
+            panel.stat-row {
+                image#evade-rate-icon.stat-icon
+                panel.stat-value { text#evade-rate "0" }
+            }
+        }
+    }
+    panel#skill-page.page {
+        panel#skill-header {
+            text#skill-group-name ""
+            button#skill-group-button-1.tab { text#skill-group-name-1 "" }
+            button#skill-group-button-2.tab { text#skill-group-name-2 "" }
+            panel#skill-points-label {
+                text.caption "+"
+                text#skill-points "0"
+            }
+        }
+        panel#job-skills.well {
+            panel.skill-row {
+                slot#skill-1-normal
+                slot#skill-1-master
+                slot#skill-1-grand-master
+                button#skill-1-raise.raise-button
+            }
+            panel.skill-row {
+                slot#skill-2-normal
+                slot#skill-2-master
+                slot#skill-2-grand-master
+                button#skill-2-raise.raise-button
+            }
+            panel.skill-row {
+                slot#skill-3-normal
+                slot#skill-3-master
+                slot#skill-3-grand-master
+                button#skill-3-raise.raise-button
+            }
+            panel.skill-row {
+                slot#skill-4-normal
+                slot#skill-4-master
+                slot#skill-4-grand-master
+                button#skill-4-raise.raise-button
+            }
+            panel.skill-row {
+                slot#skill-5-normal
+                slot#skill-5-master
+                slot#skill-5-grand-master
+                button#skill-5-raise.raise-button
+            }
+            panel.skill-row {
+                slot#skill-6-normal
+                slot#skill-6-master
+                slot#skill-6-grand-master
+                button#skill-6-raise.raise-button
+            }
+        }
+        slots#support-skills
+        tooltip#skill-tooltip.item-tooltip { text.title  text.description  text.condition  text.normal }
+    }
+    panel#emotion-page.page
+    panel#quest-page.page
+}

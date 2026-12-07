@@ -1,0 +1,1299 @@
+//! The game client as the player meets it: a login screen, the character list, then the world. It joins the
+//! network thread, the scene and the player's input, and knows nothing about windows: the window shell (and the
+//! windowless screenshot run) feed it input and ask it to update and draw.
+//!
+//! The login and character screens are plain text for now. In the game the themed interface (`interface_host`,
+//! `screens`) lies over the world: the mouse and the Escape key are offered to it first, and the world acts only
+//! on what it leaves.
+
+use std::collections::HashSet;
+
+use anyhow::{Context, Result};
+use glam::Vec2;
+use hyunasf_client::events::{ItemPlace, QuickSlotContent};
+use hyunasf_client::session::SelectPhaseInfo;
+use hyunasf_protocol::generated::constants::INVENTORY;
+use hyunasf_render::{FrameOutcome, GpuContext, TextDraw};
+use hyunasf_ui::{CellAddress, InterfaceSurface, PointerButton, TextEditKey};
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
+
+use super::frame_rate_counter::FrameRateCounter;
+use super::game_options::GameOptions;
+use super::game_scene::{GameScene, PlayerIntent};
+use super::network::{Credentials, NetworkCommand, NetworkEvent, NetworkLink, ServerAddress};
+use super::player_movement::MovementIntent;
+use super::quick_slots::QUICK_SLOTS_PER_PAGE;
+use super::screens::ThemedScreen;
+use super::screens::dialog_screen::{DialogAnswer, DialogScreen, POPUP};
+use super::screens::inventory_screen::{InventoryAction, InventoryRequest, InventoryScreen};
+use super::screens::item_drop_question::{ItemDropQuestion, QuestionedItem};
+use super::screens::item_split_question::ItemSplitQuestion;
+use super::screens::item_use_question::{ItemUseQuestion, ItemUseQuestionKind, QuestionedItemPair};
+use super::screens::area_map_screen::{AreaMapScreen, MAP_CONTENT_NAME as AREA_MAP_CONTENT_NAME};
+use super::screens::character_screen::{CharacterRequest, CharacterScreen};
+use super::screens::mini_map_screen::{MAP_CONTENT_NAME, MiniMapRequest, MiniMapScreen};
+use super::screens::money_screen::MoneyScreen;
+use super::screens::target_screen::{TargetRequest, TargetScreen};
+use super::screens::task_bar_screen::{TaskBarGauges, TaskBarRequest, TaskBarScreen};
+use crate::interface_host::InterfaceHost;
+use crate::client_settings::{ClientSettings, SettingsFile};
+use crate::interface_theme::ThemeLibrary;
+
+const WINDOW_MARGIN: f32 = 24.0;
+/// How often the item tooltips are written anew: they show remaining times to the minute.
+const SECONDS_PER_TOOLTIP_REFRESH: i64 = 60;
+/// Text sizes in logical pixels; scaled by the monitor's scale factor.
+const TITLE_FONT_SIZE: f32 = 22.0;
+const TEXT_FONT_SIZE: f32 = 14.0;
+const HUD_FONT_SIZE: f32 = 12.0;
+const TITLE_COLOR: [f32; 4] = [1.0, 0.85, 0.45, 1.0];
+const HINT_COLOR: [f32; 4] = [0.65, 0.7, 0.78, 1.0];
+const ERROR_COLOR: [f32; 4] = [1.0, 0.5, 0.45, 1.0];
+const SELECTED_COLOR: [f32; 4] = [0.55, 1.0, 0.6, 1.0];
+const CHAT_COLOR: [f32; 4] = [0.95, 0.95, 0.85, 1.0];
+/// Longest account name and password the login packets carry (`LOGIN_MAX_LEN`, `PASSWD_MAX_LEN`).
+const MAXIMUM_LOGIN_LENGTH: usize = 30;
+const MAXIMUM_PASSWORD_LENGTH: usize = 16;
+/// Longest chat line the player can type (`CHAT_MAX_LEN` leaves room for the name the server puts in front).
+const MAXIMUM_CHAT_LENGTH: usize = 100;
+/// Chat lines shown above the input line, and how long a line stays visible.
+const VISIBLE_CHAT_LINES: usize = 8;
+const CHAT_LINE_SECONDS: f64 = 30.0;
+/// Camera turn per pixel of mouse movement and zoom steps per wheel notch.
+const CAMERA_RADIANS_PER_PIXEL: f32 = 0.005;
+const CAMERA_ZOOM_STEPS_PER_NOTCH: f32 = 1.5;
+/// A left click that moved less than this many pixels between press and release is a click, not a drag.
+const CLICK_TOLERANCE_PIXELS: f32 = 5.0;
+/// The frame rate counter in the top right corner.
+const FRAME_RATE_COLOR: [f32; 4] = [0.55, 1.0, 0.6, 1.0];
+/// What a dead character's player can ask of the server: get up where it fell, or in the town.
+const RESTART_HERE_COMMAND: &str = "/restart_here";
+const RESTART_TOWN_COMMAND: &str = "/restart_town";
+/// Picks up the nearest item on the ground (the old client's default key).
+const PICK_UP_KEY: KeyCode = KeyCode::KeyZ;
+/// The keys that walk the character, relative to where the camera looks.
+const MOVE_FORWARD_KEYS: [KeyCode; 2] = [KeyCode::KeyW, KeyCode::ArrowUp];
+const MOVE_BACKWARD_KEYS: [KeyCode; 2] = [KeyCode::KeyS, KeyCode::ArrowDown];
+const MOVE_RIGHT_KEYS: [KeyCode; 2] = [KeyCode::KeyD, KeyCode::ArrowRight];
+const MOVE_LEFT_KEYS: [KeyCode; 2] = [KeyCode::KeyA, KeyCode::ArrowLeft];
+/// The keys that turn the camera around the character while they are held: the view turns to the left or to the
+/// right (the old client's `Q` / `E`, `app.RotateCamera`).
+const CAMERA_TURN_LEFT_KEY: KeyCode = KeyCode::KeyQ;
+const CAMERA_TURN_RIGHT_KEY: KeyCode = KeyCode::KeyE;
+/// How fast the camera keys turn the view: the old client turns 1.5 degrees every frame of its 60 a second
+/// (`c_fDefaultCameraRotateSpeed`).
+const CAMERA_KEY_DEGREES_PER_SECOND: f32 = 90.0;
+/// Opens and closes the inventory window (the old client's default key).
+const INVENTORY_KEY: KeyCode = KeyCode::KeyI;
+/// Pieces of the mini map wider than this (in the map window's units) are pictures of map blocks, the others
+/// marks: how a run without a window counts them apart.
+const MINI_MAP_LARGEST_MARK_SIDE: f32 = 16.0;
+/// Shows and hides the character window.
+const CHARACTER_KEY: KeyCode = KeyCode::KeyC;
+/// Shows and hides the area map (the large picture of the whole map).
+const AREA_MAP_KEY: KeyCode = KeyCode::KeyM;
+/// The keys of the quick slot bar's slots, first slot first (the old client's defaults): the number keys for the
+/// first group, the function keys for the second. With a split key (Shift) held, the number keys open the bar's
+/// pages instead.
+const QUICK_SLOT_KEYS: [KeyCode; 8] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4, KeyCode::F1, KeyCode::F2, KeyCode::F3, KeyCode::F4];
+const QUICK_SLOT_PAGE_KEYS: [KeyCode; 4] = [KeyCode::Digit1, KeyCode::Digit2, KeyCode::Digit3, KeyCode::Digit4];
+/// The chat command that spends one stat point on the stat named after it (`/stat st`).
+const RAISE_STAT_COMMAND: &str = "/stat";
+/// The chat command that spends one skill point on the skill whose vnum follows (`/skillup 61`).
+const RAISE_SKILL_COMMAND: &str = "/skillup";
+/// Goes on to the next theme of the themes folder (by name, and around).
+const NEXT_THEME_KEY: KeyCode = KeyCode::F6;
+/// With a Control key held: a bigger interface, a smaller one, and back to the monitor's own scale.
+const INTERFACE_SCALE_UP_KEYS: [KeyCode; 2] = [KeyCode::Equal, KeyCode::NumpadAdd];
+const INTERFACE_SCALE_DOWN_KEYS: [KeyCode; 2] = [KeyCode::Minus, KeyCode::NumpadSubtract];
+const INTERFACE_SCALE_RESET_KEYS: [KeyCode; 2] = [KeyCode::Digit0, KeyCode::Numpad0];
+const CONTROL_KEYS: [KeyCode; 2] = [KeyCode::ControlLeft, KeyCode::ControlRight];
+/// Held while clicking a stack, these ask for a part of it.
+const SPLIT_KEYS: [KeyCode; 2] = [KeyCode::ShiftLeft, KeyCode::ShiftRight];
+/// How long the caret of a text input is shown and then hidden, in seconds.
+const CARET_BLINK_SECONDS: f64 = 0.5;
+/// How much one press changes the interface scale, and how small and big it may get.
+const INTERFACE_SCALE_STEP: f32 = 0.25;
+const MINIMUM_INTERFACE_SCALE: f32 = 0.5;
+const MAXIMUM_INTERFACE_SCALE: f32 = 4.0;
+/// How often a watched theme's files are looked at.
+const THEME_FILES_CHECK_SECONDS: f32 = 0.5;
+/// What the popup says when a worn item is put down on the world.
+const WORN_ITEM_DROP_REFUSAL_KEY: &str = "DROP_ITEM_FAILURE_EQUIP_ITEM";
+/// How long a line about the interface (the new theme, the new scale, a theme's mistake) stays on the screen.
+const INTERFACE_NOTICE_SECONDS: f64 = 5.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LoginField {
+    Login,
+    Password,
+}
+
+/// The two fields of the login screen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoginForm {
+    login: String,
+    password: String,
+    focus: LoginField,
+    /// Why the last attempt failed.
+    message: Option<String>,
+}
+
+impl LoginForm {
+    fn new(message: Option<String>) -> Self {
+        Self { login: String::new(), password: String::new(), focus: LoginField::Login, message }
+    }
+
+    fn focused_field(&mut self) -> (&mut String, usize) {
+        match self.focus {
+            LoginField::Login => (&mut self.login, MAXIMUM_LOGIN_LENGTH),
+            LoginField::Password => (&mut self.password, MAXIMUM_PASSWORD_LENGTH),
+        }
+    }
+
+    fn switch_field(&mut self) {
+        self.focus = if self.focus == LoginField::Login { LoginField::Password } else { LoginField::Login };
+    }
+}
+
+/// Appends the printable characters of `typed` to `field`, up to `maximum_length` characters.
+fn append_typed(field: &mut String, typed: &str, maximum_length: usize) {
+    for character in typed.chars().filter(|character| !character.is_control()) {
+        if field.chars().count() < maximum_length {
+            field.push(character);
+        }
+    }
+}
+
+/// Where the client is between starting and playing.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Screen {
+    Login(LoginForm),
+    /// Waiting for the servers to accept the account.
+    Connecting,
+    CharacterSelection {
+        select: SelectPhaseInfo,
+        selected: usize,
+    },
+    /// The chosen character is being loaded.
+    Loading {
+        character_name: String,
+    },
+    Playing,
+}
+
+pub struct GameClient {
+    scene: GameScene,
+    address: ServerAddress,
+    link: Option<NetworkLink>,
+    screen: Screen,
+    /// Skip the character list and play this slot (command line).
+    automatic_slot: Option<u8>,
+    held_keys: HashSet<KeyCode>,
+    pointer_position: Option<Vec2>,
+    /// The right mouse button is held: moving the mouse turns the camera.
+    camera_dragging: bool,
+    /// Where the left button went down, while it is down.
+    left_press_position: Option<Vec2>,
+    /// A left press whose actor or ground item still has to be looked up.
+    pending_actor_press: Option<Vec2>,
+    /// The last left press chose an actor or a ground item, so its release is not a click on the ground.
+    press_chose_actor: bool,
+    /// The opponent the left button is held on: the character keeps attacking it.
+    held_opponent: Option<u32>,
+    /// Keep attacking whoever is nearest (scripted runs).
+    automatic_attack: bool,
+    /// Pick up whatever lies within reach (scripted runs).
+    automatic_pickup: bool,
+    /// A left click whose ground point still has to be looked up.
+    pending_ground_click: Option<Vec2>,
+    /// A destination set from outside (scripted runs).
+    pending_destination: Option<Vec2>,
+    /// The chat line being typed, while the chat input is open.
+    chat_input: Option<String>,
+    frame_rate_counter: FrameRateCounter,
+    /// The themed screens over the world.
+    interface: InterfaceHost,
+    /// `None` when the theme's inventory screen could not be read (the reason is among the scene's problems).
+    inventory: Option<InventoryScreen>,
+    /// The won and yang panel, shown while the inventory is; `None` like the inventory.
+    money: Option<MoneyScreen>,
+    /// `None` when the theme's character screen could not be read (the reason is among the scene's problems).
+    character: Option<CharacterScreen>,
+    /// The bar along the bottom edge with the quick slots; `None` when the theme's screen could not be read.
+    task_bar: Option<TaskBarScreen>,
+    /// The map around the played character, in the corner of the screen.
+    mini_map: Option<MiniMapScreen>,
+    /// The large picture of the whole map, a window of its own.
+    area_map: Option<AreaMapScreen>,
+    /// The board that shows whom the played character has selected.
+    target_board: Option<TargetScreen>,
+    /// Asks before an item is thrown onto the ground or destroyed; `None` like the inventory.
+    item_drop_question: Option<ItemDropQuestion>,
+    /// Asks how many of a stack are to be carried; `None` like the inventory.
+    item_split_question: Option<ItemSplitQuestion>,
+    /// Asks before an item changes another one for good; `None` like the inventory.
+    item_use_question: Option<ItemUseQuestion>,
+    /// Tells the player something that needs no answer; `None` like the inventory.
+    popup: Option<DialogScreen>,
+    /// The interface scale the player asked for; `None` follows the monitor's scale factor.
+    interface_scale: Option<f32>,
+    /// The monitor's scale factor as of the last frame drawn.
+    monitor_scale_factor: f32,
+    /// `None` when there is no themes folder (the reason is among the scene's problems).
+    theme_library: Option<ThemeLibrary>,
+    /// The theme in use (a folder of the themes folder).
+    theme_name: String,
+    /// Where the chosen theme and scale are remembered between runs; `None` when this run remembers nothing.
+    settings_file: Option<SettingsFile>,
+    /// Seconds since a watched theme's files were last looked at.
+    seconds_since_theme_files_check: f32,
+    /// The last thing to tell the player about the interface, and until when (scene clock) it is shown.
+    interface_notice: Option<(String, f64)>,
+    /// What the inventory window was last told (`None` when it has to be told the items anew): the items' revision, the character's level (a tooltip marks
+    /// what the character is too low for) and the minute (a tooltip counts remaining times down).
+    shown_items_revision: Option<(u64, i64, i64)>,
+}
+
+impl GameClient {
+    /// Opens the game data and, when the options carry an account, starts logging in.
+    pub fn open(context: &GpuContext, options: &GameOptions) -> Result<Self> {
+        let mut scene = GameScene::open(context)?;
+        // Without the theme the game is still playable; what is missing is said in the problems line.
+        let theme_library = ThemeLibrary::discover().map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        // What the player chose in an earlier run; the command line wins over it.
+        let settings_file = options.settings_file();
+        let settings = settings_file.as_ref().map(SettingsFile::load).transpose().map_err(|error| scene.problems.push(format!("{error:#}"))).ok().flatten().unwrap_or_default();
+        let theme_name = options.starting_theme_name(&settings, &theme_library.as_ref().map(ThemeLibrary::theme_names).unwrap_or_default());
+        let theme_directory = theme_library.as_ref().map(|library| library.theme_directory(&theme_name)).unwrap_or_default();
+        let interface_texts = scene.interface_texts().map_err(|error| scene.problems.push(format!("{error:#}"))).unwrap_or_default();
+        let mut interface = InterfaceHost::new(theme_directory, interface_texts);
+        if options.watch_theme {
+            interface.watch_theme_files();
+        }
+        let inventory = InventoryScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let money = MoneyScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let character = CharacterScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let task_bar = TaskBarScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let target_board = TargetScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let mini_map = MiniMapScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let area_map = AreaMapScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let item_drop_question = ItemDropQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let item_split_question = ItemSplitQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let item_use_question = ItemUseQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let popup = DialogScreen::open(&mut interface, &POPUP).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let mut client = Self {
+            scene,
+            address: options.address.clone(),
+            link: None,
+            screen: Screen::Login(LoginForm::new(None)),
+            automatic_slot: options.slot,
+            held_keys: HashSet::new(),
+            pointer_position: None,
+            camera_dragging: false,
+            left_press_position: None,
+            pending_actor_press: None,
+            press_chose_actor: false,
+            held_opponent: None,
+            automatic_attack: false,
+            automatic_pickup: false,
+            pending_ground_click: None,
+            pending_destination: None,
+            chat_input: None,
+            frame_rate_counter: FrameRateCounter::default(),
+            interface,
+            inventory,
+            money,
+            character,
+            task_bar,
+            target_board,
+            mini_map,
+            area_map,
+            item_drop_question,
+            item_split_question,
+            item_use_question,
+            popup,
+            interface_scale: options.interface_scale.or(settings.interface_scale),
+            monitor_scale_factor: 1.0,
+            theme_library,
+            theme_name,
+            settings_file,
+            seconds_since_theme_files_check: 0.0,
+            interface_notice: None,
+            shown_items_revision: None,
+        };
+        if let Some(credentials) = &options.credentials {
+            client.start_login(credentials.clone());
+        }
+        Ok(client)
+    }
+
+    pub fn screen(&self) -> &Screen {
+        &self.screen
+    }
+
+    pub fn scene(&self) -> &GameScene {
+        &self.scene
+    }
+
+    pub fn viewport_resized(&mut self, context: &GpuContext) {
+        self.scene.viewport_resized(context);
+    }
+
+    /// Asks the played character to walk to a game world position (what a click on the ground does).
+    pub fn walk_to(&mut self, destination: Vec2) {
+        self.pending_destination = Some(destination);
+    }
+
+    /// Makes the played character fight whoever is nearest, one opponent after the other (scripted runs).
+    pub fn set_automatic_attack(&mut self, automatic_attack: bool) {
+        self.automatic_attack = automatic_attack;
+    }
+
+    /// Makes the played character pick up every item within reach that it may have (scripted runs).
+    pub fn set_automatic_pickup(&mut self, automatic_pickup: bool) {
+        self.automatic_pickup = automatic_pickup;
+    }
+
+    /// Shows the inventory window when it is hidden, hides it when it is shown (what the inventory key does).
+    pub fn toggle_inventory(&mut self) {
+        if let Some(inventory) = &self.inventory {
+            inventory.toggle(&mut self.interface);
+        }
+    }
+
+    /// Whether the inventory window is shown.
+    /// Shows the character window when it is hidden, hides it when it is shown (what the character key does).
+    pub fn toggle_character(&mut self) {
+        if let Some(character) = &self.character {
+            character.toggle(&mut self.interface);
+        }
+    }
+
+    pub fn is_character_shown(&self) -> bool {
+        self.character.as_ref().is_some_and(|character| character.is_shown(&self.interface))
+    }
+
+    /// Shows the area map when it is hidden, hides it when it is shown (what its key and the mini map's button
+    /// do). Nothing happens on a map without such a picture.
+    pub fn toggle_area_map(&mut self) {
+        if let Some(area_map) = &self.area_map {
+            area_map.toggle(&mut self.interface);
+        }
+    }
+
+    /// Asks the server for what the user did on the character window. Nothing changes here: the server answers
+    /// with the character's new points.
+    pub fn act_on_character(&mut self, request: CharacterRequest) {
+        match request {
+            // The old client's script asks with the chat command, too.
+            CharacterRequest::RaiseStat(stat) => self.say(format!("{RAISE_STAT_COMMAND} {}", stat.command_word())),
+            CharacterRequest::RaiseSkill(vnum) => self.say(format!("{RAISE_SKILL_COMMAND} {vnum}")),
+            CharacterRequest::UseSkill(vnum) => self.scene.use_skill(vnum, self.interface.texts()),
+        }
+    }
+
+    /// Uses the skill `vnum` on whoever is selected; with nobody selected the nearest opponent is selected first
+    /// (scripted runs: there is no pointer to select somebody with).
+    pub fn use_skill_on_nearest(&mut self, vnum: u32) {
+        if self.scene.state.target().is_none() {
+            self.scene.select_nearest_opponent();
+        }
+        self.act_on_character(CharacterRequest::UseSkill(vnum));
+    }
+
+    pub fn is_inventory_shown(&self) -> bool {
+        self.inventory.as_ref().is_some_and(|inventory| inventory.is_shown(&self.interface))
+    }
+
+    /// The theme in use.
+    pub fn theme_name(&self) -> &str {
+        &self.theme_name
+    }
+
+    /// Changes the interface's theme while the game runs: the screens stay as they are (open or not, where they
+    /// were dragged, their pages and contents) and get the looks of `theme_name`. A theme that cannot be read or
+    /// lacks a part a screen needs is refused and the theme in use stays.
+    pub fn set_theme(&mut self, theme_name: &str) -> Result<()> {
+        let library = self.theme_library.as_ref().context("tema klasörü bulunamadığı için tema değiştirilemiyor")?;
+        self.interface.set_theme_directory(library.theme_directory(theme_name))?;
+        self.theme_name = theme_name.to_owned();
+        self.theme_was_read();
+        self.remember_settings();
+        Ok(())
+    }
+
+    /// Writes the theme and the scale in use to the settings file, for the next run to start with. Failing to
+    /// is no reason to disturb the game: the terminal is told.
+    fn remember_settings(&self) {
+        let Some(settings_file) = &self.settings_file else { return };
+        let settings = ClientSettings { theme_name: Some(self.theme_name.clone()), interface_scale: self.interface_scale };
+        if let Err(error) = settings_file.save(&settings) {
+            eprintln!("uyarı: {error:#}");
+        }
+    }
+
+    /// After the theme's files were read: the screens write what they show into their new parts. A screen that
+    /// could not be opened so far (its files had a mistake) gets another chance.
+    fn theme_was_read(&mut self) {
+        if self.inventory.is_none() {
+            self.inventory = InventoryScreen::open(&mut self.interface).ok();
+        }
+        if self.money.is_none() {
+            self.money = MoneyScreen::open(&mut self.interface).ok();
+        }
+        if self.character.is_none() {
+            self.character = CharacterScreen::open(&mut self.interface).ok();
+        }
+        if self.task_bar.is_none() {
+            self.task_bar = TaskBarScreen::open(&mut self.interface).ok();
+        }
+        if self.target_board.is_none() {
+            self.target_board = TargetScreen::open(&mut self.interface).ok();
+        }
+        if self.mini_map.is_none() {
+            self.mini_map = MiniMapScreen::open(&mut self.interface).ok();
+        }
+        if self.area_map.is_none() {
+            self.area_map = AreaMapScreen::open(&mut self.interface).ok();
+        }
+        if self.item_drop_question.is_none() {
+            self.item_drop_question = ItemDropQuestion::open(&mut self.interface).ok();
+        }
+        if self.item_split_question.is_none() {
+            self.item_split_question = ItemSplitQuestion::open(&mut self.interface).ok();
+        }
+        if self.item_use_question.is_none() {
+            self.item_use_question = ItemUseQuestion::open(&mut self.interface).ok();
+        }
+        if self.popup.is_none() {
+            self.popup = DialogScreen::open(&mut self.interface, &POPUP).ok();
+        }
+        // A screen opened only now knows no items yet.
+        self.shown_items_revision = None;
+        let screens: [Option<&dyn ThemedScreen>; 11] = [
+            self.area_map.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.mini_map.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.task_bar.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.target_board.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.character.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.item_split_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.item_use_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.inventory.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.money.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.item_drop_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.popup.as_ref().map(|screen| screen as &dyn ThemedScreen),
+        ];
+        for screen in screens.into_iter().flatten() {
+            screen.refresh(&mut self.interface);
+        }
+    }
+
+    /// Tells the player something about the interface for a few seconds (and whoever reads the terminal).
+    fn notify_about_interface(&mut self, notice: String) {
+        eprintln!("arayüz: {notice}");
+        self.interface_notice = Some((notice, self.scene.now() + INTERFACE_NOTICE_SECONDS));
+    }
+
+    /// What the theme key does: on to the next theme of the themes folder.
+    pub fn switch_to_next_theme(&mut self) {
+        let Some(next_theme_name) = self.theme_library.as_ref().and_then(|library| library.theme_after(&self.theme_name)) else {
+            self.notify_about_interface(format!("'{}' dışında tema yok", self.theme_name));
+            return;
+        };
+        let notice = match self.set_theme(&next_theme_name) {
+            Ok(()) => format!("tema: {next_theme_name}"),
+            Err(error) => format!("'{next_theme_name}' teması kullanılamıyor: {error:#}"),
+        };
+        self.notify_about_interface(notice);
+    }
+
+    /// Looks at a watched theme's files now and then and reads them anew when they were edited.
+    fn follow_theme_files(&mut self, elapsed_seconds: f32) {
+        self.seconds_since_theme_files_check += elapsed_seconds;
+        if self.seconds_since_theme_files_check < THEME_FILES_CHECK_SECONDS {
+            return;
+        }
+        self.seconds_since_theme_files_check = 0.0;
+        match self.interface.reload_changed_theme() {
+            None => {}
+            Some(Ok(())) => {
+                self.theme_was_read();
+                self.notify_about_interface(format!("'{}' teması dosyalarından yenilendi", self.theme_name));
+            }
+            Some(Err(error)) => self.notify_about_interface(format!("tema dosyalarında hata, eski görünüm duruyor: {error:#}")),
+        }
+    }
+
+    /// The interface scale in use: the player's own, or the monitor's.
+    pub fn interface_scale(&self) -> f32 {
+        self.interface_scale.unwrap_or(self.monitor_scale_factor)
+    }
+
+    /// Makes the interface `steps` steps bigger (negative: smaller), within what is still usable.
+    pub fn step_interface_scale(&mut self, steps: f32) {
+        let scale = (((self.interface_scale() / INTERFACE_SCALE_STEP).round() + steps) * INTERFACE_SCALE_STEP).clamp(MINIMUM_INTERFACE_SCALE, MAXIMUM_INTERFACE_SCALE);
+        self.interface_scale = Some(scale);
+        self.remember_settings();
+        self.notify_about_interface(format!("arayüz ölçeği {scale}"));
+    }
+
+    /// Lets the interface follow the monitor's scale factor again.
+    pub fn reset_interface_scale(&mut self) {
+        self.interface_scale = None;
+        self.remember_settings();
+        self.notify_about_interface(format!("arayüz ölçeği ekranınki ({})", self.monitor_scale_factor));
+    }
+
+    /// What the interface could not draw, one sentence each.
+    pub fn interface_problems(&self) -> &[String] {
+        &self.interface.problems
+    }
+
+    /// Hands what the user did on the interface to the screens' logic.
+    fn handle_interface_events(&mut self) {
+        for event in self.interface.desktop.take_events() {
+            let request = self.inventory.as_mut().and_then(|inventory| inventory.handle_event(&mut self.interface, &event));
+            match request {
+                Some(InventoryRequest::Act(action)) => self.act_on_inventory(action),
+                Some(InventoryRequest::ConfirmDrop { cell, count }) => self.ask_to_drop_item(cell, count),
+                Some(InventoryRequest::ConfirmUseOnItem { from, to, question }) => self.ask_to_use_item_on_item(from, to, question),
+                Some(InventoryRequest::AskStackPart { address, cell }) => {
+                    if let (Some(item), Some(question)) = (self.questioned_item(cell), &mut self.item_split_question) {
+                        question.ask(&mut self.interface, address, item);
+                    }
+                }
+                Some(InventoryRequest::RefuseWornDrop) => self.show_popup(WORN_ITEM_DROP_REFUSAL_KEY),
+                None => {}
+            }
+            if let Some(request) = self.character.as_mut().and_then(|character| character.handle_event(&mut self.interface, &event)) {
+                self.act_on_character(request);
+            }
+            if let Some(request) = self.task_bar.as_mut().and_then(|task_bar| task_bar.handle_event(&mut self.interface, &event)) {
+                self.act_on_task_bar(request);
+            }
+            if let Some(MiniMapRequest::ToggleAreaMap) = self.mini_map.as_mut().and_then(|mini_map| mini_map.handle_event(&mut self.interface, &event)) {
+                self.toggle_area_map();
+            }
+            if let Some(TargetRequest::ClearTarget) = self.target_board.as_mut().and_then(|target_board| target_board.handle_event(&mut self.interface, &event)) {
+                self.scene.clear_target();
+            }
+            let dropped = self.item_drop_question.as_mut().and_then(|question| question.handle_event(&mut self.interface, &event));
+            let used_on_item = self.item_use_question.as_mut().and_then(|question| question.handle_event(&mut self.interface, &event));
+            for action in [dropped, used_on_item].into_iter().flatten() {
+                self.act_on_inventory(action);
+            }
+            // The chosen part of a stack is carried at the pointer, as if the user had picked it up.
+            if let Some(part) = self.item_split_question.as_mut().and_then(|question| question.handle_event(&mut self.interface, &event)) {
+                self.interface.desktop.carry_item(part.from, part.count);
+            }
+            // A popup's only answer closes it; nobody waits for it.
+            if let Some(popup) = &self.popup {
+                popup.handle_event(&mut self.interface, &event);
+            }
+        }
+    }
+
+    /// What a slot of the quick slot bar is to point at when the thing at `from` of another screen is put down on
+    /// it: an item of the carried cells of the inventory, or a skill of the character window the character can
+    /// use (`canAddQuickSlot`). `None` for anything else.
+    fn quick_slot_content_at(&self, from: CellAddress) -> Option<QuickSlotContent> {
+        let carried_item = || self.inventory.as_ref()?.cell_at(&self.interface, from).and_then(|cell| u8::try_from(cell).ok()).map(|cell| QuickSlotContent::Item { cell });
+        let skill = || self.character.as_ref()?.skill_at(&self.interface, from).and_then(|vnum| self.scene.slot_of_skill(vnum)).map(|skill_slot| QuickSlotContent::Skill { skill_slot });
+        carried_item().or_else(skill)
+    }
+
+    /// Does what the user asked for on the task bar. The quick slots change nothing here: the server is asked
+    /// and answers with the slots as they are then.
+    pub fn act_on_task_bar(&mut self, request: TaskBarRequest) {
+        match request {
+            TaskBarRequest::UseQuickSlot { position } => self.use_quick_slot(position),
+            TaskBarRequest::FillQuickSlot { position, from } => {
+                if let Some(content) = self.quick_slot_content_at(from) {
+                    self.send(NetworkCommand::SetQuickSlot { position, content });
+                }
+            }
+            TaskBarRequest::SwapQuickSlots { first, second } => self.send(NetworkCommand::SwapQuickSlots { first, second }),
+            TaskBarRequest::ClearQuickSlot { position } => self.send(NetworkCommand::ClearQuickSlot { position }),
+            TaskBarRequest::ToggleCharacter => self.toggle_character(),
+            TaskBarRequest::ToggleInventory => self.toggle_inventory(),
+        }
+    }
+
+    /// Uses what the slot at `position` of the quick slot bar points at (`RequestUseLocalQuickSlot`): the item
+    /// as a secondary click in the inventory does, the skill as one on the skill page does.
+    pub fn use_quick_slot(&mut self, position: u8) {
+        match self.scene.state.quick_slots().content(position) {
+            Some(QuickSlotContent::Item { cell }) => self.act_on_inventory(InventoryAction::UseItem { cell: u16::from(cell) }),
+            Some(QuickSlotContent::Skill { skill_slot }) => {
+                if let Some(vnum) = self.scene.skill_in_slot(skill_slot) {
+                    self.act_on_character(CharacterRequest::UseSkill(vnum));
+                }
+            }
+            // Emotions are not in the client yet.
+            Some(QuickSlotContent::Emotion { .. }) | None => {}
+        }
+    }
+
+    /// Uses the slot `slot_of_page` (0 to 7) of the quick slot bar's open page (what the slot's key does).
+    pub fn use_quick_slot_of_page(&mut self, slot_of_page: usize) {
+        if let Some(position) = self.task_bar.as_ref().and_then(|task_bar| task_bar.position_of_slot(slot_of_page)) {
+            self.use_quick_slot(position);
+        }
+    }
+
+    /// Opens the page `page` (0 to 3) of the quick slot bar.
+    pub fn select_quick_slot_page(&mut self, page: usize) {
+        if let Some(task_bar) = &mut self.task_bar {
+            task_bar.select_page(&mut self.interface, page);
+        }
+    }
+
+    /// Asks the server to let the slot `slot_of_page` of the quick slot bar's open page point at `content`
+    /// (scripted runs; the player carries the item or the skill onto the slot).
+    pub fn set_quick_slot_of_page(&mut self, slot_of_page: usize, content: QuickSlotContent) {
+        if let Some(position) = self.task_bar.as_ref().and_then(|task_bar| task_bar.position_of_slot(slot_of_page)) {
+            self.send(NetworkCommand::SetQuickSlot { position, content });
+        }
+    }
+
+    /// The quick slot bar in one line (scripted runs print it): the open page and what each of its slots points
+    /// at, by the slot's number on the page.
+    pub fn quick_slot_summary(&self) -> String {
+        let Some(task_bar) = &self.task_bar else { return "görev çubuğu açılamadı".to_owned() };
+        let slots: Vec<String> = (0..QUICK_SLOTS_PER_PAGE)
+            .filter_map(|slot_of_page| {
+                let described = match self.scene.state.quick_slots().content(task_bar.position_of_slot(slot_of_page)?)? {
+                    QuickSlotContent::Item { cell } => format!("eşya hücre {cell}"),
+                    QuickSlotContent::Skill { skill_slot } => format!("beceri {} (slot {skill_slot})", self.scene.skill_in_slot(skill_slot).map_or_else(|| "?".to_owned(), |vnum| vnum.to_string())),
+                    QuickSlotContent::Emotion { index } => format!("duygu {index}"),
+                };
+                Some(format!("{}: {described}", slot_of_page + 1))
+            })
+            .collect();
+        format!("sayfa {} · {}", task_bar.page() + 1, if slots.is_empty() { "boş".to_owned() } else { slots.join(" · ") })
+    }
+
+    /// Tells the task bar what its quick slots and its gauges show right now.
+    /// Writes the lines under the mini map: where the character stands and how many frames a second are drawn.
+    fn show_mini_map_texts(&mut self) {
+        let Some(mini_map) = &mut self.mini_map else { return };
+        // The name of the channel is not known to the client yet.
+        let position_text = self.scene.mini_map_position_text("");
+        let frame_rate_text = self.frame_rate_counter.frames_per_second().map_or_else(String::new, |frames_per_second| format!("FPS: {frames_per_second:.0}"));
+        mini_map.set_texts(&mut self.interface, position_text, frame_rate_text);
+    }
+
+    /// Draws the map into the part of the mini map that asks for it: what it shows changes with every step of
+    /// the character, so it is put together anew for every frame. Nothing is drawn while the map is put away.
+    fn draw_mini_map(&mut self, context: &GpuContext, surface: InterfaceSurface) {
+        let Some(mini_map) = &self.mini_map else { return };
+        // How large the theme made the map's part is known only after a layout (the frame's own comes later and
+        // finds this one done).
+        self.scene.lay_out_interface(context, &mut self.interface, surface);
+        let pieces = match mini_map.map_window_size(&self.interface, surface) {
+            Some(window_size) => self.scene.mini_map_pieces(context, mini_map.scale(), window_size),
+            None => Vec::new(),
+        };
+        self.interface.set_embedded_content(MAP_CONTENT_NAME, pieces);
+    }
+
+    /// Draws the area map into the part that asks for it and names what the pointer rests on there. The window
+    /// is as large as the map's picture, so the picture's size is told before the layout; a map without a
+    /// picture puts the window away.
+    fn draw_area_map(&mut self, context: &GpuContext, surface: InterfaceSurface) {
+        let Some(area_map) = &mut self.area_map else { return };
+        area_map.set_picture_size(&mut self.interface, self.scene.area_map_picture_size(context));
+        if !area_map.is_shown(&self.interface) {
+            self.interface.set_embedded_content(AREA_MAP_CONTENT_NAME, Vec::new());
+            return;
+        }
+        self.scene.lay_out_interface(context, &mut self.interface, surface);
+        let pointed_place_text = area_map.pointer_on_picture(&self.interface).map_or_else(String::new, |pointer| self.scene.area_map_pointed_text(context, pointer));
+        area_map.set_pointed_place_text(&mut self.interface, pointed_place_text);
+        let pieces = self.scene.area_map_pieces(context);
+        self.interface.set_embedded_content(AREA_MAP_CONTENT_NAME, pieces);
+    }
+
+    /// What the area map shows, in words (for runs without a window).
+    pub fn area_map_summary(&self) -> String {
+        let Some(area_map) = &self.area_map else { return "büyük harita açılamadı".to_owned() };
+        if !area_map.has_picture() {
+            return "bu haritanın resmi yok".to_owned();
+        }
+        let pointed = if area_map.pointed_place_text().is_empty() { String::new() } else { format!(" · imleç: {}", area_map.pointed_place_text()) };
+        format!("{} · {} işaretli yer · {} parça çizildi{pointed}", if area_map.is_shown(&self.interface) { "açık" } else { "kapalı" }, self.scene.area_mark_count(), self.interface.embedded_content(AREA_MAP_CONTENT_NAME).len())
+    }
+
+    /// What the mini map shows, in words (for runs without a window).
+    pub fn mini_map_summary(&self) -> String {
+        let Some(mini_map) = &self.mini_map else { return "mini harita açılamadı".to_owned() };
+        let pieces = self.interface.embedded_content(MAP_CONTENT_NAME);
+        let (block_picture_count, mark_count) = (pieces.iter().filter(|piece| piece.rectangle.width() > MINI_MAP_LARGEST_MARK_SIDE).count(), pieces.iter().filter(|piece| piece.rectangle.width() <= MINI_MAP_LARGEST_MARK_SIDE).count());
+        format!("{} · ölçek {} · {block_picture_count} blok resmi · {mark_count} işaret · {}", if mini_map.is_open() { "açık" } else { "kapalı" }, mini_map.scale(), self.scene.mini_map_position_text(""))
+    }
+
+    fn show_target_board(&mut self) {
+        let shown = self.scene.shown_target(self.interface.texts());
+        if let Some(target_board) = &mut self.target_board {
+            target_board.set_target(&mut self.interface, shown);
+        }
+    }
+
+    /// What the target board shows, in words (for runs without a window).
+    pub fn target_board_summary(&self) -> String {
+        let Some(target_board) = &self.target_board else { return "hedef tahtası açılamadı".to_owned() };
+        match target_board.shown() {
+            Some(shown) => format!("{}{}", shown.title, shown.health.map_or_else(|| " · can bilinmiyor".to_owned(), |health| format!(" · can %{} ({} / {})", health.percent, health.hit_points, health.maximum_hit_points))),
+            None => "kimse seçili değil".to_owned(),
+        }
+    }
+
+    fn show_task_bar(&mut self) {
+        let Some(task_bar) = &mut self.task_bar else { return };
+        // The time of this machine, as for the inventory's tooltips.
+        let now_seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since_epoch| since_epoch.as_secs() as i64);
+        let sheet = self.scene.quick_slot_sheet(task_bar.page(), self.interface.texts(), now_seconds);
+        task_bar.set_sheet(&mut self.interface, sheet);
+        let status = &self.scene.state.status;
+        task_bar.set_gauges(&mut self.interface, TaskBarGauges::of_points(status.hit_points, status.maximum_hit_points, status.spell_points, status.maximum_spell_points).with_experience(status.experience, status.next_experience));
+    }
+
+    /// Tells the player the text of `text_key` in a popup that an OK button closes.
+    fn show_popup(&mut self, text_key: &str) {
+        let message = self.interface.texts().get(text_key).unwrap_or(text_key).to_owned();
+        if let Some(popup) = &mut self.popup {
+            popup.ask(&mut self.interface, message);
+        }
+    }
+
+    /// The item in `cell` of the inventory window as a question remembers it.
+    fn questioned_item(&self, cell: u16) -> Option<QuestionedItem> {
+        let owned = self.scene.state.owned_item(ItemPlace { window: INVENTORY as u8, cell })?;
+        Some(QuestionedItem { cell, vnum: owned.vnum, count: owned.properties.count })
+    }
+
+    /// Asks the player whether the carried item in `cell` of the inventory window is to be thrown onto the
+    /// ground, destroyed or kept (what putting an item down on the world does); `count` of its stack when only
+    /// a part of it was carried. Nothing is asked of the server before the answer ([`Self::answer_item_drop`],
+    /// or a click on one of the question's buttons).
+    pub fn ask_to_drop_item(&mut self, cell: u16, count: Option<u16>) {
+        let Some(item) = self.questioned_item(cell) else { return };
+        let item_name = self.scene.item_name(item.vnum);
+        if let Some(question) = &mut self.item_drop_question {
+            question.ask(&mut self.interface, item, count, &item_name);
+        }
+    }
+
+    /// Asks the player whether the item in the cell `from` is to be used on the one in `to`, which changes
+    /// that one for good.
+    fn ask_to_use_item_on_item(&mut self, from: u16, to: u16, kind: ItemUseQuestionKind) {
+        let (Some(used), Some(target)) = (self.questioned_item(from), self.questioned_item(to)) else { return };
+        if let Some(question) = &mut self.item_use_question {
+            question.ask(&mut self.interface, kind, QuestionedItemPair { used, target });
+        }
+    }
+
+    /// Answers the open item question as a click on one of its buttons does.
+    pub fn answer_item_drop(&mut self, answer: DialogAnswer) {
+        let action = self.item_drop_question.as_mut().and_then(|question| question.answer(&mut self.interface, answer));
+        if let Some(action) = action {
+            self.act_on_inventory(action);
+        }
+    }
+
+    /// Whether the question about throwing an item away is open.
+    pub fn is_item_drop_asked(&self) -> bool {
+        self.item_drop_question.as_ref().is_some_and(|question| question.questioned_item().is_some())
+    }
+
+    /// Takes the questions about items back whose item is gone or no longer the same (used up, moved, sold
+    /// meanwhile): the answer must not hit whatever lies in that cell now.
+    fn withdraw_outdated_item_questions(&mut self) {
+        let is_outdated = |client: &Self, asked: QuestionedItem| client.questioned_item(asked.cell) != Some(asked);
+        if self.item_drop_question.as_ref().and_then(ItemDropQuestion::questioned_item).is_some_and(|asked| is_outdated(self, asked))
+            && let Some(question) = &mut self.item_drop_question
+        {
+            question.withdraw(&mut self.interface);
+        }
+        if self.item_split_question.as_ref().and_then(ItemSplitQuestion::asked_item).is_some_and(|asked| is_outdated(self, asked))
+            && let Some(question) = &mut self.item_split_question
+        {
+            question.withdraw(&mut self.interface);
+        }
+        if self.item_use_question.as_ref().and_then(ItemUseQuestion::questioned_items).is_some_and(|asked| is_outdated(self, asked.used) || is_outdated(self, asked.target))
+            && let Some(question) = &mut self.item_use_question
+        {
+            question.withdraw(&mut self.interface);
+        }
+    }
+
+    /// Asks the server for what the user did with an item of the inventory window. Nothing changes here: the
+    /// server answers with the items' new places.
+    pub fn act_on_inventory(&mut self, action: InventoryAction) {
+        let place = |cell: u16| ItemPlace { window: INVENTORY as u8, cell };
+        self.send(match action {
+            InventoryAction::UseItem { cell } => NetworkCommand::UseItem { place: place(cell) },
+            InventoryAction::MoveItem { from, to, count } => NetworkCommand::MoveItem { from: place(from), to: place(to), count },
+            InventoryAction::UseItemOnItem { from, to } => NetworkCommand::UseItemOnItem { place: place(from), target: place(to) },
+            InventoryAction::DropItem { cell, count } => NetworkCommand::DropItem { place: place(cell), count },
+            InventoryAction::DestroyItem { cell } => NetworkCommand::DestroyItem { place: place(cell) },
+        });
+    }
+
+    /// Makes the items that arrived as new ones stand out in the inventory window, until the pointer has been
+    /// on them.
+    fn mark_new_items(&mut self) {
+        let new_item_places = self.scene.state.take_new_item_places();
+        let hovered_item = self.interface.desktop.hovered_item_cell();
+        let Some(inventory) = &mut self.inventory else { return };
+        for place in new_item_places.into_iter().filter(|place| u32::from(place.window) == INVENTORY) {
+            inventory.mark_new_item(&mut self.interface, place.cell);
+        }
+        inventory.pointer_is_on_item(&mut self.interface, hovered_item);
+    }
+
+    /// Tells the inventory window the played character's items when they are not the ones it shows.
+    fn show_owned_items(&mut self) {
+        // The time of this machine; the old client counts from the server's, which the client is not told yet.
+        let now_seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since_epoch| since_epoch.as_secs() as i64);
+        let revision = (self.scene.state.owned_items_revision(), self.scene.state.status.level, now_seconds / SECONDS_PER_TOOLTIP_REFRESH);
+        if self.shown_items_revision == Some(revision) {
+            return;
+        }
+        if let Some(inventory) = &mut self.inventory {
+            let items = self.scene.inventory_items(self.interface.texts(), now_seconds);
+            inventory.set_items(&mut self.interface, items);
+        }
+        self.withdraw_outdated_item_questions();
+        self.shown_items_revision = Some(revision);
+    }
+
+    /// Says `text` in the normal chat (what typing a chat line and pressing Enter does).
+    pub fn say(&mut self, text: String) {
+        if !text.trim().is_empty() {
+            self.send(NetworkCommand::Say { text });
+        }
+    }
+
+    fn start_login(&mut self, credentials: Credentials) {
+        match NetworkLink::connect(self.address.clone(), credentials) {
+            Ok(link) => {
+                self.link = Some(link);
+                self.screen = Screen::Connecting;
+            }
+            Err(error) => self.screen = Screen::Login(LoginForm::new(Some(format!("{error:#}")))),
+        }
+    }
+
+    fn send(&self, command: NetworkCommand) {
+        if let Some(link) = &self.link {
+            link.send(command);
+        }
+    }
+
+    fn select_character(&mut self, slot: u8, name: String) {
+        self.send(NetworkCommand::SelectCharacter { slot });
+        self.screen = Screen::Loading { character_name: name };
+    }
+
+    /// Back to the login screen with the reason shown; the connection is dropped.
+    fn end_session(&mut self, reason: String) {
+        self.link = None;
+        self.chat_input = None;
+        self.held_opponent = None;
+        self.screen = Screen::Login(LoginForm::new(Some(reason)));
+    }
+
+    fn handle_network_event(&mut self, context: &GpuContext, event: NetworkEvent) {
+        match event {
+            NetworkEvent::CharacterList(select) => match self.automatic_slot.and_then(|slot| select.characters.iter().find(|character| character.slot == slot)) {
+                Some(character) => self.select_character(character.slot, character.name.clone()),
+                None if select.characters.is_empty() => self.end_session("bu hesapta karakter yok (karakter oluşturma ekranı henüz yapılmadı)".to_string()),
+                None => self.screen = Screen::CharacterSelection { select, selected: 0 },
+            },
+            NetworkEvent::CharacterSelected(character) => match self.scene.enter_world(context, character) {
+                Ok(()) => self.screen = Screen::Playing,
+                Err(error) => self.end_session(format!("{error:#}")),
+            },
+            NetworkEvent::Server(event) => self.scene.handle_server_event(event),
+            NetworkEvent::Warping => {
+                let character_name = self.scene.state.player().map_or_else(String::new, |player| player.name.clone());
+                self.chat_input = None;
+                self.screen = Screen::Loading { character_name };
+            }
+            NetworkEvent::Ended { reason } => self.end_session(reason),
+        }
+    }
+
+    /// +1 when only one of the `positive` keys is held, -1 when only one of the `negative` keys is, otherwise 0.
+    fn key_axis(&self, positive: &[KeyCode], negative: &[KeyCode]) -> f32 {
+        let held = |keys: &[KeyCode]| i8::from(keys.iter().any(|key| self.held_keys.contains(key)));
+        f32::from(held(positive) - held(negative))
+    }
+
+    /// Takes in what arrived from the network and advances the world by `elapsed_seconds`.
+    pub fn update(&mut self, context: &GpuContext, elapsed_seconds: f32) {
+        while let Some(event) = self.link.as_ref().and_then(NetworkLink::poll) {
+            self.handle_network_event(context, event);
+        }
+        if self.screen != Screen::Playing {
+            return;
+        }
+        self.follow_theme_files(elapsed_seconds);
+        self.handle_interface_events();
+        self.mark_new_items();
+        self.show_owned_items();
+        self.show_task_bar();
+        self.show_target_board();
+        self.show_mini_map_texts();
+        self.interface.desktop.set_caret_shown((self.scene.now() / CARET_BLINK_SECONDS) as i64 % 2 == 0);
+        let is_inventory_shown = self.is_inventory_shown();
+        if let Some(money) = &mut self.money {
+            // The money panel keeps the inventory company, however that was opened or closed.
+            money.set_shown(&mut self.interface, is_inventory_shown);
+            money.set_money(&mut self.interface, self.scene.state.status.gold, self.scene.state.status.cheque);
+        }
+        if let Some(character) = &mut self.character {
+            let sheet = self.scene.character_sheet(self.interface.texts());
+            character.set_sheet(&mut self.interface, sheet);
+        }
+        // A press on somebody chooses them; while the button stays down on an opponent the character keeps at it.
+        if let Some(screen_position) = self.pending_actor_press.take() {
+            let chosen = self.scene.pick_actor(context, screen_position);
+            // A press on something lying on the ground sends the character to pick it up.
+            let chosen_item = if chosen.is_none() { self.scene.pick_ground_item(context, screen_position) } else { None };
+            self.press_chose_actor = chosen.is_some() || chosen_item.is_some();
+            if let Some(vid) = chosen {
+                self.scene.choose_actor(vid);
+                self.held_opponent = self.left_press_position.is_some().then_some(vid);
+            }
+            if let Some(item_vid) = chosen_item {
+                self.scene.choose_ground_item(item_vid);
+            }
+        }
+        if self.automatic_pickup {
+            self.scene.pick_up_reachable_items();
+        }
+        if self.automatic_attack && !self.held_opponent.is_some_and(|vid| self.scene.is_opponent(vid)) {
+            self.held_opponent = self.scene.nearest_opponent();
+            if let Some(vid) = self.held_opponent {
+                self.scene.choose_actor(vid);
+            }
+        }
+        self.held_opponent = self.held_opponent.filter(|vid| self.scene.is_opponent(*vid));
+        // The release of a press that chose somebody is not a click on the ground behind them.
+        let clicked_destination = self.pending_ground_click.take().filter(|_| !self.press_chose_actor).and_then(|screen_position| self.scene.pick_ground(context, screen_position));
+        let new_destination = self.pending_destination.take().or(clicked_destination);
+        // While a chat line or an input of the interface is typed into, the letters are text, not movement.
+        let is_typing = self.chat_input.is_some() || self.interface.desktop.holds_keyboard();
+        // The camera keys turn the view first, so that a character walking or swinging with the direction keys
+        // held follows the turn in the same frame (its direction is relative to the camera).
+        if !is_typing {
+            let turn = self.key_axis(&[CAMERA_TURN_LEFT_KEY], &[CAMERA_TURN_RIGHT_KEY]);
+            self.scene.rotate_camera(turn * CAMERA_KEY_DEGREES_PER_SECOND.to_radians() * elapsed_seconds, 0.0);
+        }
+        let direction = if is_typing { Vec2::ZERO } else { self.scene.key_direction(self.key_axis(&MOVE_FORWARD_KEYS, &MOVE_BACKWARD_KEYS), self.key_axis(&MOVE_RIGHT_KEYS, &MOVE_LEFT_KEYS)) };
+        let intent = PlayerIntent { movement: MovementIntent { direction, new_destination }, attack_held: !is_typing && self.held_keys.contains(&KeyCode::Space), held_opponent: self.held_opponent };
+        for command in self.scene.update(context, elapsed_seconds, intent) {
+            self.send(command);
+        }
+    }
+
+    /// A key went down or up. Text arrives separately through [`Self::text_typed`].
+    pub fn key_changed(&mut self, key: KeyCode, pressed: bool) {
+        if pressed {
+            self.held_keys.insert(key);
+        } else {
+            self.held_keys.remove(&key);
+        }
+        self.interface.desktop.set_split_key_held(SPLIT_KEYS.iter().any(|split_key| self.held_keys.contains(split_key)));
+        if !pressed {
+            return;
+        }
+        // An input of the interface that has the keyboard takes the keys that edit a text; the Escape key
+        // closes its window as it closes any other, and no other key reaches the game meanwhile.
+        if self.screen == Screen::Playing && self.chat_input.is_none() && self.interface.desktop.holds_keyboard() && key != KeyCode::Escape {
+            let edit_key = match key {
+                KeyCode::Backspace => Some(TextEditKey::Backspace),
+                KeyCode::Delete => Some(TextEditKey::Delete),
+                KeyCode::ArrowLeft => Some(TextEditKey::Left),
+                KeyCode::ArrowRight => Some(TextEditKey::Right),
+                KeyCode::Home => Some(TextEditKey::Home),
+                KeyCode::End => Some(TextEditKey::End),
+                _ => None,
+            };
+            if let Some(edit_key) = edit_key {
+                self.interface.desktop.edit_key_pressed(edit_key);
+            } else if matches!(key, KeyCode::Enter | KeyCode::NumpadEnter) {
+                self.interface.desktop.enter_pressed();
+            }
+            return;
+        }
+        let is_control_held = CONTROL_KEYS.iter().any(|control_key| self.held_keys.contains(control_key));
+        let is_split_key_held = SPLIT_KEYS.iter().any(|split_key| self.held_keys.contains(split_key));
+        match &mut self.screen {
+            Screen::Login(form) => match key {
+                KeyCode::Tab | KeyCode::ArrowDown | KeyCode::ArrowUp => form.switch_field(),
+                KeyCode::Backspace => {
+                    form.focused_field().0.pop();
+                }
+                KeyCode::Enter | KeyCode::NumpadEnter => {
+                    if form.login.is_empty() || form.password.is_empty() {
+                        form.switch_field();
+                    } else {
+                        let credentials = Credentials { login: form.login.clone(), password: form.password.clone() };
+                        self.start_login(credentials);
+                    }
+                }
+                _ => {}
+            },
+            Screen::CharacterSelection { select, selected } => match key {
+                KeyCode::ArrowDown => *selected = (*selected + 1) % select.characters.len(),
+                KeyCode::ArrowUp => *selected = (*selected + select.characters.len() - 1) % select.characters.len(),
+                KeyCode::Enter | KeyCode::NumpadEnter => {
+                    let character = select.characters[*selected].clone();
+                    self.select_character(character.slot, character.name);
+                }
+                _ => {}
+            },
+            Screen::Playing => match (&mut self.chat_input, key) {
+                (Some(_), KeyCode::Escape) => self.chat_input = None,
+                (Some(line), KeyCode::Backspace) => {
+                    line.pop();
+                }
+                (Some(_), KeyCode::Enter | KeyCode::NumpadEnter) => {
+                    let text = self.chat_input.take().unwrap_or_default();
+                    self.say(text);
+                }
+                (None, KeyCode::Enter | KeyCode::NumpadEnter) => self.chat_input = Some(String::new()),
+                // The interface first: a carried item is let go, else the topmost window closes.
+                (None, KeyCode::Escape) if self.interface.desktop.escape_pressed() => {}
+                (None, KeyCode::Escape) => self.scene.clear_target(),
+                (None, key) if is_split_key_held && QUICK_SLOT_PAGE_KEYS.contains(&key) => {
+                    let page = QUICK_SLOT_PAGE_KEYS.iter().position(|page_key| *page_key == key).unwrap_or_default();
+                    self.select_quick_slot_page(page);
+                }
+                (None, key) if !is_control_held && QUICK_SLOT_KEYS.contains(&key) => {
+                    let slot_of_page = QUICK_SLOT_KEYS.iter().position(|slot_key| *slot_key == key).unwrap_or_default();
+                    self.use_quick_slot_of_page(slot_of_page);
+                }
+                (None, INVENTORY_KEY) => self.toggle_inventory(),
+                (None, CHARACTER_KEY) => self.toggle_character(),
+                (None, AREA_MAP_KEY) => self.toggle_area_map(),
+                (None, NEXT_THEME_KEY) => self.switch_to_next_theme(),
+                (None, key) if is_control_held && INTERFACE_SCALE_UP_KEYS.contains(&key) => self.step_interface_scale(1.0),
+                (None, key) if is_control_held && INTERFACE_SCALE_DOWN_KEYS.contains(&key) => self.step_interface_scale(-1.0),
+                (None, key) if is_control_held && INTERFACE_SCALE_RESET_KEYS.contains(&key) => self.reset_interface_scale(),
+                (None, PICK_UP_KEY) => self.scene.pick_up_nearest_item(),
+                (None, KeyCode::KeyR) if self.scene.is_player_dead() => self.say(RESTART_HERE_COMMAND.to_string()),
+                (None, KeyCode::KeyT) if self.scene.is_player_dead() => self.say(RESTART_TOWN_COMMAND.to_string()),
+                _ => {}
+            },
+            Screen::Connecting | Screen::Loading { .. } => {}
+        }
+    }
+
+    /// Characters the keyboard produced (after layout, dead keys and so on).
+    pub fn text_typed(&mut self, typed: &str) {
+        match &mut self.screen {
+            Screen::Login(form) => {
+                let (field, maximum_length) = form.focused_field();
+                append_typed(field, typed, maximum_length);
+            }
+            Screen::Playing => {
+                if let Some(line) = &mut self.chat_input {
+                    append_typed(line, typed, MAXIMUM_CHAT_LENGTH);
+                } else {
+                    self.interface.desktop.text_typed(typed);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The window lost the keyboard: no key counts as held any more.
+    pub fn focus_lost(&mut self) {
+        self.held_keys.clear();
+        self.interface.desktop.set_split_key_held(false);
+        self.camera_dragging = false;
+        self.left_press_position = None;
+        self.held_opponent = None;
+    }
+
+    /// The pointer moved to `position` (pixels from the top left corner); `None` when it left the window.
+    pub fn pointer_moved(&mut self, position: Option<Vec2>) {
+        if let (Some(previous), Some(current)) = (self.pointer_position, position)
+            && self.camera_dragging
+        {
+            let delta = current - previous;
+            // Dragging right turns the view to the right; dragging down lifts the camera.
+            self.scene.rotate_camera(-delta.x * CAMERA_RADIANS_PER_PIXEL, delta.y * CAMERA_RADIANS_PER_PIXEL);
+        }
+        self.pointer_position = position;
+        if self.screen == Screen::Playing {
+            self.interface.desktop.pointer_moved(position.map(|position| position.to_array()));
+        }
+    }
+
+    /// Offers a mouse button to the interface. Returns whether the interface kept it: the world must not act on
+    /// it then.
+    fn interface_takes_button(&mut self, button: MouseButton, pressed: bool) -> bool {
+        let button = match button {
+            MouseButton::Left => PointerButton::Primary,
+            MouseButton::Right => PointerButton::Secondary,
+            _ => return false,
+        };
+        self.screen == Screen::Playing && self.interface.desktop.pointer_button_changed(button, pressed)
+    }
+
+    pub fn mouse_button_changed(&mut self, button: MouseButton, pressed: bool) {
+        if self.interface_takes_button(button, pressed) {
+            return;
+        }
+        match button {
+            MouseButton::Right => self.camera_dragging = pressed,
+            MouseButton::Left if pressed => {
+                self.left_press_position = self.pointer_position;
+                self.pending_actor_press = self.pointer_position.filter(|_| self.screen == Screen::Playing);
+            }
+            MouseButton::Left => {
+                self.held_opponent = None;
+                if let (Some(pressed_at), Some(released_at)) = (self.left_press_position.take(), self.pointer_position)
+                    && pressed_at.distance(released_at) <= CLICK_TOLERANCE_PIXELS
+                    && self.screen == Screen::Playing
+                {
+                    self.pending_ground_click = Some(released_at);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The mouse wheel turned by `notches` (positive: away from the player, which zooms in).
+    pub fn scrolled(&mut self, notches: f32) {
+        // Over a window the wheel is the window's (lists will scroll with it), not the camera's.
+        if self.screen == Screen::Playing && self.interface.desktop.holds_pointer() {
+            return;
+        }
+        self.scene.zoom_camera(notches * CAMERA_ZOOM_STEPS_PER_NOTCH);
+    }
+
+    /// The text of the screen that is not the world: (text, font size, color), top to bottom.
+    fn menu_lines(&self) -> Vec<(String, f32, [f32; 4])> {
+        let title = |text: &str| (text.to_string(), TITLE_FONT_SIZE, TITLE_COLOR);
+        let line = |text: String, color: [f32; 4]| (text, TEXT_FONT_SIZE, color);
+        let gap = || (String::new(), TEXT_FONT_SIZE, TextDraw::WHITE);
+        match &self.screen {
+            Screen::Login(form) => {
+                let field = |label: &str, value: String, focused: bool| line(format!("{} {label}: {value}{}", if focused { ">" } else { " " }, if focused { "_" } else { "" }), if focused { SELECTED_COLOR } else { TextDraw::WHITE });
+                let mut lines = vec![title("HyunaSF"), gap(), field("Hesap", form.login.clone(), form.focus == LoginField::Login), field("Şifre", "*".repeat(form.password.chars().count()), form.focus == LoginField::Password), gap(), line(format!("Sunucu: {}:{}", self.address.host, self.address.auth_port), HINT_COLOR), line("Tab: alan değiştir · Enter: giriş · pencereyi kapat: çıkış".to_string(), HINT_COLOR)];
+                if let Some(message) = &form.message {
+                    lines.extend([gap(), line(message.clone(), ERROR_COLOR)]);
+                }
+                lines
+            }
+            Screen::Connecting => vec![title("HyunaSF"), gap(), line("Sunucuya bağlanılıyor…".to_string(), TextDraw::WHITE)],
+            Screen::CharacterSelection { select, selected } => {
+                let mut lines = vec![title("Karakter seç"), gap()];
+                lines.extend(select.characters.iter().enumerate().map(|(index, character)| {
+                    let chosen = index == *selected;
+                    line(format!("{} {} · seviye {}", if chosen { ">" } else { " " }, character.name, character.level), if chosen { SELECTED_COLOR } else { TextDraw::WHITE })
+                }));
+                lines.extend([gap(), line("Yukarı / Aşağı: seç · Enter: oyuna gir".to_string(), HINT_COLOR)]);
+                lines
+            }
+            Screen::Loading { character_name } => vec![title("HyunaSF"), gap(), line(format!("{character_name} yükleniyor…"), TextDraw::WHITE)],
+            Screen::Playing => Vec::new(),
+        }
+    }
+
+    /// The text over the world while playing: status in the top left corner, chat in the bottom left corner.
+    fn playing_texts(&mut self, context: &GpuContext, scale_factor: f32) -> Vec<TextDraw> {
+        let font_size = (HUD_FONT_SIZE * scale_factor).round();
+        let margin = WINDOW_MARGIN * scale_factor * 0.5;
+        let line_height = self.scene.measure_text("", font_size)[1];
+        let mut texts = Vec::new();
+
+        let state = &self.scene.state;
+        let status = state.status;
+        let name = state.player().map_or_else(String::new, |player| player.name.clone());
+        let position = self.scene.player_position().unwrap_or_default();
+        let mut status_lines = vec![
+            (format!("{name} · seviye {}", status.level), TITLE_COLOR),
+            (format!("Can {} / {} · Enerji {} / {}", status.hit_points, status.maximum_hit_points, status.spell_points, status.maximum_spell_points), TextDraw::WHITE),
+            (format!("Tecrübe {} / {} · Yang {}", status.experience, status.next_experience, status.gold), TextDraw::WHITE),
+            (format!("{} ({:.0}, {:.0}) · çevrede {} varlık", self.scene.map_name().unwrap_or("?"), position.x, position.y, state.actor_count().saturating_sub(1)), HINT_COLOR),
+            ("W/A/S/D ya da sol tık: yürü · canavara sol tık (basılı tut) ya da Boşluk: saldır · eşyaya sol tık ya da Z: yerden al · Esc: hedefi bırak · sağ tuş sürükle: kamera · tekerlek: yakınlaş · I: envanter · C: karakter · M: harita · 1-4 / F1-F4: hızlı erişim · F6: tema · Ctrl + / - / 0: arayüz ölçeği · Enter: sohbet".to_string(), HINT_COLOR),
+        ];
+        if self.scene.is_player_dead() {
+            status_lines.push(("Öldün · R: olduğun yerde canlan · T: şehirde canlan (sunucu birkaç saniye bekletir)".to_string(), ERROR_COLOR));
+        }
+        if let Some((notice, _)) = self.interface_notice.as_ref().filter(|(_, shown_until)| self.scene.now() < *shown_until) {
+            status_lines.push((format!("Arayüz: {notice}"), TITLE_COLOR));
+        }
+        if let Some(problem) = self.scene.problems.last() {
+            status_lines.push((format!("Uyarı ({}): {problem}", self.scene.problems.len()), ERROR_COLOR));
+        }
+        for (index, (text, color)) in status_lines.into_iter().enumerate() {
+            texts.push(TextDraw::new(text, [margin, margin + index as f32 * line_height], font_size).with_color(color));
+        }
+
+        // Chat: the newest lines, stacked upward from the input line.
+        let now = self.scene.now();
+        let bottom = context.size().height as f32 - margin - line_height;
+        let recent: Vec<&str> = self.scene.state.chat_lines().rev().take(VISIBLE_CHAT_LINES).filter(|line| now - line.received_at <= CHAT_LINE_SECONDS).map(|line| line.text.as_str()).collect();
+        for (index, text) in recent.into_iter().enumerate() {
+            texts.push(TextDraw::new(text, [margin, bottom - (index as f32 + 1.0) * line_height], font_size).with_color(CHAT_COLOR));
+        }
+        if let Some(line) = &self.chat_input {
+            texts.push(TextDraw::new(format!("Sohbet: {line}_"), [margin, bottom], font_size).with_color(SELECTED_COLOR));
+        }
+        texts
+    }
+
+    /// The frame rate counter, right aligned in the top right corner; nothing until two frames were drawn.
+    fn frame_rate_text(&mut self, context: &GpuContext, scale_factor: f32) -> Option<TextDraw> {
+        let (frames_per_second, frame_milliseconds) = (self.frame_rate_counter.frames_per_second()?, self.frame_rate_counter.frame_milliseconds()?);
+        let text = format!("{frames_per_second:.0} FPS · {frame_milliseconds:.1} ms");
+        let font_size = (HUD_FONT_SIZE * scale_factor).round();
+        let margin = WINDOW_MARGIN * scale_factor * 0.5;
+        let width = self.scene.measure_text(&text, font_size)[0];
+        Some(TextDraw::new(text, [(context.size().width as f32 - margin - width).round(), margin], font_size).with_color(FRAME_RATE_COLOR))
+    }
+
+    /// Draws one frame. `scale_factor` is the monitor's (1 for offscreen targets).
+    pub fn render(&mut self, context: &mut GpuContext, scale_factor: f32) -> Result<FrameOutcome> {
+        self.frame_rate_counter.record_frame(self.scene.now());
+        let mut texts = if self.screen == Screen::Playing {
+            self.playing_texts(context, scale_factor)
+        } else {
+            let margin = WINDOW_MARGIN * scale_factor;
+            let mut top = margin;
+            let mut texts = Vec::new();
+            for (text, size, color) in self.menu_lines() {
+                let font_size = (size * scale_factor).round();
+                let line_height = self.scene.measure_text("", font_size)[1];
+                if !text.is_empty() {
+                    texts.push(TextDraw::new(text, [margin, top], font_size).with_color(color));
+                }
+                top += line_height * 1.3;
+            }
+            texts
+        };
+        texts.extend(self.frame_rate_text(context, scale_factor));
+        self.monitor_scale_factor = scale_factor;
+        let surface = InterfaceSurface { viewport_size: [context.size().width as f32, context.size().height as f32], scale: self.interface_scale() };
+        if self.screen == Screen::Playing {
+            self.draw_mini_map(context, surface);
+            self.draw_area_map(context, surface);
+        }
+        let interface = (self.screen == Screen::Playing).then_some((&mut self.interface, surface));
+        self.scene.render(context, scale_factor, texts, interface)
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../../tests/unit/client/app/game/game_client.rs"]
+mod tests;

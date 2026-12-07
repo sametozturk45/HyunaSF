@@ -1,0 +1,8 @@
+/* item-count, modern tema. ELLE YAZILMIŞ (bkz. item-count.ui). Ortak kurallar: common.css */
+
+#item-count-dialog { left: 50%; top: 50%; margin: -68 0 0 -105; width: 210; gap: 12; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 24; }
+#count-row { direction: row; align: center; gap: 8; justify: center; padding: 8; background: $well; radius: 8; }
+#count { width: 84; height: 26; padding: 3 7; background: $cell; radius: 5; border-color: $line; text-color: #ffffff; caret-color: $accent; font-size: 12; }
+#count:focus { border-color: $accent; }
+#count-limit { text-color: $muted; }

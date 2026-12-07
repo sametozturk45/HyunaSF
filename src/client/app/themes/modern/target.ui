@@ -1,0 +1,17 @@
+// Hedef tahtası (seçili canavarın adı ve canı), modern tema. ELLE YAZILMIŞ.
+// Kimlikler klasik temayla aynıdır (docs/client/ui.md, "Hedef tahtası (U8f)").
+window#target-board {
+    panel#target-body {
+        panel#title-row {
+            text#name ""
+            button#close-button.close-button
+        }
+        panel#hp-gauge-board {
+            panel.gauge-track { panel#hp-gauge }
+            panel#hp-texts {
+                text#hp-amount.caption ""
+                text#hp-percent.caption ""
+            }
+        }
+    }
+}

@@ -1,0 +1,11 @@
+[package]
+name = "hyunasf-proto"
+description = "Readers for the item/mob proto files (item_proto.txt, mob_proto.txt, *_names.txt). Shared by the db service and the planned tools program."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hyunasf-protocol.workspace = true
+thiserror.workspace = true

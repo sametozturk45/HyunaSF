@@ -1,0 +1,18 @@
+[package]
+name = "hyunasf-assets"
+description = "Readers for the game client's data: asset packs (.nid/.nidx) and the binary file formats inside them (Granny models, compression, ciphers). Shared by the Rust client and the developer tools."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "hyunasf_assets"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow.workspace = true
+# The client stores its texts in single byte Windows code pages (item / monster names, locale files).
+encoding_rs = "0.8"
+# Pure Rust image decoding (icons, textures); only the formats the packs hold. No C is compiled.
+image = { version = "0.25", default-features = false, features = ["tga", "dds", "png", "jpeg", "bmp"] }

@@ -1,0 +1,381 @@
+# İlerleme ve kararlar
+
+Son güncelleme: 2026-11-28 (S3 tamam).
+
+## Faz durumu
+
+| Faz | Kapsam | Durum |
+|---|---|---|
+| 0 | Referans C++ sunucuyu Docker'da çalıştırma | **İptal edildi** (kullanıcı kararı: doğrudan Rust) |
+| 1 | Rust workspace, Docker/compose, MariaDB tohum verisi | **Tamam** |
+| 2 | Protokol (üretilmiş paket tipleri), şifreleme | **Tamam** (ClientPackageCryptInfo ertelendi) |
+| 3 | DB servisi portu (`db/src`, ~24K satır C++) | **Devam ediyor**: S1, S2, S3 (a-c) tamam |
+| 4 | Auth + game çekirdeği (~188K satır C++) | Bekliyor |
+| 5 | Rust client (Linux) | Bekliyor (en sona bırakıldı) |
+
+### Faz 3 dilimleri
+
+| Dilim | İçerik | Durum |
+|---|---|---|
+| S1 | Altyapı: peer actor, dispatch, `DbState`, SQL katmanı, `GD_SETUP` | Tamam |
+| S2 | Giriş: `AUTH_LOGIN`, `LOGIN_BY_KEY`, `LOGOUT`, `DC`, `VALID_LOGOUT`, `PLAYER_COUNT`, `EMPIRE_SELECT`, `CHANGE_NAME`, oturum geri yükleme | Tamam |
+| S3a | `hyunasf-proto` crate'i: item/mob proto + isim okuyucuları ([docs/architecture/proto-tables.md](../architecture/proto-tables.md)) | Tamam |
+| S3b | Boot tabloları: shop, skill, refine, itemattr/rare/costume, banword, land, object, biolog (MariaDB'den) | Tamam |
+| S3c | `DG_BOOT` paketi (sürüm 6, 6,45 MB) + monarch + admin/host + item ID aralığı + `RELOAD_PROTO` | Tamam |
+| S4 | Oyuncu: load/save/create/delete, eşya, affect, quest, write-behind cache | **Sıradaki** |
+| S5 | Yardımcılar: safebox, at ismi, myshop, priv, event flag, kanal durumu, item award | Tamam |
+| S6 | Sosyal: lonca, parti, evlilik, monarş, arazi/bina | Tamam |
+| S7 | Nidavelir ekstra sistemleri: Ikarus, Ranking, FatalFury, ArenaLeague, EventManager, ItemShop, CShield, Biolog | Bekliyor |
+
+## Tamamlananların özeti
+
+- **Workspace** (`src/`): `hyunasf-common`, `hyunasf-protocol`, `hyunasf-crypto`, `hyunasf-proto`, `hyunasf-db-service`,
+  `hyunasf-game-service`; araçlar (`tools/`): `protocol-gen`, `crypto-oracle`, `proto-tables`, `test-db.sh`.
+- **Protokol**: 427 paket/tablo struct'ı, ~2000 sabit ve başlık numarası C++ başlıklarından **üretilir**
+  ve C++ derleyicisinin kendi çıktısıyla doğrulanır ([docs/architecture/protocol.md](../architecture/protocol.md)).
+- **Şifreleme**: DH2 anahtar anlaşması + 13 CTR blok şifresi; orijinal C++ `Cipher` ile **canlı el sıkışma**
+  testinden geçti ([docs/architecture/crypto.md](../architecture/crypto.md)).
+- **DB servisi**: bağlantı yönetimi, handler kayıt tablosu, `GD_SETUP`, giriş akışı; gerçek MariaDB'ye karşı
+  test edildi ([docs/database/db-service.md](../database/db-service.md)).
+- **Altyapı**: tek komutla ayağa kalkan yığın; **her kanal bağımsız konteyner grubu** ([docs/configuration/channels.md](../configuration/channels.md)).
+
+## Test envanteri
+
+`cargo test --workspace`: **104 test geçiyor**; ayrıca varsayılan olarak atlanan **23 test** (MariaDB: 22, canlı interop: 1):
+
+| Crate | Testler |
+|---|---|
+| `hyunasf-common` | 5 (config ayrıştırıcı, override'lar) |
+| `hyunasf-protocol` | 11 (codec, db frame, 427 struct boyutu, C++ bellek görüntüsü eşleşmesi) |
+| `hyunasf-crypto` | 14 (şifre vektörleri) + 5 (el sıkışma/DH) + 1 atlanan (canlı interop) |
+| `hyunasf-db-service` | 19 birim + 10 uçtan uca TCP + 22 atlanan (MariaDB: `tools/test-db.sh`: giriş 10, boot tabloları 7, boot akışı 5) |
+| `hyunasf-proto` | 25 birim + 6 gerçek veri/başlık tutarlılığı |
+| `hyunasf-game-service` | 5 |
+| `tools/protocol-gen` | 4 (isimlendirme) |
+
+Kalite kapıları: `cargo clippy --workspace --all-targets` **sıfır uyarı**; `docker compose build` geçiyor.
+
+## Karar günlüğü
+
+| Karar | Gerekçe |
+|---|---|
+| Kaynak: Nidavelir2 "EXTRA SİSTEMLİ" sürümü | Kullanıcı seçimi; `.purekit` notlarında kayıtlı |
+| Faz 0'ı (C++ referans sunucu) atla, doğrudan Rust | Kullanıcı kararı |
+| Orijinal Windows client şimdilik kullanılır, Rust client en son | Client en riskli kısım (Granny2, Miles, D3D9, Python 2.7 UI) |
+| Lua quest motoru kararı ertelendi | İleride güncellenecek |
+| Kaynak arşivleri repo içinde açık durur (`extern/legacy/`) | Kullanıcı kararı |
+| Protokol tipleri elle değil **üretilir** | 427 struct elle yazılırsa hata riski yüksek, DRY değil |
+| Doğrulama referansı: `-m32` (i386) düzeni | Orijinal sunucu `-m32` derleniyor, client Win32 |
+| Peer başına **sıralı** işleme; salt-okuma handler'ları isteğe bağlı eşzamanlı | Orijinal tek iş parçacıklıydı; yazma→okuma sırası korunmalı |
+| Referans C++ db (S0) **yapılmayacak** | Kullanıcı kararı; doğrulama golden/MariaDB testleriyle |
+| Proto okuyucusu ayrı crate (`hyunasf-proto`), Rust | Birleşik araçlar programı da kullanacak |
+| Proto tablolarındaki başlık uyuşmazlıkları **olduğu gibi** korunur (sabitlenmiş test), karar kullanıcıya bırakıldı | Orijinal çıktıyı sessizce değiştirmemek |
+| Item ID aralığı çakışma kontrolü orijinaldeki ters dönmüş mantık yerine **amaçlanan kuralla** uygulandı; yedek aralık da iade edilir | Orijinal, peer varken neredeyse her aralığı çöpe atıp çakışan id'lere yol açıyordu |
+| `protocol-gen`: `#pragma pack` olmayan struct'larda hizalama dolgusu açıkça yazılır; yalnızca izin listesindeki ad alanlarına (`building`) inilir | `building::TLand` 36 bayt (33 değil), BOOT paketi bunları içeriyor |
+| `protocol-gen`: Macar `c` önekli `char[N]` alanları sayısal (`[i8; N]`), diğerleri metin | `MobTable.enchants/resists` yanlışlıkla metin çıkmıştı |
+| Kanallar ayrı konteyner grupları (profil + `extends` + env override) | Sunucu bölme ve kanal bağımsızlığı |
+| SQL'e değer gömme yok, hepsi bind parametresi | Orijinaldeki SQL enjeksiyonunu kapatmak |
+| Bağlantı charset'i `LOCALE` (latin1), isimler ham bayt | Client'ın beklediği bayt biçimi |
+
+## Açık konular ve riskler
+
+0. **⚠ Proto tabloları başlıklarla uyuşmuyor (karar gerekiyor)**: `ProtoReader.cpp` item bayrakları (166 satır), `WEAR_SHIELD`/`WEAR_UNIQUE`
+   (273 satır), mob AI bayrakları ve mob boyutu için `item_length.h`/`length.h` maskeleriyle hizalanmayan bitler üretiyor.
+   Port orijinal çıktıyı **olduğu gibi** korur (testle sabitli). Seçenekler: (a) olduğu gibi bırak, (b) başlıklara göre düzelt.
+   Ayrıntı ve tablo: [docs/architecture/proto-tables.md](../architecture/proto-tables.md#-başlıklarla-uyuşmayan-tablolar-orijinal-sunucuda-var-kasıtlı-olarak-korundu).
+
+1. **`time_t` boyutu**: sunucu 4 bayt, Win32 client (VS2022) muhtemelen 8 bayt bekliyor
+   (`GameToClient::Time`, `BiologManagerInfo`). Gerçek client bağlanınca doğrulanacak.
+2. **Oyuncu listesi cache'i**: `LOGIN_BY_KEY` şimdilik tabloyu okuyor; S4'te önce cache'e bakılmalı
+   (`handlers/login.rs` içinde `TODO(S4)`).
+3. **Giden kuyruk sınırsız** (`mpsc::unbounded`): takılan bir peer bellek tüketebilir. Yük fazında sınırlı kuyruk +
+   geri baskı eklenmeli.
+4. **db yeniden bağlanma**: game çekirdeği db'yi kaybedince süreç çıkar, Docker yeniden başlatır (crash-only).
+   Oyun fazında oturum kaybı etkisi gözden geçirilmeli.
+5. **Pack anahtarları** (`ClientPackageCryptInfo`): `share/package` dizininde anahtar dosyası yok; F2.4e Faz 4'e ertelendi.
+6. **Client'ta kanal listesi**: yeni kanalın oyuncuya görünmesi için `serverinfo.py` paketinin yeniden oluşturulması
+   gerekir (araçlar programı kapsamı).
+7. **num-bigint sabit zamanlı değil**: DH için kabul edilebilir (80-bit seviyesinde eski protokol), not edildi.
+
+## Faz 3 (DB servisi) durumu — 2026-11-28
+
+| Dilim | Durum | Belge |
+|---|---|---|
+| S1 altyapı, GD_SETUP | tamam | docs/database/db-service.md |
+| S2 giriş akışı | tamam | docs/database/phase3-db-service.md |
+| S3 boot verisi, proto okuyucuları | tamam | docs/architecture/proto-tables.md |
+| S4 oyuncu verisi + write-behind cache (a-d) | tamam | docs/database/phase3-s4-player-cache.md |
+| S5a küçük yardımcılar (at ismi, event flag, kanal durumu, money log, cash/mileage, chat engeli, myshop fiyat listesi, priv) | tamam | docs/database/phase3-s5-helpers.md |
+| S5b safebox + mall | tamam | `docs/database/phase3-s5-helpers.md` |
+| S5c item award | tamam | `docs/database/phase3-s5-helpers.md` |
+| S6a parti | tamam | `docs/database/phase3-s6-social.md` |
+| S6b-1 lonca temeli | tamam | `docs/database/phase3-s6-social.md` |
+| S6b-2 lonca savaşı çekirdeği | tamam | `docs/database/phase3-s6-social.md` |
+| S6b-3 rezerv savaş/bahis/ödül + `hyunasf-poly` | tamam | `docs/database/phase3-s6-social.md` |
+| S6c evlilik/düğün | tamam | `docs/database/phase3-s6-social.md` |
+| S6d monarş | tamam | `docs/database/phase3-s6-social.md` |
+| S6e arazi/bina | tamam | `docs/database/phase3-s6-social.md` |
+| S7a item shop | tamam | `docs/database/phase3-s7-extras.md` |
+| S7b event manager | tamam | `docs/database/phase3-s7-extras.md` |
+| S7c ranking, S7d Fatal Fury, S7e Arena League, S7f Ikarus mağaza (CShield kapalı, taşınmıyor) | **sırada** (S7c) | — |
+| S7 Nidavelir ekleri (Ikarus, Ranking, FatalFury, ArenaLeague, EventManager, ItemShop, CShield, Biolog) | bekliyor | — |
+
+Doğrulama: `cargo test --workspace` + `tools/test-db.sh` (gerçek MariaDB) yeşil; `cargo clippy --workspace --all-targets` sıfır uyarı.
+Birim testi 61, gerçek-DB entegrasyon testi 45'in üzerinde (boot, login, item, player, character, helpers).
+
+## Bu oturumda alınan kararlar ve yapılan şema düzeltmeleri
+
+* Önbellek: trait arkasında yalnız RAM (Redis yok), tüm semantik orijinal (süreler 420/300/600/540 sn, hata = logla-at, kapanışta flush, çökme penceresi orijinal gibi).
+* `player_deleted` tablosu `player` ile birebir eşlendi (10_srv1_player.sql). Eski hacimlerde elle düzeltme gerekir.
+* `account.mileage` sütunu ayrı göç dosyasıyla eklendi (`tools/docker/mariadb/init/20_account_mileage.sql`); dump'taki konumsal INSERT'ler bozulmasın diye dump'a dokunulmadı.
+* Billing paketleri (`GD_BILLING_EXPIRE/CHECK`) bilinçli olarak taşınmıyor (faturalama sunucusu yok).
+* Orijinalde hiç bağlanmamış `QUERY_FLUSH_CACHE` taşınmadı (ölü kod).
+
+## Açık kullanıcı kararları
+
+* ProtoReader tablo uyuşmazlıkları: (a) olduğu gibi bırak (şu an) veya (b) header değerlerine düzelt (docs/architecture/proto-tables.md).
+* Ertelenenler: Ikarus offline mağaza silme denetimi, Ranking temizliği (S7).
+
+## SON DURUM — 2026-12-01 gece yarısı (Rust client: gökyüzü kutusu; en güncel not, yeni sohbete buradan devam)
+
+**Biten (dilim 4):** gökyüzü kutusu orijinaldeki iki moduyla çiziliyor: renk geçişi bantları (tam; önceki iki renkli
+yaklaşım kaldırıldı) ve yüz resimleri; kutu oranı (`Scale`) ve "dosyası olmayan yüz köşe renklerini gösterir" kuralı
+dahil. Ayrıntı: `docs/client/game.md` "Gökyüzü kutusu". Kod: `render/src/sky_box.rs`, `shaders/sky.wgsl`,
+`app/src/sky_box.rs`, `MapWorld::open` (artık `renderer` de alıyor). `FrameView::sky` / `SkyGradient` ve kare
+uniform'undaki iki gökyüzü rengi kaldırıldı; gökyüzü `DrawList::draw_sky_box` ile gelir.
+
+**Doğrulama:** `cargo test -p hyunasf-app -p hyunasf-render` yeşil (yeni: plan testleri 4, offscreen gökyüzü testi 1),
+clippy temiz. `map_viewer` başsız ekran görüntüleri: c1 (Wine'daki mavi), capedragonhead (resimli, dört yön + köşeler +
+tepe), a3 (renk geçişi). Oyun `$HYUNASF_TEST_LOGIN` ile başsız açıldı (gökyüzü kadrajda değildi; yalnız yolun çalıştığı görüldü).
+**Doğrulanmayan:** gerçek pencerede görünüm; Wine ile yan yana resimli bir harita.
+
+**c1 / a1 / b1 gökyüzü (kullanıcı kararı, yapıldı):** `Epic Sunset B_*.dds` resimleri paketlerde yoktu (Wine'daki düz
+mavi bu yüzdendi). `hyunasf_fix` paketindeki `cerapus4.msenv` artık `CapeDragonHead_*.dds` mavi bulutlu gökyüzü resimlerini + küp ölçeği (önce denenen `Thunder_*` gün batımını kullanıcı beğenmedi)
+kullanıyor, ışık ve sis aynı (`tools/install-client-fix-pack.sh`; paket yeniden kuruldu, c1'de `map_viewer` ile dört
+yönden bakıldı). Kullanıcı gerçek pencerede / Wine'da beğenip beğenmediğine bakacak.
+
+**Sıradaki:** bulut katmanı (dilim 4'ün kalanı; `CSkyBox::RenderCloud`: göz üstünde kayan doku, kendi izdüşümü, ONE /
+INVSRCCOLOR karışımı), sonra (5) canavar adlarında seviye + renk ve hedef çubuğu, (6) su ve çim shader'ları, envanter.
+
+## SON DURUM — 2026-12-01 gece geç (Rust client: ağaçlar)
+
+**Biten (dilim 3, `map_viewer` başsız ekran görüntüsüyle c1'de doğrulandı):** ağaçlar çiziliyor: gövde + frond +
+kameraya dönük yaprak kartları, rüzgâr, ağaç gölgesi (alfa testli), gövdede gölge alma. c1 ortasında 9 blokta 795 ağaç.
+Ayrıntı ve bilinçli farklar: `docs/client/game.md` "Ağaçlar" + "Işık ve ton" tablosu. Kod: `render/src/tree.rs`,
+`shaders/tree_common.wgsl` / `tree.wgsl` / `shadow_tree.wgsl`, `app/src/tree_loading.rs`, `map_objects.rs`
+(`PlacedTrees`), `map_loading.rs` (`bark_light`, `foliage_light`), `map_world.rs` (`TreeView`, rüzgâr),
+`ResourceManager::loaded_tree`. Yan düzeltme: sıkıştırılmamış DDS (16 bit A4R4G4B4 yaprak atlasları) artık okunuyor
+(`decoded_image.rs`); `DepthPipelineDescription` birden çok köşe tamponu + isteğe bağlı fragment shader alıyor.
+
+**Soluk pencere düzeltildi (2026-12-01, kullanıcının Wine / Rust karşılaştırmasından):** pencere yüzeyi "sRGB
+olmayan ilk biçim" diye `Rgba16Float` seçiyordu; masaüstü bunu doğrusal ışık sayıp bütün resmi soluk gösteriyordu.
+Başsız ekran görüntüleri (`Rgba8Unorm`) doğru olduğu için fark edilmemişti; önceki "soluk / pembemsi" şikâyetinin de
+asıl nedeni buydu. Artık `Bgra8Unorm` / `Rgba8Unorm` seçiliyor (`GpuContext::preferred_color_format`), seçilen biçim
+açılışta `ekran kartı:` satırında yazıyor. Ayrıca "reserved" ortamların sis mesafesi client'taki gibi 128–179 m
+(c1'in ortamı reserved değil, etkilenmedi). Kullanıcının ölçümü: aynı yerde Rust 184 FPS, Wine 67 FPS.
+
+**2026-12-01 gece, iki düzeltme + deneme hesabı:**
+* Sunucu: yürüyen oyuncunun dünyadaki "görünüş" kaydı güncellenmiyordu; sonradan oyuna giren, duran oyuncuyu ilk
+  girdiği konumda sanıyordu (o oyuncu bir paket gönderene kadar yerinde görünmüyordu). `WorldMember::moved` artık
+  güncel görünüşü de alıyor (`game/src/world.rs`, `connection.rs`). Yayında; kullanıcının karakterleriyle canlı
+  doğrulanmadı.
+* Sunucu: hızlı yüklenen client (Rust) eşyalar db'den gelmeden oyuna giriyordu; karakter dünyaya zırhsız kaydoluyor
+  ve kimseye (kendi client'ına da) güncel görünüş gitmiyordu. `on_items_loaded` artık karakter dünyadaysa görünüş
+  güncellemesi yolluyor. Yayında; canlı doğrulanmadı.
+* Yayına alma: `cd src && docker compose build && docker compose --profile channel-1 up -d`. Düz `up -d` yalnız
+  db / auth'u yeniden kurar; çekirdekler **eski imajla** yeniden başlar (imaj kimliğini `docker inspect` ile doğrula).
+* Client: ekipman parlaması (`docs/client/game.md` "Ekipman parlaması"); offscreen testle ve model görüntüleyicide
+  kılıçla doğrulandı, oyunda cilalı zırhla doğrulanmadı.
+* Deneme hesabı `$HYUNASF_TEST_LOGIN` / `$HYUNASF_TEST_PASSWORD` (`src/.env`), karakter `Cabbar` (erkek sura, imparatorluk 3). Karakter
+  `build/release/create_character` ile sunucunun kendi paketleriyle açıldı (yeni araç: `client/src/bin/create_character.rs`;
+  `ServerConnection::choose_empire` / `create_character`). Not: Cabbar'ın başlangıç konumu (957300, 255021) bu c1
+  haritasında suyun içinde.
+
+**Doğrulanmayan:** düzeltmeden sonra gerçek penceredeki ton (kullanıcı bakacak); oyun içinde ağaçlar benim tarafımdan (deneme sırasında `$HYUNASF_PLAYER_LOGIN` başka yerde oyundaydı: `ALREADY`); gerçek pencerede kare
+hızı (ağaçlar hep en ayrıntılı düzeyde ve üç geçişte çiziliyor); rüzgârın hareketli görünümü (tek kare bakıldı).
+
+**Açık kararlar (kullanıcı):** ağaç gövdeleri taçlara göre ince duruyor mu (yeniden kurulum vs. orijinal DLL çıktısını
+önbelleğe alma kararı hâlâ açık); sıkıştırılmış doku (c1'de 125 doku 1254 MB, bütçe 1 GB).
+
+**Sıradaki dilimler:** (4) gökyüzü kutusu dokuları; (5) canavar adlarında seviye + renk, hedef çubuğu; (6) su ve çim
+shader'ları; sonra envanter.
+
+## SON DURUM — 2026-12-01 gece (Rust client: renk / ton)
+
+**Kullanıcı kararı:** envanterden önce renk, ton ve görünüm; karşılaştırma için Wine ve Rust ekran görüntüsü verdi.
+
+**Bulgu:** orijinal client sabit işlevli ışığı değil kendi shader yolunu çiziyor (`Client/GameShaders/*.hlsl`,
+sabitler `MapOutdoorRenderHTP.cpp`, `MapOutdoorRender.cpp`, `ActorInstanceRender.cpp`, `MapOutdoorCharacterShadow.cpp`).
+Rust client eski sabit işlevli formülü kullandığı için soluk / pembemsi ve bulanıktı.
+
+**Biten (dilim 1, başsız ekran görüntüsüyle doğrulandı):** arazi, bina ve karakter ışık formülleri shader'lardan
+taşındı; arazi normal haritaları (101 kural) + ayrıntı haritası; doku döşemesi ve katman kenarı. Ayrıntı:
+`docs/client/game.md` "Işık ve ton". Kod: `render/src/shaders/{frame,terrain,skinned_mesh}.wgsl`, `render/src/terrain.rs`
+(katman bağlama grubu: doku + normal haritası), `TerrainLight`, `app/src/map_loading.rs` (`EnvironmentView`),
+`app/src/terrain_normal_maps.rs`, `terrain_geometry::texture_transform`.
+
+**Biten (dilim 2, 2026-12-01 gece):** gölge haritaları (geniş 350 m + yakın 60 m, 2048 px; arazi, bina, karakter hem
+düşürür hem alır; pişmiş gölge kaldırıldı). Kod: `render/src/shadow.rs` (bakış matrisleri, saf), `shadow_maps.rs`
+(derinlik resimleri + derinlik hatları), `shaders/shadow_*.wgsl`, `frame.wgsl` (`terrain_shadow`, `object_shadow`,
+`character_shadow`), geçişlerde `draw_shadow`, `FrameView::shadows`, `EnvironmentView::light_travel`. `map_viewer` ile
+c1'de (kapı ve çit gölgeleri, tepe gölgeleri) ve oyunda başsız ekran görüntüsüyle (karakter gölgeleri) doğrulandı.
+**Doğrulanmayan:** gerçek pencerede kare hızı (arazi pikseli katman başına 60 derinlik okuması yapıyor).
+
+**Sıradaki dilimler (öneri sırası):** (3) ağaçlar (R5b; görüntüdeki en büyük eksik); (4) gökyüzü kutusu dokuları; (5) canavar adlarında seviye +
+renk (`Lv 1` yeşil, saldırgan kırmızı), hedef çubuğu; (6) su ve çim shader'ları.
+
+**Dikkat:** normal haritalarıyla doku belleği c1'de 97 doku 1195 MB oldu (bütçe 1 GB, önce ~850 MB); sıkıştırılmış doku
+kararı artık acil.
+
+## SON DURUM — 2026-12-01 akşam (Rust client: canavar adları + yerdeki eşyalar)
+
+**Biten (canlı doğrulandı, aşağıda):**
+* Canavar / metin taşı adları client tablosundan (`locale/tr/mob_proto` → `hyunasf_assets::formats::monster_names`);
+  gerçek veride 101 = "Yabani Köpek", 102 = "Kurt", 8001 = "Üzüntü Metini". Hedef satırı artık `ırk N` yazmaz.
+* Eşya adları `ItemEntry::name` (item_proto, Windows-1254), yere düşme modeli `ItemEntry::drop_model_path`
+  (kendi modeli ya da kese); 11 616 eşyanın hepsinin adı var, düşme modellerinin hepsi paketlerde.
+* Yerdeki eşyalar: paketler (`GroundItemAdded / Removed / Owned`), `WorldState` (eşyalar, sahiplik), düşme
+  animasyonu (`ground_item_pose.rs`), çizim + ad etiketi, tıklayınca yürüyüp alma, `Z` ile alma, `--pickup`.
+  Ayrıntı: `docs/client/game.md` "Yerdeki eşyalar".
+* Kod sayfası çözücüsü `tools/.../formats/code_page.rs` → `src/shared/assets/src/formats/code_page.rs` taşındı
+  (araçlar `pub use` ile aynı yoldan kullanıyor; assets crate'ine `encoding_rs` eklendi).
+
+**Canlı doğrulama (2026-12-01, `$HYUNASF_PLAYER_LOGIN`, pencere açmadan):** `--attack --pickup` ile 16 sn: 15 eşya yerde görüldü,
+15 alma isteği, 15'i yerden kalktı, yang 44 701 → 67 563, sunucuda envanter 24 → 25 eşya. `--pickup` olmadan: yerde
+2 "Yang" kaldı, görüntüde para modeli ve adı çizildi; canavar adları ("Kurt", "Çöl Tilkisi") ve "Hedef: Kurt" satırı
+doğru; `eşya seçimi:` tıklama ışını eşyayı buldu.
+**Canlı doğrulanmayanlar:** gerçek pencerede eşyaya tıklayıp yürüyerek alma ve `Z` tuşu (başsız koşu otomatik alma
+yolunu kullandı), `Sahibi:` satırı (görülen eşyalarda sahip yoktu), yang dışındaki eşyaların yerdeki görünümü.
+
+**Biçim kazası (2026-12-01):** `cargo fmt` yanlışlıkla `hyunasf-app`, `hyunasf-client`, `hyunasf-assets` crate'lerinde
+çalıştırıldı; depoda `rustfmt.toml` olmadığı için ~105 dosya 100 sütuna kırıldı. Git / yedek yok, birebir geri alınamadı;
+dosyalar `rustfmt --config max_width=1000` ile eski stile en yakın hâle döndürüldü (ölçüm: dokunulmamış crate'lerde
+varsayılan ayar 30 117, `max_width=1000` 2 487 satır fark veriyor). Yalnız satır kırılımı / `use` sırası değişti, kod
+aynı; testler ve clippy yeşil. **Karar bekliyor:** depoya `max_width = 1000` içeren `src/rustfmt.toml` eklensin mi
+(eklenmezse `cargo fmt` ÇALIŞTIRILMAZ), ve depo git'e alınsın mı.
+
+**Testler:** assets 208 (+6 atlanan), render 39, app 92, client 13 yeşil; clippy 0 uyarı (assets, render, app, client, tools).
+
+**Sıradaki (öneri sırası):** (1) R7 arayüzün ilk parçası: envanter (alınan eşyayı
+görmek için `GC_ITEM_SET` paketleri + pencere), hedef çubuğu, ölüm penceresi; (2) R5b ağaçlar; (3) beceriler.
+
+## SON DURUM — 2026-11-30 (Rust client: dövüş)
+
+**Biten (yerel sunucuda `$HYUNASF_PLAYER_LOGIN` ile canlı doğrulandı, pencere açmadan):** dövüş. Canavara tıklayınca hedef seçme,
+yanına yürüme, kombo (silahın hareket kümesinden; şaman çanıyla 4 adım), vuruş anında sunucuya bildirme, uçan hasar
+sayıları, hedefin can yüzdesi, canavarların saldırı / irkilme / ölüm hareketleri, hareket geçişlerinde 0,1 sn
+karıştırma. `Boşluk` yerinde saldırır. Ayrıntı ve bilinçli sadeleştirmeler: `docs/client/game.md` "Dövüş".
+Kod: `src/client/app/src/game/player_combat.rs`, `actor_animation.rs`, `game_scene.rs` (`advance_combat`, `report_hits`,
+`pick_actor`), `world_state.rs` (saldırı işareti, hasar sayıları, hedef), `actor_catalog.rs` (saldırı / hasar / ölüm
+hareketleri), `src/client/core` (`ServerEvent::Damaged`, `send_target`).
+
+**Doğrulama:** `--attack` ile 12 sn: 9 savurma, 14 vuruş, 14 hasar sayısı, 14 ölüm, tecrübe arttı; `seçim:` satırı
+tıklama ışınının doğru varlığı bulduğunu gösterdi. Testler: assets 198, render 39, app 86, client 12 yeşil; clippy 0.
+
+**Canlı doğrulanmayanlar:** karakterin ölümü ve `R` / `T` ile canlanma (kurtlar 2 hasar veriyor, ölünemedi),
+gerçek pencerede fare ile tıklama (ışın hesabı doğrulandı, basılı tutma akışı doğrulanmadı), başka bir oyuncunun
+savurmasını izlemek, metin taşına saldırı.
+
+**Sıradaki (öneri sırası):** (1) canavar adları (client tarafı ad tablosu) + yerdeki eşyalar ve toplama; (2) R5b
+ağaçlar; (3) R7 gerçek arayüz (envanter, ölüm penceresi, hedef çubuğu); (4) beceriler.
+
+## SON DURUM — 2026-12-01 (Rust client; yeni sohbete devam notu)
+
+**Öncelik (kullanıcı kararı):** oynanabilir Rust client, Wine client'ın yerini alana kadar en öncelikli iş; sunucu işleri
+(Q6 #79, Faz 6 #78) ikinci planda. Yol haritası `docs/client/roadmap.md`, oyun istemcisi `docs/client/game.md`.
+
+**Çalışan (yerel sunucuda `$HYUNASF_PLAYER_LOGIN` ile canlı doğrulandı, pencere açmadan):**
+* Giriş → karakter listesi → dünyaya giriş; arazi, pişmiş gölge, sis, su, binalar (`MapWorld`).
+* Karakter: iskelet animasyonu (bekleme / koşma), ekipman görünümü (zırh gövdesi + doku değişimi, saç, silah; hareket
+  kümesi silaha göre), karakter ışığı, adlar. Çevredeki canavar/NPC'ler kendi model ve hareketleriyle.
+* Yürüme (W/A/S/D ya da zemine tık; sunucu konumu kaydediyor), yörünge kamerası, sohbet, puanlar (can, enerji, tecrübe, yang).
+* Menü girdisi **HyunaSF Client (Rust)** → `build/release/hyunasf-app` (kaynak değişince `cd src && cargo build --release -p hyunasf-app`).
+
+**Doğrulanmayanlar:** gerçek pencerede fare/klavye (yalnız başsız bileşimcide 12 sn duman testi), giriş ve karakter seçim
+ekranları (denemeler `--login/--slot` ile atladı), ışınlanma (`$HYUNASF_PLAYER_LOGIN` GM değil), başka bir oyuncunun görünümü.
+
+**Sıradaki (öneri sırası):** (1) dövüş: hedef seçme, saldırı paketi, saldırı/hasar/ölüm hareketleri, hareket geçişleri;
+(2) R5b ağaçlar (geometri hazır: `formats/object/speed_tree_geometry`, çizimde yaprak geçişi gerekiyor) ve efekt nesneleri;
+(3) R7 gerçek arayüz (şu an düz metin); (4) R3 kalanları: dokulu gökyüzü kutusu, bulut.
+
+**Kullanıcıdan bekleyen kararlar:**
+* Doku belleği: dokular ham RGBA yükleniyor (c1'de ~850 MB, bütçe 1 GB); sıkıştırılmış (BC/DXT) yükleme önerildi.
+* Kuşak ölçeği olmayan kuşaklar: orijinal gibi sıfır (görünmez) mi, 1,0 mı? Öneri: orijinale uy.
+* SpeedTree: yeniden kurulum (dal dizilimi birebir değil) yeterli mi, yoksa orijinal DLL çıktısı önbelleğe mi alınsın?
+* Işınlanmayı denemek için GM hesap (ya da `$HYUNASF_PLAYER_LOGIN` hesabını DB'den GM yapma izni).
+* Wine client'la yan yana ton/parlaklık karşılaştırması için aynı noktadan bir Wine ekran görüntüsü.
+
+**Bilinen eksikler:** kuşak, binek, dönüşüm, parıltı/yükseltme efektleri; saldırı, eşya, envanter, NPC konuşması, karakter
+oluşturma ekranı; bina çarpışması (`.mdatr`); bina LOD'u, gerçek alfa karışımı, görüş konisi ayıklaması; referans client'ın
+gelişmiş grafik yolu (gölge haritası, 0,4 sabit ortam ışığı) taşınmadı, karakterler Wine'dakinden koyu görünebilir.
+
+**Çalışma notları:**
+* Doğrulama: `cd src && cargo test -p hyunasf-assets -p hyunasf-render -p hyunasf-app -p hyunasf-client` (198 / 39 / 66 / 12 yeşil),
+  `cargo clippy -p hyunasf-assets -p hyunasf-render -p hyunasf-app -p hyunasf-client -p hyunasf-tools --all-targets` (0 uyarı).
+* Canlı deneme (pencere açmaz): `env -u WAYLAND_DISPLAY -u DISPLAY ../build/release/hyunasf-app --login "$HYUNASF_PLAYER_LOGIN" --password "$HYUNASF_PLAYER_PASSWORD" --slot 0 --screenshot /tmp/game.png --seconds 2 [--walk dx,dy] [--say metin] [--zoom 8]`.
+  Çıktıyı süzerken "uyarı" kelimesini eleme (özet satırında da geçiyor).
+* Pencere kipi duman testi (masaüstünde görünmez): `WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 labwc -C <boş klasör> -s <betik>` (pixman değil, GPU çizimi).
+* Masaüstünde izinsiz pencere açılmaz. Depo git deposu değil; ajanlar ayrı `CARGO_TARGET_DIR` (`build/agent-*`) kullanır.
+* Client çizimi için referans `extern/Source/.../Client Src/` (client C++); `extern/legacy` (sunucu) okunmaz.
+* Ajan notları: `docs/progress/agent-notes/` (`r3-terrain.md`, `r4-animation.md`, `assets-formats.md`).
+
+## SON DURUM — 2026-11-29 (sunucu tarafı; Rust client önceliğinden önceki not)
+
+**Biten (kod + testler + clippy yeşil, deploy edildi; Wine doğrulaması kullanıcıda):**
+* Quest motoru Q1–Q5c, NPC dükkânları (F4.15), `/resetalldata`, hotbar (quickslots), `/level` artık stat/skill puanı verir.
+* **Skill sistemi (F4.12b-1/2/3):** `skill_casting.rs` (güç tablosu, poly formülleri, SP/bekleme, hasar, splash, buff `support_effects`),
+  `CG_USE_SKILL`, `CG_ATTACK kind>0`, **fly-targeting + `CG_SHOOT`** (Uçan Tılsım / Ejderha Kükremesi), affect listesi + bayrak efektleri,
+  karakter penceresi noktaları (`point_value`), savaşta direnç/kaçınma/kritik. Ayrıntı: `docs/game/phase4-game-service.md` (F4.12b…).
+* **F4.10c:** hız iksiri bayrakları (sol üst simge), etki simgesine tıklayınca kaldırma onayı (`tools/client-ui/pack/uiaffectshower.py` +
+  `/remove_affect`; kurulum `tools/install-client-ui-pack.sh`), benzersiz eşya giyme (72702 vb.), giyilen eşya bonusları,
+  güneş/ay özütleri (`auto_recovery.rs`).
+
+**Kullanıcının son testinde doğrulanacaklar:** iksir simgesi, etki kaldırma penceresi ("ı" harfi cp1254), 72702 hızı, özütler,
+Uçan Tılsım/Ejderha Kükremesi hasarı.
+
+**Bilinen eksikler (backlog):** ok becerileri/`CG_SHOOT` ok hasarı (`USE_ARROW_DAMAGE`), yavaşlatma/sersemletme/zehir/yanma/kanama,
+parti buff'ları, buff + özüt etkilerinin DB'ye kaydı, süre başına SP düşümü, blok/yansıtma/mana kalkanı formülleri, unique eşya süresi,
+statü (STR/DEX) ve direnç applyları, `AMSEOP` arkadan vuruş çarpanı.
+
+**Karar (kullanıcı, bu oturumun sonu):** Rust client'a geçiş **kademeli**: (1) başsız Rust protokol client'ı (giriş→oyun→hareket/sohbet/saldırı,
+otomatik testler için), (2) sunucuda Q6 + Faz 6 DB refactor'ü, (3) çizim prototipi (arazi → model → karakter → arayüz en son).
+Wine client şimdilik test aracı olarak kalır. Sıradaki adım: başsız client için plan + task'lar (task #6 Faz 5 altına) ve Q6'yı paralel sürdürmek.
+
+**Çalışma notları:** kanalları yeniden deploy: `cd src && docker compose --profile channel-1 up -d --build --force-recreate ch1-core1 ch1-core2 ch1-core3`;
+client arayüz paketi değişince `tools/install-client-ui-pack.sh` ve client'ı yeniden aç. Python UI betiğini incelemek:
+`build/release/hyunasf-tools pack extract <dosya>.py -o build/tmp/...`. Task listesi: #78 (Faz 6 DB), #79 (Q6), #6 (Faz 5 client).
+Hafıza notu: eski C++ kaynağını (`extern/legacy`) okumak yerine port edilmiş Rust + DB tek kaynaktır (`hyunasf_source_of_truth`).
+
+## Devam etmek için
+
+1. `docs/database/phase3-s5-helpers.md` ve bu dosyayı oku.
+2. **Faz 4'e geçildi** (kullanıcı kararı: client Wine ile denenecek): `docs/game/phase4-game-service.md`. F4.0 tamam (`docs/client/phase4-wine-client.md`). F4.1 tamam (el sıkışma + şifreli akış). Sıra F4.2 (giriş) → F4.2 giriş (ilk client bağlantısı) → F4.3 karakter → F4.4 haritaya giriş. S7c–S7f (ranking, Fatal Fury, Arena League, Ikarus) ertelendi, client oyuna girdikten sonra. Kurulum dinleyicileri orijinal sırayla eklenmeli (bkz. `docs/database/phase3-s7-extras.md`).
+3. **Repo düzeni yeniden yapıldı: kökte `docs tests src extern tools build` (bkz. `docs/setup/development.md`, `docs/setup/testing.md`, `docs/setup/extern.md`).** **F4.5 (çok oyunculu dünya kaydı, ışınlanma) ve F4.7 (GM) tamam, Wine ile iki client'la doğrulandı. F4.8 canavar/NPC kodu tamam (Wine ile doğrulanacak). F4.9a (saldırı/hasar/ölüm/respawn) kodu tamam. F4.9d (mob AI, oyuncu canı/ölümü, metin taşı çağrısı) kodu tamam. Sıradaki: F4.9b exp+seviye, F4.9c eşya düşürme.** **F4.6 tamam (Wine ile doğrulandı): kayıt, boot tabloları, eşya yükleme, giyme/çıkarma/taşıma, envanter ızgarası.** Sıradaki: F4.5 dünya kaydı (çok oyunculu), F4.7 GM + komutlar. **Oyuna giriş kilometre taşı geçildi (Wine client): giriş → karakter oluştur/seç → haritaya gir → yürü → sohbet → /logout /quit /phase_select.** Sıradaki: F4.5 dünya kaydı (çok oyunculu), F4.6 kayıt + envanter, F4.7 GM + komutlar. (Eski not: F4.2 kodu tamam (testler + clippy yeşil, compose harita bağlaması eklendi); gerçek Wine denemesi bekliyor. Görev listesi: #47 (F4.2) … #49 (F4.4) açık; #41–#44 (S7c–f) ertelendi.
+4. Konfigürasyon kararı: `POLY_POWER` / `POLY_HANDICAP` eklenmeyecek (kullanıcı: hayır); boşsa güç/handikap 0.
+4. Karar bekleyen: `CHANGE_SIZE` yanıtı (orijinalde hiç gitmiyordu, Rust'ta gönderiliyor).
+
+## Açık riskler ve backlog
+
+- Birleşik araçlar programı: proto okuyucuları, `protocol-gen`, `crypto-oracle`, `serverinfo` paketleme (görev #16).
+- `ClientPackageCryptInfo` portu (görev #15, düşük öncelik).
+- Faz 4: oyun çekirdeği; Lua quest motoru kararı o aşamada.
+- **R1 Granny BitKnit + animasyon (2026-11-29):** `formats/granny/bitknit.rs` (BitKnit 2, pybg3 portu; sıkıştırılmış
+  işaretçi tabloları dahil), 64 bit `.gr2` desteği, `model.rs`'te `Skeleton` / `BoneTransform`, `animation.rs` (18 eğri
+  biçimi, `Animation::sample_skeleton` ile t anında kemik başına yerel dönüşüm). Paketlerdeki 17 664 `.gr2` dosyasından
+  17 415'i okunuyor (önce 193 BitKnit + 139 64 bit dosya okunamıyordu); kalan 249'u bozuk veri. 8 438 animasyon dosyası,
+  okunamayan eğri 0. Ayrıntı: `docs/client/formats.md`; tarama: `cargo run --release -p hyunasf-tools --example granny_scan`.
+- **R1 Arazi/harita okuyucuları (2026-11-30):** `hyunasf-assets` `formats/terrain/`: `setting.txt`, `mapproperty.txt`,
+  doku seti, `height.raw`, `tile.raw` (+ client'ın splat alfa maskesi), `attr.atr`, `water.wtr`, `shadowmap.raw`,
+  `areadata.txt`, `areaambiencedata.txt`, `areaproperty.txt`, `.msenv` (ışık/sis/gökyüzü), `property/*.pr?`; üst düzeyde
+  `TerrainMap::load` (G/Ç çağırandan) ve harita konumundan `height_at` / `attribute_at` / `water_height_at`. Paketlerdeki
+  205 haritanın hepsi, 2492 blok okunuyor. Ayrıntı: `docs/client/formats.md` "Arazi/harita"; tarama:
+  `cargo test --release -p hyunasf-assets every_map_in_the_packs -- --ignored --nocapture`.
+- **R1b Kalan varlık okuyucuları (2026-11-30):** `hyunasf-assets`'te dört yeni alan, hepsi saf okuyucu + gerçek veri
+  taraması. **Hareketler** (`formats/motion/`): `.msa` 10 312 / 10 313, `.mss`, `.msm` 3 825 / 3 825, `motlist.txt`,
+  `npclist.txt` (araçlardan taşındı), oyuncu ırklarının client koduna gömülü hareket / kombo tabloları (1 880 dosyanın
+  hepsi paketlerde). **Nesneler** (`formats/object/`): `.mdatr` 2 857 / 2 888 (31 bozuk veri), SpeedTree `.spt`
+  1 074 / 1 076 (dokular, boyut, atlas; geometri üretilmiyor, 47 dosyada uzantı bloğu atlanıyor). **Efektler**
+  (`formats/effect/`): `.mse` 3 120 / 3 120, `.msf` 182 / 182, client'ın sabit efekt tabloları, efekt kullanım dizini.
+  **Harita kalanları**: `regen.txt` / `npc.txt` (38 502 satır, hatasız), `town.txt`. Ortak: `TokenGroup` artık client'ın
+  `LoadGroup`'unu birebir izliyor. Ayrıntı: `docs/client/formats.md`; doğrulama: `cd src && cargo test -p hyunasf-assets`
+  (149 yeşil) ve `cargo test --release -p hyunasf-assets -- --ignored --nocapture every_`.

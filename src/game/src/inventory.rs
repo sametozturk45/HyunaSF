@@ -1,0 +1,242 @@
+//! The items a character carries: loading them from the db service and describing them to the client
+//! (original `CInputDB::ItemLoad`, `CItem::AddToCharacter`, `packet_item_set`).
+
+use std::collections::{BTreeMap, HashSet};
+
+use bytes::Buf;
+use hyunasf_protocol::generated::game_to_client::{ItemDelDeprecated, ItemSet};
+use hyunasf_protocol::generated::headers::game_to_client;
+use hyunasf_protocol::generated::tables::{ItemPos, PlayerItem};
+use hyunasf_protocol::wire::{WireCodec, WireError};
+use tracing::warn;
+
+use crate::boot_tables::BootTables;
+
+/// Window numbers of the item windows (original `EWindows`).
+pub const WINDOW_INVENTORY: u8 = 1;
+pub const WINDOW_EQUIPMENT: u8 = 2;
+
+/// Cells of the carried inventory (original `INVENTORY_MAX_NUM`, extension pages included).
+pub const INVENTORY_CELL_COUNT: u16 = 1080;
+
+/// The carried cells form pages of 5 columns and 9 rows (original `INVENTORY_PAGE_COLUMN` / `_SIZE`); an item
+/// two cells tall also takes the cell under its own, and never reaches into the next page.
+pub const INVENTORY_COLUMNS: u16 = 5;
+pub const INVENTORY_PAGE_SIZE: u16 = 45;
+/// The pages every item may go to; the pages after them are the special pages (books, stones, ...) that this
+/// service does not fill by itself yet (original `INVENTORY_NORMAL_MAX_NUM`).
+pub const NORMAL_CELL_COUNT: u16 = 180;
+
+/// Where an item lies: a window and a cell in it.
+pub type Slot = (u8, u16);
+
+#[derive(Debug, Default)]
+pub struct Inventory {
+    items: BTreeMap<Slot, PlayerItem>,
+    /// The db service delivers the items once per character (original `IsItemLoaded`).
+    loaded: bool,
+}
+
+impl Inventory {
+    /// Decodes the payload of `DG_ITEM_LOAD`: `u32 count | count items`.
+    pub fn decode_payload(payload: &[u8]) -> Result<Vec<PlayerItem>, WireError> {
+        let mut input = payload;
+        if input.remaining() < 4 {
+            return Err(WireError::InsufficientBytes { needed: 4, available: input.remaining() });
+        }
+        let count = input.get_u32_le() as usize;
+        // A count the payload cannot hold is a malformed packet, not a reason to allocate.
+        if count > input.remaining() / <PlayerItem as WireCodec>::WIRE_SIZE {
+            return Err(WireError::InsufficientBytes { needed: count * <PlayerItem as WireCodec>::WIRE_SIZE, available: input.remaining() });
+        }
+        (0..count).map(|_| PlayerItem::decode(&mut input)).collect()
+    }
+
+    /// Takes the items the db service delivered. Items that stand where another item already is go to the first free
+    /// place of the inventory that fits them, and items the item table does not know are dropped (like the original).
+    pub fn load(&mut self, delivered: Vec<PlayerItem>, tables: Option<&BootTables>) {
+        self.loaded = true;
+        let mut displaced = Vec::new();
+        for item in delivered {
+            if tables.is_some_and(|tables| tables.item(item.vnum).is_none()) {
+                warn!(vnum = item.vnum, id = item.id, "an item the item table does not know is left out");
+                continue;
+            }
+            let free = if item.window == WINDOW_INVENTORY {
+                self.fits(item.pos, item_size(&item, tables), &[], tables)
+            } else {
+                !self.items.contains_key(&(item.window, item.pos))
+            };
+            if free {
+                self.put(item);
+            } else {
+                displaced.push(item);
+            }
+        }
+        for mut item in displaced {
+            match self.first_free_cell(item_size(&item, tables), &[], tables) {
+                Some(cell) => {
+                    (item.window, item.pos) = (WINDOW_INVENTORY, cell);
+                    self.put(item);
+                }
+                None => warn!(id = item.id, "no room left for a displaced item"),
+            }
+        }
+    }
+
+    /// The carried cells that items cover, leaving out the items with the given ids.
+    fn covered_cells(&self, ignoring: &[u32], tables: Option<&BootTables>) -> HashSet<u16> {
+        self.items
+            .values()
+            .filter(|item| item.window == WINDOW_INVENTORY && !ignoring.contains(&item.id))
+            .flat_map(|item| (0..u16::from(item_size(item, tables))).map(|row| item.pos + row * INVENTORY_COLUMNS))
+            .collect()
+    }
+
+    /// Does an item of `size` rows fit with its top cell at `base`? It must stay on its page and on free cells.
+    pub fn fits(&self, base: u16, size: u8, ignoring: &[u32], tables: Option<&BootTables>) -> bool {
+        let covered = self.covered_cells(ignoring, tables);
+        (0..u16::from(size.max(1))).map(|row| base + row * INVENTORY_COLUMNS).all(|cell| {
+            cell < INVENTORY_CELL_COUNT && cell / INVENTORY_PAGE_SIZE == base / INVENTORY_PAGE_SIZE && !covered.contains(&cell)
+        })
+    }
+
+    /// The first top cell of the normal pages where an item of `size` rows fits (original `GetEmptyInventory`).
+    pub fn first_free_cell(&self, size: u8, ignoring: &[u32], tables: Option<&BootTables>) -> Option<u16> {
+        (0..NORMAL_CELL_COUNT).find(|cell| self.fits(*cell, size, ignoring, tables))
+    }
+
+    /// Where the item with this id is (carried or worn).
+    pub fn slot_of_id(&self, item_id: u32) -> Option<Slot> {
+        self.items.iter().find(|(_, item)| item.id == item_id).map(|(slot, _)| *slot)
+    }
+
+    /// The carried item whose top cell is `cell`.
+    pub fn item_at_top_cell(&self, cell: u16) -> Option<&PlayerItem> {
+        self.items.get(&(WINDOW_INVENTORY, cell))
+    }
+
+    pub fn is_loaded(&self) -> bool {
+        self.loaded
+    }
+
+    /// How many items of `vnum` the carried inventory holds in total (original `CHARACTER::CountSpecifyItem`).
+    pub fn count_of(&self, vnum: u32) -> u32 {
+        self.items.iter().filter(|((window, _), item)| *window == WINDOW_INVENTORY && item.vnum == vnum).map(|(_, item)| item.count).sum()
+    }
+
+    /// The places in the carried inventory that hold `vnum`, in order.
+    pub fn slots_of(&self, vnum: u32) -> Vec<Slot> {
+        self.items.iter().filter(|((window, _), item)| *window == WINDOW_INVENTORY && item.vnum == vnum).map(|(slot, _)| *slot).collect()
+    }
+
+    /// Takes every item the character has (worn ones included).
+    pub fn take_all(&mut self) -> Vec<PlayerItem> {
+        std::mem::take(&mut self.items).into_values().collect()
+    }
+
+    pub fn len(&self) -> usize {
+        self.items.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn get(&self, slot: Slot) -> Option<&PlayerItem> {
+        self.items.get(&slot)
+    }
+
+    pub fn take(&mut self, slot: Slot) -> Option<PlayerItem> {
+        self.items.remove(&slot)
+    }
+
+    /// A stack of carried items of this vnum that still has room for `needed` more (stacks are kept below `limit`).
+    pub fn stack_with_room(&self, vnum: u32, needed: u32, limit: u32) -> Option<Slot> {
+        self.items.iter().find(|((window, _), item)| *window == WINDOW_INVENTORY && item.vnum == vnum && item.count + needed <= limit).map(|(slot, _)| *slot)
+    }
+
+    /// Puts an item on the cell its `window` and `pos` name, replacing nothing (the cell must be free).
+    pub fn put(&mut self, item: PlayerItem) {
+        self.items.insert((item.window, item.pos), item);
+    }
+
+    /// The packets that put the carried and worn items into the client's windows (other windows, like the safebox,
+    /// are shown when they are opened).
+    pub fn item_set_packets(&self, tables: Option<&BootTables>) -> Vec<ItemSet> {
+        self.items.values().filter(|item| matches!(item.window, WINDOW_INVENTORY | WINDOW_EQUIPMENT)).map(|item| item_set_packet(item, tables)).collect()
+    }
+}
+
+/// How many rows of cells an item covers (original `GetSize`); one when the item table is not known.
+pub fn item_size(item: &PlayerItem, tables: Option<&BootTables>) -> u8 {
+    tables.and_then(|tables| tables.item(item.vnum)).map_or(1, |proto| proto.size.max(1))
+}
+
+/// Where the client finds a slot: the worn items sit in the inventory window behind the carried cells (original
+/// `INVENTORY_MAX_NUM + wear cell`), while the db service stores them in the equipment window.
+pub fn client_cell(slot: Slot) -> ItemPos {
+    match slot {
+        (WINDOW_EQUIPMENT, wear) => ItemPos { window_type: WINDOW_INVENTORY, cell: INVENTORY_CELL_COUNT + wear },
+        (window, cell) => ItemPos { window_type: window, cell },
+    }
+}
+
+/// Reverse of [`client_cell`]; `None` for windows this service does not handle.
+pub fn slot_of_client_cell(cell: &ItemPos) -> Option<Slot> {
+    match cell.window_type {
+        WINDOW_INVENTORY if cell.cell >= INVENTORY_CELL_COUNT => Some((WINDOW_EQUIPMENT, cell.cell - INVENTORY_CELL_COUNT)),
+        WINDOW_INVENTORY => Some((WINDOW_INVENTORY, cell.cell)),
+        _ => None,
+    }
+}
+
+/// Original `packet_item_set`: an item appears in a cell.
+pub fn item_set_packet(item: &PlayerItem, tables: Option<&BootTables>) -> ItemSet {
+    let proto = tables.and_then(|tables| tables.item(item.vnum));
+    ItemSet {
+        header: game_to_client::ITEM_SET,
+        cell: client_cell((item.window, item.pos)),
+        vnum: item.vnum,
+        count: i16::try_from(item.count).unwrap_or(i16::MAX),
+        flags: proto.map_or(0, |proto| proto.flags),
+        anti_flags: proto.map_or(0, |proto| proto.anti_flags),
+        highlight: false,
+        sockets: item.sockets,
+        attr: item.attr.clone(),
+        look: item.look,
+    }
+}
+
+/// [`item_set_packet`] for an item that is new to the character (picked up, bought, given): the client makes it
+/// stand out in the inventory until the player has looked at it.
+pub fn new_item_set_packet(item: &PlayerItem, tables: Option<&BootTables>) -> ItemSet {
+    ItemSet { highlight: true, ..item_set_packet(item, tables) }
+}
+
+/// Original `TPacketGCItemDelDeprecated`: a cell becomes empty (the packet looks like an empty item).
+pub fn item_delete_packet(slot: Slot) -> ItemDelDeprecated {
+    ItemDelDeprecated { header: game_to_client::ITEM_DEL, cell: client_cell(slot), ..ItemDelDeprecated::default() }
+}
+
+/// What one player action did to the items: a line for the chat window, packets for the client and the items the
+/// db service has to store.
+#[derive(Debug, Default)]
+pub struct ItemChange {
+    pub info_line: Option<&'static str>,
+    pub packets: Vec<Vec<u8>>,
+    pub saves: Vec<PlayerItem>,
+    /// The character looks different now (the others have to be told).
+    pub appearance_changed: bool,
+    /// Looks the character had on the way (a swapped weapon is bare-handed for a moment); the players in sight get
+    /// them before the final look, because the client only lets go of the old weapon when it sees it taken away.
+    pub intermediate_looks: Vec<Vec<u8>>,
+    /// Items that are gone for good (item ids): the db service deletes them.
+    pub destroys: Vec<u32>,
+    /// Effects everybody in sight sees on the character (potion sparkles, ...).
+    pub shown_to_all: Vec<Vec<u8>>,
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/game/inventory.rs"]
+mod tests;

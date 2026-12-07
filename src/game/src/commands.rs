@@ -1,0 +1,453 @@
+//! Chat commands that change the game (original `interpret_command`, `cmd.cpp`, `cmd_gm.cpp`).
+//!
+//! Every command is a small object that says how much game master power it needs and what it does to the
+//! character; the registry finds it by name. The exit commands (`/logout`, ...) are handled by `chat.rs`.
+
+use std::collections::HashMap;
+
+use hyunasf_protocol::generated::constants::{ITEM_FLAG_STACKABLE, PLAYER_MAX_LEVEL_CONST};
+use hyunasf_protocol::generated::tables::PlayerItem;
+use hyunasf_protocol::wire::WireCodec;
+
+use crate::boot_tables::BootTables;
+use crate::chat;
+use crate::gm::GmLevel;
+
+use crate::item_ids::ItemIdAllocator;
+use crate::map_regions::MapRegions;
+use crate::player_character::PlayerCharacter;
+use crate::vitals::REVIVE_PROTECTION;
+use crate::world::World;
+
+/// Hit points a character has when it stands up again (the wish: just a few, not half of the health).
+const REVIVE_HIT_POINTS: i64 = 10;
+/// How long a dead character has to wait before it may restart here, and in the town (the original: 10 and 7
+/// seconds; the wish: 5 and 10). The restart dialog of the client counts the same times down on its buttons
+/// (`tools/client-ui/uirestart.py`).
+const RESTART_HERE_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
+const RESTART_TOWN_DELAY: std::time::Duration = std::time::Duration::from_secs(10);
+/// Most monsters a game master may call with one command.
+const MAX_SUMMONED_MONSTERS: u32 = 20;
+/// Largest stack a game master may create at once (original `g_bItemCountLimit`).
+const MAX_CREATED_STACK: u32 = 200;
+
+/// What a command works with.
+pub struct CommandContext<'a> {
+    pub character: &'a mut PlayerCharacter,
+    pub tables: Option<&'a BootTables>,
+    pub item_ids: &'a ItemIdAllocator,
+    pub world: &'a World,
+    pub regions: &'a MapRegions,
+}
+
+/// What a command did: lines for the chat window, packets for the client, and items for the db service.
+#[derive(Debug, Default)]
+pub struct CommandOutcome {
+    pub messages: Vec<String>,
+    pub packets: Vec<Vec<u8>>,
+    pub saves: Vec<PlayerItem>,
+    /// The character is to be teleported to this world position (original `WarpSet`).
+    pub warp: Option<(i32, i32)>,
+    /// Characters (by name; `None` for the commanding one) that are to be reset to a new character.
+    pub reset_all_data: Option<Option<String>>,
+    /// The character stood up from the dead: its look (half invisible for a while) is to be sent around.
+    pub revived: bool,
+    /// Effects of the character ended: its look and defense are refreshed.
+    pub affects_changed: bool,
+    /// Monsters that are to appear around the character.
+    pub summon: Option<MonsterSummon>,
+}
+
+/// Monsters a game master called: the population creates them around the character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MonsterSummon {
+    pub vnum: u32,
+    pub count: u32,
+}
+
+impl CommandOutcome {
+    fn message(text: impl Into<String>) -> Self {
+        Self { messages: vec![text.into()], ..Self::default() }
+    }
+}
+
+pub trait GameCommand: Send + Sync {
+    /// The lowest game master level that may use the command.
+    fn minimum_level(&self) -> GmLevel;
+    fn usage(&self) -> &'static str;
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome;
+}
+
+pub struct CommandRegistry {
+    commands: HashMap<&'static str, Box<dyn GameCommand>>,
+}
+
+impl CommandRegistry {
+    /// The commands this server has so far.
+    pub fn standard() -> Self {
+        let mut commands: HashMap<&'static str, Box<dyn GameCommand>> = HashMap::new();
+        commands.insert("item", Box::new(CreateItem));
+        commands.insert("gold", Box::new(AddGold));
+        commands.insert("level", Box::new(SetLevel));
+        commands.insert("goto", Box::new(GoToPosition));
+        commands.insert("skillup", Box::new(SkillUp));
+        commands.insert("setjob", Box::new(SetSkillGroup));
+        commands.insert("setskillpoint", Box::new(SetSkillPoint));
+        commands.insert("setskill", Box::new(SetSkill));
+        commands.insert("warp", Box::new(WarpToPlayer));
+        commands.insert("stat", Box::new(SpendStatPoint));
+        commands.insert("remove_affect", Box::new(RemoveAffect));
+        commands.insert("resetalldata", Box::new(ResetAllData));
+        // The short name is what game masters type; both are the same command.
+        commands.insert("mob", Box::new(SummonMonster));
+        commands.insert("m", Box::new(SummonMonster));
+        commands.insert("restart_here", Box::new(Restart { at_town: false }));
+        commands.insert("restart_town", Box::new(Restart { at_town: true }));
+        Self { commands }
+    }
+
+    /// Runs the command line (without the slash). `None` when no such command exists or the level is too low; the
+    /// two look the same to the player, like in the original.
+    pub fn execute(&self, line: &str, level: GmLevel, context: &mut CommandContext) -> Option<CommandOutcome> {
+        let mut words = line.split_whitespace();
+        let command = self.commands.get(words.next()?).filter(|command| level >= command.minimum_level())?;
+        let arguments: Vec<&str> = words.collect();
+        Some(command.run(context, &arguments))
+    }
+}
+
+impl Default for CommandRegistry {
+    fn default() -> Self {
+        Self::standard()
+    }
+}
+
+/// `/item <vnum> [count]`: puts a new item into the inventory (original `do_item`, game god).
+struct CreateItem;
+
+impl GameCommand for CreateItem {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::GOD
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: item <item vnum> [count]"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let Some(vnum) = arguments.first().and_then(|vnum| vnum.parse::<u32>().ok()) else { return CommandOutcome::message(self.usage()) };
+        let Some(proto) = context.tables.and_then(|tables| tables.item(vnum)) else {
+            return CommandOutcome::message(format!("#{vnum} item not exist by that vnum."));
+        };
+        // Only stackable items come in numbers.
+        let requested = arguments.get(1).and_then(|count| count.parse::<u32>().ok()).unwrap_or(1).clamp(1, MAX_CREATED_STACK);
+        let count = if proto.flags & ITEM_FLAG_STACKABLE != 0 { requested } else { 1 };
+
+        match context.character.give_new_item(vnum, count, context.item_ids, context.tables) {
+            Ok((packets, saves)) => CommandOutcome { packets, saves, ..CommandOutcome::default() },
+            Err(reason) => CommandOutcome::message(reason),
+        }
+    }
+}
+
+/// `/gold <amount>`: adds gold (a negative amount takes it away; the purse never goes below zero).
+struct AddGold;
+
+impl GameCommand for AddGold {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::IMPLEMENTOR
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: gold <amount>"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let Some(amount) = arguments.first().and_then(|amount| amount.parse::<i64>().ok()) else { return CommandOutcome::message(self.usage()) };
+        context.character.add_gold(amount);
+        CommandOutcome { packets: vec![context.character.points_packet().to_wire_bytes()], ..CommandOutcome::default() }
+    }
+}
+
+/// `/level <level>`: sets the level of the character (1 to the highest level).
+struct SetLevel;
+
+impl GameCommand for SetLevel {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::LOW_WIZARD
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: level <level>"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let Some(level) = arguments.first().and_then(|level| level.parse::<u32>().ok()) else { return CommandOutcome::message(self.usage()) };
+        let level = level.clamp(1, PLAYER_MAX_LEVEL_CONST) as u8;
+        // Unlike the original `/level`, the stat and skill points of the levels in between are granted (as a quest that
+        // moves the character to a level does), so a tester can use them at once.
+        let points = context.character.jump_to_level(level, &mut fastrand::Rng::new());
+        CommandOutcome { packets: vec![points], messages: vec![format!("Level is now {level}.")], ..CommandOutcome::default() }
+    }
+}
+
+/// `/goto <x> <y>`: teleports to a place of the map the character is on, in meters from the map's corner
+/// (original `do_goto`).
+struct GoToPosition;
+
+impl GameCommand for GoToPosition {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::LOW_WIZARD
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: goto <x meter> <y meter>"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let (Some(x), Some(y)) = (arguments.first().and_then(|x| x.parse::<i32>().ok()), arguments.get(1).and_then(|y| y.parse::<i32>().ok())) else {
+            return CommandOutcome::message(self.usage());
+        };
+        let (here_x, here_y, _) = context.character.position();
+        let Some(map) = context.regions.region_containing(here_x, here_y) else { return CommandOutcome::message("You are on no known map.") };
+        // Meters count from the corner of the map; the world counts in centimeters.
+        let (target_x, target_y) = (map.start_x.saturating_add(x.saturating_mul(100)), map.start_y.saturating_add(y.saturating_mul(100)));
+        CommandOutcome { messages: vec![format!("You goto ( {}, {} )", target_x / 100, target_y / 100)], warp: Some((target_x, target_y)), ..CommandOutcome::default() }
+    }
+}
+
+/// `/warp <name>`: teleports to the place of a player who is in the game (original `do_warp`).
+struct WarpToPlayer;
+
+impl GameCommand for WarpToPlayer {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::LOW_WIZARD
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: warp <character name>"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let Some(name) = arguments.first() else { return CommandOutcome::message(self.usage()) };
+        match context.world.position_of(name, context.character.vid()) {
+            Some(position) => CommandOutcome { warp: Some(position), ..CommandOutcome::default() },
+            None => CommandOutcome::message(format!("There is no one by the name of {name}.")),
+        }
+    }
+}
+
+/// `/stat <st|dx|ht|iq>`: spends a stat point on a stat (original `do_stat`; the plus buttons of the character window
+/// send it).
+struct SpendStatPoint;
+
+impl GameCommand for SpendStatPoint {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: stat <st|dx|ht|iq>"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        // Nothing to spend or already the highest: the original says nothing.
+        match arguments.first().and_then(|stat| context.character.spend_stat_point(stat)) {
+            Some(points) => CommandOutcome { packets: vec![points], ..CommandOutcome::default() },
+            None => CommandOutcome::default(),
+        }
+    }
+}
+
+/// `/remove_affect <key>`: the player ended an effect of the list at the top left of the screen (the icon asks
+/// "Do you want to remove this effect?"). `key` is the number the client's list uses for the effect.
+struct RemoveAffect;
+
+impl GameCommand for RemoveAffect {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: remove_affect <effect number>"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let Some(key) = arguments.first().and_then(|key| key.parse::<u32>().ok()) else { return CommandOutcome::default() };
+        let packets = context.character.remove_affects_by_client_key(key);
+        CommandOutcome { affects_changed: !packets.is_empty(), packets, ..CommandOutcome::default() }
+    }
+}
+
+/// `/resetalldata [<character name>]`: turns a character (the own one, or another one in the game) back into a
+/// new character: level, points, skills, gold, items, quests and place all start over. Meant for testing.
+struct ResetAllData;
+
+impl GameCommand for ResetAllData {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::IMPLEMENTOR
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: resetalldata [<character name>]"
+    }
+
+    fn run(&self, _context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        CommandOutcome { reset_all_data: Some(arguments.first().map(|name| name.to_string())), ..CommandOutcome::default() }
+    }
+}
+
+/// `/skillup <skill vnum>`: raises a skill by a skill point (original `do_skillup`; the skill button of the client
+/// sends it).
+struct SkillUp;
+
+impl GameCommand for SkillUp {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: skillup <skill vnum>"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let Some(vnum) = arguments.first().and_then(|vnum| vnum.parse::<u32>().ok()) else { return CommandOutcome::default() };
+        // A refused point changes nothing, and the original says nothing either.
+        match context.character.skill_level_up(vnum, context.tables, &mut fastrand::Rng::new()) {
+            Ok(packets) => CommandOutcome { packets, ..CommandOutcome::default() },
+            Err(_) => CommandOutcome::default(),
+        }
+    }
+}
+
+/// `/setjob <group>`: takes a skill group (0 to 2) and clears the skills (original `do_set_skill_group`).
+struct SetSkillGroup;
+
+impl GameCommand for SetSkillGroup {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::IMPLEMENTOR
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: setjob <skill group 0-2>"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let group = arguments.first().and_then(|group| group.parse::<u8>().ok()).unwrap_or(0);
+        let packets = context.character.set_skill_group(group, context.tables);
+        CommandOutcome { packets, messages: vec![format!("skill group to {group}.")], ..CommandOutcome::default() }
+    }
+}
+
+/// `/setskillpoint <n>`: sets the skill points (original `do_set_skill_point`).
+struct SetSkillPoint;
+
+impl GameCommand for SetSkillPoint {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::IMPLEMENTOR
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: setskillpoint <points>"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let points = arguments.first().and_then(|points| points.parse::<i16>().ok()).unwrap_or(0);
+        CommandOutcome { packets: vec![context.character.set_skill_points(points)], ..CommandOutcome::default() }
+    }
+}
+
+/// `/setskill <skill vnum> <level>`: sets the level of a skill (original `do_setskill`).
+struct SetSkill;
+
+impl GameCommand for SetSkill {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::LOW_WIZARD
+    }
+
+    fn usage(&self) -> &'static str {
+        "Syntax: setskill <skill vnum> <level>"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let (Some(vnum), Some(level)) = (arguments.first().and_then(|vnum| vnum.parse::<u32>().ok()), arguments.get(1).and_then(|level| level.parse::<u8>().ok())) else { return CommandOutcome::message(self.usage()) };
+        if context.tables.is_none_or(|tables| !tables.skills.contains_key(&vnum)) {
+            return CommandOutcome::message("No such a skill by that name.");
+        }
+        CommandOutcome { packets: vec![context.character.set_skill_level_for_gm(vnum, level)], ..CommandOutcome::default() }
+    }
+}
+
+/// `/mob <vnum> [count]` (short `/m`): monsters of the vnum appear around the game master (original `do_mob`).
+/// They do not come back when they are killed.
+struct SummonMonster;
+
+impl GameCommand for SummonMonster {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::HIGH_WIZARD
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: mob <mob vnum> [count]"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let Some(vnum) = arguments.first().and_then(|vnum| vnum.parse::<u32>().ok()) else { return CommandOutcome::message(self.usage()) };
+        if !context.tables.is_some_and(|tables| tables.mobs.contains_key(&vnum)) {
+            return CommandOutcome::message(format!("#{vnum} mob not exist by that vnum."));
+        }
+        let count = arguments.get(1).and_then(|count| count.parse::<u32>().ok()).unwrap_or(1).clamp(1, MAX_SUMMONED_MONSTERS);
+        CommandOutcome { summon: Some(MonsterSummon { vnum, count }), ..CommandOutcome::default() }
+    }
+}
+
+/// `/restart_here` and `/restart_town`: what the dialog of a dead player sends (original `do_restart`). The
+/// character gets full health back, either where it fell or in the town of its map. The death penalty
+/// (experience loss) is not ported yet.
+struct Restart {
+    at_town: bool,
+}
+
+impl GameCommand for Restart {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: restart_here | restart_town"
+    }
+
+    fn run(&self, context: &mut CommandContext, _arguments: &[&str]) -> CommandOutcome {
+        let character = &mut *context.character;
+        let close_window = chat::chat_packet(chat::CHAT_TYPE_COMMAND, 0, character.empire(), "CloseRestartWindow");
+        // The dialog can also be closed by a living character: nothing else happens then.
+        if !character.vitals.is_dead() {
+            return CommandOutcome { packets: vec![close_window], ..CommandOutcome::default() };
+        }
+        // Not yet: tell how many seconds are left (original `[LS;516;<seconds>]`).
+        let delay = if self.at_town { RESTART_TOWN_DELAY } else { RESTART_HERE_DELAY };
+        if let Some(dead_for) = character.vitals.time_since_death().filter(|dead_for| *dead_for < delay) {
+            let seconds_left = (delay - dead_for).as_secs_f32().ceil() as u32;
+            return CommandOutcome::message(format!("[LS;516;{seconds_left}]"));
+        }
+        let hit_points = REVIVE_HIT_POINTS.min(character.vitals.snapshot().max_hit_points).max(1);
+        character.vitals.revive(hit_points, REVIVE_PROTECTION);
+        let packets = vec![close_window, character.hit_points_change_packet(hit_points, hit_points)];
+        let mut warp = None;
+        if self.at_town {
+            let (x, y, _) = character.position();
+            warp = context.regions.region_containing(x, y).map(|region| region.spawn);
+        } else {
+            // The character is shown again where it fell. Its own removal makes the client forget everything in
+            // sight, so the world sends the neighbourhood again (`refresh_view`).
+            let mut reappear = hyunasf_protocol::generated::game_to_client::CharacterDelete { header: hyunasf_protocol::generated::headers::game_to_client::CHARACTER_DEL, id: character.vid() }.to_wire_bytes();
+            reappear.extend(character.appearance_packets());
+            context.world.refresh_view(character.vid(), reappear);
+        }
+        CommandOutcome { packets, warp, revived: true, ..CommandOutcome::default() }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/game/commands.rs"]
+mod tests;

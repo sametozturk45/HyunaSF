@@ -1,0 +1,159 @@
+//! The target board at the top of the screen: whom the played character has selected and how much health it has
+//! left.
+//!
+//! This is the old client's `uitarget.py` (`TargetBoard`), as far as the client has what its parts show: the name
+//! line, the health gauge with its two texts and the button that lets go of the target. The board is there only
+//! while somebody is selected. Until the server tells the health of the selected one (it tells it for monsters and
+//! stones, after the first hit), the gauge is hidden and the board carries no [`WITH_HEALTH_CLASS`]: the old
+//! client centres the name then and moves it to the left once the gauge appears, and a theme can do the same.
+//!
+//! The board changes nothing by itself: the button comes back as a [`TargetRequest`].
+//!
+//! Not here yet: the buttons below the board for a selected player (whisper, trade, duel, party, guild, ...), the
+//! monster information window and its button, the picture of the monster's element.
+
+use anyhow::Result;
+use hyunasf_assets::formats::interface_texts::InterfaceTexts;
+use hyunasf_assets::formats::monster_names::MonsterStanding;
+use hyunasf_ui::{InterfaceEvent, ScreenHandle, ScreenRole};
+
+use super::ThemedScreen;
+use super::money_screen::grouped_amount;
+use crate::game::world_state::TargetHealth;
+use crate::interface_host::InterfaceHost;
+use crate::interface_theme::ScreenContract;
+
+/// Name of the screen's theme files.
+pub const SCREEN_NAME: &str = "target";
+
+/// The screen's outermost part; it carries [`WITH_HEALTH_CLASS`].
+const BOARD_ID: &str = "target-board";
+/// The line that says who is selected.
+const NAME_ID: &str = "name";
+/// Lets go of the target.
+const CLOSE_BUTTON_ID: &str = "close-button";
+/// The health gauge with everything that belongs to it, shown once the health is known; a theme may leave any of
+/// these out. `hp-gauge` is the part that is as full as the health, `hp-percent` and `hp-amount` say it in words.
+const HEALTH_BOARD_ID: &str = "hp-gauge-board";
+const HEALTH_GAUGE_ID: &str = "hp-gauge";
+const HEALTH_PERCENT_ID: &str = "hp-percent";
+const HEALTH_AMOUNT_ID: &str = "hp-amount";
+/// On the board while the health of the selected one is known.
+pub const WITH_HEALTH_CLASS: &str = "with-health";
+
+/// The interface texts that name a monster's rank, weakest first (`TargetBoard.GRADE_NAME`; the ranks are the
+/// monster table's `bRank`).
+const RANK_TEXT_KEYS: [&str; 6] = ["TARGET_LEVEL_PAWN", "TARGET_LEVEL_S_PAWN", "TARGET_LEVEL_KNIGHT", "TARGET_LEVEL_S_KNIGHT", "TARGET_LEVEL_BOSS", "TARGET_LEVEL_KING"];
+
+/// The name line of a selected monster or stone, as the old client writes it (`SetEnemyVID`): its level and its
+/// rank in front of its name, each only when known. `standing` is `None` for a monster the client's table does
+/// not list.
+pub fn monster_title(name: &str, standing: Option<MonsterStanding>, texts: &InterfaceTexts) -> String {
+    let mut title = String::new();
+    if let Some(standing) = standing {
+        title.push_str(&format!("Lv.{} ", standing.level));
+        if let Some(rank_name) = RANK_TEXT_KEYS.get(usize::from(standing.rank)).and_then(|key| texts.get(key)) {
+            title.push_str(&format!("({rank_name}) "));
+        }
+    }
+    title + name
+}
+
+/// The name line of a selected player (`SetTargetName` with a level). The old client adds the name of the
+/// player's empire in brackets; the client does not keep the empire of the players it sees yet.
+pub fn player_title(name: &str, level: u32) -> String {
+    format!("Lv.{level} {name}")
+}
+
+/// What the target board shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShownTarget {
+    /// The whole name line ([`monster_title`], [`player_title`]).
+    pub title: String,
+    /// `None` until the server has told it.
+    pub health: Option<TargetHealth>,
+}
+
+/// What the user asks for on the target board.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TargetRequest {
+    /// Let go of the selected one.
+    ClearTarget,
+}
+
+/// How full the gauge of this health is, from 0 to 1.
+pub fn health_share(health: TargetHealth) -> f32 {
+    f32::from(health.percent.min(100)) / 100.0
+}
+
+/// The health in hit points, as the old client writes it under the gauge (`HP: 1.250/4.000`).
+pub fn health_amount_text(health: TargetHealth) -> String {
+    format!("HP: {}/{}", grouped_amount(i64::from(health.hit_points)), grouped_amount(i64::from(health.maximum_hit_points)))
+}
+
+pub struct TargetScreen {
+    handle: ScreenHandle,
+    /// Who is selected; `None` hides the board.
+    shown: Option<ShownTarget>,
+}
+
+impl TargetScreen {
+    /// What a theme has to give this screen.
+    pub fn contract() -> ScreenContract {
+        ScreenContract { screen_name: SCREEN_NAME, required_ids: vec![BOARD_ID, NAME_ID, CLOSE_BUTTON_ID] }
+    }
+
+    /// Reads the screen from the theme in use; it starts hidden. It is a fixture: it does not come to the front
+    /// and the Escape key does not close it (the key lets go of the target, and the board goes with it).
+    pub fn open(host: &mut InterfaceHost) -> Result<Self> {
+        let contract = Self::contract();
+        let handle = host.open_screen(contract.screen_name, &contract.required_ids, ScreenRole::Fixture)?;
+        let screen = Self { handle, shown: None };
+        screen.refresh(host);
+        Ok(screen)
+    }
+
+    pub fn is_shown(&self, host: &InterfaceHost) -> bool {
+        host.desktop.is_shown(self.handle)
+    }
+
+    /// What the board shows right now, if anybody is selected.
+    pub fn shown(&self) -> Option<&ShownTarget> {
+        self.shown.as_ref()
+    }
+
+    /// Shows the selected one, or hides the board when nobody is selected.
+    pub fn set_target(&mut self, host: &mut InterfaceHost, shown: Option<ShownTarget>) {
+        if self.shown != shown {
+            self.shown = shown;
+            self.refresh(host);
+        }
+    }
+
+    /// Acts on something the user did; events of other screens are ignored. Returns what has to happen for it,
+    /// if anything.
+    pub fn handle_event(&mut self, host: &mut InterfaceHost, event: &InterfaceEvent) -> Option<TargetRequest> {
+        let InterfaceEvent::ButtonClicked { screen, button } = event else { return None };
+        let view = host.desktop.view((*screen == self.handle).then_some(self.handle)?)?;
+        (view.id_of(*button) == Some(CLOSE_BUTTON_ID)).then_some(TargetRequest::ClearTarget)
+    }
+}
+
+impl ThemedScreen for TargetScreen {
+    fn refresh(&self, host: &mut InterfaceHost) {
+        host.desktop.set_shown(self.handle, self.shown.is_some());
+        let (Some(shown), Some(view)) = (&self.shown, host.desktop.view_mut(self.handle)) else { return };
+        view.set_text(NAME_ID, shown.title.clone());
+        view.set_class(BOARD_ID, WITH_HEALTH_CLASS, shown.health.is_some());
+        view.set_hidden(HEALTH_BOARD_ID, shown.health.is_none());
+        if let Some(health) = shown.health {
+            view.set_filled_share(HEALTH_GAUGE_ID, health_share(health));
+            view.set_text(HEALTH_PERCENT_ID, format!("{}%", health.percent));
+            view.set_text(HEALTH_AMOUNT_ID, health_amount_text(health));
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../../../tests/unit/client/app/game/screens/target_screen.rs"]
+mod tests;

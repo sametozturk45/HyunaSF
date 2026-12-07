@@ -1,0 +1,122 @@
+//! Unit tests of `src/client/app/src/game/player_combat.rs`; compiled into that module as its `tests` child.
+
+use super::*;
+
+const COMBO: [ComboStep; 2] = [ComboStep { motion_name: 14, duration_seconds: 1.0, hit_time_seconds: Some(0.3), next_step_time_seconds: Some(0.6) }, ComboStep { motion_name: 15, duration_seconds: 1.0, hit_time_seconds: None, next_step_time_seconds: None }];
+
+fn wolf(x: f32) -> Opponent {
+    Opponent { vid: 7, position: Vec2::new(x, 0.0), body_radius: 50.0, is_attackable: true }
+}
+
+fn situation(pursued: Option<Opponent>, attack_held: bool) -> CombatSituation<'static> {
+    CombatSituation { position: Vec2::ZERO, facing_degrees: 0.0, attack_pace: 1.0, combo: &COMBO, pursued, attack_held, steered_facing_degrees: None, can_fight: true }
+}
+
+#[test]
+fn the_character_walks_up_to_the_pursued_one_and_swings_once() {
+    let mut combat = PlayerCombat::default();
+    combat.pursue(7);
+    // Too far: walk.
+    let far = combat.advance(0.1, &situation(Some(wolf(900.0)), false));
+    assert_eq!((far.walk_to, far.started, far.is_swinging), (Some(Vec2::new(900.0, 0.0)), None, false));
+    // Within 150 cm of its rim: the first step of the combo, turned toward it (+x is 90 degrees).
+    let near = combat.advance(0.1, &situation(Some(wolf(190.0)), false));
+    assert_eq!(near.started, Some(StartedSwing { motion_name: 14, facing_degrees: 90.0 }));
+    assert!(near.is_swinging && near.walk_to.is_none() && !near.connects);
+    // The swing connects at its hit time, once.
+    assert!(!combat.advance(0.2, &situation(Some(wolf(190.0)), false)).connects);
+    assert!(combat.advance(0.15, &situation(Some(wolf(190.0)), false)).connects);
+    assert!(!combat.advance(0.1, &situation(Some(wolf(190.0)), false)).connects);
+    // One order is one swing: it ends with its motion and nothing follows.
+    let over = combat.advance(0.6, &situation(Some(wolf(190.0)), false));
+    assert_eq!((over.is_swinging, over.started, over.walk_to), (false, None, None));
+}
+
+#[test]
+fn held_attacks_chain_the_combo_and_start_it_over() {
+    let mut combat = PlayerCombat::default();
+    assert_eq!(combat.advance(0.1, &situation(None, true)).started.map(|swing| swing.motion_name), Some(14));
+    // Before the next step time nothing follows; after it the second step starts at once.
+    assert_eq!(combat.advance(0.5, &situation(None, true)).started, None);
+    assert_eq!(combat.advance(0.15, &situation(None, true)).started.map(|swing| swing.motion_name), Some(15));
+    // The last step plays to its end (it connects after 40 % without a hit window), then the combo restarts.
+    assert!(combat.advance(0.45, &situation(None, true)).connects);
+    assert_eq!(combat.advance(0.5, &situation(None, true)).started, None);
+    assert_eq!(combat.advance(0.1, &situation(None, true)).started.map(|swing| swing.motion_name), Some(14));
+    // Letting go ends the fight with the running swing.
+    assert!(combat.advance(0.5, &situation(None, false)).is_swinging);
+    assert!(!combat.advance(0.6, &situation(None, false)).is_swinging);
+}
+
+#[test]
+fn the_attack_speed_shortens_the_swing() {
+    let mut combat = PlayerCombat::default();
+    let fast = CombatSituation { attack_pace: 2.0, ..situation(None, true) };
+    combat.advance(0.01, &fast);
+    assert!(combat.advance(0.16, &fast).connects);
+}
+
+#[test]
+fn the_dead_the_gone_and_other_orders_end_the_pursuit() {
+    let mut combat = PlayerCombat::default();
+    combat.pursue(7);
+    // The pursued one died.
+    let corpse = Opponent { is_attackable: false, ..wolf(900.0) };
+    assert_eq!(combat.advance(0.1, &situation(Some(corpse), false)), CombatStep::default());
+    assert_eq!(combat.pursued_vid(), None);
+    // It left the sight.
+    combat.pursue(7);
+    assert_eq!(combat.advance(0.1, &situation(None, false)).walk_to, None);
+    // The player walks somewhere else.
+    combat.pursue(7);
+    combat.stop_pursuing();
+    assert_eq!(combat.advance(0.1, &situation(Some(wolf(900.0)), false)).walk_to, None);
+    // A dead character does not fight.
+    combat.pursue(7);
+    let dead = CombatSituation { can_fight: false, ..situation(Some(wolf(100.0)), true) };
+    assert_eq!(combat.advance(0.1, &dead), CombatStep::default());
+    assert!(!combat.is_swinging() && combat.pursued_vid().is_none());
+}
+
+#[test]
+fn without_a_combo_nothing_is_swung() {
+    let mut combat = PlayerCombat::default();
+    let unarmed = CombatSituation { combo: &[], ..situation(None, true) };
+    assert_eq!(combat.advance(0.1, &unarmed), CombatStep::default());
+}
+
+#[test]
+fn a_swing_connects_in_front_and_within_reach() {
+    // Looking along +y (0 degrees).
+    assert!(swing_connects(Vec2::ZERO, 0.0, Vec2::new(0.0, 200.0), 0.0));
+    assert!(swing_connects(Vec2::ZERO, 0.0, Vec2::new(150.0, 20.0), 0.0), "to the side is still in the arc");
+    assert!(!swing_connects(Vec2::ZERO, 0.0, Vec2::new(0.0, -200.0), 0.0), "behind");
+    assert!(!swing_connects(Vec2::ZERO, 0.0, Vec2::new(0.0, 300.0), 0.0), "too far");
+    assert!(swing_connects(Vec2::ZERO, 0.0, Vec2::new(0.0, 300.0), 100.0), "a big body is reached earlier");
+    assert!(swing_connects(Vec2::ZERO, 0.0, Vec2::new(0.0, -30.0), 60.0), "standing inside the body");
+    // The arc wraps around 0 / 360 degrees.
+    assert!(swing_connects(Vec2::ZERO, 350.0, Vec2::new(20.0, 200.0), 0.0));
+}
+
+#[test]
+fn held_direction_keys_steer_the_swings_from_one_combo_step_to_the_next() {
+    let mut combat = PlayerCombat::default();
+    // No key held: the swing goes where the character looks.
+    let first = combat.advance(0.0, &situation(None, true));
+    assert_eq!(first.started.map(|started| started.facing_degrees), Some(0.0));
+    // A key is pressed in the middle of the step: the character does not turn until the next step starts.
+    let steered = CombatSituation { steered_facing_degrees: Some(90.0), ..situation(None, true) };
+    let middle = combat.advance(0.1, &steered);
+    assert!(middle.started.is_none() && middle.is_swinging);
+    let next = (0..200).find_map(|_| combat.advance(0.01, &steered).started).expect("the combo goes on while attacks are held");
+    assert_eq!(next.facing_degrees, 90.0);
+}
+
+#[test]
+fn a_pursued_opponent_in_reach_wins_over_the_direction_keys() {
+    let mut combat = PlayerCombat::default();
+    combat.pursue(7);
+    let steered = CombatSituation { steered_facing_degrees: Some(270.0), ..situation(Some(wolf(100.0)), false) };
+    let started = combat.advance(0.0, &steered).started.expect("the opponent is in reach");
+    assert_ne!(started.facing_degrees, 270.0);
+}

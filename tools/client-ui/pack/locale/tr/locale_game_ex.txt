@@ -1,0 +1,33 @@
+STATISTICS_1	Killed monsters
+STATISTICS_2	Metinstones destroyed
+STATISTICS_3	Defeated bosses
+STATISTICS_4	Completed dungeons
+STATISTICS_5	Highest hit damage in Metinstones
+STATISTICS_6	Players killed from Shinsoo
+STATISTICS_7	Players killed from Chunjo
+STATISTICS_8	Players killed from Jinno
+STATISTICS_9	Duels performed
+STATISTICS_10	Times you were killed
+STATISTICS_11	Arena or flag guild war attended
+STATISTICS_12	Killed players in a guild war
+STATISTICS_13	Flags captured in a guild war
+STATISTICS_14	Refinements tried
+STATISTICS_15	Craftings tried
+STATISTICS_16	Caught fishes
+STATISTICS_17	Shouts
+STATISTICS_18	Spirit Stones and Jewelry tried
+STATISTICS_19	Opened chests
+STATISTICS_20	Trades made 
+STATISTICS_21	Battlepasses finished
+STATISTICS_22	Skillbooks used
+STATISTICS_23	Hunting missions finished
+STATISTICS_24	Highest hit damage in players
+STATISTICS_25	Highest skill damage in players
+BUFFI_TOOLTIP_INFO	This seal will summon a shaman with dragon shaman skills. A Nickname Scroll(Buffi) will unlock the heal shaman skills. The Skills are saved at your character, not at the Buffi Seal.
+BUFFI_TOOLTIP_INFO2	Buffi Costumes do not offer any bonus.
+ORGANIZE_ITEMS_BUTTON	Organize the objects
+BUFFI_INFO_1	This page is dedicated to Buffi skills.
+BUFFI_INFO_2	You need a Buffi Seal to receive the bonuses.
+BUFFI_INFO_3	Name Buffi in order to get "Heal" abilities.
+WIKI_STATICS_INFO	Statistics of %s	
+PARTY_LEADERSHIP	Leadership Bonus

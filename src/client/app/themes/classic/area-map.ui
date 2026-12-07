@@ -1,0 +1,13 @@
+// area-map, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/atlaswindow.py (tools/client-ui/generate-classic-theme.py).
+window#area-map {
+    panel#board.board {
+        panel#board-title-bar.title-bar {
+            button#close.close-button { tooltip "@UI_CLOSE" }
+            text#board-title "@ZONE_MAP"
+        }
+        panel#area-map-picture {
+            tooltip#pointed-place
+        }
+    }
+}

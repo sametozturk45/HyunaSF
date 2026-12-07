@@ -1,0 +1,1629 @@
+//! A player character that has entered this core (the part of the original `CHARACTER` a player needs): its
+//! saved table, its identity in the world (VID) and the packets that describe it to its own client.
+
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use hyunasf_protocol::generated::game_to_client::{SpecialEffect, ChangeSkillGroup, CharacterAdd, CharacterAdditionalInfo, CharacterUpdate, MainCharacter, PointChange, Points, SkillLevel};
+use hyunasf_protocol::generated::headers::game_to_client;
+use hyunasf_protocol::generated::tables::{ItemPos, PlayerItem, PlayerSkill, PlayerTable};
+use hyunasf_protocol::wire::WireCodec;
+
+use hyunasf_protocol::wire::FixedCString;
+
+use crate::boot_tables::BootTables;
+use crate::combat::{AttackerProfile, DefenderProfile, RaceAttackBonuses, WeaponStats};
+use crate::vitals::Vitals;
+use crate::equipment::{self, Wearer};
+use crate::generated::experience_table::EXPERIENCE_TABLE;
+use crate::gm::GmLevel;
+use crate::affects::{Affect, AffectList};
+use crate::auto_recovery::{self, AutoRecoveryItem, AutoRecoveryKind};
+use crate::quest::player_quests::PlayerQuests;
+use crate::inventory::{self, Inventory, ItemChange, Slot, WINDOW_EQUIPMENT, WINDOW_INVENTORY};
+use crate::job::CharacterJob;
+use hyunasf_protocol::generated::constants::PLAYER_MAX_LEVEL_CONST;
+use crate::item_ids::ItemIdAllocator;
+use crate::item_use::{ItemUseRegistry, UseResult};
+use crate::point_types::*;
+use crate::skill_casting::{SkillCaster, SkillEffect, SkillUsage, WeaponNumbers};
+use crate::skills::{self, Learner, SkillPointPool, SkillUpRefusal};
+
+/// Original `CHAR_TYPE_PC`.
+const CHARACTER_TYPE_PLAYER: u8 = 6;
+/// The most the percent bonuses of the special elixirs add (original `PointChange` of `POINT_MAX_HP` / `_SP`).
+const MAX_PERCENT_BONUS_HIT_POINTS: i64 = 3500;
+const MAX_PERCENT_BONUS_SPELL_POINTS: i64 = 800;
+/// Original default of `POINT_MOV_SPEED` / `POINT_ATT_SPEED` / `POINT_CASTING_SPEED` (percent).
+const DEFAULT_SPEED: i64 = 100;
+/// Bit of `AFF_YMIR` in the affect flags: the mark game masters carry above their head (original affect bit 1,
+/// stored from bit 0 on).
+const AFFECT_GAME_MASTER_MARK: u32 = 1 << 0;
+/// Bit of `AFF_REVIVE_INVISIBLE` (original affect bit 28, stored from bit 0 on): the half invisible look of a
+/// character that was just revived.
+const AFFECT_REVIVE_INVISIBLE: u32 = 1 << 27;
+/// Original `PK_MODE_PROTECT`: the character cannot be attacked by players.
+const PK_MODE_PROTECT: u8 = 3;
+/// Characters below this level are protected from player attacks (original `PK_PROTECT_LEVEL`).
+const PK_PROTECT_LEVEL: u8 = 30;
+/// Experience that would be needed beyond the last level (original `GetNextExp`).
+const NEXT_EXPERIENCE_BEYOND_TABLE: u32 = 2_500_000_000;
+/// The highest level a character reaches (original `gPlayerMaxLevel`).
+const PLAYER_MAX_LEVEL: u8 = 99;
+/// Characters get stat points for the steps of a level only up to this level (original
+/// `g_iStatusPointGetLevelLimit`).
+const STAT_POINT_LEVEL_LIMIT: u8 = 90;
+/// The highest value one stat can be raised to by stat points (original `MAX_STAT`).
+const MAX_STAT_VALUE: i16 = 90;
+/// A level has four steps; the last one is the new level itself (original `POINT_LEVEL_STEP`).
+const LEVEL_STEPS: u8 = 4;
+/// Hit points and spell points a new level adds, drawn from these ranges (original `JobInitialPoints`, the same
+/// for all classes).
+const HIT_POINTS_PER_LEVEL: std::ops::RangeInclusive<i32> = 36..=44;
+const SPELL_POINTS_PER_LEVEL: std::ops::RangeInclusive<i32> = 18..=22;
+/// A stack of items holds at most this many (original `g_bItemCountLimit`).
+pub const STACK_LIMIT: u32 = 200;
+/// The potion a character gets with every new level (original `AutoGiveItem(27001 / 27002, 2)`).
+const LEVEL_UP_GIFT_COUNT: u32 = 2;
+const LEVEL_UP_GIFT_SMALL: u32 = 27001;
+const LEVEL_UP_GIFT_MEDIUM: u32 = 27002;
+
+/// A point change to tell the client about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PointUpdate {
+    pub bytes: Vec<u8>,
+    /// The players around the character get it too (original `PacketAround`): levels are seen by everybody.
+    pub to_others: bool,
+}
+
+/// What an experience gain did.
+#[derive(Debug, Default)]
+pub struct ExperienceGain {
+    pub updates: Vec<PointUpdate>,
+    /// The new level when the character went up a level.
+    pub new_level: Option<u8>,
+}
+
+pub struct PlayerCharacter {
+    /// Identity of this character in the world, valid for the lifetime of the connection.
+    vid: u32,
+    table: PlayerTable,
+    empire: u8,
+    /// Start of the play minutes not yet added to the saved play time (original `m_dwPlayStartTime`).
+    play_time_checkpoint: Instant,
+    pub inventory: Inventory,
+    gm_level: GmLevel,
+    /// Hit points and the dead state, shared with the world tick (monsters hit through it).
+    pub vitals: Arc<Vitals>,
+    /// Points a potion will still give back, spread over the next seconds (original `POINT_HP_RECOVERY`).
+    hit_point_recovery: i64,
+    /// Timed effects (potions, later skills).
+    affects: AffectList,
+    /// Quest flags and states (loaded after the character).
+    pub quests: PlayerQuests,
+    spell_point_recovery: i64,
+    /// Cooldowns and hit counts of the skills used lately.
+    pub skill_usage: SkillUsage,
+    /// What the worn gear adds to the points (refreshed whenever the equipment changes).
+    gear: GearStats,
+}
+
+/// Numbers of the worn gear the points of the character window depend on.
+#[derive(Debug, Default, Clone)]
+struct GearStats {
+    /// Armor of the body, head, feet and shield (value 1 and twice the refine bonus).
+    armor: i32,
+    weapon_minimum: i32,
+    weapon_maximum: i32,
+    /// Bonuses the worn items give (point, amount): the `APPLY_*` entries of their kind, their own attributes
+    /// and the stones set into them ([`equipment::worn_item_bonuses`]).
+    applies: Vec<(usize, i32)>,
+}
+
+impl PlayerCharacter {
+    pub fn new(vid: u32, table: PlayerTable, empire: u8) -> Self {
+        let mut character = Self { vid, table, empire, play_time_checkpoint: Instant::now(), inventory: Inventory::default(), gm_level: GmLevel::PLAYER, vitals: Arc::new(Vitals::new(0, 1)), hit_point_recovery: 0, spell_point_recovery: 0, affects: AffectList::default(), quests: PlayerQuests::default(), skill_usage: SkillUsage::default(), gear: GearStats::default() };
+        // A character saved with no hit points (or never played) starts with full health.
+        let maximum = character.max_hit_points();
+        let stored = i64::from(character.table.hp);
+        character.vitals = Arc::new(Vitals::new(if stored > 0 { stored } else { maximum }, maximum));
+        character
+    }
+
+    /// The stored data of the character as it is now.
+    pub fn table(&self) -> &PlayerTable {
+        &self.table
+    }
+
+    pub fn vid(&self) -> u32 {
+        self.vid
+    }
+
+    pub fn empire(&self) -> u8 {
+        self.empire
+    }
+
+    pub fn player_id(&self) -> u32 {
+        self.table.id
+    }
+
+    pub fn gm_level(&self) -> GmLevel {
+        self.gm_level
+    }
+
+    pub fn set_gm_level(&mut self, level: GmLevel) {
+        self.gm_level = level;
+    }
+
+    /// The gold in the purse.
+    pub fn gold(&self) -> i32 {
+        self.table.gold
+    }
+
+    /// The job number as the database keeps it (0 warrior ... 3 shaman, +4 for the second class).
+    pub fn job_index(&self) -> u16 {
+        self.table.job
+    }
+
+    /// `/resetalldata`: the character becomes the one it was when created (`fresh` is that table). Everything it
+    /// carries is taken away, its quest progress is deleted, effects end. Returns what the db service must delete.
+    pub fn reset_all_data(&mut self, fresh: PlayerTable) -> Vec<PlayerItem> {
+        self.table = fresh;
+        let items = self.inventory.take_all();
+        self.quests.clear_all();
+        self.affects.clear();
+        self.hit_point_recovery = 0;
+        self.spell_point_recovery = 0;
+        let maximum = self.max_hit_points();
+        self.vitals = Arc::new(Vitals::new(i64::from(self.table.hp).max(1).min(maximum.max(1)), maximum));
+        self.play_time_checkpoint = Instant::now();
+        items
+    }
+
+    /// Adds gold (or takes it with a negative amount); the purse stays between zero and the largest amount.
+    pub fn add_gold(&mut self, amount: i64) {
+        self.table.gold = (i64::from(self.table.gold) + amount).clamp(0, i64::from(i32::MAX)) as i32;
+    }
+
+    /// Sets the level; the experience of the level starts over.
+    pub fn set_level(&mut self, level: u8) {
+        self.table.level = level;
+        self.table.exp = 0;
+    }
+
+    /// The level of the character.
+    pub fn level_value(&self) -> u8 {
+        self.table.level
+    }
+
+    pub fn name(&self) -> String {
+        self.table.name.to_text_lossy()
+    }
+
+    pub fn position(&self) -> (i32, i32, i32) {
+        (self.table.x, self.table.y, self.table.z)
+    }
+
+    /// The character walked to a new place (the client reports where it is; the server trusts it for now).
+    pub fn move_to(&mut self, x: i32, y: i32, direction: u8) {
+        (self.table.x, self.table.y, self.table.dir) = (x, y, direction);
+    }
+
+    /// The table to store (original `CreatePlayerProto`): everything loaded, with what changed since: the place,
+    /// the play time and the address the player connects from.
+    pub fn save_table(&mut self, map_index: i32, client_address: &str) -> PlayerTable {
+        // Only whole minutes are stored; the remainder keeps counting towards the next save.
+        let whole_minutes = self.play_time_checkpoint.elapsed().as_secs() / 60;
+        self.play_time_checkpoint += Duration::from_secs(whole_minutes * 60);
+        self.table.playtime = self.table.playtime.saturating_add(whole_minutes as i32);
+        self.table.map_index = map_index;
+        self.table.ip = FixedCString::from_text(client_address);
+        // A dead character is stored with one hit point so it does not come back dead from the next login.
+        self.table.hp = self.vitals.snapshot().hit_points.max(1) as i32;
+        self.table.clone()
+    }
+
+    /// Original `UseItem` (double click) for what this service can use so far: wearing and taking off equipment.
+    pub fn use_item(&mut self, cell: &ItemPos, tables: Option<&BootTables>, registry: &ItemUseRegistry) -> ItemChange {
+        match inventory::slot_of_client_cell(cell) {
+            // A worn item goes back to the first place that fits it.
+            Some(worn @ (WINDOW_EQUIPMENT, _)) => self.take_off(worn, None, tables),
+            // A carried item is used up when it is a usable kind ...
+            Some(carried @ (WINDOW_INVENTORY, _)) if self.is_usable(carried, tables, registry) => self.use_consumable(carried, tables, registry),
+            // ... and worn when it is equipment.
+            Some(carried @ (WINDOW_INVENTORY, _)) => match self.wear_cell_of(carried, tables) {
+                Ok(wear) => self.wear(carried, wear, tables),
+                Err(refusal) => ItemChange { info_line: refusal.info_line(), ..ItemChange::default() },
+            },
+            _ => ItemChange::default(),
+        }
+    }
+
+    /// Original `UseItemEx` with a target (`ITEM_USE_TO_ITEM`: an item is put down on another one). So far only
+    /// spirit stones do something: see [`Self::set_stone`]. Everything else is left as it is.
+    pub fn use_item_on_item(&mut self, cell: &ItemPos, target_cell: &ItemPos, tables: Option<&BootTables>, random: &mut fastrand::Rng) -> ItemChange {
+        let (Some(used), Some(target), Some(tables)) = (inventory::slot_of_client_cell(cell), inventory::slot_of_client_cell(target_cell), tables) else { return ItemChange::default() };
+        if used == target || self.vitals.is_dead() {
+            return ItemChange::default();
+        }
+        match self.inventory.get(used).and_then(|item| tables.item(item.vnum)) {
+            Some(proto) if crate::stone_setting::is_stone(proto) => self.set_stone(used, target, tables, random),
+            _ => ItemChange::default(),
+        }
+    }
+
+    /// Sets the carried stone at `stone_slot` into the carried item at `target_slot` (a worn item takes none).
+    /// The stone is used up whether it holds or breaks; a stone that cannot be set stays, and the chat says why.
+    fn set_stone(&mut self, stone_slot: Slot, target_slot: Slot, tables: &BootTables, random: &mut fastrand::Rng) -> ItemChange {
+        use crate::stone_setting::{BROKEN_LINE, BROKEN_STONE_VNUM, SET_LINE, socket_for_stone, stone_holds};
+        if stone_slot.0 != WINDOW_INVENTORY || target_slot.0 != WINDOW_INVENTORY {
+            return ItemChange::default();
+        }
+        let (Some(stone), Some(target)) = (self.inventory.get(stone_slot).cloned(), self.inventory.get(target_slot).cloned()) else { return ItemChange::default() };
+        let (Some(stone_proto), Some(target_proto)) = (tables.item(stone.vnum), tables.item(target.vnum)) else { return ItemChange::default() };
+        let socket = match socket_for_stone(stone_proto, &target, target_proto, tables) {
+            Ok(socket) => socket,
+            Err(line) => return ItemChange { info_line: Some(line), ..ItemChange::default() },
+        };
+        let holds = stone_holds(random);
+        let mut change = ItemChange { info_line: Some(if holds { SET_LINE } else { BROKEN_LINE }), ..ItemChange::default() };
+        let mut target = self.inventory.take(target_slot).expect("the target was just found");
+        target.sockets[socket] = if holds { stone.vnum } else { BROKEN_STONE_VNUM } as i32;
+        change.packets.push(inventory::item_set_packet(&target, Some(tables)).to_wire_bytes());
+        self.inventory.put(target.clone());
+        change.saves.push(target);
+        let mut stone = self.inventory.take(stone_slot).expect("the stone was just found");
+        if stone.count <= 1 {
+            change.destroys.push(stone.id);
+            change.packets.push(inventory::item_delete_packet(stone_slot).to_wire_bytes());
+        } else {
+            stone.count -= 1;
+            change.packets.push(inventory::item_set_packet(&stone, Some(tables)).to_wire_bytes());
+            self.inventory.put(stone.clone());
+            change.saves.push(stone);
+        }
+        change
+    }
+
+    fn is_usable(&self, slot: Slot, tables: Option<&BootTables>, registry: &ItemUseRegistry) -> bool {
+        let proto = self.inventory.get(slot).and_then(|item| tables?.item(item.vnum));
+        proto.is_some_and(|proto| registry.handler_for(proto).is_some())
+    }
+
+    /// Uses a carried item that has a handler: the handler does the effect, the stack shrinks.
+    fn use_consumable(&mut self, slot: Slot, tables: Option<&BootTables>, registry: &ItemUseRegistry) -> ItemChange {
+        let Some(item) = self.inventory.get(slot).cloned() else { return ItemChange::default() };
+        let Some(proto) = tables.and_then(|tables| tables.item(item.vnum)).cloned() else { return ItemChange::default() };
+        let Some(handler) = registry.handler_for(&proto) else { return ItemChange::default() };
+        if self.vitals.is_dead() {
+            return ItemChange::default();
+        }
+        let effects = match handler.apply(self, &item, &proto) {
+            UseResult::Used(effects) => effects,
+            UseResult::Refused(line) => return ItemChange { info_line: line, ..ItemChange::default() },
+        };
+        let mut change = ItemChange { shown_to_all: effects.shown_to_all, packets: effects.own_packets, ..ItemChange::default() };
+        if effects.consume_one {
+            let mut item = self.inventory.take(slot).expect("the item was just found");
+            if item.count <= 1 {
+                change.destroys.push(item.id);
+                change.packets.push(inventory::item_delete_packet(slot).to_wire_bytes());
+            } else {
+                item.count -= 1;
+                change.packets.push(inventory::item_set_packet(&item, tables).to_wire_bytes());
+                self.inventory.put(item.clone());
+                change.saves.push(item);
+            }
+        }
+        change
+    }
+
+    /// A potion adds hit points to the pool that heals over time; `false` when the character is already full
+    /// (the potion is not used then).
+    pub fn add_hit_point_recovery(&mut self, amount: i64) -> bool {
+        let snapshot = self.vitals.snapshot();
+        if self.hit_point_recovery + snapshot.hit_points >= snapshot.max_hit_points {
+            return false;
+        }
+        self.hit_point_recovery += amount;
+        true
+    }
+
+    pub fn add_spell_point_recovery(&mut self, amount: i64) -> bool {
+        if self.spell_point_recovery + i64::from(self.table.sp) >= self.max_spell_points() {
+            return false;
+        }
+        self.spell_point_recovery += amount;
+        true
+    }
+
+    /// Starts a timed effect. `None` when the same one is active already; otherwise the packets for the owner.
+    pub fn add_affect(&mut self, affect: Affect) -> Option<Vec<Vec<u8>>> {
+        let point = usize::from(affect.apply_on);
+        let packet = affect.add_packet();
+        if !self.affects.add(affect) {
+            return None;
+        }
+        let mut packets = vec![packet];
+        packets.extend(self.point_bonus_packets(point as u8));
+        Some(packets)
+    }
+
+    /// The client's new values after a bonus to `point` changed: the point itself and the ones computed from it
+    /// (a defense bonus moves the defense and the magic defense, ...).
+    fn point_bonus_packets(&self, point: u8) -> Vec<Vec<u8>> {
+        let point = usize::from(point);
+        let changed: &[usize] = match point {
+            POINT_ATT_SPEED | POINT_MOV_SPEED | POINT_CASTING_SPEED | POINT_MAX_SP => &[point],
+            POINT_MAX_HP | POINT_MAX_HP_PCT => {
+                // The bar of the health follows the bonus (a smaller maximum also cuts the current value).
+                self.vitals.set_maximum(self.max_hit_points());
+                &[POINT_MAX_HP]
+            }
+            POINT_MAX_SP_PCT => &[POINT_MAX_SP],
+            POINT_ATT_GRADE_BONUS => &[POINT_ATT_GRADE],
+            POINT_DEF_GRADE_BONUS => &[POINT_DEF_GRADE, POINT_CLIENT_DEF_GRADE, POINT_MAGIC_DEF_GRADE],
+            POINT_MAGIC_ATT_GRADE_BONUS => &[POINT_MAGIC_ATT_GRADE],
+            POINT_MAGIC_DEF_GRADE_BONUS => &[POINT_MAGIC_DEF_GRADE],
+            point if BONUS_ONLY_POINTS.contains(&point) => &[point],
+            _ => &[],
+        };
+        changed.iter().map(|point| self.point_change(*point, 0, self.point_value(*point))).collect()
+    }
+
+    /// The value the client shows for a point that buffs and gear move (original `ComputeBattlePoints` and the
+    /// bonus points).
+    fn point_value(&self, point: usize) -> i64 {
+        let (level, strength, health, dexterity, intelligence) = (i64::from(self.table.level), i64::from(self.strength()), i64::from(self.health()), i64::from(self.dexterity()), i64::from(self.intelligence()));
+        let bonus = |point: usize| i64::from(self.total_bonus(point as u8));
+        let armor = i64::from(self.gear.armor) + bonus(POINT_DEF_GRADE_BONUS);
+        match point {
+            POINT_ATT_SPEED | POINT_MOV_SPEED | POINT_CASTING_SPEED => self.speed_point(point),
+            POINT_MAX_HP => self.max_hit_points(),
+            POINT_MAX_SP => self.max_spell_points(),
+            POINT_ATT_GRADE => i64::from(AttackerProfile::player(level as i32, strength as i32, dexterity as i32, intelligence as i32, self.job(), None).attack_grade) + bonus(POINT_ATT_GRADE_BONUS),
+            POINT_DEF_GRADE => level + health * 100 / 125 + armor,
+            // The client adds this to the defense to show the number of the character window.
+            POINT_CLIENT_DEF_GRADE => (level + health + armor) - self.point_value(POINT_DEF_GRADE),
+            POINT_MAGIC_ATT_GRADE => level * 2 + intelligence * 2 + bonus(POINT_MAGIC_ATT_GRADE_BONUS),
+            POINT_MAGIC_DEF_GRADE => level + (intelligence * 3 + health) / 3 + armor / 2 + bonus(POINT_MAGIC_DEF_GRADE_BONUS),
+            POINT_WEAPON_MIN => i64::from(self.gear.weapon_minimum),
+            POINT_WEAPON_MAX => i64::from(self.gear.weapon_maximum),
+            point => bonus(point),
+        }
+    }
+
+    /// The sum of everything that adds to a point: the running effects and the worn items.
+    fn total_bonus(&self, point: u8) -> i32 {
+        let from_items: i32 = self.gear.applies.iter().filter(|(applied, _)| *applied == usize::from(point)).map(|(_, amount)| *amount).sum();
+        self.affects.bonus_of(point) + from_items
+    }
+
+    // The attributes the formulas work with: the trained value plus what gear and effects add (original
+    // `GetPoint(POINT_ST)` and the like). The saved table keeps the trained value only.
+
+    fn strength(&self) -> i32 {
+        i32::from(self.table.st) + self.total_bonus(POINT_ST as u8)
+    }
+
+    fn health(&self) -> i32 {
+        i32::from(self.table.ht) + self.total_bonus(POINT_HT as u8)
+    }
+
+    fn dexterity(&self) -> i32 {
+        i32::from(self.table.dx) + self.total_bonus(POINT_DX as u8)
+    }
+
+    fn intelligence(&self) -> i32 {
+        i32::from(self.table.iq) + self.total_bonus(POINT_IQ as u8)
+    }
+
+    /// A speed point: the default plus the bonus of the active effects.
+    fn speed_point(&self, point: usize) -> i64 {
+        DEFAULT_SPEED + i64::from(self.total_bonus(point as u8))
+    }
+
+    /// The pools of the potions as point values, so the client can draw the pale part of the gauge that is still
+    /// to be filled (original `PointChange(POINT_HP_RECOVERY / POINT_SP_RECOVERY)`).
+    pub fn recovery_pool_packets(&self) -> Vec<Vec<u8>> {
+        vec![
+            self.point_change(POINT_HP_RECOVERY, 0, self.hit_point_recovery),
+            self.point_change(POINT_SP_RECOVERY, 0, self.spell_point_recovery),
+        ]
+    }
+
+    /// Whether a potion still has something to give.
+    pub fn is_recovering(&self) -> bool {
+        self.hit_point_recovery > 0 || self.spell_point_recovery > 0 || !self.affects.is_empty()
+    }
+
+    /// One second of potion recovery (original `UpdateAffect`): the pools give back at most seven percent of the
+    /// maximum each. Returns the point changes for the client.
+    pub fn recovery_tick(&mut self) -> Vec<Vec<u8>> {
+        let mut packets = Vec::new();
+        let pools_before = (self.hit_point_recovery, self.spell_point_recovery);
+        for ended in self.affects.tick() {
+            packets.push(ended.remove_packet());
+            packets.extend(self.point_bonus_packets(ended.apply_on));
+        }
+        if self.hit_point_recovery > 0 {
+            let snapshot = self.vitals.snapshot();
+            if snapshot.hit_points >= snapshot.max_hit_points {
+                self.hit_point_recovery = 0;
+            } else {
+                let share = self.hit_point_recovery.min(snapshot.max_hit_points * 7 / 100);
+                let healed = self.vitals.recover(share);
+                self.hit_point_recovery -= share;
+                if healed > 0 {
+                    packets.push(self.hit_points_change_packet(healed, snapshot.hit_points + healed));
+                }
+            }
+        }
+        if self.spell_point_recovery > 0 {
+            let max = self.max_spell_points();
+            let current = i64::from(self.table.sp);
+            if current >= max {
+                self.spell_point_recovery = 0;
+            } else {
+                let share = self.spell_point_recovery.min(max * 7 / 100);
+                let gained = share.min(max - current);
+                self.table.sp += gained as i32;
+                self.spell_point_recovery -= share;
+                packets.push(self.point_change(POINT_SP, gained, i64::from(self.table.sp)));
+            }
+        }
+        if pools_before != (self.hit_point_recovery, self.spell_point_recovery) {
+            packets.extend(self.recovery_pool_packets());
+        }
+        packets
+    }
+
+    /// Original `MoveItem` (dragging an item from one cell to another). `count` is how many of a stack are moved
+    /// between carried cells; zero, or as many as there are, moves the whole stack.
+    pub fn move_item(&mut self, from: &ItemPos, to: &ItemPos, count: u32, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> ItemChange {
+        let (Some(from), Some(to)) = (inventory::slot_of_client_cell(from), inventory::slot_of_client_cell(to)) else { return ItemChange::default() };
+        let moved_item_id = self.inventory.get(from).map(|item| item.id);
+        let mut change = self.move_item_between(from, to, count, item_ids, tables);
+        // Original `SyncQuickslot`: a hotbar slot follows its item to the carried cell the item lies in now (a part
+        // split off a stack is a new item, the slot stays with the rest).
+        if let (WINDOW_INVENTORY, Some((WINDOW_INVENTORY, new_cell))) = (from.0, moved_item_id.and_then(|item_id| self.inventory.slot_of_id(item_id)))
+            && new_cell != from.1
+        {
+            change.packets.extend(crate::quickslots::sync_moved_item(&mut self.table.quickslot, from.1, new_cell));
+        }
+        change
+    }
+
+    fn move_item_between(&mut self, from: Slot, to: Slot, count: u32, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> ItemChange {
+        match (from.0, to.0) {
+            // Dragged onto a wear cell: only the cell the item belongs to takes it.
+            (WINDOW_INVENTORY, WINDOW_EQUIPMENT) => match self.wear_cell_of(from, tables) {
+                Ok(wear) if u16::from(wear) == to.1 => self.wear(from, wear, tables),
+                // A unique item may be dropped on either unique cell.
+                Ok(wear) if matches!(wear, equipment::WEAR_UNIQUE_FIRST | equipment::WEAR_UNIQUE_SECOND) && matches!(to.1 as u8, equipment::WEAR_UNIQUE_FIRST | equipment::WEAR_UNIQUE_SECOND) => self.wear(from, to.1 as u8, tables),
+                Ok(_) => ItemChange::default(),
+                Err(refusal) => ItemChange { info_line: refusal.info_line(), ..ItemChange::default() },
+            },
+            // Dragged off a wear cell onto a carried cell: the item must fit there.
+            (WINDOW_EQUIPMENT, WINDOW_INVENTORY) => self.take_off(from, Some(to.1), tables),
+            (WINDOW_INVENTORY, WINDOW_INVENTORY) => self.shift(from.1, to.1, count, item_ids, tables),
+            _ => ItemChange::default(),
+        }
+    }
+
+    /// The wear cell of the carried item in `slot`, or why it cannot be worn.
+    fn wear_cell_of(&self, slot: Slot, tables: Option<&BootTables>) -> Result<u8, equipment::WearRefusal> {
+        let proto = self.inventory.get(slot).and_then(|item| tables?.item(item.vnum)).ok_or(equipment::WearRefusal::NotWearable)?;
+        if !equipment::is_equipment(proto) {
+            return Err(equipment::WearRefusal::NotWearable);
+        }
+        let wearer = Wearer {
+            race: self.table.job,
+            level: self.table.level,
+            strength: self.table.st,
+            health: self.table.ht,
+            dexterity: self.table.dx,
+            intelligence: self.table.iq,
+        };
+        let cell = equipment::check_wearable(proto, &wearer)?;
+        // A weapon costume dresses the weapon in the hand; it needs one of its own kind there.
+        let worn_weapon = self.inventory.get((WINDOW_EQUIPMENT, u16::from(equipment::WEAR_WEAPON))).and_then(|worn| tables?.item(worn.vnum));
+        if cell == equipment::WEAR_COSTUME_WEAPON && !equipment::costume_fits_weapon(proto, worn_weapon) {
+            return Err(equipment::WearRefusal::CostumeWeaponMismatch);
+        }
+        // The second unique cell takes the item when the first one is busy (original `FindEquipCell`).
+        let first_unique_busy = self.inventory.get((WINDOW_EQUIPMENT, u16::from(equipment::WEAR_UNIQUE_FIRST))).is_some_and(|worn| worn.id != self.inventory.get(slot).map_or(0, |item| item.id));
+        Ok(if cell == equipment::WEAR_UNIQUE_FIRST && first_unique_busy { equipment::WEAR_UNIQUE_SECOND } else { cell })
+    }
+
+    /// Wears the carried item at `carried`. What was worn on that cell takes the freed place when it fits there
+    /// (original `SwapItem`), else the first place that fits it; with no room the whole action is refused.
+    fn wear(&mut self, carried: Slot, wear_cell: u8, tables: Option<&BootTables>) -> ItemChange {
+        let worn_slot = (WINDOW_EQUIPMENT, u16::from(wear_cell));
+        let (Some(moved), previous) = (self.inventory.get(carried).cloned(), self.inventory.get(worn_slot).cloned()) else { return ItemChange::default() };
+        // Where the previously worn item goes.
+        let previous_cell = match &previous {
+            None => None,
+            Some(old) => {
+                let size = inventory::item_size(old, tables);
+                let ignoring = [moved.id];
+                match [carried.1].into_iter().find(|cell| self.inventory.fits(*cell, size, &ignoring, tables)).or_else(|| self.inventory.first_free_cell(size, &ignoring, tables)) {
+                    Some(cell) => Some(cell),
+                    None => return ItemChange::default(),
+                }
+            }
+        };
+        let mut change = ItemChange::default();
+        self.inventory.take(carried);
+        self.inventory.take(worn_slot);
+        // Like the original (`UnequipItem` then `EquipItem`), the old item comes off first and the character looks
+        // bare for a moment. The client only detaches the old weapon when it sees the model without it: without this
+        // step an assassin that swaps a dagger for a bow keeps the dagger in the other hand.
+        let looked_bare = previous.is_some() && self.refresh_parts(tables);
+        let mut moved = moved;
+        (moved.window, moved.pos) = worn_slot;
+        match (previous, previous_cell) {
+            (Some(mut old), Some(cell)) => {
+                (old.window, old.pos) = (WINDOW_INVENTORY, cell);
+                if cell != carried.1 {
+                    change.packets.push(inventory::item_delete_packet(carried).to_wire_bytes());
+                }
+                change.packets.push(inventory::item_set_packet(&old, tables).to_wire_bytes());
+                self.inventory.put(old.clone());
+                change.saves.push(old);
+            }
+            _ => change.packets.push(inventory::item_delete_packet(carried).to_wire_bytes()),
+        }
+        if looked_bare {
+            let bare_look = self.update_packet().to_wire_bytes();
+            change.intermediate_looks.push(bare_look.clone());
+            change.packets.push(bare_look);
+        }
+        change.packets.push(inventory::item_set_packet(&moved, tables).to_wire_bytes());
+        self.inventory.put(moved.clone());
+        change.saves.push(moved);
+        self.finish_equipment_change(change, tables)
+    }
+
+    /// Takes the worn item off; it lands on `target` when given (it must fit there), else on the first place that fits.
+    fn take_off(&mut self, worn_slot: Slot, target: Option<u16>, tables: Option<&BootTables>) -> ItemChange {
+        let Some(mut item) = self.inventory.get(worn_slot).cloned() else { return ItemChange::default() };
+        let size = inventory::item_size(&item, tables);
+        let cell = match target {
+            Some(cell) => self.inventory.fits(cell, size, &[], tables).then_some(cell),
+            None => self.inventory.first_free_cell(size, &[], tables),
+        };
+        let Some(cell) = cell else { return ItemChange::default() };
+        self.inventory.take(worn_slot);
+        (item.window, item.pos) = (WINDOW_INVENTORY, cell);
+        let mut change = ItemChange::default();
+        change.packets.push(inventory::item_delete_packet(worn_slot).to_wire_bytes());
+        change.packets.push(inventory::item_set_packet(&item, tables).to_wire_bytes());
+        self.inventory.put(item.clone());
+        change.saves.push(item);
+        self.finish_equipment_change(change, tables)
+    }
+
+    /// Whether items like `item` lie in stacks (the item table says so and does not forbid it).
+    fn is_stackable(item: &PlayerItem, tables: Option<&BootTables>) -> bool {
+        use hyunasf_protocol::generated::constants::{ITEM_ANTIFLAG_STACK, ITEM_FLAG_STACKABLE};
+        tables.and_then(|tables| tables.item(item.vnum)).is_some_and(|proto| proto.flags & ITEM_FLAG_STACKABLE != 0 && proto.anti_flags & ITEM_ANTIFLAG_STACK == 0)
+    }
+
+    /// Puts `count` of the stack at `from` (all of it for zero) onto the stack `onto` of the same kind, as far as
+    /// that one has room; a stack that is used up disappears.
+    fn merge_stacks(&mut self, mut moved: PlayerItem, mut onto: PlayerItem, count: u32, tables: Option<&BootTables>) -> ItemChange {
+        let wanted = if count == 0 { moved.count } else { count.min(moved.count) };
+        let amount = wanted.min(STACK_LIMIT.saturating_sub(onto.count));
+        let mut change = ItemChange::default();
+        if amount == 0 {
+            return change;
+        }
+        let from = (WINDOW_INVENTORY, moved.pos);
+        self.inventory.take(from);
+        self.inventory.take((WINDOW_INVENTORY, onto.pos));
+        moved.count -= amount;
+        onto.count += amount;
+        if moved.count == 0 {
+            change.destroys.push(moved.id);
+            change.packets.push(inventory::item_delete_packet(from).to_wire_bytes());
+        } else {
+            change.packets.push(inventory::item_set_packet(&moved, tables).to_wire_bytes());
+            self.inventory.put(moved.clone());
+            change.saves.push(moved);
+        }
+        change.packets.push(inventory::item_set_packet(&onto, tables).to_wire_bytes());
+        self.inventory.put(onto.clone());
+        change.saves.push(onto);
+        change
+    }
+
+    /// Takes `count` off the stack `moved` and lays them on the free cell `to` as a stack of their own, with a
+    /// new item id. Nothing happens when the cell has no room or no id is left.
+    fn split_stack(&mut self, mut moved: PlayerItem, to: u16, count: u32, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> ItemChange {
+        let mut change = ItemChange::default();
+        if !self.inventory.fits(to, inventory::item_size(&moved, tables), &[], tables) {
+            return change;
+        }
+        let Some(id) = item_ids.allocate() else { return change };
+        self.inventory.take((WINDOW_INVENTORY, moved.pos));
+        let part = PlayerItem { id, pos: to, count, ..moved.clone() };
+        moved.count -= count;
+        for item in [moved, part] {
+            change.packets.push(inventory::item_set_packet(&item, tables).to_wire_bytes());
+            self.inventory.put(item.clone());
+            change.saves.push(item);
+        }
+        change
+    }
+
+    /// Moves a carried item to another carried cell (original `MoveItem`). Onto a stack of its own kind a stack
+    /// is added; a part of a stack (`count` below what it holds) moved to a free cell becomes a stack of its
+    /// own; otherwise the whole item moves, and an item that is in the way swaps places with it when both fit.
+    fn shift(&mut self, from: u16, to: u16, count: u32, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> ItemChange {
+        let Some(moved) = self.inventory.get((WINDOW_INVENTORY, from)).cloned() else { return ItemChange::default() };
+        let size = inventory::item_size(&moved, tables);
+        let in_the_way = self.inventory.item_at_top_cell(to).filter(|other| other.id != moved.id).cloned();
+        let is_stackable = Self::is_stackable(&moved, tables);
+        match &in_the_way {
+            // Only stacks that are alike in everything join (potions with different values in their sockets do not).
+            Some(other) if is_stackable && other.vnum == moved.vnum && other.sockets == moved.sockets && other.attr == moved.attr => return self.merge_stacks(moved, other.clone(), count, tables),
+            None if is_stackable && count > 0 && count < moved.count => return self.split_stack(moved, to, count, item_ids, tables),
+            _ => {}
+        }
+        let mut change = ItemChange::default();
+        match in_the_way {
+            None if self.inventory.fits(to, size, &[moved.id], tables) => {
+                self.inventory.take((WINDOW_INVENTORY, from));
+                let mut moved = moved;
+                moved.pos = to;
+                change.packets.push(inventory::item_delete_packet((WINDOW_INVENTORY, from)).to_wire_bytes());
+                change.packets.push(inventory::item_set_packet(&moved, tables).to_wire_bytes());
+                self.inventory.put(moved.clone());
+                change.saves.push(moved);
+            }
+            Some(other) => {
+                let ignoring = [moved.id, other.id];
+                let other_size = inventory::item_size(&other, tables);
+                if !(self.inventory.fits(to, size, &ignoring, tables) && self.inventory.fits(from, other_size, &ignoring, tables)) {
+                    return ItemChange::default();
+                }
+                self.inventory.take((WINDOW_INVENTORY, from));
+                self.inventory.take((WINDOW_INVENTORY, to));
+                let (mut moved, mut other) = (moved, other);
+                (moved.pos, other.pos) = (to, from);
+                change.packets.push(inventory::item_set_packet(&other, tables).to_wire_bytes());
+                change.packets.push(inventory::item_set_packet(&moved, tables).to_wire_bytes());
+                self.inventory.put(other.clone());
+                self.inventory.put(moved.clone());
+                change.saves.extend([other, moved]);
+            }
+            None => return ItemChange::default(),
+        }
+        change
+    }
+
+    /// After wearing or taking off: the look may have changed.
+    fn finish_equipment_change(&mut self, mut change: ItemChange, tables: Option<&BootTables>) -> ItemChange {
+        let (look_before, points_before) = (self.update_packet().to_wire_bytes(), self.points_packet().to_wire_bytes());
+        self.refresh_parts(tables);
+        let update = self.update_packet().to_wire_bytes();
+        if update != look_before {
+            change.packets.push(update);
+            change.appearance_changed = true;
+        }
+        // The gear moves points (speed, attack, defense, ...): when it did, the client gets them all again.
+        let points = self.points_packet().to_wire_bytes();
+        if points != points_before {
+            change.packets.push(points);
+        }
+        change
+    }
+
+    /// Recomputes what the character looks like from what it wears (original `ModifyPoints`): armor, weapon and
+    /// the costumes over them decide the parts of the model ([`equipment::visible_parts`]). Returns whether the
+    /// look changed.
+    pub fn refresh_parts(&mut self, tables: Option<&BootTables>) -> bool {
+        let worn = |wear: u8| self.inventory.get((WINDOW_EQUIPMENT, u16::from(wear))).and_then(|item| tables?.item(item.vnum));
+        let look = equipment::WornLook {
+            body: worn(equipment::WEAR_BODY),
+            weapon: worn(equipment::WEAR_WEAPON),
+            costume_body: worn(equipment::WEAR_COSTUME_BODY),
+            costume_hair: worn(equipment::WEAR_COSTUME_HAIR),
+            costume_sash: worn(equipment::WEAR_COSTUME_SASH),
+            costume_weapon: worn(equipment::WEAR_COSTUME_WEAPON),
+        };
+        let parts = equipment::visible_parts(&look, u32::from(self.table.part_base), self.table.parts[2]);
+        let changed = parts != self.table.parts;
+        self.table.parts = parts;
+        self.gear = self.worn_gear(tables);
+        // The gear moves the most health the character can have (health bonuses, constitution).
+        self.vitals.set_maximum(self.max_hit_points());
+        changed
+    }
+
+    /// The worn items arrive after the character itself (login): the look and the points follow them. The health
+    /// was saved with the gear on, so what the bare maximum cut off at the start is given back.
+    pub fn equipment_loaded(&mut self, tables: Option<&BootTables>) {
+        self.refresh_parts(tables);
+        let cut_off = i64::from(self.table.hp) - self.vitals.snapshot().hit_points;
+        if cut_off > 0 {
+            self.vitals.recover(cut_off);
+        }
+    }
+
+    /// What the worn items add to armor and weapon damage (original `ComputeBattlePoints`, the item part).
+    fn worn_gear(&self, tables: Option<&BootTables>) -> GearStats {
+        use hyunasf_protocol::generated::constants::{ARMOR_BODY, ARMOR_FOOTS, ARMOR_HEAD, ARMOR_SHIELD, ITEM_ARMOR, ITEM_WEAPON};
+        let worn = |wear: u8| self.inventory.get((WINDOW_EQUIPMENT, u16::from(wear)));
+        let armor = (0..equipment::WEAR_CELL_COUNT)
+            .filter_map(&worn)
+            .filter_map(|item| tables?.item(item.vnum))
+            .filter(|proto| u32::from(proto.kind) == ITEM_ARMOR && matches!(u32::from(proto.sub_type), ARMOR_BODY | ARMOR_HEAD | ARMOR_FOOTS | ARMOR_SHIELD))
+            .map(|proto| proto.values[1] + 2 * proto.values[5])
+            .sum();
+        let weapon = worn(equipment::WEAR_WEAPON).and_then(|item| tables?.item(item.vnum)).filter(|proto| u32::from(proto.kind) == ITEM_WEAPON);
+        let applies = (0..equipment::WEAR_CELL_COUNT)
+            .filter_map(&worn)
+            .filter_map(|item| Some((item, tables?, tables?.item(item.vnum)?)))
+            .flat_map(|(item, tables, proto)| equipment::worn_item_bonuses(item, proto, tables))
+            .collect();
+        GearStats { armor, weapon_minimum: weapon.map_or(0, |proto| proto.values[3]), weapon_maximum: weapon.map_or(0, |proto| proto.values[4]), applies }
+    }
+
+    /// The character is taken to a new place (original `WarpSet`); the next save stores it there.
+    pub fn warp_to(&mut self, x: i32, y: i32, z: i32) {
+        (self.table.x, self.table.y, self.table.z) = (x, y, z);
+    }
+
+    /// What this character brings to a melee hit. `None` when it cannot strike in melee: it holds a bow (original
+    /// `CalcMeleeDamage` returns 0 for those), or a worn item is not a usable weapon.
+    pub fn attacker_profile(&self, tables: Option<&BootTables>) -> Option<AttackerProfile> {
+        let weapon = match self.inventory.get((WINDOW_EQUIPMENT, u16::from(equipment::WEAR_WEAPON))) {
+            None => None,
+            Some(worn) => {
+                let proto = tables?.item(worn.vnum)?;
+                if u32::from(proto.kind) != hyunasf_protocol::generated::constants::ITEM_WEAPON || u32::from(proto.sub_type) == hyunasf_protocol::generated::constants::WEAPON_BOW {
+                    return None;
+                }
+                Some(WeaponStats { minimum_damage: proto.values[3], maximum_damage: proto.values[4], refine_bonus: proto.values[5] })
+            }
+        };
+        let mut profile = AttackerProfile::player(i32::from(self.table.level), self.strength(), self.dexterity(), self.intelligence(), self.job(), weapon);
+        // Buffs of the attack grade (original `POINT_ATT_GRADE_BONUS`).
+        profile.attack_grade += self.total_bonus(POINT_ATT_GRADE_BONUS as u8);
+        profile.critical_percent = self.total_bonus(POINT_CRITICAL_PCT as u8);
+        profile.penetrate_percent = self.total_bonus(POINT_PENETRATE_PCT as u8);
+        profile.attack_bonus_percent = self.total_bonus(POINT_ATT_BONUS as u8);
+        profile.monster_bonus_percent = self.total_bonus(POINT_ATTBONUS_MONSTER as u8);
+        profile.normal_hit_bonus_percent = self.total_bonus(POINT_NORMAL_HIT_DAMAGE_BONUS as u8);
+        // In the order of `combat::BONUS_RACE_FLAGS`.
+        profile.race_bonuses = RaceAttackBonuses([POINT_ATTBONUS_ANIMAL, POINT_ATTBONUS_UNDEAD, POINT_ATTBONUS_DEVIL, POINT_ATTBONUS_HUMAN, POINT_ATTBONUS_ORC, POINT_ATTBONUS_MILGYO, POINT_ATTBONUS_INSECT, POINT_ATTBONUS_DESERT].map(|point| self.total_bonus(point as u8)));
+        Some(profile)
+    }
+
+    /// Original `PointChange(POINT_EXP, amount)` with its level steps: the experience fills the bar of the level;
+    /// at each quarter the character gets a level step (a stat point for the first three), and when the bar is
+    /// full the character goes up a level, with the rest of the experience carried over.
+    pub fn gain_experience(&mut self, amount: u32, random: &mut fastrand::Rng) -> ExperienceGain {
+        let mut gain = ExperienceGain::default();
+        let mut remaining = i64::from(amount);
+        while remaining > 0 && self.table.level < PLAYER_MAX_LEVEL {
+            let next = i64::from(self.next_experience());
+            let current = i64::from(self.table.exp);
+            let reaches_next_level = current + remaining >= next;
+            let applied = if reaches_next_level { next - current } else { remaining };
+            let carried_over = remaining - applied;
+            self.table.exp = if reaches_next_level { 0 } else { (current + remaining) as u32 };
+            // The bar counts as full for the step logic when the level is reached.
+            let bar = if reaches_next_level { next } else { i64::from(self.table.exp) };
+            let quarter = next / 4;
+            let steps_due: u8 = match bar {
+                full if full >= next => 4,
+                bar if bar >= quarter * 3 => 3,
+                bar if bar >= quarter * 2 => 2,
+                bar if bar >= quarter => 1,
+                _ => 0,
+            };
+            // The steps still missing (a new level starts the count over, so they are counted before).
+            for _ in 0..steps_due.saturating_sub(self.table.level_step) {
+                self.advance_level_step(&mut gain, random);
+            }
+            gain.updates.push(PointUpdate { bytes: self.point_change(POINT_EXP, applied, i64::from(self.table.exp)), to_others: false });
+            remaining = carried_over;
+        }
+        gain
+    }
+
+    /// Original `SkillLevelUp` by `/skillup`: a skill point raises the skill; the client gets the new points and
+    /// all skill levels.
+    pub fn skill_level_up(&mut self, vnum: u32, tables: Option<&BootTables>, random: &mut fastrand::Rng) -> Result<Vec<Vec<u8>>, SkillUpRefusal> {
+        let tables = tables.ok_or(SkillUpRefusal::NoSuchSkill)?;
+        let learner = Learner { job: self.job(), skill_group: self.table.skill_group, level: self.table.level, skill_points: i64::from(self.table.skill_point), sub_skill_points: i64::from(self.table.sub_skill_point) };
+        let up = skills::level_up_by_point(&mut self.table.skills, &tables.skills, &learner, vnum, random)?;
+        let packet = match up.pool {
+            SkillPointPool::Skill => {
+                self.table.skill_point -= 1;
+                self.point_change(POINT_SKILL, -1, i64::from(self.table.skill_point))
+            }
+            SkillPointPool::SubSkill => {
+                self.table.sub_skill_point -= 1;
+                self.point_change(POINT_SUB_SKILL, -1, i64::from(self.table.sub_skill_point))
+            }
+        };
+        Ok(vec![packet, self.skill_level_packet().to_wire_bytes()])
+    }
+
+    /// Original `do_set_skill_group` (`/setjob`): the character takes a skill group (0 to 2) and loses its class
+    /// skills. Returns what the client needs to learn about it.
+    pub fn set_skill_group(&mut self, group: u8, tables: Option<&BootTables>) -> Vec<Vec<u8>> {
+        self.table.skill_group = group.min(2);
+        // Support skills (kind 0) stay; the class skills are cleared.
+        for (vnum, skill) in self.table.skills.iter_mut().enumerate() {
+            let is_support = tables.and_then(|tables| tables.skills.get(&(vnum as u32))).is_some_and(|proto| proto.kind == 0);
+            if !is_support {
+                *skill = PlayerSkill::default();
+            }
+        }
+        vec![self.main_character_packet().to_wire_bytes(), self.skill_level_packet().to_wire_bytes()]
+    }
+
+    /// The hotbar: what the client asked to add, delete and swap is stored with the character.
+    pub fn quickslots_mut(&mut self) -> &mut [hyunasf_protocol::generated::tables::Quickslot] {
+        &mut self.table.quickslot
+    }
+
+    /// The packets that show the stored hotbar after login.
+    /// Empties the hotbar slots whose item is not in its carried cell any more (original `SyncQuickslot` with no new
+    /// place: the item was used up, dropped, worn, given away). Returns the packets for the client. Nothing
+    /// happens before the items have arrived.
+    pub fn forget_quickslots_of_missing_items(&mut self) -> Vec<Vec<u8>> {
+        if !self.inventory.is_loaded() {
+            return Vec::new();
+        }
+        let inventory = &self.inventory;
+        crate::quickslots::forget_empty_item_cells(&mut self.table.quickslot, |cell| inventory.get((WINDOW_INVENTORY, cell)).is_some())
+    }
+
+    pub fn quickslot_login_packets(&self) -> Vec<Vec<u8>> {
+        crate::quickslots::login_packets(&self.table.quickslot)
+    }
+
+    /// Original `CHARACTER::SetSkillGroup` (a quest lets the character choose a skill group): groups 0 to 2, and only
+    /// from level 5. The client is told with `GC_SKILL_GROUP`.
+    pub fn choose_skill_group(&mut self, group: u8) -> Option<Vec<u8>> {
+        if group > 2 || self.table.level < 5 {
+            return None;
+        }
+        self.table.skill_group = group;
+        Some(ChangeSkillGroup { header: game_to_client::SKILL_GROUP, skill_group: group }.to_wire_bytes())
+    }
+
+    /// Original `CHARACTER::ClearSkill` (`pc.clear_skill`): the class skills are forgotten and the character gets
+    /// all the skill points of its level back (4 at level 5, one more per level).
+    pub fn clear_skills(&mut self, tables: Option<&BootTables>) -> Vec<Vec<u8>> {
+        self.table.skill_point = (4 + i32::from(self.table.level) - 5).max(0) as i16;
+        for (vnum, skill) in self.table.skills.iter_mut().enumerate() {
+            let is_support = tables.and_then(|tables| tables.skills.get(&(vnum as u32))).is_some_and(|proto| proto.kind == 0);
+            if !is_support {
+                *skill = PlayerSkill::default();
+            }
+        }
+        let points = i64::from(self.table.skill_point);
+        vec![self.point_change(POINT_SKILL, 0, points), self.skill_level_packet().to_wire_bytes()]
+    }
+
+    /// The level of a skill (0 when the character does not know it).
+    pub fn skill_level_of(&self, vnum: u32) -> u8 {
+        self.table.skills.get(vnum as usize).map_or(0, |skill| skill.level)
+    }
+
+    /// Whether this character may use the skill: it is one of its class (or a support skill) and learned.
+    pub fn may_use_skill(&self, vnum: u32) -> bool {
+        skills::can_use_skill(self.job(), self.table.skill_group, vnum) && self.skill_level_of(vnum) > 0
+    }
+
+    /// What the formulas of a skill need to know about this character (original `SetPointVar` calls).
+    pub fn skill_caster(&self, vnum: u32, tables: Option<&BootTables>) -> SkillCaster {
+        let weapon = self.inventory.get((WINDOW_EQUIPMENT, u16::from(equipment::WEAR_WEAPON))).and_then(|worn| {
+            let proto = tables?.item(worn.vnum)?;
+            (u32::from(proto.kind) == hyunasf_protocol::generated::constants::ITEM_WEAPON).then(|| WeaponNumbers {
+                sub_type: proto.sub_type,
+                physical: (proto.values[3], proto.values[4]),
+                magical: (proto.values[1], proto.values[2]),
+                refine_bonus: proto.values[5],
+            })
+        });
+        let skill = self.table.skills.get(vnum as usize).cloned().unwrap_or_default();
+        let snapshot = self.vitals.snapshot();
+        SkillCaster {
+            level: i32::from(self.table.level),
+            strength: self.strength(),
+            dexterity: self.dexterity(),
+            constitution: self.health(),
+            intelligence: self.intelligence(),
+            defense_grade: self.defender_profile(tables).defense_grade,
+            max_hit_points: snapshot.max_hit_points,
+            hit_points: snapshot.hit_points,
+            max_spell_points: self.max_spell_points(),
+            spell_points: i64::from(self.table.sp),
+            casting_speed: self.speed_point(POINT_CASTING_SPEED) as i32,
+            skill_level: skill.level,
+            master_type: skill.master_type,
+            has_skill_group: self.table.skill_group != 0,
+            skill_damage_bonus_percent: self.total_bonus(POINT_SKILL_DAMAGE_BONUS as u8),
+            weapon,
+        }
+    }
+
+    /// Takes spell points for a skill. `None` (nothing taken) when the character has fewer than `amount`;
+    /// otherwise the packet that shows the new value.
+    pub fn spend_spell_points(&mut self, amount: i32) -> Option<Vec<u8>> {
+        if amount > self.table.sp {
+            return None;
+        }
+        self.table.sp -= amount;
+        Some(self.point_change(POINT_SP, -i64::from(amount), i64::from(self.table.sp)))
+    }
+
+    /// Switches an elixir on or off (original `UseItemEx`, `ITEM_AUTO_*_RECOVERY_*`). `None` when the item at
+    /// `cell` is not an elixir. A stack gives one elixir to switch on; two elixirs of a kind never run together.
+    pub fn toggle_auto_recovery(&mut self, cell: &ItemPos, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> Option<ItemChange> {
+        let slot = inventory::slot_of_client_cell(cell).filter(|slot| slot.0 == WINDOW_INVENTORY)?;
+        let item = self.inventory.get(slot)?.clone();
+        let elixir = auto_recovery::auto_recovery_item(item.vnum)?;
+        let proto = tables?.item(item.vnum)?;
+        let mut change = ItemChange::default();
+        if self.vitals.is_dead() {
+            return Some(change);
+        }
+        // One elixir of a stack is split off to be the one that runs.
+        let mut item = item;
+        if item.count > 1 {
+            let Some(free) = self.inventory.first_free_cell(proto.size.max(1), &[], tables) else {
+                change.info_line = Some("[LS;1130]");
+                return Some(change);
+            };
+            let Some(id) = item_ids.allocate() else { return Some(change) };
+            let mut rest = self.inventory.take(slot).expect("the item was just found");
+            rest.count -= 1;
+            change.packets.push(inventory::item_set_packet(&rest, tables).to_wire_bytes());
+            self.inventory.put(rest.clone());
+            change.saves.push(rest);
+            item = PlayerItem { id, window: WINDOW_INVENTORY, pos: free, count: 1, ..item };
+            item.sockets[auto_recovery::SOCKET_ACTIVE] = 0;
+            self.inventory.put(item.clone());
+        }
+        if item.sockets[auto_recovery::SOCKET_FULL] == 0 {
+            item.sockets[auto_recovery::SOCKET_FULL] = proto.values[0];
+        }
+
+        let affect_kind = elixir.kind.affect_kind();
+        let running = self.affects.find_kind(affect_kind).map(|affect| affect.item_id);
+        // The one that ran before (when it is another item) is switched off.
+        if let Some(previous_id) = running {
+            let old_slot = self.inventory.slot_of_id(previous_id).filter(|_| previous_id != item.id);
+            if let Some(old_slot) = old_slot {
+                let mut old = self.inventory.take(old_slot).expect("the item was just found");
+                old.sockets[auto_recovery::SOCKET_ACTIVE] = 0;
+                change.packets.push(inventory::item_set_packet(&old, tables).to_wire_bytes());
+                self.inventory.put(old.clone());
+                change.saves.push(old);
+            }
+            change.packets.extend(self.remove_affects_of(affect_kind));
+        }
+        if running == Some(item.id) {
+            // Used again: it is switched off.
+            item.sockets[auto_recovery::SOCKET_ACTIVE] = 0;
+        } else {
+            item.sockets[auto_recovery::SOCKET_ACTIVE] = 1;
+            change.packets.extend(self.start_auto_recovery_affect(elixir, item.id));
+        }
+        change.packets.push(inventory::item_set_packet(&item, tables).to_wire_bytes());
+        self.inventory.take((item.window, item.pos));
+        self.inventory.put(item.clone());
+        change.saves.push(item);
+        let refill = self.auto_recovery_refill(elixir.kind, tables);
+        change.packets.extend(refill.packets);
+        change.saves.extend(refill.saves);
+        change.destroys.extend(refill.destroys);
+        change.shown_to_all.extend(refill.shown_to_all);
+        Some(change)
+    }
+
+    /// The effect-list entry of an elixir that runs (original `AddAffect(type, bonus, 4, item id, infinite)`).
+    fn start_auto_recovery_affect(&mut self, elixir: AutoRecoveryItem, item_id: u32) -> Vec<Vec<u8>> {
+        let apply_on = match (elixir.special, elixir.kind) {
+            (true, AutoRecoveryKind::HitPoints) => POINT_MAX_HP_PCT as u8,
+            (true, AutoRecoveryKind::SpellPoints) => POINT_MAX_SP_PCT as u8,
+            (false, _) => POINT_NONE as u8,
+        };
+        let affect = Affect { kind: elixir.kind.affect_kind(), apply_on, value: auto_recovery::SPECIAL_BONUS_PERCENT, seconds_left: auto_recovery::INFINITE_AFFECT_DURATION, flag: 0, sp_cost: 0, item_id };
+        let mut packets = vec![affect.add_packet()];
+        self.affects.push(affect);
+        packets.extend(self.point_bonus_packets(apply_on));
+        packets
+    }
+
+    /// One second of the elixirs (original `AutoRecoveryItemProcess`, called from `UpdateAffect`): every running
+    /// elixir fills the pool of its kind with what is missing.
+    pub fn auto_recovery_tick(&mut self, tables: Option<&BootTables>) -> ItemChange {
+        let mut change = ItemChange::default();
+        for kind in AutoRecoveryKind::ALL {
+            if self.affects.has_kind(kind.affect_kind()) {
+                let refill = self.auto_recovery_refill(kind, tables);
+                change.packets.extend(refill.packets);
+                change.saves.extend(refill.saves);
+                change.destroys.extend(refill.destroys);
+                change.shown_to_all.extend(refill.shown_to_all);
+            }
+        }
+        change
+    }
+
+    fn auto_recovery_refill(&mut self, kind: AutoRecoveryKind, tables: Option<&BootTables>) -> ItemChange {
+        let mut change = ItemChange::default();
+        let affect_kind = kind.affect_kind();
+        if self.vitals.is_dead() {
+            return change;
+        }
+        let Some(item_id) = self.affects.find_kind(affect_kind).map(|affect| affect.item_id) else { return change };
+        // An elixir that is gone, or that was switched off some other way, ends its effect.
+        let slot = self.inventory.slot_of_id(item_id).filter(|slot| self.inventory.get(*slot).is_some_and(|item| item.sockets[auto_recovery::SOCKET_ACTIVE] != 0));
+        let Some(slot) = slot else {
+            change.packets.extend(self.remove_affects_of(affect_kind));
+            return change;
+        };
+        let snapshot = self.vitals.snapshot();
+        let missing = match kind {
+            AutoRecoveryKind::HitPoints => snapshot.max_hit_points - (snapshot.hit_points + self.hit_point_recovery),
+            AutoRecoveryKind::SpellPoints => self.max_spell_points() - (i64::from(self.table.sp) + self.spell_point_recovery),
+        };
+        let mut item = self.inventory.take(slot).expect("the item was just found");
+        let Some(refill) = auto_recovery::refill(item.sockets[auto_recovery::SOCKET_USED], item.sockets[auto_recovery::SOCKET_FULL], missing) else {
+            self.inventory.put(item);
+            return change;
+        };
+        if refill.used_up {
+            change.destroys.push(item.id);
+            change.packets.push(inventory::item_delete_packet(slot).to_wire_bytes());
+        } else {
+            item.sockets[auto_recovery::SOCKET_USED] = refill.used_after;
+            change.packets.push(inventory::item_set_packet(&item, tables).to_wire_bytes());
+            self.inventory.put(item.clone());
+            change.saves.push(item);
+        }
+        let vid = self.vid;
+        let (pool, effect) = match kind {
+            AutoRecoveryKind::HitPoints => (&mut self.hit_point_recovery, hyunasf_protocol::generated::constants::SE_AUTO_HPUP),
+            AutoRecoveryKind::SpellPoints => (&mut self.spell_point_recovery, hyunasf_protocol::generated::constants::SE_AUTO_SPUP),
+        };
+        *pool += refill.amount;
+        change.packets.extend(self.recovery_pool_packets());
+        change.shown_to_all.push(SpecialEffect { header: game_to_client::SEPCIAL_EFFECT, kind: effect as u8, vid }.to_wire_bytes());
+        change
+    }
+
+    /// Whether an effect of this skill (or potion) runs.
+    pub fn has_affect(&self, kind: u32) -> bool {
+        self.affects.has_kind(kind)
+    }
+
+    /// The player asked to end an effect of the list (a click on its icon): the packets for the owner. `key` is what
+    /// the client's list calls the effect.
+    pub fn remove_affects_by_client_key(&mut self, key: u32) -> Vec<Vec<u8>> {
+        let mut packets = Vec::new();
+        for removed in self.affects.remove_by_client_key(key) {
+            packets.push(removed.remove_packet());
+            packets.extend(self.point_bonus_packets(removed.apply_on));
+        }
+        packets
+    }
+
+    /// Ends every effect of a skill (original `RemoveAffect(skill)`): the packets for the owner.
+    pub fn remove_affects_of(&mut self, kind: u32) -> Vec<Vec<u8>> {
+        let mut packets = Vec::new();
+        for removed in self.affects.remove_kind(kind) {
+            packets.push(removed.remove_packet());
+            packets.extend(self.point_bonus_packets(removed.apply_on));
+        }
+        packets
+    }
+
+    /// Applies what a support skill does to this character (original `ComputeSkill` on the victim): timed bonuses
+    /// join the effect list and the client's list of effects (top left), look effects reach the update packet
+    /// (the caller sends it), and immediate changes heal. Returns the packets for the owner.
+    pub fn apply_skill_effects(&mut self, skill_vnum: u32, effects: &[SkillEffect]) -> Vec<Vec<u8>> {
+        let mut packets = Vec::new();
+        for effect in effects {
+            match *effect {
+                SkillEffect::ClearOwn => packets.extend(self.remove_affects_of(skill_vnum)),
+                SkillEffect::Timed { apply_on, amount, flag, duration_seconds, sp_cost, replaces } => {
+                    let affect = Affect { kind: skill_vnum, apply_on, value: amount, seconds_left: duration_seconds, flag, sp_cost, item_id: 0 };
+                    let add_packet = affect.add_packet();
+                    let replaced = if replaces { self.affects.replace(affect) } else {
+                        self.affects.push(affect);
+                        Vec::new()
+                    };
+                    // The client first forgets the effects that were replaced, then lists the new one.
+                    for removed in replaced {
+                        packets.push(removed.remove_packet());
+                        packets.extend(self.point_bonus_packets(removed.apply_on));
+                    }
+                    packets.push(add_packet);
+                    packets.extend(self.point_bonus_packets(apply_on));
+                }
+                SkillEffect::Immediate { point, amount } => packets.extend(self.change_point_now(usize::from(point), amount)),
+            }
+        }
+        packets
+    }
+
+    /// A change of a point that happens at once (the heals of the skills); points that are not modelled change
+    /// nothing.
+    fn change_point_now(&mut self, point: usize, amount: i32) -> Vec<Vec<u8>> {
+        match point {
+            POINT_HP if amount > 0 => {
+                let before = self.vitals.snapshot().hit_points;
+                let healed = self.vitals.recover(i64::from(amount));
+                if healed > 0 { vec![self.hit_points_change_packet(healed, before + healed)] } else { Vec::new() }
+            }
+            POINT_SP if amount != 0 => {
+                let new_value = (i64::from(self.table.sp) + i64::from(amount)).clamp(0, self.max_spell_points());
+                let change = new_value - i64::from(self.table.sp);
+                self.table.sp = new_value as i32;
+                vec![self.point_change(POINT_SP, change, new_value)]
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// Original `do_stat` (`/stat st|dx|ht|iq`): a stat point is spent on a stat. Returns the points packet, or `None`
+    /// when nothing can be spent (no stat point, or the stat is at its highest).
+    pub fn spend_stat_point(&mut self, stat: &str) -> Option<Vec<u8>> {
+        if self.table.stat_point <= 0 {
+            return None;
+        }
+        let value = match stat {
+            "st" => &mut self.table.st,
+            "dx" => &mut self.table.dx,
+            "ht" => &mut self.table.ht,
+            "iq" => &mut self.table.iq,
+            _ => return None,
+        };
+        if *value >= MAX_STAT_VALUE {
+            return None;
+        }
+        *value += 1;
+        self.table.stat_point -= 1;
+        // More health or intelligence raises the maximums; the client gets everything again.
+        let (max_hit_points, max_spell_points) = (self.max_hit_points(), self.max_spell_points());
+        self.vitals.set_maximum(max_hit_points);
+        self.table.sp = self.table.sp.min(max_spell_points as i32);
+        Some(self.points_packet().to_wire_bytes())
+    }
+
+    /// Original `do_set_skill_point` (`/setskillpoint`).
+    pub fn set_skill_points(&mut self, points: i16) -> Vec<u8> {
+        self.table.skill_point = points.max(0);
+        self.point_change(POINT_SKILL, 0, i64::from(self.table.skill_point))
+    }
+
+    /// Original `pc_set_level` (a quest moves the character to a level): the points a level brings are granted for
+    /// the levels in between, the hit points follow, the character recovers fully. Returns the points packet.
+    pub fn jump_to_level(&mut self, new_level: u8, random: &mut fastrand::Rng) -> Vec<u8> {
+        let old_level = i32::from(self.table.level);
+        let new_level = i32::from(new_level).clamp(1, PLAYER_MAX_LEVEL_CONST as i32);
+        let gained = new_level - old_level;
+        self.table.skill_point = (i32::from(self.table.skill_point) + gained).max(0) as i16;
+        let sub_skill_gain = if new_level < 10 { 0 } else { new_level - old_level.max(9) };
+        self.table.sub_skill_point = (i32::from(self.table.sub_skill_point) + sub_skill_gain).max(0) as i16;
+        self.table.stat_point = (i32::from(self.table.stat_point) + gained * 3 + i32::from(self.table.level_step)).max(0) as i16;
+        self.table.level = new_level as u8;
+        let levels_to_grow = (new_level - 1) as i16;
+        self.table.random_hp = levels_to_grow * random.i32(HIT_POINTS_PER_LEVEL) as i16;
+        self.table.random_sp = levels_to_grow * random.i32(SPELL_POINTS_PER_LEVEL) as i16;
+        let (max_hit_points, max_spell_points) = (self.max_hit_points(), self.max_spell_points());
+        self.vitals.set_maximum(max_hit_points);
+        self.vitals.recover(max_hit_points);
+        self.table.sp = max_spell_points as i32;
+        self.points_packet().to_wire_bytes()
+    }
+
+    /// The class number quests use (`pc.get_job`).
+    pub fn job_number(&self) -> u8 {
+        CharacterJob::from_race(self.table.job).map_or(0, CharacterJob::number)
+    }
+
+    /// Original `do_setskill`: sets the level of a skill directly.
+    pub fn set_skill_level_for_gm(&mut self, vnum: u32, level: u8) -> Vec<u8> {
+        if let Some(skill) = self.table.skills.get_mut(vnum as usize) {
+            skills::set_skill_level(skill, level);
+        }
+        self.skill_level_packet().to_wire_bytes()
+    }
+
+    /// What a share of a kill is worth to this character (see `experience::experience_for_share`).
+    pub fn experience_from_kill(&self, share: u32, monster_level: u8) -> u32 {
+        crate::experience::experience_for_share(share, monster_level, self.table.level, self.next_experience())
+    }
+
+    fn point_change(&self, kind: usize, amount: i64, value: i64) -> Vec<u8> {
+        PointChange { header: i32::from(game_to_client::CHARACTER_POINT_CHANGE), vid: self.vid, kind: kind as u8, amount, value }.to_wire_bytes()
+    }
+
+    /// One more level step (original `PointChange(POINT_LEVEL_STEP, 1)`): a stat point for the first three, the
+    /// level itself for the fourth.
+    fn advance_level_step(&mut self, gain: &mut ExperienceGain, random: &mut fastrand::Rng) {
+        self.table.level_step += 1;
+        let step = self.table.level_step;
+        if step < LEVEL_STEPS {
+            if self.table.level <= STAT_POINT_LEVEL_LIMIT {
+                self.table.stat_point += 1;
+                gain.updates.push(PointUpdate { bytes: self.point_change(POINT_STAT, 1, i64::from(self.table.stat_point)), to_others: false });
+            }
+            gain.updates.push(PointUpdate { bytes: self.point_change(POINT_LEVEL_STEP, 0, i64::from(step)), to_others: true });
+            return;
+        }
+        // The level: more hit points and spell points, skill points, the level, a full recovery.
+        let (hit_points, spell_points) = (random.i32(HIT_POINTS_PER_LEVEL), random.i32(SPELL_POINTS_PER_LEVEL));
+        self.table.random_hp += hit_points as i16;
+        self.table.random_sp += spell_points as i16;
+        self.table.level += 1;
+        self.table.level_step = 0;
+        let level = self.table.level;
+        if self.table.skill_group != 0 {
+            if level >= 5 {
+                self.table.skill_point += 1;
+                gain.updates.push(PointUpdate { bytes: self.point_change(POINT_SKILL, 1, i64::from(self.table.skill_point)), to_others: false });
+            }
+            if level >= 9 {
+                self.table.sub_skill_point += 1;
+                gain.updates.push(PointUpdate { bytes: self.point_change(POINT_SUB_SKILL, 1, i64::from(self.table.sub_skill_point)), to_others: false });
+            }
+        }
+        let (max_hit_points, max_spell_points) = (self.max_hit_points(), self.max_spell_points());
+        self.vitals.set_maximum(max_hit_points);
+        let healed = self.vitals.recover(max_hit_points);
+        self.table.sp = max_spell_points as i32;
+        self.table.stamina = self.max_stamina() as i16;
+        gain.updates.extend([
+            PointUpdate { bytes: self.point_change(POINT_MAX_HP, i64::from(hit_points), max_hit_points), to_others: false },
+            PointUpdate { bytes: self.point_change(POINT_MAX_SP, i64::from(spell_points), max_spell_points), to_others: false },
+            PointUpdate { bytes: self.point_change(POINT_LEVEL, 0, i64::from(level)), to_others: true },
+            PointUpdate { bytes: self.point_change(POINT_NEXT_EXP, 0, i64::from(self.next_experience())), to_others: false },
+            PointUpdate { bytes: self.point_change(POINT_HP, healed, max_hit_points), to_others: false },
+            PointUpdate { bytes: self.point_change(POINT_SP, 0, max_spell_points), to_others: false },
+            PointUpdate { bytes: self.point_change(POINT_STAMINA, 0, self.max_stamina()), to_others: false },
+            PointUpdate { bytes: self.point_change(POINT_LEVEL_STEP, 0, 0), to_others: true },
+        ]);
+        gain.new_level = Some(level);
+    }
+
+    /// The potions a new level brings (original: two small ones up to level 10, two medium ones after).
+    pub fn level_up_gift(level: u8) -> (u32, u32) {
+        (if level <= 10 { LEVEL_UP_GIFT_SMALL } else { LEVEL_UP_GIFT_MEDIUM }, LEVEL_UP_GIFT_COUNT)
+    }
+
+    /// Puts new items into the inventory (original `AutoGiveItem`): stackable items join an existing stack that
+    /// has room, otherwise they take the first free place. Returns the packets for the client and the items to
+    /// store, or why it did not work.
+    pub fn give_new_item(&mut self, vnum: u32, count: u32, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> Result<(Vec<Vec<u8>>, Vec<PlayerItem>), &'static str> {
+        self.receive_item(PlayerItem { vnum, count, ..PlayerItem::default() }, item_ids, tables)
+    }
+
+    /// Takes an item into the inventory (what a pickup does): stackable items without special values join a
+    /// stack that has room; otherwise the item takes the first free place and gets a new item id. Sockets,
+    /// attributes and look of `template` are kept.
+    pub fn receive_item(&mut self, template: PlayerItem, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> Result<(Vec<Vec<u8>>, Vec<PlayerItem>), &'static str> {
+        use hyunasf_protocol::generated::constants::ITEM_FLAG_STACKABLE;
+        let proto = tables.and_then(|tables| tables.item(template.vnum)).ok_or("item does not exist")?;
+        let stackable = proto.flags & ITEM_FLAG_STACKABLE != 0;
+        let count = if stackable { template.count.max(1) } else { 1 };
+        let defaults = PlayerItem::default();
+        let plain = template.sockets == defaults.sockets && template.attr == defaults.attr;
+        let stack = if stackable && plain { self.inventory.stack_with_room(template.vnum, count, STACK_LIMIT) } else { None };
+        if let Some(slot) = stack {
+            let mut stack = self.inventory.take(slot).expect("the stack was just found");
+            stack.count += count;
+            let packet = inventory::new_item_set_packet(&stack, tables).to_wire_bytes();
+            self.inventory.put(stack.clone());
+            return Ok((vec![packet], vec![stack]));
+        }
+        let cell = self.inventory.first_free_cell(proto.size.max(1), &[], tables).ok_or("Not enough inventory space.")?;
+        let id = item_ids.allocate().ok_or("No item ids left.")?;
+        let item = PlayerItem { id, window: WINDOW_INVENTORY, pos: cell, count, owner: self.player_id(), ..template };
+        let packet = inventory::new_item_set_packet(&item, tables).to_wire_bytes();
+        self.inventory.put(item.clone());
+        Ok((vec![packet], vec![item]))
+    }
+
+    /// Takes up to `count` items of `vnum` out of the carried inventory (original `RemoveSpecifyItem`), stack by
+    /// stack; returns what changed and how many were really taken.
+    pub fn remove_items(&mut self, vnum: u32, count: u32, tables: Option<&BootTables>) -> (ItemChange, u32) {
+        let mut change = ItemChange::default();
+        let mut left = count;
+        let slots: Vec<Slot> = self.inventory.slots_of(vnum);
+        for slot in slots {
+            if left == 0 {
+                break;
+            }
+            let Some(mut item) = self.inventory.take(slot) else { continue };
+            if item.count <= left {
+                left -= item.count;
+                change.destroys.push(item.id);
+                change.packets.push(inventory::item_delete_packet(slot).to_wire_bytes());
+            } else {
+                item.count -= left;
+                left = 0;
+                change.packets.push(inventory::item_set_packet(&item, tables).to_wire_bytes());
+                self.inventory.put(item.clone());
+                change.saves.push(item);
+            }
+        }
+        (change, count - left)
+    }
+
+    /// The skill group the character chose (0 none, 1 or 2).
+    pub fn skill_group_index(&self) -> u8 {
+        self.table.skill_group
+    }
+
+    /// Original `DropItem`: takes `count` of the carried item out of the inventory (all of it when `count` is 0 or
+    /// too big). Returns the dropped part as it was (to lie on the ground) and what changed in the inventory, or
+    /// why it cannot be dropped.
+    pub fn take_item_to_drop(&mut self, cell: &ItemPos, count: u32, tables: Option<&BootTables>) -> Result<(PlayerItem, ItemChange), Box<ItemChange>> {
+        use hyunasf_protocol::generated::constants::{ITEM_ANTIFLAG_DROP, ITEM_ANTIFLAG_GIVE};
+        let nothing = || Box::new(ItemChange::default());
+        let slot = inventory::slot_of_client_cell(cell).filter(|slot| slot.0 == WINDOW_INVENTORY).ok_or_else(nothing)?;
+        let item = self.inventory.get(slot).cloned().ok_or_else(nothing)?;
+        if self.vitals.is_dead() {
+            return Err(nothing());
+        }
+        if tables.and_then(|tables| tables.item(item.vnum)).is_some_and(|proto| proto.anti_flags & (ITEM_ANTIFLAG_DROP | ITEM_ANTIFLAG_GIVE) != 0) {
+            return Err(Box::new(ItemChange { info_line: Some("[LS;442]"), ..ItemChange::default() }));
+        }
+        let count = if count == 0 || count >= item.count { item.count } else { count };
+        let mut change = ItemChange::default();
+        let mut dropped = item.clone();
+        dropped.count = count;
+        if count == item.count {
+            self.inventory.take(slot);
+            change.destroys.push(item.id);
+            change.packets.push(inventory::item_delete_packet(slot).to_wire_bytes());
+        } else {
+            let mut rest = self.inventory.take(slot).expect("the item was just found");
+            rest.count -= count;
+            change.packets.push(inventory::item_set_packet(&rest, tables).to_wire_bytes());
+            self.inventory.put(rest.clone());
+            change.saves.push(rest);
+        }
+        Ok((dropped, change))
+    }
+
+    /// Original `DestroyItem`: the carried item is thrown away for good.
+    pub fn destroy_item(&mut self, cell: &ItemPos) -> ItemChange {
+        let Some(slot) = inventory::slot_of_client_cell(cell).filter(|slot| slot.0 == WINDOW_INVENTORY) else { return ItemChange::default() };
+        if self.vitals.is_dead() {
+            return ItemChange::default();
+        }
+        let Some(item) = self.inventory.take(slot) else { return ItemChange::default() };
+        ItemChange { destroys: vec![item.id], packets: vec![inventory::item_delete_packet(slot).to_wire_bytes()], ..ItemChange::default() }
+    }
+
+    /// Sets the size of the stack at a carried cell (a quest changes it); 0 removes the item.
+    pub fn set_item_count(&mut self, cell: u16, count: u32, tables: Option<&BootTables>) -> ItemChange {
+        let slot = (WINDOW_INVENTORY, cell);
+        if count == 0 {
+            return self.destroy_item(&inventory::client_cell(slot));
+        }
+        let Some(mut item) = self.inventory.take(slot) else { return ItemChange::default() };
+        item.count = count;
+        let packet = inventory::item_set_packet(&item, tables).to_wire_bytes();
+        self.inventory.put(item.clone());
+        ItemChange { packets: vec![packet], saves: vec![item], ..ItemChange::default() }
+    }
+
+    /// Original `DropGold`: `amount` leaves the purse (never more than the character has).
+    pub fn take_gold_to_drop(&mut self, amount: u32) -> Option<Vec<u8>> {
+        if amount == 0 || i64::from(amount) > i64::from(self.table.gold) || self.vitals.is_dead() {
+            return None;
+        }
+        self.add_gold(-i64::from(amount));
+        Some(self.points_packet().to_wire_bytes())
+    }
+
+    /// What this character brings to defending itself (original `ComputeBattlePoints`): level plus constitution
+    /// over 1.25, plus the armor of the body, head, feet and shield (value 1 and twice the refine bonus).
+    pub fn defender_profile(&self, tables: Option<&BootTables>) -> DefenderProfile {
+        let armor = self.worn_gear(tables).armor;
+        DefenderProfile {
+            dexterity: self.dexterity(),
+            defense_grade: i32::from(self.table.level) + self.health() * 100 / 125 + armor + self.total_bonus(POINT_DEF_GRADE_BONUS as u8),
+            damage_resist_percent: self.total_bonus(POINT_RESIST_NORMAL_DAMAGE as u8),
+            dodge_percent: self.total_bonus(POINT_DODGE as u8),
+            block_percent: self.total_bonus(POINT_BLOCK as u8),
+            defense_bonus_percent: self.total_bonus(POINT_DEF_BONUS as u8),
+            normal_hit_resist_percent: self.total_bonus(POINT_NORMAL_HIT_DEFEND_BONUS as u8),
+            skill_resist_percent: self.total_bonus(POINT_SKILL_DEFEND_BONUS as u8),
+            monster_race_flags: None,
+        }
+    }
+
+    /// `GC_CHARACTER_POINT_CHANGE` for the hit points: tells the client the new value.
+    pub fn hit_points_change_packet(&self, amount: i64, value: i64) -> Vec<u8> {
+        crate::combat::hit_points_change_packet(self.vid, amount, value)
+    }
+
+    /// The class of this character; the saved `job` field holds the race.
+    fn job(&self) -> CharacterJob {
+        CharacterJob::from_race(self.table.job).unwrap_or(CharacterJob::Warrior)
+    }
+
+    fn level(&self) -> usize {
+        usize::from(self.table.level)
+    }
+
+    /// Experience needed to leave the current level (original `GetNextExp`).
+    fn next_experience(&self) -> u32 {
+        EXPERIENCE_TABLE.get(self.level()).copied().unwrap_or(NEXT_EXPERIENCE_BEYOND_TABLE)
+    }
+
+    // The maxima follow the original `ComputePoints`: class base + saved random part + attribute bonus.
+
+    pub fn max_hit_points(&self) -> i64 {
+        let points = self.job().initial_points();
+        let base = i64::from(points.max_hit_points) + i64::from(self.table.random_hp) + i64::from(self.health()) * i64::from(points.hit_points_per_health) + i64::from(self.total_bonus(POINT_MAX_HP as u8));
+        // The special sun elixir adds a percent (original `POINT_MAX_HP_PCT`, at most 3500 points).
+        base + (base * i64::from(self.total_bonus(POINT_MAX_HP_PCT as u8)) / 100).min(MAX_PERCENT_BONUS_HIT_POINTS)
+    }
+
+    fn max_spell_points(&self) -> i64 {
+        let points = self.job().initial_points();
+        let base = i64::from(points.max_spell_points) + i64::from(self.table.random_sp) + i64::from(self.intelligence()) * i64::from(points.spell_points_per_intelligence) + i64::from(self.total_bonus(POINT_MAX_SP as u8));
+        base + (base * i64::from(self.total_bonus(POINT_MAX_SP_PCT as u8)) / 100).min(MAX_PERCENT_BONUS_SPELL_POINTS)
+    }
+
+    fn max_stamina(&self) -> i64 {
+        let points = self.job().initial_points();
+        i64::from(points.max_stamina) + i64::from(self.health()) * i64::from(points.stamina_per_health)
+    }
+
+    /// Original `MainCharacterPacket` (the variant without background music).
+    pub fn main_character_packet(&self) -> MainCharacter {
+        let (x, y, z) = self.position();
+        MainCharacter {
+            header: game_to_client::MAIN_CHARACTER,
+            vid: self.vid,
+            race_num: u32::from(self.table.job),
+            name: self.table.name,
+            lx: x,
+            ly: y,
+            lz: z,
+            empire: self.empire,
+            skill_group: self.table.skill_group,
+        }
+    }
+
+    /// Original `PointsPacket`.
+    pub fn points_packet(&self) -> Points {
+        let mut points = Points { header: game_to_client::CHARACTER_POINTS, points: [0; 255] };
+        points.points[POINT_LEVEL] = i64::from(self.table.level);
+        points.points[POINT_EXP] = i64::from(self.table.exp);
+        points.points[POINT_NEXT_EXP] = i64::from(self.next_experience());
+        let vitals = self.vitals.snapshot();
+        points.points[POINT_HP] = vitals.hit_points;
+        points.points[POINT_MAX_HP] = vitals.max_hit_points;
+        points.points[POINT_SP] = i64::from(self.table.sp);
+        points.points[POINT_MAX_SP] = self.max_spell_points();
+        points.points[POINT_GOLD] = i64::from(self.table.gold);
+        points.points[POINT_STAMINA] = i64::from(self.table.stamina);
+        points.points[POINT_MAX_STAMINA] = self.max_stamina();
+        points.points[POINT_ST] = i64::from(self.strength());
+        points.points[POINT_HT] = i64::from(self.health());
+        points.points[POINT_DX] = i64::from(self.dexterity());
+        points.points[POINT_IQ] = i64::from(self.intelligence());
+        points.points[POINT_MOV_SPEED] = self.speed_point(POINT_MOV_SPEED);
+        points.points[POINT_ATT_SPEED] = self.speed_point(POINT_ATT_SPEED);
+        points.points[POINT_CASTING_SPEED] = self.speed_point(POINT_CASTING_SPEED);
+        points.points[POINT_LEVEL_STEP] = i64::from(self.table.level_step);
+        points.points[POINT_STAT] = i64::from(self.table.stat_point);
+        points.points[POINT_SKILL] = i64::from(self.table.skill_point);
+        points.points[POINT_SUB_SKILL] = i64::from(self.table.sub_skill_point);
+        points.points[POINT_PLAYTIME] = i64::from(self.table.playtime);
+        // The numbers of the character window: attack, defense, magic, weapon damage and the bonus points.
+        for point in [POINT_ATT_GRADE, POINT_DEF_GRADE, POINT_CLIENT_DEF_GRADE, POINT_MAGIC_ATT_GRADE, POINT_MAGIC_DEF_GRADE, POINT_WEAPON_MIN, POINT_WEAPON_MAX].into_iter().chain(BONUS_ONLY_POINTS).chain(ITEM_FIGHT_POINTS) {
+            points.points[point] = self.point_value(point);
+        }
+        points
+    }
+
+    /// Original `SkillLevelPacket`.
+    pub fn skill_level_packet(&self) -> SkillLevel {
+        SkillLevel { header: game_to_client::SKILL_LEVEL, skills: self.table.skills.clone() }
+    }
+
+    /// The effects shown on the character (original `m_afAffectFlag`): game masters above the lowest wizard
+    /// level carry a mark.
+    /// What the running effects change in the look of the character: the effect flags and the two speeds that
+    /// the others see. Compared before and after an action, it tells whether the look has to be sent again.
+    pub fn effect_look(&self) -> ([u32; 2], i64, i64) {
+        (self.affect_flags(), self.speed_point(POINT_MOV_SPEED), self.speed_point(POINT_ATT_SPEED))
+    }
+
+    pub fn affect_flags(&self) -> [u32; 2] {
+        let mark = if self.gm_level > GmLevel::LOW_WIZARD { AFFECT_GAME_MASTER_MARK } else { 0 };
+        // A character that just stood up looks half invisible until its protection is over.
+        let reviving = if self.vitals.is_protected() { AFFECT_REVIVE_INVISIBLE } else { 0 };
+        let [low, high] = self.affects.flag_bits();
+        [mark | reviving | low, high]
+    }
+
+    /// Who may attack the character: game masters and newcomers are protected.
+    fn pk_mode(&self) -> u8 {
+        if self.gm_level > GmLevel::LOW_WIZARD || self.table.level < PK_PROTECT_LEVEL { PK_MODE_PROTECT } else { 0 }
+    }
+
+    /// Original `EncodeInsertPacket`, first half: the character appears in the world.
+    pub fn character_add_packet(&self) -> CharacterAdd {
+        let (x, y, z) = self.position();
+        CharacterAdd {
+            header: game_to_client::CHARACTER_ADD,
+            vid: self.vid,
+            angle: f32::from(u16::from(self.table.dir)) * 5.0, // directions are stored in steps of five degrees
+            x,
+            y,
+            z,
+            kind: CHARACTER_TYPE_PLAYER,
+            race_num: u32::from(self.table.job),
+            moving_speed: DEFAULT_SPEED as u8,
+            attack_speed: DEFAULT_SPEED as u8,
+            affect_flag: self.affect_flags(),
+            ..CharacterAdd::default()
+        }
+    }
+
+    /// What another client needs to show this character: it appears, with its name and look, and is updated.
+    pub fn appearance_packets(&self) -> Vec<u8> {
+        let mut bytes = self.character_add_packet().to_wire_bytes();
+        bytes.extend(self.additional_info_packet().to_wire_bytes());
+        bytes.extend(self.update_packet().to_wire_bytes());
+        bytes
+    }
+
+    /// Original `EncodeInsertPacket`, second half: name, look and level of a player.
+    pub fn additional_info_packet(&self) -> CharacterAdditionalInfo {
+        CharacterAdditionalInfo {
+            header: game_to_client::CHAR_ADDITIONAL_INFO,
+            vid: self.vid,
+            name: self.table.name,
+            part: self.table.parts,
+            empire: self.empire,
+            level: u32::from(self.table.level),
+            alignment: self.table.alignment.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
+            pk_mode: self.pk_mode(),
+            mount_vnum: self.table.mount_vnum,
+            ..CharacterAdditionalInfo::default()
+        }
+    }
+
+    /// Original `UpdatePacket`.
+    pub fn update_packet(&self) -> CharacterUpdate {
+        CharacterUpdate {
+            header: game_to_client::CHARACTER_UPDATE,
+            vid: self.vid,
+            part: self.table.parts,
+            moving_speed: self.speed_point(POINT_MOV_SPEED).clamp(0, i64::from(u8::MAX)) as u8,
+            attack_speed: self.speed_point(POINT_ATT_SPEED).clamp(0, i64::from(u8::MAX)) as u8,
+            alignment: self.table.alignment.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
+            affect_flag: self.affect_flags(),
+            pk_mode: self.pk_mode(),
+            mount_vnum: self.table.mount_vnum,
+            ..CharacterUpdate::default()
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/game/player_character.rs"]
+mod tests;

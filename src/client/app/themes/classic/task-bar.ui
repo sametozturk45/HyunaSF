@@ -1,0 +1,56 @@
+// task-bar, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: locale/common/ui/taskbar.py (tools/client-ui/generate-classic-theme.py).
+window#task-bar {
+    image#base-board-01
+    image#gauge-board {
+        image#rampage-gauge  // 16 kare, gecikme 6
+        image#rampage-gauge2  // 16 kare, gecikme 6
+        panel#hp-gauge-board {
+            panel#hp-recovery-gauge-bar
+            image#hp-gauge  // 7 kare, gecikme 6
+        }
+        panel#sp-gauge-board {
+            panel#sp-recovery-gauge-bar
+            image#sp-gauge  // 7 kare, gecikme 6
+        }
+        panel#st-gauge-board {
+            image#st-gauge  // 7 kare, gecikme 6
+        }
+    }
+    image#exp-gauge-board {
+        image#exp-gauge-01
+        image#exp-gauge-02
+        image#exp-gauge-03
+        image#exp-gauge-04
+    }
+    button#antiexp-button { tooltip "Anti-EXP" }
+    button#left-mouse-button.mouse-button-move
+    button#right-mouse-button.mouse-button-move
+    button#pet-gui-button { tooltip "Pet-Gui" }
+    button#character-button { tooltip "@TASKBAR_CHARACTER" }
+    button#inventory-button { tooltip "@TASKBAR_INVENTORY" }
+    button#messenger-button { tooltip "@TASKBAR_MESSENGER" }
+    button#system-button { tooltip "@TASKBAR_SYSTEM" }
+    panel#quickslot-board {
+        button#expand-button { tooltip "@TASKBAR_EXPAND" }
+        slots#quick-slot-1 {
+            image#slot-1
+            image#slot-2
+            image#slot-3
+            image#slot-4
+        }
+        slots#quick-slot-2 {
+            image#slot-5
+            image#slot-6
+            image#slot-7
+            image#slot-8
+        }
+        panel#quick-slot-board {
+            image#quick-slot-number-box
+            button#quick-page-up-button { tooltip "@TASKBAR_PREV_QUICKSLOT" }
+            image#quick-page-number
+            button#quick-page-down-button { tooltip "@TASKBAR_NEXT_QUICKSLOT" }
+        }
+    }
+    tooltip#item-tooltip.item-tooltip.thin-board { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+}

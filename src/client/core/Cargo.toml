@@ -1,0 +1,25 @@
+[package]
+name = "hyunasf-client"
+description = "Rust game client core: encrypted transport, handshake and session flow (headless first, rendering later)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "hyunasf_client"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow.workspace = true
+bytes.workspace = true
+hyunasf-common.workspace = true
+hyunasf-crypto.workspace = true
+hyunasf-protocol.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

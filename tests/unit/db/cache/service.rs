@@ -1,0 +1,159 @@
+//! Unit tests of `src/db/src/cache/service.rs`; compiled into that module as its `tests` child.
+
+use std::sync::Mutex as StdMutex;
+
+use futures::future::BoxFuture;
+
+use super::*;
+use crate::cache::persistence::PersistenceError;
+
+/// Records every write so tests can assert on what reached "SQL".
+#[derive(Default)]
+struct RecordingPersistence {
+    log: StdMutex<Vec<String>>,
+}
+
+impl RecordingPersistence {
+    fn entries(&self) -> Vec<String> {
+        self.log.lock().unwrap().clone()
+    }
+}
+
+impl CachePersistence for RecordingPersistence {
+    fn save_player<'a>(&'a self, player: &'a PlayerTable) -> BoxFuture<'a, Result<(), PersistenceError>> {
+        self.log.lock().unwrap().push(format!("player {}", player.id));
+        Box::pin(async { Ok(()) })
+    }
+    fn save_item<'a>(&'a self, item: &'a PlayerItem) -> BoxFuture<'a, Result<(), PersistenceError>> {
+        self.log.lock().unwrap().push(format!("item {}", item.id));
+        Box::pin(async { Ok(()) })
+    }
+    fn delete_item(&self, item_id: u32) -> BoxFuture<'_, Result<(), PersistenceError>> {
+        self.log.lock().unwrap().push(format!("delete {item_id}"));
+        Box::pin(async { Ok(()) })
+    }
+    fn save_price_list<'a>(&'a self, table: &'a ItemPriceListTable) -> BoxFuture<'a, Result<(), PersistenceError>> {
+        self.log.lock().unwrap().push(format!("prices {}", table.owner_id));
+        Box::pin(async { Ok(()) })
+    }
+}
+
+fn service() -> (Arc<RecordingPersistence>, CacheService) {
+    let persistence = Arc::new(RecordingPersistence::default());
+    (persistence.clone(), CacheService::new(CacheSettings::default(), persistence))
+}
+
+fn player(id: u32) -> PlayerTable {
+    PlayerTable { id, ..PlayerTable::default() }
+}
+
+fn item(id: u32, owner: u32) -> PlayerItem {
+    PlayerItem { id, owner, vnum: 10, ..PlayerItem::default() }
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_is_written_before_the_flush_timeouts() {
+    let (persistence, cache) = service();
+    cache.put_player(player(1));
+    cache.open_owner_set(1);
+    cache.put_item(item(5, 1)).await;
+    tokio::time::advance(Duration::from_secs(299)).await;
+    cache.tick().await;
+    assert!(persistence.entries().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn items_flush_at_300_seconds_and_players_at_420() {
+    let (persistence, cache) = service();
+    cache.put_player(player(1));
+    cache.open_owner_set(1);
+    cache.put_item(item(5, 1)).await;
+    tokio::time::advance(Duration::from_secs(301)).await;
+    cache.tick().await;
+    assert_eq!(persistence.entries(), vec!["item 5"]);
+    // Keep the player "in use" so only the flush timeout (not the idle timeout) applies.
+    cache.get_player(1);
+    tokio::time::advance(Duration::from_secs(120)).await;
+    cache.tick().await;
+    assert_eq!(persistence.entries(), vec!["item 5", "player 1"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn item_without_set_is_written_at_once() {
+    let (persistence, cache) = service();
+    cache.put_item(item(5, 1)).await;
+    assert_eq!(persistence.entries(), vec!["item 5"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn logout_flushes_and_drops_after_ten_minutes() {
+    let (persistence, cache) = service();
+    cache.put_player(player(1));
+    cache.open_owner_set(1);
+    cache.put_item(item(5, 1)).await;
+    cache.record_logout(1);
+    tokio::time::advance(Duration::from_secs(601)).await;
+    cache.tick().await;
+    let entries = persistence.entries();
+    // The idle timeout fired first, then the logout expiry evicted everything; nothing is lost or duplicated.
+    assert!(entries.contains(&"item 5".to_string()) && entries.contains(&"player 1".to_string()), "{entries:?}");
+    assert!(cache.get_player(1).is_none());
+    assert!(cache.get_item(5).is_none());
+    assert!(!cache.is_logout_pending(1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn returning_player_keeps_its_cache() {
+    let (_persistence, cache) = service();
+    cache.put_player(player(1));
+    cache.record_logout(1);
+    cache.cancel_logout(1);
+    tokio::time::advance(Duration::from_secs(700)).await;
+    cache.get_player(1);
+    cache.tick().await;
+    assert!(cache.get_player(1).is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn flush_all_writes_everything_dirty_once() {
+    let (persistence, cache) = service();
+    cache.put_player(player(1));
+    cache.open_owner_set(1);
+    cache.put_item(item(5, 1)).await;
+    cache.flush_all().await;
+    cache.flush_all().await;
+    assert_eq!(persistence.entries(), vec!["player 1", "item 5"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn flusher_task_flushes_on_shutdown() {
+    let (persistence, cache) = service();
+    let cache = Arc::new(cache);
+    cache.put_player(player(1));
+    let (sender, receiver) = watch::channel(false);
+    let task = tokio::spawn(cache.clone().run_flusher(receiver));
+    sender.send(true).unwrap();
+    task.await.unwrap();
+    assert_eq!(persistence.entries(), vec!["player 1"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn price_lists_flush_after_540_seconds_and_on_shutdown() {
+    let (persistence, cache) = service();
+    let entry = |vnum| ItemPriceInfo { vnum, price: 5 };
+    cache.insert_loaded_price_list(3, &[entry(1)]);
+    assert!(cache.update_price_list(3, &[entry(2)]));
+    assert!(!cache.update_price_list(4, &[entry(2)]));
+    tokio::time::advance(Duration::from_secs(540)).await;
+    cache.tick().await;
+    assert!(persistence.entries().is_empty());
+    tokio::time::advance(Duration::from_secs(1)).await;
+    cache.tick().await;
+    assert_eq!(persistence.entries(), vec!["prices 3"]);
+    assert!(cache.peek_price_list(3).is_none(), "flushed lists leave the cache");
+
+    cache.insert_loaded_price_list(5, &[entry(1)]);
+    cache.update_price_list(5, &[entry(9)]);
+    cache.flush_all().await;
+    assert_eq!(persistence.entries(), vec!["prices 3", "prices 5"]);
+}

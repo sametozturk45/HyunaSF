@@ -1,0 +1,791 @@
+//! Unit tests of `src/game/src/player_character.rs`; compiled into that module as its `tests` child.
+
+use super::*;
+
+fn warrior() -> PlayerCharacter {
+    let table = PlayerTable {
+        name: FixedCString::from_text("Hero"),
+        job: 0,
+        level: 1,
+        st: 6,
+        ht: 4,
+        dx: 3,
+        iq: 3,
+        hp: 760,
+        sp: 260,
+        gold: 50,
+        stamina: 820,
+        x: 459_800,
+        y: 953_900,
+        skill_group: 1,
+        ..PlayerTable::default()
+    };
+    PlayerCharacter::new(7, table, 1)
+}
+
+#[test]
+fn saving_stores_the_new_place_and_whole_minutes_of_play_time() {
+    let mut character = warrior();
+    character.move_to(460_000, 954_000, 9);
+    character.play_time_checkpoint -= Duration::from_secs(150); // two and a half minutes ago
+    let saved = character.save_table(1, "192.0.2.7");
+    assert_eq!((saved.x, saved.y, saved.dir, saved.map_index), (460_000, 954_000, 9, 1));
+    assert_eq!((saved.playtime, saved.ip.to_text_lossy().as_str()), (2, "192.0.2.7"));
+    // The half minute that is left counts towards the next save.
+    character.play_time_checkpoint -= Duration::from_secs(40);
+    assert_eq!(character.save_table(1, "192.0.2.7").playtime, 3);
+}
+
+#[test]
+fn a_tall_armor_taken_off_lands_where_both_of_its_rows_fit() {
+    use hyunasf_protocol::generated::constants::{ITEM_ARMOR, WEARABLE_BODY};
+    use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem};
+    let armor = ItemTable { vnum: 100, kind: ITEM_ARMOR as u8, wear_flags: WEARABLE_BODY, size: 2, ..ItemTable::default() };
+    let potion = ItemTable { vnum: 101, size: 1, ..ItemTable::default() };
+    let tables = BootTables { items: [(100, armor), (101, potion)].into(), ..BootTables::default() };
+
+    let mut character = warrior();
+    character.inventory.load(
+        vec![
+            PlayerItem { id: 1, window: WINDOW_EQUIPMENT, pos: 0, vnum: 100, count: 1, ..PlayerItem::default() },
+            // The potion sits under cell 0, so a tall item cannot start there.
+            PlayerItem { id: 2, window: WINDOW_INVENTORY, pos: 5, vnum: 101, count: 1, ..PlayerItem::default() },
+        ],
+        Some(&tables),
+    );
+    let change = character.use_item(&ItemPos { window_type: WINDOW_INVENTORY, cell: 1080 }, Some(&tables), &ItemUseRegistry::standard());
+    assert_eq!(change.saves.len(), 1);
+    assert_eq!((change.saves[0].window, change.saves[0].pos), (WINDOW_INVENTORY, 1), "cells 1 and 6 are free");
+}
+
+#[test]
+fn a_dragged_item_that_would_overlap_another_is_refused_unless_they_can_swap() {
+    use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem};
+    let tall = ItemTable { vnum: 100, size: 2, ..ItemTable::default() };
+    let small = ItemTable { vnum: 101, size: 1, ..ItemTable::default() };
+    let tables = BootTables { items: [(100, tall), (101, small)].into(), ..BootTables::default() };
+    let mut character = warrior();
+    let carried = |id, pos, vnum| PlayerItem { id, window: WINDOW_INVENTORY, pos, vnum, count: 1, ..PlayerItem::default() };
+    // The tall item stands on cells 0 and 5, the small one on 1.
+    character.inventory.load(vec![carried(1, 0, 100), carried(2, 1, 101)], Some(&tables));
+    let cell = |cell| ItemPos { window_type: WINDOW_INVENTORY, cell };
+
+    // Onto the second row of itself: it only overlaps itself, so it simply moves down one row.
+    let moved = character.move_item(&cell(0), &cell(5), 0, &ItemIdAllocator::default(), Some(&tables));
+    assert_eq!(moved.saves[0].pos, 5);
+    // A small item dragged onto the lower half of the tall one (now cells 5 and 10) is the swap case: the small
+    // item takes the tall item's top cell only when the tall item fits where the small one was.
+    let refused = character.move_item(&cell(1), &cell(10), 0, &ItemIdAllocator::default(), Some(&tables));
+    assert!(refused.saves.is_empty() && refused.packets.is_empty(), "cell 10 is covered by the tall item, not its top");
+    // Onto the top cell of the tall item: swap; the tall one lands on cell 1 (cells 1 and 6 are free).
+    let swapped = character.move_item(&cell(1), &cell(5), 0, &ItemIdAllocator::default(), Some(&tables));
+    assert_eq!(swapped.saves.len(), 2);
+    let positions: Vec<(u32, u16)> = swapped.saves.iter().map(|item| (item.id, item.pos)).collect();
+    assert!(positions.contains(&(1, 1)) && positions.contains(&(2, 5)), "{positions:?}");
+}
+
+#[test]
+fn swapping_a_weapon_shows_the_bare_hands_before_the_new_weapon() {
+    use hyunasf_protocol::generated::constants::{ITEM_WEAPON, WEAPON_BOW, WEAPON_DAGGER, WEARABLE_WEAPON};
+    use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem};
+    let weapon = |vnum, sub_type| ItemTable { vnum, size: 1, kind: ITEM_WEAPON as u8, sub_type: sub_type as u8, wear_flags: WEARABLE_WEAPON, ..ItemTable::default() };
+    let tables = BootTables { items: [(1009, weapon(1009, WEAPON_DAGGER)), (2009, weapon(2009, WEAPON_BOW))].into(), ..BootTables::default() };
+    let mut character = warrior();
+    let carried = |id, pos, vnum| PlayerItem { id, window: WINDOW_INVENTORY, pos, vnum, count: 1, ..PlayerItem::default() };
+    character.inventory.load(vec![carried(1, 0, 1009), carried(2, 1, 2009)], Some(&tables));
+    let carried_cell = |cell| ItemPos { window_type: WINDOW_INVENTORY, cell };
+    let weapon_cell = inventory::client_cell((WINDOW_EQUIPMENT, u16::from(equipment::WEAR_WEAPON)));
+
+    character.move_item(&carried_cell(0), &weapon_cell, 0, &ItemIdAllocator::default(), Some(&tables));
+    assert_eq!(character.table.parts[1], 1009);
+    // The bow replaces the dagger: the client first hears of hands without a weapon, then of the bow.
+    let swap = character.move_item(&carried_cell(1), &weapon_cell, 0, &ItemIdAllocator::default(), Some(&tables));
+    let weapon_parts: Vec<u32> = swap.packets.iter().filter(|packet| packet[0] == game_to_client::CHARACTER_UPDATE).map(|packet| CharacterUpdate::decode(&mut &packet[..]).unwrap().part[1]).collect();
+    assert_eq!(weapon_parts, [0, 2009]);
+    assert_eq!(swap.intermediate_looks.len(), 1, "the players in sight get the bare look too");
+}
+
+#[test]
+fn stat_points_raise_a_stat_one_at_a_time_up_to_the_limit() {
+    let mut character = warrior();
+    assert!(character.spend_stat_point("st").is_none(), "no stat point yet");
+    character.table.stat_point = 2;
+    let strength = character.table.st;
+    assert!(character.spend_stat_point("st").is_some());
+    assert_eq!((character.table.st, character.table.stat_point), (strength + 1, 1));
+    assert!(character.spend_stat_point("luck").is_none(), "no such stat");
+    character.table.dx = 90;
+    assert!(character.spend_stat_point("dx").is_none(), "the stat is at its highest");
+    assert_eq!(character.table.stat_point, 1, "nothing was spent");
+}
+
+#[test]
+fn a_skill_group_is_chosen_from_level_five_and_clearing_skills_gives_the_points_back() {
+    let mut character = warrior();
+    assert!(character.choose_skill_group(1).is_none(), "level 1 cannot choose");
+    character.table.level = 5;
+    assert!(character.choose_skill_group(3).is_none(), "groups are 0 to 2");
+    let packet = character.choose_skill_group(1).unwrap();
+    assert_eq!(packet[0], game_to_client::SKILL_GROUP);
+    assert_eq!(character.table.skill_group, 1);
+    character.table.skills[5].level = 7;
+    let packets = character.clear_skills(None);
+    assert_eq!(packets.len(), 2);
+    assert_eq!((character.table.skill_point, character.skill_level_of(5)), (4, 0));
+}
+
+#[test]
+fn game_masters_above_the_lowest_wizard_carry_the_mark_and_are_protected() {
+    let mut character = warrior();
+    assert_eq!(character.character_add_packet().affect_flag, [0, 0]);
+    character.set_gm_level(GmLevel::LOW_WIZARD);
+    assert_eq!(character.character_add_packet().affect_flag, [0, 0], "the lowest wizard has no mark");
+    character.set_gm_level(GmLevel::IMPLEMENTOR);
+    assert_eq!(character.character_add_packet().affect_flag, [1, 0]);
+    assert_eq!(character.update_packet().affect_flag, [1, 0]);
+    assert_eq!(character.additional_info_packet().pk_mode, 3);
+}
+
+#[test]
+fn newcomers_are_protected_from_player_attacks_until_the_protect_level() {
+    let mut character = warrior(); // level 1
+    assert_eq!(character.additional_info_packet().pk_mode, 3);
+    character.set_level(30);
+    assert_eq!(character.additional_info_packet().pk_mode, 0);
+}
+
+#[test]
+fn the_main_character_packet_names_the_character_and_its_place() {
+    let packet = warrior().main_character_packet();
+    assert_eq!((packet.vid, packet.race_num, packet.empire, packet.skill_group), (7, 0, 1, 1));
+    assert_eq!((packet.name.to_text_lossy().as_str(), packet.lx, packet.ly), ("Hero", 459_800, 953_900));
+}
+
+#[test]
+fn the_points_follow_the_class_formulas() {
+    let points = warrior().points_packet().points;
+    assert_eq!(points[POINT_LEVEL], 1);
+    assert_eq!(points[POINT_NEXT_EXP], 300, "experience to leave level 1");
+    // Warrior: 600 base hit points + 4 health * 40; 200 base spell points + 3 intelligence * 20.
+    assert_eq!((points[POINT_HP], points[POINT_MAX_HP]), (760, 760));
+    assert_eq!((points[POINT_SP], points[POINT_MAX_SP]), (260, 260));
+    assert_eq!(points[POINT_MAX_STAMINA], 800 + 4 * 5);
+    assert_eq!((points[POINT_ST], points[POINT_HT], points[POINT_DX], points[POINT_IQ]), (6, 4, 3, 3));
+    assert_eq!((points[POINT_MOV_SPEED], points[POINT_ATT_SPEED]), (100, 100));
+    assert_eq!(points[POINT_GOLD], 50);
+}
+
+#[test]
+fn the_character_appears_as_a_player_at_its_position() {
+    let character = warrior();
+    let add = character.character_add_packet();
+    assert_eq!((add.vid, add.kind, add.x, add.y), (7, 6, 459_800, 953_900));
+    let info = character.additional_info_packet();
+    assert_eq!((info.vid, info.name.to_text_lossy().as_str(), info.level, info.empire), (7, "Hero", 1, 1));
+    assert_eq!(character.update_packet().vid, 7);
+}
+
+// --- experience and levels ---------------------------------------------------------------------------
+
+fn kinds(gain: &ExperienceGain) -> Vec<usize> {
+    use hyunasf_protocol::wire::WireCodec;
+    gain.updates.iter().map(|update| PointChange::decode(&mut &update.bytes[..]).unwrap().kind as usize).collect()
+}
+
+#[test]
+fn a_small_gain_only_fills_the_bar() {
+    let mut character = warrior();
+    let gain = character.gain_experience(50, &mut fastrand::Rng::with_seed(1)); // level 1 needs 300
+    assert_eq!(kinds(&gain), [POINT_EXP]);
+    assert_eq!(gain.new_level, None);
+    assert_eq!(character.table.exp, 50);
+}
+
+#[test]
+fn each_quarter_of_the_bar_gives_a_step_and_a_stat_point() {
+    let mut character = warrior();
+    let gain = character.gain_experience(160, &mut fastrand::Rng::with_seed(2)); // more than half of 300
+    assert_eq!(kinds(&gain), [POINT_STAT, POINT_LEVEL_STEP, POINT_STAT, POINT_LEVEL_STEP, POINT_EXP]);
+    assert_eq!((character.table.level_step, character.table.stat_point), (2, 2));
+    // The level step is shown to everybody around, the stat point only to the player.
+    assert_eq!(gain.updates.iter().map(|update| update.to_others).collect::<Vec<_>>(), [false, true, false, true, false]);
+}
+
+#[test]
+fn a_full_bar_is_a_new_level_with_the_rest_carried_over() {
+    let mut character = warrior();
+    let before = character.max_hit_points();
+    let gain = character.gain_experience(350, &mut fastrand::Rng::with_seed(3)); // 300 needed, 50 left over
+    assert_eq!(gain.new_level, Some(2));
+    assert_eq!((character.table.level, character.table.level_step), (2, 0));
+    assert_eq!(character.table.exp, 50, "the rest counts towards the next level");
+    assert!(character.max_hit_points() >= before + 36 && character.max_hit_points() <= before + 44);
+    assert_eq!(character.vitals.snapshot().hit_points, character.max_hit_points(), "a new level heals completely");
+    assert_eq!(character.table.stat_point, 3, "three stat points for the three first steps");
+    let kinds = kinds(&gain);
+    assert!(kinds.contains(&POINT_LEVEL) && kinds.contains(&POINT_NEXT_EXP) && kinds.contains(&POINT_MAX_HP));
+    assert_eq!(*kinds.last().unwrap(), POINT_EXP);
+}
+
+#[test]
+fn skill_points_come_from_level_five_and_nothing_beyond_the_highest_level() {
+    let mut character = warrior();
+    character.set_level(4);
+    character.gain_experience(u32::MAX / 4, &mut fastrand::Rng::with_seed(4));
+    assert!(character.table.level >= 5 && character.table.skill_point >= 1, "level {}", character.table.level);
+    character.set_level(PLAYER_MAX_LEVEL);
+    let gain = character.gain_experience(1_000_000, &mut fastrand::Rng::with_seed(5));
+    assert!(gain.updates.is_empty() && character.table.level == PLAYER_MAX_LEVEL);
+}
+
+#[test]
+fn items_join_a_stack_with_room_or_take_a_free_cell() {
+    use hyunasf_protocol::generated::constants::ITEM_FLAG_STACKABLE;
+    use hyunasf_protocol::generated::tables::{ItemIDRangeTable, ItemTable};
+    let tables = BootTables { items: [(27001, ItemTable { vnum: 27001, size: 1, flags: ITEM_FLAG_STACKABLE, ..ItemTable::default() })].into(), ..BootTables::default() };
+    let ids = ItemIdAllocator::default();
+    ids.set_range(&ItemIDRangeTable { min: 100, max: 200, usable_item_id_min: 100 });
+    let mut character = warrior();
+    let (_, first) = character.give_new_item(27001, 2, &ids, Some(&tables)).unwrap();
+    assert_eq!((first[0].count, first[0].window), (2, WINDOW_INVENTORY));
+    let (_, second) = character.give_new_item(27001, 3, &ids, Some(&tables)).unwrap();
+    assert_eq!((second[0].count, second[0].id), (5, first[0].id), "the same stack grew");
+    assert_eq!(character.give_new_item(99999, 1, &ids, Some(&tables)).unwrap_err(), "item does not exist");
+}
+
+// --- potions -------------------------------------------------------------------------------------------
+
+fn potion_tables() -> BootTables {
+    use hyunasf_protocol::generated::constants::{ITEM_FLAG_STACKABLE, ITEM_USE, USE_POTION};
+    use hyunasf_protocol::generated::tables::ItemTable;
+    let potion = ItemTable { vnum: 27001, size: 1, flags: ITEM_FLAG_STACKABLE, kind: ITEM_USE as u8, sub_type: USE_POTION as u8, values: [300, 0, 0, 0, 0, 0], ..ItemTable::default() };
+    BootTables { items: [(27001, potion)].into(), ..BootTables::default() }
+}
+
+fn use_cell(character: &mut PlayerCharacter, tables: &BootTables) -> ItemChange {
+    character.use_item(&ItemPos { window_type: WINDOW_INVENTORY, cell: 3 }, Some(tables), &ItemUseRegistry::standard())
+}
+
+#[test]
+fn a_potion_is_used_up_one_by_one_and_heals_second_by_second() {
+    let tables = potion_tables();
+    let mut character = warrior();
+    character.inventory.put(PlayerItem { id: 900, window: WINDOW_INVENTORY, pos: 3, vnum: 27001, count: 2, ..PlayerItem::default() });
+    let max = character.max_hit_points();
+    character.vitals.take_damage(max - 100); // 100 hit points left
+
+    let first = use_cell(&mut character, &tables);
+    assert_eq!(first.saves.len(), 1, "the stack shrinks and is stored");
+    assert_eq!(first.saves[0].count, 1);
+    assert_eq!(first.shown_to_all.len(), 1, "the red sparkle");
+    // The pool of 300 empties by at most seven percent of the maximum a second.
+    let tick = character.recovery_tick();
+    assert_eq!(tick.len(), 3, "the hit point change and the two pools");
+    let healed_first = character.vitals.snapshot().hit_points - 100;
+    assert_eq!(healed_first, (max * 7 / 100).min(300));
+    while character.is_recovering() {
+        character.recovery_tick();
+    }
+    assert_eq!(character.vitals.snapshot().hit_points, 100 + 300, "exactly the 300 of the potion in the end");
+
+    // The last potion is gone for good.
+    let second = use_cell(&mut character, &tables);
+    assert_eq!(second.destroys, [900]);
+    assert!(character.inventory.get((WINDOW_INVENTORY, 3)).is_none());
+}
+
+#[test]
+fn a_potion_is_not_used_by_somebody_who_does_not_need_it() {
+    let tables = potion_tables();
+    let mut character = warrior();
+    character.inventory.put(PlayerItem { id: 901, window: WINDOW_INVENTORY, pos: 3, vnum: 27001, count: 1, ..PlayerItem::default() });
+    let change = use_cell(&mut character, &tables); // full health
+    assert!(change.saves.is_empty() && change.destroys.is_empty() && change.packets.is_empty());
+    assert_eq!(character.inventory.get((WINDOW_INVENTORY, 3)).map(|item| item.count), Some(1));
+    // The dead cannot drink either.
+    character.vitals.take_damage(10_000_000);
+    assert!(use_cell(&mut character, &tables).packets.is_empty());
+}
+
+#[test]
+fn a_speed_potion_raises_the_speed_until_it_runs_out_and_cannot_be_drunk_twice() {
+    use hyunasf_protocol::generated::constants::{ITEM_USE, USE_ABILITY_UP};
+    use hyunasf_protocol::generated::tables::ItemTable;
+    let potion = ItemTable { vnum: 27100, size: 1, kind: ITEM_USE as u8, sub_type: USE_ABILITY_UP as u8, values: [7, 2, 10, 0, 0, 0], ..ItemTable::default() };
+    let tables = BootTables { items: [(27100, potion)].into(), ..BootTables::default() };
+    let mut character = warrior();
+    character.inventory.put(PlayerItem { id: 910, window: WINDOW_INVENTORY, pos: 3, vnum: 27100, count: 3, ..PlayerItem::default() });
+
+    let first = use_cell(&mut character, &tables);
+    assert_eq!(first.packets.len(), 3, "the affect entry, the new attack speed and the smaller stack");
+    assert_eq!(character.points_packet().points[POINT_ATT_SPEED], 110);
+    // A second one is refused and stays in the bag.
+    let second = use_cell(&mut character, &tables);
+    assert_eq!(second.info_line, Some("[LS;99]"));
+    assert_eq!(character.inventory.get((WINDOW_INVENTORY, 3)).map(|item| item.count), Some(2));
+    // After its two seconds the bonus is gone and the client is told.
+    assert!(character.is_recovering());
+    character.recovery_tick();
+    assert_eq!(character.recovery_tick().len(), 2, "affect removal and the plain speed");
+    assert_eq!(character.points_packet().points[POINT_ATT_SPEED], 100);
+    assert!(!character.is_recovering());
+}
+
+// --- dropping and destroying items ---------------------------------------------------------------------
+
+#[test]
+fn a_stack_is_split_when_part_of_it_is_dropped_and_the_whole_item_goes_when_all_is() {
+    let tables = potion_tables();
+    let mut character = warrior();
+    character.inventory.put(PlayerItem { id: 910, window: WINDOW_INVENTORY, pos: 3, vnum: 27001, count: 10, sockets: [5, 0, 0, 0, 0, 0], ..PlayerItem::default() });
+    let cell = ItemPos { window_type: WINDOW_INVENTORY, cell: 3 };
+    let (dropped, change) = character.take_item_to_drop(&cell, 4, Some(&tables)).unwrap();
+    assert_eq!((dropped.count, dropped.sockets[0]), (4, 5), "the dropped part keeps what the item had");
+    assert_eq!(change.saves[0].count, 6);
+    assert!(change.destroys.is_empty());
+    let (rest, change) = character.take_item_to_drop(&cell, 0, Some(&tables)).unwrap();
+    assert_eq!(rest.count, 6, "count 0 means everything");
+    assert_eq!(change.destroys, [910]);
+    assert!(character.inventory.get((WINDOW_INVENTORY, 3)).is_none());
+}
+
+#[test]
+fn items_that_may_not_be_dropped_stay_and_gold_is_dropped_only_up_to_the_purse() {
+    use hyunasf_protocol::generated::constants::ITEM_ANTIFLAG_DROP;
+    use hyunasf_protocol::generated::tables::ItemTable;
+    let tables = BootTables { items: [(5, ItemTable { vnum: 5, size: 1, anti_flags: ITEM_ANTIFLAG_DROP, ..ItemTable::default() })].into(), ..BootTables::default() };
+    let mut character = warrior();
+    character.inventory.put(PlayerItem { id: 911, window: WINDOW_INVENTORY, pos: 4, vnum: 5, count: 1, ..PlayerItem::default() });
+    let refused = character.take_item_to_drop(&ItemPos { window_type: WINDOW_INVENTORY, cell: 4 }, 1, Some(&tables)).unwrap_err();
+    assert_eq!(refused.info_line, Some("[LS;442]"));
+    assert!(character.inventory.get((WINDOW_INVENTORY, 4)).is_some());
+    // The fake character has 50 gold.
+    assert!(character.take_gold_to_drop(51).is_none());
+    assert!(character.take_gold_to_drop(0).is_none());
+    assert!(character.take_gold_to_drop(20).is_some());
+    assert_eq!(character.table.gold, 30);
+}
+
+#[test]
+fn a_dropped_item_comes_back_as_it_was_and_destroying_removes_it() {
+    let tables = potion_tables();
+    let ids = ItemIdAllocator::default();
+    ids.set_range(&hyunasf_protocol::generated::tables::ItemIDRangeTable { min: 100, max: 200, usable_item_id_min: 100 });
+    let mut character = warrior();
+    let item = PlayerItem { id: 912, window: WINDOW_INVENTORY, pos: 3, vnum: 27001, count: 1, sockets: [7, 0, 0, 0, 0, 0], ..PlayerItem::default() };
+    character.inventory.put(item.clone());
+    let (dropped, _) = character.take_item_to_drop(&ItemPos { window_type: WINDOW_INVENTORY, cell: 3 }, 0, Some(&tables)).unwrap();
+    let (_, saves) = character.receive_item(dropped, &ids, Some(&tables)).unwrap();
+    assert_eq!(saves[0].sockets[0], 7, "the sockets are kept");
+    assert_ne!(saves[0].id, 912, "it is a new row in the db");
+    let change = character.destroy_item(&ItemPos { window_type: WINDOW_INVENTORY, cell: saves[0].pos });
+    assert_eq!(change.destroys, [saves[0].id]);
+}
+
+// --- skills --------------------------------------------------------------------------------------------
+
+fn skill_tables() -> BootTables {
+    use hyunasf_protocol::generated::tables::SkillTable;
+    let skill = |vnum: u32, kind: u8| (vnum, SkillTable { vnum, kind, max_level: 20, level_limit: 1, ..SkillTable::default() });
+    BootTables { skills: [skill(1, 1), skill(121, 0)].into(), ..BootTables::default() }
+}
+
+#[test]
+fn a_skill_point_raises_a_skill_and_tells_the_client() {
+    use hyunasf_protocol::generated::game_to_client::SkillLevel;
+    let tables = skill_tables();
+    let mut character = warrior(); // skill group 1
+    character.table.skill_point = 2;
+    let packets = character.skill_level_up(1, Some(&tables), &mut fastrand::Rng::with_seed(1)).unwrap();
+    assert_eq!(packets.len(), 2, "the point change and all skill levels");
+    assert_eq!((character.table.skills[1].level, character.table.skill_point), (1, 1));
+    let levels = SkillLevel::decode(&mut &packets[1][..]).unwrap();
+    assert_eq!(levels.skills[1].level, 1);
+    // Without points nothing happens; an unknown skill is refused.
+    character.table.skill_point = 0;
+    assert_eq!(character.skill_level_up(1, Some(&tables), &mut fastrand::Rng::with_seed(2)).unwrap_err(), SkillUpRefusal::NoSkillPoint);
+    assert_eq!(character.skill_level_up(77, Some(&tables), &mut fastrand::Rng::with_seed(3)).unwrap_err(), SkillUpRefusal::NoSuchSkill);
+}
+
+#[test]
+fn taking_a_skill_group_clears_class_skills_but_keeps_support_skills() {
+    let tables = skill_tables();
+    let mut character = warrior();
+    character.table.skills[1].level = 5;
+    character.table.skills[121].level = 3;
+    let packets = character.set_skill_group(2, Some(&tables));
+    assert_eq!(character.table.skill_group, 2);
+    assert_eq!((character.table.skills[1].level, character.table.skills[121].level), (0, 3));
+    assert_eq!(packets.len(), 2, "the main character (it carries the group) and the skill levels");
+    assert_eq!(character.set_skill_points(7).len(), <PointChange as WireCodec>::WIRE_SIZE);
+}
+
+#[test]
+fn a_buff_shows_in_the_effect_list_the_look_and_the_points_until_it_ends() {
+    let mut character = warrior();
+    let effects = [SkillEffect::Timed { apply_on: POINT_ATT_SPEED as u8, amount: 20, flag: 3, duration_seconds: 2, sp_cost: 0, replaces: true }];
+    let packets = character.apply_skill_effects(7, &effects);
+    assert_eq!(packets[0][0], game_to_client::AFFECT_ADD, "the client lists the effect first");
+    assert_eq!(character.affect_flags()[0] & (1 << 2), 1 << 2, "flag 3 is bit 2");
+    assert_eq!(character.update_packet().attack_speed, 120);
+    assert!(character.has_affect(7));
+
+    // Casting again replaces the effect instead of stacking it.
+    let again = character.apply_skill_effects(7, &effects);
+    assert_eq!(again[0][0], game_to_client::AFFECT_REMOVE);
+    assert_eq!(character.update_packet().attack_speed, 120);
+
+    character.recovery_tick();
+    let ended = character.recovery_tick();
+    assert_eq!(ended[0][0], game_to_client::AFFECT_REMOVE);
+    assert_eq!(character.affect_flags()[0] & (1 << 2), 0);
+    assert_eq!(character.update_packet().attack_speed, 100);
+}
+
+#[test]
+fn a_buff_of_the_attack_grade_makes_hits_stronger_and_a_heal_fills_the_health() {
+    let mut character = warrior();
+    let plain = character.attacker_profile(None).expect("fists are fine").attack_grade;
+    character.apply_skill_effects(7, &[SkillEffect::Timed { apply_on: POINT_ATT_GRADE_BONUS as u8, amount: 30, flag: 0, duration_seconds: 60, sp_cost: 0, replaces: true }]);
+    assert_eq!(character.attacker_profile(None).unwrap().attack_grade, plain + 30);
+
+    let before = character.vitals.take_damage(50).expect("hurt").hit_points;
+    let packets = character.apply_skill_effects(9, &[SkillEffect::Immediate { point: POINT_HP as u8, amount: 20 }]);
+    assert_eq!(character.vitals.snapshot().hit_points, before + 20);
+    assert_eq!(packets.len(), 1);
+}
+
+#[test]
+fn the_character_window_follows_the_buffs() {
+    let mut character = warrior();
+    let before = character.points_packet().points;
+    assert!(before[POINT_ATT_GRADE] > 0 && before[POINT_DEF_GRADE] > 0, "the window shows attack and defense");
+    let buffs = [
+        SkillEffect::Timed { apply_on: POINT_ATT_GRADE_BONUS as u8, amount: 40, flag: 0, duration_seconds: 60, sp_cost: 0, replaces: true },
+        SkillEffect::Timed { apply_on: POINT_DEF_GRADE_BONUS as u8, amount: 25, flag: 0, duration_seconds: 60, sp_cost: 0, replaces: false },
+        SkillEffect::Timed { apply_on: POINT_CRITICAL_PCT as u8, amount: 7, flag: 0, duration_seconds: 60, sp_cost: 0, replaces: false },
+    ];
+    let packets = character.apply_skill_effects(4, &buffs);
+    // Every buff sends its list entry and the points it moves (attack; defense with its two companions; critical).
+    assert!(packets.len() > 3 + 1 + 3);
+    let after = character.points_packet().points;
+    assert_eq!(after[POINT_ATT_GRADE], before[POINT_ATT_GRADE] + 40);
+    assert_eq!(after[POINT_DEF_GRADE], before[POINT_DEF_GRADE] + 25);
+    assert_eq!(after[POINT_CRITICAL_PCT], 7);
+    assert_eq!(character.attacker_profile(None).unwrap().critical_percent, 7);
+}
+
+#[test]
+fn wind_boots_are_worn_in_a_unique_cell_and_give_their_speed() {
+    use hyunasf_protocol::generated::constants::{ITEM_UNIQUE, WEARABLE_UNIQUE};
+    use hyunasf_protocol::generated::tables::{ItemApply, ItemTable, PlayerItem};
+    let mut boots = ItemTable { vnum: 72702, kind: ITEM_UNIQUE as u8, wear_flags: WEARABLE_UNIQUE, size: 1, ..ItemTable::default() };
+    boots.applies[0] = ItemApply { kind: 8, value: 60 };
+    let tables = BootTables { items: [(72702, boots)].into(), ..BootTables::default() };
+    let mut character = warrior();
+    character.inventory.load(vec![PlayerItem { id: 1, window: WINDOW_INVENTORY, pos: 3, vnum: 72702, count: 1, ..PlayerItem::default() }, PlayerItem { id: 2, window: WINDOW_INVENTORY, pos: 4, vnum: 72702, count: 1, ..PlayerItem::default() }], Some(&tables));
+    let cell = |cell| ItemPos { window_type: WINDOW_INVENTORY, cell };
+
+    let change = character.use_item(&cell(3), Some(&tables), &ItemUseRegistry::standard());
+    assert_eq!(change.saves.len(), 1, "the boots were worn");
+    assert_eq!((change.saves[0].window, change.saves[0].pos), (WINDOW_EQUIPMENT, 7));
+    assert_eq!(character.update_packet().moving_speed, 160, "the sixty percent of the boots");
+    assert!(change.appearance_changed, "the ones in sight see the new speed");
+    // A second pair goes to the second unique cell.
+    let second = character.use_item(&cell(4), Some(&tables), &ItemUseRegistry::standard());
+    assert_eq!((second.saves[0].window, second.saves[0].pos), (WINDOW_EQUIPMENT, 8));
+}
+
+#[test]
+fn an_effect_can_be_ended_by_the_key_the_client_list_uses() {
+    let mut character = warrior();
+    character.apply_skill_effects(3, &[SkillEffect::Timed { apply_on: POINT_ATT_SPEED as u8, amount: 20, flag: 14, duration_seconds: 60, sp_cost: 0, replaces: true }]);
+    assert!(character.remove_affects_by_client_key(99).is_empty(), "no such effect");
+    // The client lists a look effect by its bit: flag 14 is bit 13.
+    let packets = character.remove_affects_by_client_key(13);
+    assert_eq!(packets[0][0], game_to_client::AFFECT_REMOVE);
+    assert!(!character.has_affect(3));
+    assert_eq!(character.update_packet().attack_speed, 100);
+}
+
+#[test]
+fn a_sun_elixir_fills_the_health_by_itself_until_it_is_empty() {
+    use hyunasf_protocol::generated::tables::{ItemTable, ItemIDRangeTable, PlayerItem};
+    let mut elixir = ItemTable { vnum: 72723, size: 1, ..ItemTable::default() };
+    elixir.values[0] = 300;
+    let tables = BootTables { items: [(72723, elixir)].into(), ..BootTables::default() };
+    let ids = ItemIdAllocator::default();
+    ids.set_range(&ItemIDRangeTable { min: 100, max: 200, usable_item_id_min: 100 });
+    let mut character = warrior();
+    character.inventory.load(vec![PlayerItem { id: 1, window: WINDOW_INVENTORY, pos: 3, vnum: 72723, count: 2, ..PlayerItem::default() }], Some(&tables));
+    let cell = ItemPos { window_type: WINDOW_INVENTORY, cell: 3 };
+
+    // Switched on: one elixir is split off, the effect appears in the list.
+    let on = character.toggle_auto_recovery(&cell, &ids, Some(&tables)).expect("an elixir");
+    assert!(character.has_affect(crate::auto_recovery::AFFECT_AUTO_HP_RECOVERY));
+    assert_eq!(on.saves.len(), 2, "the rest of the stack and the running elixir are stored");
+    assert!(toggle_target_is_active(&character, &on), "the running elixir is marked on");
+    // Nothing is missing yet, so nothing was drawn.
+    assert!(character.auto_recovery_tick(Some(&tables)).saves.is_empty());
+
+    // Hurt: the elixir pours its store into the pool, 100 for each missing 100.
+    character.vitals.take_damage(100).expect("hurt");
+    let drawn = character.auto_recovery_tick(Some(&tables));
+    assert_eq!(drawn.saves.len(), 1);
+    assert_eq!(drawn.saves[0].sockets[crate::auto_recovery::SOCKET_USED], 100);
+    assert!(character.is_recovering());
+
+    // More damage than the store holds: the elixir is used up and its effect ends on the next second.
+    character.vitals.take_damage(500).expect("hurt");
+    let empty = character.auto_recovery_tick(Some(&tables));
+    assert_eq!(empty.destroys.len(), 1, "the elixir is gone");
+    let ended = character.auto_recovery_tick(Some(&tables));
+    assert!(!character.has_affect(crate::auto_recovery::AFFECT_AUTO_HP_RECOVERY));
+    assert!(!ended.packets.is_empty(), "the client drops the effect from its list");
+}
+
+fn toggle_target_is_active(character: &PlayerCharacter, change: &ItemChange) -> bool {
+    change.saves.iter().any(|item| item.sockets[crate::auto_recovery::SOCKET_ACTIVE] == 1 && character.inventory.slot_of_id(item.id).is_some())
+}
+
+#[test]
+fn using_a_running_elixir_again_switches_it_off() {
+    use hyunasf_protocol::generated::tables::{ItemTable, ItemIDRangeTable, PlayerItem};
+    let mut elixir = ItemTable { vnum: 72727, size: 1, ..ItemTable::default() };
+    elixir.values[0] = 1000;
+    let tables = BootTables { items: [(72727, elixir)].into(), ..BootTables::default() };
+    let ids = ItemIdAllocator::default();
+    ids.set_range(&ItemIDRangeTable { min: 100, max: 200, usable_item_id_min: 100 });
+    let mut character = warrior();
+    character.inventory.load(vec![PlayerItem { id: 1, window: WINDOW_INVENTORY, pos: 3, vnum: 72727, count: 1, ..PlayerItem::default() }], Some(&tables));
+    let cell = ItemPos { window_type: WINDOW_INVENTORY, cell: 3 };
+    character.toggle_auto_recovery(&cell, &ids, Some(&tables));
+    assert!(character.has_affect(crate::auto_recovery::AFFECT_AUTO_SP_RECOVERY), "a moon elixir fills the spell points");
+    character.toggle_auto_recovery(&cell, &ids, Some(&tables));
+    assert!(!character.has_affect(crate::auto_recovery::AFFECT_AUTO_SP_RECOVERY));
+    assert_eq!(character.inventory.get((WINDOW_INVENTORY, 3)).map(|item| item.sockets[0]), Some(0), "the elixir is marked off");
+}
+
+#[test]
+fn a_part_of_a_stack_moves_to_a_free_cell_and_stacks_of_a_kind_join() {
+    use hyunasf_protocol::generated::constants::{ITEM_ANTIFLAG_STACK, ITEM_FLAG_STACKABLE};
+    use hyunasf_protocol::generated::game_to_client::ItemSet;
+    use hyunasf_protocol::generated::tables::{ItemIDRangeTable, ItemTable, PlayerItem};
+    let potion = ItemTable { vnum: 27001, size: 1, flags: ITEM_FLAG_STACKABLE, ..ItemTable::default() };
+    let sword = ItemTable { vnum: 19, size: 2, ..ItemTable::default() };
+    let unstackable = ItemTable { vnum: 50300, size: 1, flags: ITEM_FLAG_STACKABLE, anti_flags: ITEM_ANTIFLAG_STACK, ..ItemTable::default() };
+    let tables = BootTables { items: [(27001, potion), (19, sword), (50300, unstackable)].into(), ..BootTables::default() };
+    let ids = ItemIdAllocator::default();
+    ids.set_range(&ItemIDRangeTable { min: 500, max: 501, usable_item_id_min: 500 });
+    let mut character = warrior();
+    let carried = |id, pos, vnum, count| PlayerItem { id, window: WINDOW_INVENTORY, pos, vnum, count, ..PlayerItem::default() };
+    character.inventory.load(vec![carried(1, 0, 27001, 20), carried(2, 1, 19, 1), carried(3, 2, 27001, 195), carried(4, 3, 50300, 5)], Some(&tables));
+    let cell = |cell| ItemPos { window_type: WINDOW_INVENTORY, cell };
+    let stacks = |character: &PlayerCharacter| {
+        let mut stacks: Vec<(u32, u16, u32)> = [0u16, 1, 2, 3, 6, 10, 11].iter().filter_map(|pos| character.inventory.get((WINDOW_INVENTORY, *pos))).map(|item| (item.id, item.pos, item.count)).collect();
+        stacks.sort();
+        stacks
+    };
+
+    // Seven of the twenty go to a free cell as a stack of their own, with a new id; both stacks are told and stored.
+    let split = character.move_item(&cell(0), &cell(10), 7, &ids, Some(&tables));
+    assert_eq!(split.saves.iter().map(|item| (item.id, item.pos, item.count)).collect::<Vec<_>>(), [(1, 0, 13), (500, 10, 7)]);
+    assert_eq!(split.packets.len(), 2);
+    assert!(split.destroys.is_empty());
+    // A cell the sword covers takes nothing, and nothing is lost.
+    let blocked = character.move_item(&cell(0), &cell(6), 3, &ids, Some(&tables));
+    assert!(blocked.packets.is_empty() && blocked.saves.is_empty());
+    // As many as there are, or zero, moves the whole stack: no new item.
+    let whole = character.move_item(&cell(10), &cell(11), 7, &ids, Some(&tables));
+    assert_eq!(whole.saves.iter().map(|item| (item.id, item.pos, item.count)).collect::<Vec<_>>(), [(500, 11, 7)]);
+    // Onto a stack of its kind a stack is added as far as that one has room (200 at most).
+    let partly = character.move_item(&cell(11), &cell(2), 0, &ids, Some(&tables));
+    assert_eq!(partly.saves.iter().map(|item| (item.id, item.count)).collect::<Vec<_>>(), [(500, 2), (3, 200)]);
+    let full = character.move_item(&cell(11), &cell(2), 0, &ids, Some(&tables));
+    assert!(full.packets.is_empty(), "a full stack takes nothing");
+    // A stack that is used up disappears for good.
+    let joined = character.move_item(&cell(11), &cell(0), 0, &ids, Some(&tables));
+    assert_eq!((joined.destroys.clone(), joined.saves.iter().map(|item| (item.id, item.count)).collect::<Vec<_>>()), (vec![500], vec![(1, 15)]));
+    let chosen = character.move_item(&cell(0), &cell(11), 5, &ids, Some(&tables));
+    assert_eq!(chosen.saves.iter().map(|item| (item.id, item.pos, item.count)).collect::<Vec<_>>(), [(1, 0, 10), (501, 11, 5)]);
+    assert_eq!(stacks(&character), [(1, 0, 10), (2, 1, 1), (3, 2, 200), (4, 3, 5), (501, 11, 5)]);
+    // Without an id left a stack is not parted; what may not be stacked moves as a whole.
+    assert!(character.move_item(&cell(0), &cell(10), 4, &ids, Some(&tables)).packets.is_empty());
+    let moved = character.move_item(&cell(3), &cell(10), 2, &ids, Some(&tables));
+    assert_eq!(moved.saves.iter().map(|item| (item.id, item.pos, item.count)).collect::<Vec<_>>(), [(4, 10, 5)]);
+    // An item given to the character arrives marked as new; one that only moved does not.
+    let (packets, _) = character.give_new_item(27001, 1, &ids, Some(&tables)).unwrap();
+    assert!(ItemSet::decode(&mut &packets[0][..]).unwrap().highlight);
+    let moved_packets = character.move_item(&cell(10), &cell(3), 0, &ids, Some(&tables)).packets;
+    assert!(moved_packets.iter().filter_map(|packet| ItemSet::decode(&mut &packet[..]).ok()).all(|set| !set.highlight));
+}
+
+#[test]
+fn a_stone_put_on_a_carried_weapon_is_used_up_and_fills_a_socket_or_breaks() {
+    use hyunasf_protocol::generated::constants::{ITEM_METIN, ITEM_WEAPON, WEARABLE_WEAPON};
+    use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem};
+    use crate::stone_setting::{BROKEN_LINE, BROKEN_STONE_VNUM, NO_FREE_SOCKET_LINE, SET_LINE};
+    let sword = ItemTable { vnum: 19, size: 2, kind: ITEM_WEAPON as u8, wear_flags: WEARABLE_WEAPON, ..ItemTable::default() };
+    let stone = |vnum, kind_value| ItemTable { vnum, size: 1, kind: ITEM_METIN as u8, wear_flags: WEARABLE_WEAPON, values: [0, 0, 0, 0, 0, kind_value], ..ItemTable::default() };
+    let tables = BootTables { items: [(19, sword), (28030, stone(28030, 17)), (28031, stone(28031, 18)), (28032, stone(28032, 19))].into(), ..BootTables::default() };
+    let carried = |id, pos, vnum| PlayerItem { id, window: WINDOW_INVENTORY, pos, vnum, count: 1, ..PlayerItem::default() };
+    let cell = |cell| ItemPos { window_type: WINDOW_INVENTORY, cell };
+    let mut random = fastrand::Rng::with_seed(1);
+    let (mut held, mut broken) = (0, 0);
+    // Whatever the dice say, the stone is gone and the first free socket is taken.
+    for _ in 0..40 {
+        let mut character = warrior();
+        character.inventory.load(vec![PlayerItem { sockets: [1, 1, 0, 0, 0, 0], ..carried(1, 0, 19) }, carried(2, 1, 28030)], Some(&tables));
+        let change = character.use_item_on_item(&cell(1), &cell(0), Some(&tables), &mut random);
+        let socket = character.inventory.get((WINDOW_INVENTORY, 0)).unwrap().sockets[0];
+        match (change.info_line, socket) {
+            (Some(SET_LINE), 28030) => held += 1,
+            (Some(BROKEN_LINE), socket) if socket == BROKEN_STONE_VNUM as i32 => broken += 1,
+            other => panic!("line and socket do not agree: {other:?}"),
+        }
+        assert_eq!((change.destroys.clone(), change.saves.len(), change.packets.len()), (vec![2], 1, 2));
+        assert!(character.inventory.get((WINDOW_INVENTORY, 1)).is_none());
+    }
+    assert!(held > 0 && broken > 0, "{held} held, {broken} broke");
+    // A sword without a free socket keeps the stone; so does a worn one, and a stone on itself does nothing.
+    let mut character = warrior();
+    character.inventory.load(vec![PlayerItem { sockets: [28031, 28032, 0, 0, 0, 0], ..carried(1, 0, 19) }, carried(2, 1, 28030), PlayerItem { window: WINDOW_EQUIPMENT, pos: u16::from(equipment::WEAR_WEAPON), sockets: [1, 1, 1, 0, 0, 0], ..carried(3, 0, 19) }], Some(&tables));
+    let refused = character.use_item_on_item(&cell(1), &cell(0), Some(&tables), &mut random);
+    assert_eq!((refused.info_line, refused.packets.len(), refused.destroys.len()), (Some(NO_FREE_SOCKET_LINE), 0, 0));
+    let worn_cell = inventory::client_cell((WINDOW_EQUIPMENT, u16::from(equipment::WEAR_WEAPON)));
+    let on_worn = character.use_item_on_item(&cell(1), &worn_cell, Some(&tables), &mut random);
+    let on_itself = character.use_item_on_item(&cell(1), &cell(1), Some(&tables), &mut random);
+    let sword_on_stone = character.use_item_on_item(&cell(0), &cell(1), Some(&tables), &mut random);
+    for nothing in [on_worn, on_itself, sword_on_stone] {
+        assert!(nothing.info_line.is_none() && nothing.packets.is_empty() && nothing.saves.is_empty() && nothing.destroys.is_empty());
+    }
+    assert!(character.inventory.get((WINDOW_INVENTORY, 1)).is_some());
+}
+
+#[test]
+fn costumes_are_worn_over_the_gear_and_a_weapon_costume_needs_its_kind_of_weapon() {
+    use hyunasf_protocol::generated::constants::{COSTUME_BODY, COSTUME_HAIR, COSTUME_WEAPON, ITEM_COSTUME, ITEM_WEAPON, WEAPON_DAGGER, WEAPON_SWORD, WEARABLE_WEAPON};
+    use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem};
+    let costume = |vnum, sub_type: u32, look_value| ItemTable { vnum, size: 1, kind: ITEM_COSTUME as u8, sub_type: sub_type as u8, values: [0, 0, 0, look_value, 0, 0], ..ItemTable::default() };
+    let weapon = |vnum, sub_type: u32| ItemTable { vnum, size: 1, kind: ITEM_WEAPON as u8, sub_type: sub_type as u8, wear_flags: WEARABLE_WEAPON, ..ItemTable::default() };
+    let tables = BootTables { items: [(41003, costume(41003, COSTUME_BODY, 0)), (45003, costume(45003, COSTUME_HAIR, 141)), (40101, costume(40101, COSTUME_WEAPON, WEAPON_SWORD as i32)), (19, weapon(19, WEAPON_SWORD)), (1009, weapon(1009, WEAPON_DAGGER))].into(), ..BootTables::default() };
+    let mut character = warrior();
+    let carried = |id, pos, vnum| PlayerItem { id, window: WINDOW_INVENTORY, pos, vnum, count: 1, ..PlayerItem::default() };
+    character.inventory.load(vec![carried(1, 0, 41003), carried(2, 1, 45003), carried(3, 2, 40101), carried(4, 3, 19), carried(5, 4, 1009)], Some(&tables));
+    let cell = |cell| ItemPos { window_type: WINDOW_INVENTORY, cell };
+    let registry = ItemUseRegistry::standard();
+    let bare_body = character.table.parts[0];
+
+    // With empty hands there is nothing a weapon costume could dress: the player is told, nothing moves.
+    let refused = character.use_item(&cell(2), Some(&tables), &registry);
+    assert_eq!((refused.info_line, refused.saves.len()), (Some("[LS;1220]"), 0));
+
+    let outfit = character.use_item(&cell(0), Some(&tables), &registry);
+    assert_eq!((outfit.saves[0].window, outfit.saves[0].pos), (WINDOW_EQUIPMENT, u16::from(equipment::WEAR_COSTUME_BODY)));
+    assert!(outfit.appearance_changed);
+    character.use_item(&cell(1), Some(&tables), &registry);
+    character.use_item(&cell(3), Some(&tables), &registry);
+    character.use_item(&cell(2), Some(&tables), &registry);
+    assert_eq!(character.table.parts, [41003, 40101, 0, 141, 0], "outfit, sword skin over the sword, the hair number of the hair costume");
+
+    // A dagger takes the sword's place: the skin stays worn but is not shown over another kind of weapon.
+    character.use_item(&cell(4), Some(&tables), &registry);
+    assert_eq!(character.table.parts[1], 1009);
+    // Taking the outfit off shows the character's own body again.
+    let outfit_cell = inventory::client_cell((WINDOW_EQUIPMENT, u16::from(equipment::WEAR_COSTUME_BODY)));
+    character.use_item(&outfit_cell, Some(&tables), &registry);
+    assert_eq!(character.table.parts[0], bare_body);
+}
+
+#[test]
+fn a_worn_item_gives_its_own_bonuses_and_those_of_its_stones_and_attributes_move_what_they_feed() {
+    use hyunasf_protocol::generated::constants::{APPLY_ATT_GRADE_BONUS, APPLY_CON, APPLY_MAX_HP, APPLY_STR, ITEM_METIN, ITEM_WEAPON, WEARABLE_WEAPON};
+    use hyunasf_protocol::generated::tables::{ItemApply, ItemTable, PlayerItem, PlayerItemAttribute};
+    const SWORD: u32 = 19;
+    const ATTACK_STONE: u32 = 28030;
+    let sword = ItemTable { vnum: SWORD, size: 2, kind: ITEM_WEAPON as u8, wear_flags: WEARABLE_WEAPON, values: [0, 0, 0, 13, 15, 0], ..ItemTable::default() };
+    let mut stone = ItemTable { vnum: ATTACK_STONE, size: 1, kind: ITEM_METIN as u8, wear_flags: WEARABLE_WEAPON, ..ItemTable::default() };
+    stone.applies[0] = ItemApply { kind: APPLY_ATT_GRADE_BONUS as u8, value: 10 };
+    let tables = BootTables { items: [(SWORD, sword), (ATTACK_STONE, stone)].into(), ..BootTables::default() };
+    let attribute = |kind: u32, value| PlayerItemAttribute { kind: kind as u8, value };
+
+    let mut bare = warrior();
+    bare.inventory.load(vec![PlayerItem { id: 1, window: WINDOW_EQUIPMENT, pos: u16::from(equipment::WEAR_WEAPON), vnum: SWORD, count: 1, ..PlayerItem::default() }], Some(&tables));
+    bare.refresh_parts(Some(&tables));
+
+    let mut blessed = warrior();
+    let mut worn = PlayerItem { id: 1, window: WINDOW_EQUIPMENT, pos: u16::from(equipment::WEAR_WEAPON), vnum: SWORD, count: 1, sockets: [ATTACK_STONE as i32, 1, 0, 0, 0, 0], ..PlayerItem::default() };
+    worn.attr[0] = attribute(APPLY_MAX_HP, 500);
+    worn.attr[1] = attribute(APPLY_STR, 12);
+    worn.attr[2] = attribute(APPLY_CON, 5);
+    blessed.inventory.load(vec![worn], Some(&tables));
+    blessed.refresh_parts(Some(&tables));
+
+    // The health: the plain 500 of the attribute and what five more constitution are worth.
+    let per_health = i64::from(blessed.job().initial_points().hit_points_per_health);
+    assert_eq!(blessed.max_hit_points(), bare.max_hit_points() + 500 + 5 * per_health);
+    // The attack: a warrior gets two per strength, the stone adds its ten.
+    let (plain, strong) = (bare.attacker_profile(Some(&tables)).unwrap(), blessed.attacker_profile(Some(&tables)).unwrap());
+    assert_eq!(strong.attack_grade, plain.attack_grade + 2 * 12 + 10);
+    // The defense follows the constitution (5 * 100 / 125 with the four the character trained).
+    assert_eq!(blessed.defender_profile(Some(&tables)).defense_grade, 1 + (4 + 5) * 100 / 125);
+    // The client is shown the sums; the saved table keeps what was trained.
+    let points = blessed.points_packet();
+    assert_eq!((points.points[POINT_ST], points.points[POINT_HT]), (6 + 12, 4 + 5));
+    assert_eq!((blessed.table().st, blessed.table().ht), (6, 4));
+}
+
+#[test]
+fn the_time_in_the_socket_of_a_costume_is_not_read_as_a_stone() {
+    use hyunasf_protocol::generated::constants::{APPLY_MAX_HP, COSTUME_HAIR, ITEM_COSTUME, ITEM_METIN};
+    use hyunasf_protocol::generated::tables::{ItemApply, ItemTable, PlayerItem};
+    const HAIR: u32 = 45003;
+    const STONE: u32 = 28030;
+    let hair = ItemTable { vnum: HAIR, size: 1, kind: ITEM_COSTUME as u8, sub_type: COSTUME_HAIR as u8, ..ItemTable::default() };
+    let mut stone = ItemTable { vnum: STONE, size: 1, kind: ITEM_METIN as u8, ..ItemTable::default() };
+    stone.applies[0] = ItemApply { kind: APPLY_MAX_HP as u8, value: 500 };
+    let tables = BootTables { items: [(HAIR, hair), (STONE, stone)].into(), ..BootTables::default() };
+    let worn = PlayerItem { id: 1, window: WINDOW_EQUIPMENT, pos: u16::from(equipment::WEAR_COSTUME_HAIR), vnum: HAIR, count: 1, sockets: [STONE as i32, 0, 0, 0, 0, 0], ..PlayerItem::default() };
+    assert!(equipment::worn_item_bonuses(&worn, tables.item(HAIR).unwrap(), &tables).is_empty());
+}
+
+#[test]
+fn the_health_saved_with_the_gear_on_comes_back_when_the_gear_arrives_after_login() {
+    use hyunasf_protocol::generated::constants::{APPLY_MAX_HP, ITEM_WEAPON, WEARABLE_WEAPON};
+    use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem, PlayerItemAttribute};
+    const SWORD: u32 = 19;
+    let sword = ItemTable { vnum: SWORD, size: 2, kind: ITEM_WEAPON as u8, wear_flags: WEARABLE_WEAPON, ..ItemTable::default() };
+    let tables = BootTables { items: [(SWORD, sword)].into(), ..BootTables::default() };
+    let bare_maximum = warrior().max_hit_points();
+
+    // Saved with 400 of the 500 extra points of the sword filled.
+    let mut table = warrior().table().clone();
+    table.hp = (bare_maximum + 400) as i32;
+    let mut character = PlayerCharacter::new(7, table, 1);
+    assert_eq!(character.vitals.snapshot().hit_points, bare_maximum, "without the gear the bare maximum is all there is");
+
+    let mut worn = PlayerItem { id: 1, window: WINDOW_EQUIPMENT, pos: u16::from(equipment::WEAR_WEAPON), vnum: SWORD, count: 1, ..PlayerItem::default() };
+    worn.attr[0] = PlayerItemAttribute { kind: APPLY_MAX_HP as u8, value: 500 };
+    character.inventory.load(vec![worn], Some(&tables));
+    character.equipment_loaded(Some(&tables));
+    let vitals = character.vitals.snapshot();
+    assert_eq!((vitals.hit_points, vitals.max_hit_points), (bare_maximum + 400, bare_maximum + 500));
+}
+
+#[test]
+fn wearing_an_item_with_strength_tells_the_client_the_new_strength() {
+    use hyunasf_protocol::generated::constants::{APPLY_STR, ARMOR_WRIST, ITEM_ARMOR, WEARABLE_WRIST};
+    use hyunasf_protocol::generated::game_to_client::Points;
+    use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem, PlayerItemAttribute};
+    const BRACELET: u32 = 14009;
+    let bracelet = ItemTable { vnum: BRACELET, size: 1, kind: ITEM_ARMOR as u8, sub_type: ARMOR_WRIST as u8, wear_flags: WEARABLE_WRIST, ..ItemTable::default() };
+    let tables = BootTables { items: [(BRACELET, bracelet)].into(), ..BootTables::default() };
+    let mut character = warrior();
+    let mut carried = PlayerItem { id: 1, window: WINDOW_INVENTORY, pos: 4, vnum: BRACELET, count: 1, ..PlayerItem::default() };
+    carried.attr[0] = PlayerItemAttribute { kind: APPLY_STR as u8, value: 10 };
+    character.inventory.load(vec![carried], Some(&tables));
+
+    let change = character.use_item(&ItemPos { window_type: WINDOW_INVENTORY, cell: 4 }, Some(&tables), &ItemUseRegistry::standard());
+    let points = change.packets.iter().filter(|packet| packet[0] == game_to_client::CHARACTER_POINTS).find_map(|packet| Points::decode(&mut &packet[..]).ok()).expect("the points are sent again");
+    assert_eq!(points.points[POINT_ST], 6 + 10);
+}

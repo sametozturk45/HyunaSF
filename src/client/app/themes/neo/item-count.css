@@ -1,0 +1,6 @@
+#item-count-dialog { left: 50%; top: 50%; margin: -70 0 0 -108; width: 216; gap: 12; }
+#header { direction: row; justify: between; align: center; min-height: 24; drag: window; }
+#count-row { direction: row; align: center; gap: 8; justify: center; padding: 9; background: $surface-inset; radius: 8; border-color: $stroke; }
+#count { width: 84; height: 27; padding: 3 7; background: $surface-raised; radius: 5; border-color: $stroke; text-color: #ffffff; caret-color: $mint; font-size: 12; }
+#count:focus { border-color: $mint; }
+#count-limit { text-color: $muted; }

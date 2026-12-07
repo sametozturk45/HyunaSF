@@ -1,0 +1,19 @@
+/* Para paneli (won + yang), klasik tema. ELLE YAZILMIŞ (bkz. money.ui).
+   Kutular en uzun değerlere göre: won 999.999, yang 999.999.999.999.
+   Ortak kurallar (yazı, ipucu): common.css */
+
+/* İlk açılışta envanterin tam altında, sağ kenarları aynı hizada: envanter tahtasının sağ kenarı ekranın sağından
+   2, alt kenarı ekranın altından 59 piksel içeride (inventory.css). Panel de pencere gibi sürüklenebilir. */
+#money-panel { right: 2; bottom: 25; width: 234; height: 34; }
+/* Çerçevesiz, yarı saydam koyu zemin. */
+#board       { left: 0; top: 0; width: 100%; height: 100%; background: #00000082; drag: window; }
+
+/* Orijinal para kutusunun resmi, kenarları korunarak genişletilir (dokuz parçalı çerçeve). */
+.amount-slot { top: 8; height: 18; image: "d:/ymir work/ui/public/gold_slot.sub"; frame: 3 3 3 3; }
+/* Kutunun sağ kenarından 5 piksel içeride biten yazı. */
+.amount-slot text { left: auto; right: 5; top: 3; width: 0; text-align: end; }
+
+#cheque-icon { left: 10;  top: 9; image: "d:/ymir work/ui/game/windows/cheque_icon.sub"; }
+#cheque-slot { left: 28;  width: 56; }
+#money-icon  { left: 92;  top: 9; image: "d:/ymir work/ui/game/windows/money_icon.sub"; }
+#money-slot  { left: 110; width: 114; }

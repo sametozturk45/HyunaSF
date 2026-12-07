@@ -1,0 +1,300 @@
+//! Facade over the player cache, item cache and logout tracker, plus the periodic flusher.
+//!
+//! Locking: the state lives behind one short-lived `std::sync::Mutex`. SQL writes are collected under the
+//! lock and executed after it was released, so the lock is never held across an `await`.
+
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+
+use hyunasf_protocol::generated::tables::{ItemPriceInfo, ItemPriceListTable, PlayerItem, PlayerTable};
+use tokio::sync::watch;
+use tokio::time::Instant;
+use tracing::{debug, error, info};
+
+use super::item::{ItemCache, ItemWrite};
+use super::persistence::{CachePersistence, NullPersistence};
+use super::player::{LogoutTracker, PlayerCache};
+use super::price_list::PriceListCache;
+use super::settings::CacheSettings;
+
+/// How often the flusher runs (original: the db main loop ticks once per second).
+const FLUSH_TICK_INTERVAL: Duration = Duration::from_secs(1);
+
+struct CacheState {
+    players: PlayerCache,
+    items: ItemCache,
+    price_lists: PriceListCache,
+    logouts: LogoutTracker,
+}
+
+pub struct CacheService {
+    state: Mutex<CacheState>,
+    persistence: Arc<dyn CachePersistence>,
+    settings: CacheSettings,
+}
+
+impl CacheService {
+    pub fn new(settings: CacheSettings, persistence: Arc<dyn CachePersistence>) -> Self {
+        Self {
+            state: Mutex::new(CacheState {
+                players: PlayerCache::new(settings.player_flush_seconds),
+                items: ItemCache::new(settings.item_flush_seconds),
+                price_lists: PriceListCache::new(settings.price_list_flush_seconds),
+                logouts: LogoutTracker::new(settings.logout_linger_seconds),
+            }),
+            persistence,
+            settings,
+        }
+    }
+
+    /// Service that never writes anywhere (tests, or before SQL persistence exists).
+    pub fn without_persistence(settings: CacheSettings) -> Self {
+        Self::new(settings, Arc::new(NullPersistence))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, CacheState> {
+        self.state.lock().expect("cache state poisoned")
+    }
+
+    // ---- players -------------------------------------------------------------------------------
+
+    pub fn put_player(&self, player: PlayerTable) {
+        self.lock().players.put(player, Instant::now());
+    }
+
+    pub fn insert_loaded_player(&self, player: PlayerTable) {
+        self.lock().players.insert_loaded(player, Instant::now());
+    }
+
+    pub fn get_player(&self, player_id: u32) -> Option<PlayerTable> {
+        self.lock().players.get(player_id, Instant::now())
+    }
+
+    /// Original `GetPlayerCache(..)->Get(false)`: no access time refresh (used when building character lists).
+    pub fn peek_player(&self, player_id: u32) -> Option<PlayerTable> {
+        self.lock().players.peek(player_id)
+    }
+
+    /// Cached row for `GD_PLAYER_LOAD`, with `logoff_interval` filled in.
+    pub fn get_player_for_load(&self, player_id: u32) -> Option<PlayerTable> {
+        self.lock().players.get_for_load(player_id, Instant::now())
+    }
+
+    pub fn has_owner_set(&self, owner: u32) -> bool {
+        self.lock().items.has_owner_set(owner)
+    }
+
+    /// Original `QUERY_FLUSH_CACHE`: writes the player row now when dirty.
+    pub async fn flush_player(&self, player_id: u32) {
+        let write = self.lock().players.flush(player_id, Instant::now());
+        if let Some(player) = write {
+            self.write_player(&player).await;
+        }
+    }
+
+    // ---- items ---------------------------------------------------------------------------------
+
+    pub fn open_owner_set(&self, owner: u32) {
+        self.lock().items.open_owner_set(owner);
+    }
+
+    pub fn insert_loaded_item(&self, item: PlayerItem) {
+        self.lock().items.insert_loaded(item, Instant::now());
+    }
+
+    pub fn get_item(&self, item_id: u32) -> Option<PlayerItem> {
+        self.lock().items.get(item_id, Instant::now())
+    }
+
+    pub fn items_of_owner(&self, owner: u32) -> Vec<PlayerItem> {
+        self.lock().items.items_of_owner(owner, Instant::now())
+    }
+
+    /// Original `PutItemCache`: caches the change, or writes it now when the owner has no cache set.
+    pub async fn put_item(&self, item: PlayerItem) {
+        let write = self.lock().items.put(item, Instant::now());
+        if let Some(write) = write {
+            self.execute_item_write(write).await;
+        }
+    }
+
+    /// Original `QUERY_ITEM_FLUSH`: writes one cached item now if it is dirty.
+    pub async fn flush_item(&self, item_id: u32) {
+        let write = self.lock().items.flush_item(item_id, Instant::now());
+        if let Some(write) = write {
+            self.execute_item_write(write).await;
+        }
+    }
+
+    /// Original `QUERY_ITEM_DESTROY`: deletes the row immediately.
+    pub async fn destroy_item(&self, item_id: u32) {
+        let write = self.lock().items.destroy(item_id);
+        self.execute_item_write(write).await;
+    }
+
+    /// Drops an item from the cache without writing (safebox/mall items are written directly by their handler).
+    pub fn evict_item(&self, item_id: u32) {
+        self.lock().items.evict(item_id);
+    }
+
+    /// Character deletion: forget the player row (unwritten) and delete its cached items from SQL.
+    pub async fn discard_character(&self, player_id: u32) {
+        let writes = {
+            let mut state = self.lock();
+            state.players.discard(player_id);
+            state.logouts.forget(player_id);
+            state.items.discard_owner_set(player_id)
+        };
+        for write in writes {
+            self.execute_item_write(write).await;
+        }
+    }
+
+    // ---- my shop price lists --------------------------------------------------------------------
+
+    /// Cached price list of a shop owner (no access time refresh), if any.
+    pub fn peek_price_list(&self, owner_id: u32) -> Option<ItemPriceListTable> {
+        self.lock().price_lists.peek(owner_id)
+    }
+
+    /// Stores a price list read from SQL as clean cache content.
+    pub fn insert_loaded_price_list(&self, owner_id: u32, entries: &[ItemPriceInfo]) {
+        self.lock().price_lists.insert_loaded(owner_id, entries, Instant::now());
+    }
+
+    /// Merges an update into the cached list (it must be cached; returns false otherwise).
+    pub fn update_price_list(&self, owner_id: u32, update: &[ItemPriceInfo]) -> bool {
+        self.lock().price_lists.update(owner_id, update, Instant::now())
+    }
+
+    // ---- logout lifecycle ----------------------------------------------------------------------
+
+    /// Original `InsertLogoutPlayer`.
+    pub fn record_logout(&self, player_id: u32) {
+        self.lock().logouts.record(player_id, Instant::now());
+    }
+
+    /// Original `PLAYER_LOAD`: the player is back, its cache must not be dropped.
+    pub fn cancel_logout(&self, player_id: u32) {
+        self.lock().logouts.forget(player_id);
+    }
+
+    pub fn is_logout_pending(&self, player_id: u32) -> bool {
+        self.lock().logouts.contains(player_id)
+    }
+
+    // ---- periodic work -------------------------------------------------------------------------
+
+    /// One flusher pass (original `Process` timers): players, then items, then expired logouts.
+    pub async fn tick(&self) {
+        let now = Instant::now();
+        let (player_writes, mut item_writes, expired_logouts, price_list_writes) = {
+            let mut state = self.lock();
+            let player_actions = state.players.collect_due(now);
+            let mut player_writes = Vec::new();
+            let mut item_writes = Vec::new();
+            for action in player_actions {
+                player_writes.extend(action.write);
+                if action.flush_owner_items {
+                    item_writes.extend(state.items.collect_owner_writes(action.player_id, now));
+                }
+            }
+            item_writes.extend(state.items.collect_due_writes(now, self.settings.flush_limit_per_second));
+            let expired = state.logouts.take_expired(now);
+            let price_lists = state.price_lists.collect_due(now);
+            (player_writes, item_writes, expired, price_lists)
+        };
+
+        for player in &player_writes {
+            self.write_player(player).await;
+        }
+        for write in item_writes.drain(..) {
+            self.execute_item_write(write).await;
+        }
+        for player_id in expired_logouts {
+            self.drop_logged_out_player(player_id).await;
+        }
+        for table in &price_list_writes {
+            self.write_price_list(table).await;
+        }
+    }
+
+    /// Original `UpdateLogoutPlayer`: flush and evict the player's items and row.
+    async fn drop_logged_out_player(&self, player_id: u32) {
+        let now = Instant::now();
+        let (item_writes, player_write) = {
+            let mut state = self.lock();
+            (state.items.close_owner_set(player_id, now), state.players.evict(player_id, now))
+        };
+        for write in item_writes {
+            self.execute_item_write(write).await;
+        }
+        if let Some(player) = player_write {
+            self.write_player(&player).await;
+        }
+        debug!(player_id, "dropped cache of logged-out player");
+    }
+
+    /// Writes every dirty record (clean shutdown, original `Destroy`).
+    pub async fn flush_all(&self) {
+        let now = Instant::now();
+        let (players, items, price_lists) = {
+            let mut state = self.lock();
+            (state.players.collect_all(now), state.items.collect_all_writes(now), state.price_lists.collect_all(now))
+        };
+        info!(players = players.len(), items = items.len(), price_lists = price_lists.len(), "flushing caches");
+        for player in &players {
+            self.write_player(player).await;
+        }
+        for write in items {
+            self.execute_item_write(write).await;
+        }
+        for table in &price_lists {
+            self.write_price_list(table).await;
+        }
+    }
+
+    /// Runs [`Self::tick`] every second until `shutdown` turns true, then flushes everything.
+    pub async fn run_flusher(self: Arc<Self>, mut shutdown: watch::Receiver<bool>) {
+        let mut interval = tokio::time::interval(FLUSH_TICK_INTERVAL);
+        loop {
+            tokio::select! {
+                _ = interval.tick() => self.tick().await,
+                changed = shutdown.changed() => {
+                    if changed.is_err() || *shutdown.borrow() {
+                        break;
+                    }
+                }
+            }
+        }
+        self.flush_all().await;
+    }
+
+    // ---- SQL execution (errors are logged and dropped, like the original) -----------------------
+
+    async fn write_player(&self, player: &PlayerTable) {
+        if let Err(error) = self.persistence.save_player(player).await {
+            error!(player_id = player.id, %error, "player cache flush failed");
+        }
+    }
+
+    async fn write_price_list(&self, table: &ItemPriceListTable) {
+        if let Err(error) = self.persistence.save_price_list(table).await {
+            error!(owner_id = table.owner_id, %error, "price list cache flush failed");
+        }
+    }
+
+    async fn execute_item_write(&self, write: ItemWrite) {
+        let (item_id, result) = match &write {
+            ItemWrite::Save(item) => (item.id, self.persistence.save_item(item).await),
+            ItemWrite::Delete(item_id) => (*item_id, self.persistence.delete_item(*item_id).await),
+        };
+        if let Err(error) = result {
+            error!(item_id, %error, "item cache flush failed");
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/db/cache/service.rs"]
+mod tests;

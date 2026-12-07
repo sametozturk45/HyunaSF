@@ -1,0 +1,26 @@
+# Faz 3 / S7 — Nidavelir ek sistemleri
+
+Bu build'de açık olanlar (`CommonDefines.h`): item shop (`ENABLE_ITEMSHOP`), event manager, ranking, Fatal Fury, Arena League, Ikarus offline mağaza, biolog (tabloları S3b'de boot ile taşındı). **`ENABLE_CSHIELD` tanımlı değil, CShield taşınmıyor.**
+
+Dilimler: S7a item shop, S7b event manager, S7c ranking, S7d Fatal Fury, S7e Arena League, S7f Ikarus mağaza.
+
+Kurulum (setup) tekrarı sırası orijinalde `QUERY_SETUP` sonunda: Fatal Fury → Ikarus tablosu → item shop → ranking → event manager. Dinleyiciler `main.rs` içinde bu sırada kaydedilmeli (şimdilik yalnız item shop var).
+
+## S7a — item shop (tamam)
+
+* `item_shop.rs`: saf `ItemShopCatalog` (kategori → alt kategori → ürünler, en çok satan sırası), `total_price` (indirim float ile hesaplanıp 32 bit `long`a kırpılır), UTC tarih biçimleyici. `repository/item_shop.rs` (`ishop_data`, `ishop_log`, `ishop_gift*`; tablolarda postfix yok; orijinalin sabit `srv1_player.` şema adları yerine ilgili havuz kullanılır). `handlers/item_shop.rs` (`GD_ITEMSHOP` alt paketleri + `ItemShopSetupListener`).
+* Katalog açılışta ve `ITEMSHOP_RELOAD`'ta yüklenir. `top_selling_index`: en az bir kez satan ürünler satış adedine göre sıralanır (eşitlikte tablo sırası), sıra 1'den başlar, diğerleri -1. Yükleme paketi: alt tür, güncelleme zamanı, "itme" bayrağı, kategori sayısı ve içerik; **sayılar 1 bayttır** (255'ten fazla ürünlü alt kategoride yalnızca `adet mod 256` ürün gider, orijinal gibi). Çekirdek kaydolurken katalog (bayrak 0), yeniden yüklemede tüm çekirdeklere (bayrak 1) gider.
+* `ITEMSHOP_LOG`: hesabın tüm satın almaları. Orijinaldeki bellek önbelleği kaldırıldı (her istek SQL'den okur; veri aynı, çünkü her satın alma SQL'e de yazılıyordu).
+* `ITEMSHOP_BUY`: adet 1..20 dışı, bilinmeyen ürün ve fiyatı ≤ 0 olan istekler **cevapsız** kalır. Kontrol sırası orijinaldeki gibi: stok (0 → kod 4) → bakiye (kod 0) → haftalık sınır (kod 1 + sınır) → aylık sınır (kod 2 + sınır) → başarı (kod 3: log açık bayrağı, vnum, adet, fiyat, soketler, özellikler, açıksa log kaydı). Sınırlı stoklu üründe alıcıya ayrıca `ITEMSHOP_UPDATE_ITEM` (yeni stok) gider; diğer çekirdekler bir sonraki yüklemede öğrenir (orijinal).
+* **Sapmalar:** (1) Stok eskiden bakiye/sınır kontrollerinden **önce** düşüyordu (reddedilen satın alma bellekte stok tüketiyordu); artık yalnız başarıdan sonra düşer. (2) Bakiye okuyup geri yazma yerine tek adımda `cash >= fiyat` koşullu düşüm yapılır (iki eş zamanlı alım aynı bakiyeyi harcayamaz); satın almalar ayrıca bir kilitle sıraya girer. (3) Başarı cevabındaki log kaydının `item_id` alanı orijinalde başlatılmamıştı; ürün kimliği yazılır. (4) Log tarihi UTC (orijinal yerel saat; konteynerler UTC'de).
+* `ITEMSHOP_GIFTCODE`: hediye kodu bir kez kullanılabilir. Kontrol sırası: başlamamış (kod 2) → süresi dolmuş (3) → toplam kullanım doldu (4) → bu hesap ya da makine (`unique_id`) daha önce kullandı (5) → bulunamadı (6); başarıda (99) kayıt yazılır ve toplam kullanım dolduysa hediye `ishop_gift_trash` tablosuna taşınıp silinir; cevap: oyuncu kimliği, hediye türü, değer, adet.
+* Test: `tests/item_shop_flow.rs` (gerçek MariaDB: katalog tekrarı ve yeniden yükleme, log, indirimli/stoklu/limitli satın alma, bakiye ve stok kuralları, cevapsız istekler, tüm hediye kodu durumları) + 4 birim testi.
+
+## S7b — event manager (tamam)
+
+* `calendar.rs`: UTC takvim yardımcıları (orijinal `localtime` yerine; konteynerler UTC'de), `event_manager.rs`: saf `EventCalendar` (ayın etkinlikleri güne göre), `repository/event_manager.rs` (`event_table`), `handlers/event_manager.rs` (`GD_EVENT_MANAGER`, saat, `EventSetupListener`).
+* Yükleme (`initialize_events`): geçmiş aylarda biten etkinlikler atılır; başlangıç **ya da** bitişi bu aya düşmeyenler atılır (aylar yıl hesaba katılmadan karşılaştırılır, orijinal gibi); etkinlik başlangıç gününün, önceki ayda başlamışsa bitiş gününün altına konur, gün içinde başlangıç zamanına göre (kararlı) sıralanır. Durum: dinamik bitişli türler (`EMPIRE_WAR_EVENT`, `NPC_SEARCH_EVENT`) kapalı başlar, diğerleri `başlangıç ≤ şimdi ≤ bitiş` ise açık. Zaman metinleri `YYYY-MM-DD HH:MM:SS` (ayarsız = `1970-01-01 00:00:00`). `0000-00-00` tarihleri 0 okunur.
+* Paketler: yükleme (alt tür, gün sayısı, "operatör istedi" bayrağı, gün başına etkinlikler; **sayılar 1 bayttır**), durum değişimi (alt tür, kimlik, durum, bitiş zamanı, bitiş metni). Kaydolan çekirdeğe takvim gider (bayrak 0).
+* `GD_EVENT_MANAGER` `UPDATE`: takvim yeniden kurulur ve tüm çekirdeklere (bayrak 1) gider. `REMOVE_EVENT` (`u32 kimlik`): ilk eşleşen etkinliğin bitişi şimdiye çekilir, saat hemen çalıştırılır (açık etkinlik kapanır ve durum paketi yayınlanır), SQL'e `endTime = NOW()` yazılır; bilinmeyen kimlik yok sayılır.
+* Saat: her saniye, etkinlikler **tam başlangıç/bitiş saniyesinde** açılır/kapanır; ayın ilk saniyesinde (gün 1, 00:00:00) takvim yeniden kurulup (bayrak 1) yayınlanır. Orijinal tam saniye eşitliğine bağlıydı, bir vuruş kaçarsa etkinlik hiç başlamazdı; burada saat kaçan saniyeleri (en çok 10) telafi eder (sapma: yalnız güvenilirlik).
+* Test: `tests/event_manager_flow.rs` (gerçek MariaDB: yükleme/eleme/durum, kaydolan çekirdeğe tekrar, operatör yenilemesi, etkinlik bitirme, saat açma/kapama, ay başı yeniden kurulumu) + 6 birim testi.

@@ -1,0 +1,6 @@
+#money-panel { right: 18; bottom: 12; direction: row; align: center; gap: 8; padding: 9 11; }
+#cheque-icon { image: "d:/ymir work/ui/game/windows/cheque_icon.sub"; }
+#money-icon { image: "d:/ymir work/ui/game/windows/money_icon.sub"; }
+.amount { height: 22; padding: 0 7; justify: end; align: center; background: $surface-inset; radius: 5; border-color: $stroke; }
+#cheque-slot { width: 52; }
+#money-slot { width: 104; }

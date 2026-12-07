@@ -1,0 +1,59 @@
+/* Karakter penceresi: özet, ilerleme ve istatistikleri tek bakışta okunur tutar. */
+#character { left: 22; top: 50%; margin: -212 0 0 0; width: 282; gap: 10; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 24; padding: 0 1 4 1; }
+#page-tabs { direction: row; gap: 4; }
+.page { direction: column; gap: 9; min-height: 300; }
+.well { background: #111722; radius: 9; border-color: #2c3543; }
+.caption { font-size: 10; text-color: $muted; }
+#identity { direction: row; align: center; gap: 11; padding: 10; background: #111722; radius: 9; border-color: #2c3543; }
+#face { width: 48; height: 53; radius: 7; background: #222936; }
+#face.warrior-male { image: "icon/face/warrior_m.tga"; }
+#face.warrior-female { image: "icon/face/warrior_w.tga"; }
+#face.assassin-male { image: "icon/face/assassin_m.tga"; }
+#face.assassin-female { image: "icon/face/assassin_w.tga"; }
+#face.sura-male { image: "icon/face/sura_m.tga"; }
+#face.sura-female { image: "icon/face/sura_w.tga"; }
+#face.shaman-male { image: "icon/face/shaman_m.tga"; }
+#face.shaman-female { image: "icon/face/shaman_w.tga"; }
+#face.wolfman-male { image: "icon/face/wolfman_m.tga"; }
+#names { direction: column; gap: 5; grow: 1; }
+#character-name { font-size: 14; text-color: #f2f5fa; }
+#guild-name { font-size: 11; text-color: $muted; }
+#level-box { direction: column; align: center; gap: 3; padding: 7 11; background: #282a28; radius: 8; border-color: #514532; }
+#level-box .caption { text-color: $accent; }
+#level { font-size: 15; text-color: #ffffff; }
+#experience-row { direction: row; align: center; gap: 6; padding: 8 10; background: #111722; radius: 8; border-color: #2c3543; }
+#experience, #remaining-experience { text-color: #ffffff; }
+#stat-points-label { direction: row; align: center; align-self: start; gap: 5; padding: 4 10; background: #443925; radius: 6; border-color: #8e7140; }
+#stat-points-label text { text-color: $accent; }
+.stat-grid { display: grid; columns: 2; gap: 6 9; padding: 9; }
+.stat-row { direction: row; align: center; gap: 6; height: 27; }
+.stat-value { grow: 1; height: 23; justify: center; align: center; background: #202735; radius: 5; }
+.stat-value text { text-color: #f0f3f7; }
+.raise-button { image: "d:/ymir work/ui/game/windows/btn_plus_up.sub"; }
+.raise-button:hover { image: "d:/ymir work/ui/game/windows/btn_plus_over.sub"; }
+.raise-button:pressed { image: "d:/ymir work/ui/game/windows/btn_plus_down.sub"; }
+#vitality-icon { image: "d:/ymir work/ui/game/windows/char_info_con.sub"; }
+#intelligence-icon { image: "d:/ymir work/ui/game/windows/char_info_int.sub"; }
+#strength-icon { image: "d:/ymir work/ui/game/windows/char_info_str.sub"; }
+#dexterity-icon { image: "d:/ymir work/ui/game/windows/char_info_dex.sub"; }
+#hit-points-icon { image: "d:/ymir work/ui/game/windows/char_info_hp.sub"; }
+#spell-points-icon { image: "d:/ymir work/ui/game/windows/char_info_sp.sub"; }
+#attack-icon { image: "d:/ymir work/ui/game/windows/char_info_att.sub"; }
+#defence-icon { image: "d:/ymir work/ui/game/windows/char_info_def.sub"; }
+#moving-speed-icon { image: "d:/ymir work/ui/game/windows/char_info_movespeed.sub"; }
+#attack-speed-icon { image: "d:/ymir work/ui/game/windows/char_info_attspeed.sub"; }
+#casting-speed-icon { image: "d:/ymir work/ui/game/windows/char_info_magspeed.sub"; }
+#magic-attack-icon { image: "d:/ymir work/ui/game/windows/char_info_magatt.sub"; }
+#magic-defence-icon { image: "d:/ymir work/ui/game/windows/char_info_magdef.sub"; }
+#evade-rate-icon { image: "d:/ymir work/ui/game/windows/char_info_hitpct.sub"; }
+#skill-header { direction: row; align: center; gap: 5; }
+#skill-group-name { grow: 1; font-size: 13; text-color: $accent; }
+#skill-points-label { direction: row; align: center; gap: 5; padding: 4 9; background: #202735; radius: 6; }
+#skill-points { text-color: #ffffff; }
+#job-skills { display: grid; columns: 2; gap: 7 8; padding: 9; }
+.skill-row { direction: row; align: center; gap: 2; }
+.skill-row .raise-button { margin: 0 0 0 2; }
+#skill-page slot, #support-skills { item-dim: #000000a0; }
+#support-skills { columns: 6; rows: 2; cell-size: 32; gap: 4 5; align-self: center; }
+#skill-tooltip { position: absolute; }

@@ -1,0 +1,5 @@
+window#popup-dialog.window {
+    panel.notice-mark { text "BİLGİ" }
+    text#message "@MESSAGE"
+    panel.button-row { button#accept.chip { text "@OK" } }
+}

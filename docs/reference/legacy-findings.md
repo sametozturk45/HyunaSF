@@ -1,0 +1,98 @@
+# Orijinal kaynakta bulgular
+
+Kaynak: Nidavelir2 "EXTRA SİSTEMLİ" sürümü (TurkMMO forum paylaşımı; `.purekit` notlarında kayıtlı). Aşağıdakiler port
+sırasında tespit edilen gerçekler, tuhaflıklar ve riskler; Rust portu bunlara nasıl yaklaştığıyla birlikte.
+
+## Kaynağın yapısı
+
+| Parça | Konum | Not |
+|---|---|---|
+| Sunucu kaynağı | `extern/Source/.../Backup/Backup/home.tar.gz` → `extern/legacy/server/` | Uzantı `.gz` ama **bzip2**. `src/Server` (game, db, lib'ler), `main/` (çalışma ağacı) |
+| Veritabanı | `mysql.tar.gz` → `extern/legacy/mysql/` | MariaDB 10.6.24 veri dizini |
+| Client (derlenmiş) | `extern/Source/.../Client/Client` (5.3 GB) | Windows `.exe`/`.dll`, `pack/`, Python 2.7 |
+| Client kaynağı | `extern/Source/.../Client Src` (6.4 GB) | Visual Studio 2022 (v17), Win32 |
+| Araçlar | `extern/Source/.../Tools` | DumpProto, Mysql2Proto, PackMaker, DBManager, ... (C#/C++/shell) |
+
+Sunucu **hazır ikili içermez** (`srv1-db` kırık symlink); yalnızca kaynak vardır.
+
+## Derleme ortamı
+
+- Sunucu **FreeBSD i386** için derlenir: `Makefile` `-m32`, `clang`, `libmd`, `kqueue` (`libthecore/fdwatch.c`),
+  32-bit `libmysqlclient.a`. Bu yüzden `long` ve `time_t` 4 bayttır ve client paketleri bunu varsayar.
+- `fdwatch.c` yalnızca kqueue'ya bağlıdır; orijinal db/game'in Linux'ta çalıştırılması `libkqueue`, MariaDB Connector/C
+  ve 64-bit uyarlama ister. **Referans sunucu (Faz 0 / S0) bu yüzden yapılmadı** (kullanıcı kararı).
+- Client `Win32`, Python 2.7, Granny2 (kapalı kaynak), Miles ses, DevIL, DirectX 9, CShield (anti-cheat, Windows'a özel).
+- Crypto++: client 8.2.0, sunucu 7.0.0 — iki sürüm üretimde birbiriyle konuştuğundan algoritmalar kararlıdır.
+
+## Aktif özellikler
+
+`CommonDefines.h` ~100 özellik anahtarı tanımlar (ör. `ENABLE_MOVE_CHANNEL`, `ENABLE_PLAYER_PER_ACCOUNT5`,
+`ENABLE_ACCE_COSTUME_SYSTEM`, `ENABLE_PETMOUNT_CREATE`, `__RANKING_SYSTEM__`, `ENABLE_IKASHOP_RENEWAL`, `__ARENA_LEAGUE__`,
+`__WORLDBOSS__`, `ENABLE_BATTLE_PASS`, ...). Paket düzenleri ve SQL sütunları bunlara bağlıdır; `protocol-gen` önişlemci
+ile çözdüğü için doğru küme otomatik yakalanır, elle port edilen kodda **hangi `#ifdef` dalının aktif olduğu**
+her seferinde kontrol edilmelidir (bkz. `GD_SETUP`'taki `ENABLE_MOVE_CHANNEL` dalı).
+
+## Mimari gerçekler
+
+- **db tek yetkilidir**: oyuncu verisi bellekte cache'lenir ve gecikmeli yazılır (`CPlayerTableCache`, `CItemCache`);
+  tablo satırı güncel olmayabilir. Giriş listesi cache'i tercih eder (S4'te gerekecek).
+- `m_peerList` **`push_front`** kullanır; yayın sırası "en yeni önce" (korundu).
+- Login yaşam döngüsü ham işaretçi + `deleted` bayrağıyla yönetilir (Rust'ta arena ile aynı kurallara indirgendi).
+- `GD_SETUP` birçok sisteme dokunur (parti, lonca, priv, event flag, evlilik, billing onarımı, login kurtarma).
+
+## Orijinaldeki hatalar ve Rust'ta ele alınışı
+
+| Bulgu | Etki | Rust portu |
+|---|---|---|
+| **SQL enjeksiyonu**: `snprintf` ile isim/değer SQL'e gömülüyor (`QUERY_CHANGE_NAME` vb.) | Karakter adıyla veritabanı komutu çalıştırılabilir | Tüm değerler bind parametresi; testte `x'; DROP TABLE player;--` literal saklanıyor |
+| `EMPIRE_SELECT`: `g_start_map[bEmpire]` doğrulamasız indeks | Tanımsız davranış (taşan okuma) | `empire ∈ {1,2,3}` zorunlu, aksi hata + yanıt yok |
+| `RESULT_LOGIN_BY_KEY`: `player_index` boş ve yarışta tekrar satır geldiğinde yanıt verilmiyor | Client'ın takılması | Tek yol: `INSERT IGNORE` + yeniden oku; sonuç yoksa `LOGIN_NOT_EXIST` |
+| `SetPlay` vb. faturalama çağrıları | Ölü kod (faturalama sunucusu yok) | Taşınmadı |
+| `QUERY_SETUP`: aynı login zaten varsa yeni `CLoginData` sızıyor (`emplace` no-op) | Bellek sızıntısı | Arena modeli: sızıntı yok, davranış (mevcut kaydı yeniden kullanma) korundu |
+
+## Item ID aralığı (`ItemIDRangeManager`) bulgusu
+
+`CPeer::CheckItemIDRangeCollision` çakışma **yokken** `true` döndürür, çağıran (`FCheckCollision`) ise dönüşü `hasCollision`
+olarak okur ve `false` ise aralığı verir. Sonuç: en az bir peer bağlıyken (BOOT isteyen peer'in kendisi dahil) neredeyse her aralık
+çöpe atılır ve çekirdeğe son aralık ya da sıfırlanmış aralık verilir (`NO MORE ITEM ID RANGE`). Çakışan id'ler veri bozulması demektir.
+Port **amaçlanan kuralı** uygular (hiçbir peer'in çalışma/yedek aralığıyla kesişmeyen en eski aralık). Ayrıca peer kapanırken yalnızca
+çalışma aralığı iade edilirdi; yedek de artık iade edilir. `CMonarch` aday listesi SQL'den yüklenmez (yalnızca bellekte yaşar).
+`BOOT` paketindeki `time_t` 4 bayttır (sunucunun i386 olduğunu bir kez daha doğrular).
+
+## Proto okuyucusu (`ProtoReader.cpp`) bulguları
+
+- **Başlıklarla uyuşmayan bit tabloları**: item `FLAG` (166 satır), `WEAR` shield/unique (273 satır), mob AI bayrakları ve mob
+  boyutu; ayrıntı ve karar seçenekleri: [docs/architecture/proto-tables.md](../architecture/proto-tables.md).
+- `ITEM_SOUL "ITEM_PASSIVE"` arasında eksik virgül (C++ iki dizgiyi tek dizgiye yapıştırır); veride kullanılmadığından etkisiz.
+- Bayrak çözümleme **toplama** ile yapılır (OR değil); aynı bayrak iki kez yazılırsa bit kayar.
+- `cCsvFile::Load` satırları `getline(buf, 2048)` ile okur: ≥2048 baytlık bir satır `failbit` koyar ve **okuma sessizce durur**
+  (sonraki tüm satırlar kaybolur); mevcut veri bu sınırın çok altında (en uzun satır ~800 bayt).
+- Geçersiz item verisi `exit(0)` ile db'yi kapatır; geçersiz vnum aralığı ise yarım dolu bir kayıt bırakır.
+- Shipped veride orijinalin yuttuğu ~180 sorunlu hücre vardır (bilinmeyen `ANTI_CHANGELOOK`, `ELEMENT_BUFF_ICE`, ...).
+
+## Güvenlik notları
+
+- **Sızmış yönetim parolası**: orijinal `CONFIG` dosyalarında `ADMINPAGE_PASSWORD` ve `ADMINPAGE_IP1` bulunuyor
+  (`extern/legacy/server/main/srv1/.../CONFIG`, `gen_settings.py`). Yeni config'lere **taşınmadı**; üretimde asla kullanmayın,
+  orijinal değerleri değiştirilmiş sayın. `extern/legacy/` dizini bu yüzden **yayınlanmamalıdır**.
+- Varsayılan DB kimliği `mt2/mt2`; `.env` ile değiştirin.
+- Paket protokolünde mesaj kimlik doğrulaması yok (CTR + DH, MAC yok). Client uyumluluğu için değiştirilmedi.
+- DH grubu 1024-bit (~80-bit güvenlik); modern standartların altında, protokol sabit olduğundan değiştirilemez.
+
+## Veri ve dosya bulguları
+
+- `srv1_player.date_dungeon` ve `event_table` "crashed" MyISAM tabloları.
+- `player`, `player_index` vb. tablolar `latin1`; isimler client'a ham baytlar olarak gider (`LOCALE = latin1`).
+- `share/package/package` kendine dönen bir symlink; `cshybridcrypt*` pack anahtar dosyası **yok**. `ClientPackageCryptInfo`
+  yalnızca bu dosyaları okuyup `HEADER_GC_HYBRIDCRYPT_KEYS/SDB` ile client'a iletir (şifreleme yapmaz); bu kurulumda iletilecek
+  anahtar yok, görev (#15) Faz 4'e ertelendi.
+- `item_proto`/`mob_proto`: `PROTO_FROM_DB = 0` → dosyadan (`share/conf/item_proto.txt`, `mob_proto.txt`) okunur (S3).
+- Kanal/port düzeni orijinalde `gen_settings.py` içindedir (`13{kanal}{çekirdek}` önerisi); client `serverinfo.py` ile
+  `30001` (auth) ve `30003` (kanal 1) portlarını kullanır, bu yüzden kanal 1/99 portları korundu.
+
+## Client tarafı bulguları
+
+- Kanal listesi client'ın `serverinfo.py`'sindedir (client paketi içinde, `*.nid`); kanal girişi çekirdek 1 portudur.
+- Win32 client'ın `time_t` boyutu muhtemelen 8 bayttır (sunucu 4); `GameToClient::Time` ve `BiologManagerInfo` paketlerinde
+  uyumsuzluk olabilir (doğrulanmadı).
+- Client'ta `_IMPROVED_PACKET_ENCRYPTION_` açık: el sıkışmasız bağlantı mümkün değil ([docs/architecture/crypto.md](../architecture/crypto.md)).

@@ -1,0 +1,65 @@
+[workspace]
+resolver = "2"
+members = [
+    "shared/assets",
+    "shared/common",
+    "shared/crypto",
+    "shared/protocol",
+    "shared/proto",
+    "shared/poly",
+    "shared/lua",
+    "db",
+    "game",
+    "client/core",
+    "client/render",
+    "client/ui",
+    "client/app",
+    "../tests",
+    "../tools/protocol-gen",
+    "../tools/hyunasf-tools",
+    "../tools/hyunasf-toolkit",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "UNLICENSED"
+publish = false
+
+# Shared dependency versions: every crate references these with `workspace = true`.
+[workspace.dependencies]
+anyhow = "1"
+bytes = "1"
+thiserror = "2"
+taffy = { version = "0.16", default-features = false, features = ["std", "flexbox", "grid", "taffy_tree", "content_size"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "io-util", "sync"] }
+tokio-util = { version = "0.7", features = ["codec"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "mysql"] }
+futures = "0.3"
+fastrand = "2"
+wgpu = "30"
+winit = "0.30"
+glam = "0.34"
+bytemuck = { version = "1", features = ["derive"] }
+pollster = "1"
+fontdue = "0.9"
+# PNG output of screenshots (the asset crate configures its own decoders).
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+hyunasf-assets = { path = "shared/assets" }
+hyunasf-client = { path = "client/core" }
+hyunasf-common = { path = "shared/common" }
+hyunasf-crypto = { path = "shared/crypto" }
+hyunasf-protocol = { path = "shared/protocol" }
+hyunasf-proto = { path = "shared/proto" }
+hyunasf-poly = { path = "shared/poly" }
+hyunasf-lua = { path = "shared/lua" }
+hyunasf-render = { path = "client/render" }
+hyunasf-ui = { path = "client/ui" }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true

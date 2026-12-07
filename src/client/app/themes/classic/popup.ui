@@ -1,0 +1,8 @@
+// popup, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/popupdialog.py (tools/client-ui/generate-classic-theme.py).
+window#popup-dialog {
+    panel#board.board {
+        text#message "@MESSAGE"
+        button#accept { text.button-label "@OK" }
+    }
+}

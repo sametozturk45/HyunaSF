@@ -1,0 +1,18 @@
+//! Quest data model and analyses.
+//!
+//! * [`object_tree`]: the compiled tree `quest/object/` (what the original `qc` writes and the server loads).
+//! * [`events`]: the event folder names the server knows.
+//! * [`consistency`]: checks that the tree loads the way its author meant (`quest-inspect check`).
+//! * [`natives`]: which quest functions scripts call and which of them the Rust server has written
+//!   (`quest-inspect natives`).
+//! * [`loader`]: the only file I/O of this module, reading the inputs from disk.
+//! * [`lua_runtime`]: which names the Rust server's Lua standard library already provides.
+//! * [`lua_syntax`]: helpers over the server's own Lua lexer.
+
+pub mod consistency;
+pub mod events;
+pub mod loader;
+pub mod lua_runtime;
+pub mod lua_syntax;
+pub mod natives;
+pub mod object_tree;

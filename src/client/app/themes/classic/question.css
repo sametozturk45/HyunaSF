@@ -1,0 +1,14 @@
+/* question, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: uiscript/questiondialog.py (tools/client-ui/generate-classic-theme.py).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* Basılıp sürüklenince pencereyi taşıyan parçalar (orijinalde `movable` + `attach`). */
+#question-dialog { drag: window; }
+
+/* --- question --- */
+
+#question-dialog { left: 50%; top: 50%; margin: -52 0 0 -170; width: 340; height: 105; }
+#board { left: 0; top: 0; width: 340; height: 105; }
+#message { left: 170; top: 38; width: 0; height: 0; text-align: center center; }
+#accept { left: 100; top: 63; }
+#cancel { left: 180; top: 63; }

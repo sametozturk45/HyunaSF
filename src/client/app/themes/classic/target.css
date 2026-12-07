@@ -1,0 +1,32 @@
+/* Hedef tahtası, klasik tema. ELLE YAZILMIŞ (bkz. target.ui). Ölçüler root/uitarget.py (TargetBoard.__init__) ve
+   root/ui.py (BoardNew, GaugeNew) içindeki sayılardır. Ortak kurallar: common.css */
+
+/* Ekranın üst ortasında, 417 x 60 (UpdatePosition: üstten 10). */
+#target-board { left: 50%; top: 10; margin: 0 0 0 -208; width: 417; height: 60; }
+
+/* ui.py, BoardNew: 22 piksellik köşeler, kenarlar ve dolgu döşenir. Orijinaldeki ortalanmış zemin resmi
+   (Board_bg.tga, ortadan kırpılır) yok: biçim resmi soldan kırpamıyor. */
+#main-board {
+    left: 0; top: 0; width: 100%; height: 100%; pointer: none;
+    frame-corners: "d:/ymir work/ui/ingame/board_corner_lefttop.tga" "d:/ymir work/ui/ingame/board_corner_righttop.tga" "d:/ymir work/ui/ingame/board_corner_rightbottom.tga" "d:/ymir work/ui/ingame/board_corner_leftbottom.tga";
+    frame-edges: "d:/ymir work/ui/ingame/board_line_top.tga" "d:/ymir work/ui/ingame/board_line_right.tga" "d:/ymir work/ui/ingame/board_line_bottom.tga" "d:/ymir work/ui/ingame/board_line_left.tga";
+    frame-fill: "d:/ymir work/ui/ingame/board_base.tga";
+}
+
+/* Can bilinmeden ad tahtanın ortasındadır (ResetTargetBoard); gösterge gelince sola yaslanır (SetHP). */
+#name { left: 230; top: 22; width: 0; text-align: center; }
+.with-health #name { left: 22; width: auto; text-align: start; }
+
+/* ui.py, GaugeNew: boş ve dolu resim üst üste (152 x 17); dolu resmin soldan can kadarı görünür. Orijinal tam
+   canda resmin 130 / 133'ünü gösterir (149 piksel). */
+#hp-gauge-board { left: 195; top: 17; width: 152; height: 17; pointer: none; }
+#hp-gauge-empty { left: 0; top: 0; image: "d:/ymir work/ui/ingame/hp_gauge_empty.tga"; }
+#hp-gauge { left: 0; top: 0; width: 149; height: 17; image: "d:/ymir work/ui/ingame/hp_gauge_full.tga"; image-fit: tile; fill-axis: horizontal; }
+/* Yüzde göstergenin üstünde, can sayıları altında. */
+#hp-percent { left: 65; top: 0; text-color: #c59b64; }
+#hp-amount { left: 79; top: 14; width: 0; text-align: center; }
+
+/* Sağ üst köşeden taşan kapatma düğmesi. */
+#close-button { left: 395; top: -2; image: "d:/ymir work/ui/ingame/btn_target_close_normal.tga"; }
+#close-button:hover { image: "d:/ymir work/ui/ingame/btn_target_close_over.tga"; }
+#close-button:pressed { image: "d:/ymir work/ui/ingame/btn_target_close_down.tga"; }

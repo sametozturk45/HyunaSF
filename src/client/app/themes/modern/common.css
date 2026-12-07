@@ -1,0 +1,47 @@
+/* Modern tema: sakin gece tonları, okunaklı metin ve sıcak metal vurguları. */
+$panel: #171b24f5;
+$well: #10141c;
+$cell: #222936;
+$line: #354052;
+$accent: #e7bd72;
+$text: #d9e0e9;
+$muted: #8793a5;
+
+.window { position: absolute; direction: column; gap: 10; padding: 12; background: $panel; radius: 12; border-color: $line; shadow: #05070bc9 22 0 5; drag: window; }
+text { font-size: 12; text-color: $text; pointer: none; }
+.window-title { font-size: 15; text-color: $accent; }
+.caption { font-size: 10; text-color: $muted; }
+
+.chip { min-width: 68; height: 28; padding: 4 12; justify: center; align: center; background: $cell; radius: 7; border-color: $line; }
+.chip:hover { background: #303b4b; border-color: #56647a; }
+.chip:pressed { background: $accent; border-color: $accent; }
+.chip:pressed text { text-color: #171b24; }
+.chip:disabled { opacity: 0.48; }
+
+.tab { grow: 1; basis: 0; min-width: 0; height: 27; justify: center; align: center; background: $well; radius: 7; border-color: #27303d; }
+.tab:hover { background: $cell; }
+.tab:pressed { background: #303b4b; }
+.tab:selected { background: #403725; border-color: #8e7140; }
+.tab text { font-size: 11; text-color: $muted; }
+.tab:selected text { text-color: $accent; }
+.button-row { direction: row; justify: center; gap: 8; }
+
+.close-button { image: "d:/ymir work/ui/public/close_button_01.sub"; }
+.close-button:hover { image: "d:/ymir work/ui/public/close_button_02.sub"; }
+.close-button:pressed { image: "d:/ymir work/ui/public/close_button_03.sub"; }
+
+slot, slots { image: "d:/ymir work/ui/public/Slot_Base.sub"; image-fit: tile; cell-highlight: #e7bd7255; item-mark: "d:/ymir work/ui/public/slotactiveeffect/00.sub"; font-size: 11; text-color: #ffffff; }
+slot { width: 32; height: 32; }
+tooltip { left: 0; top: 22; padding: 6 9; background: #10141cf5; radius: 7; border-color: $line; text-color: #ffffff; shadow: #00000099 12 0 3; }
+.item-tooltip { min-width: 190; padding: 10 10 6 10; line-height: 17; gap: 5; text-align: center; background: #10141cf7; radius: 9; border-color: $line; shadow: #000000aa 14 0 3; text-color: #c7d0dc; }
+.item-tooltip .title { text-color: #f4e4bd; }
+.item-tooltip .special-title { text-color: #ffd56f; }
+.item-tooltip .description, .item-tooltip .normal { text-color: #c7d0dc; }
+.item-tooltip .condition { text-color: #c5ae74; }
+.item-tooltip .positive, .item-tooltip .bonus { text-color: #8fd0a0; }
+.item-tooltip .rare-bonus { text-color: #b7e9bb; }
+.item-tooltip .negative, .item-tooltip .disabled { text-color: #ed8989; }
+.item-tooltip .look-title { text-color: #9fb9e5; }
+.item-tooltip .look-name { text-color: #c7d982; }
+.item-tooltip .socket { image: "d:/ymir work/ui/game/windows/metin_slot_silver.sub"; left: -1; top: -1; padding: 2 0 1 40; height: 35; line-height: 16; text-align: start; text-color: #c7d0dc; }
+.item-tooltip .gold-socket { image: "d:/ymir work/ui/game/windows/metin_slot_gold.sub"; left: -1; top: -1; padding: 2 0 1 40; height: 35; line-height: 16; text-align: start; text-color: #c7d0dc; }

@@ -1,0 +1,10 @@
+// Para paneli (won + yang), klasik tema. ELLE YAZILMIŞ: orijinal client'ta karşılığı yok (kullanıcı tasarımı,
+// 2026-12-02); orijinaldeki birleşik para çubuğunun (expandedmoneytaskbar) yerini alır. Üretici bu dosyaya dokunmaz.
+window#money-panel {
+    panel#board {
+        image#cheque-icon { tooltip "Won" }
+        panel#cheque-slot.amount-slot { text#cheque "0" }
+        image#money-icon { tooltip "Yang" }
+        panel#money-slot.amount-slot { text#money "0" }
+    }
+}

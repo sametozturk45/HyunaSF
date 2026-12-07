@@ -1,0 +1,10 @@
+[package]
+name = "hyunasf-ui"
+description = "Interface core of the Rust client: theme files (structure + styles), style resolution and layout. Pure: no GPU, no window."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+taffy.workspace = true
+thiserror.workspace = true

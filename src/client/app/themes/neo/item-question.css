@@ -1,0 +1,4 @@
+#question-dialog { left: 50%; top: 50%; margin: -56 0 0 -182; width: 364; min-height: 112; padding: 18 18 14 18; gap: 16; justify: between; }
+#message { align-self: center; text-align: center; font-size: 13; }
+#destroy { background: #412b32; border-color: #70404b; }
+#destroy:hover { background: #603641; }

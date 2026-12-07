@@ -1,0 +1,20 @@
+[package]
+name = "hyunasf-render"
+description = "GPU rendering core of the Rust client (wgpu): device, camera, mesh pipeline."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "hyunasf_render"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow.workspace = true
+bytemuck.workspace = true
+# Pure Rust font rasterizer for the glyph atlas.
+fontdue.workspace = true
+glam.workspace = true
+thiserror.workspace = true
+wgpu.workspace = true

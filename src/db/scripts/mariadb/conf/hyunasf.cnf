@@ -1,0 +1,21 @@
+# HyunaSF MariaDB sunucu ayarları. Container içinde /etc/mysql/conf.d/hyunasf.cnf olarak bağlanır.
+
+[mariadb]
+# Varsayılan karakter seti ve Türkçe karşılaştırma kuralı. Şemalar ve kolonlar gerektiğinde bunu ezer
+# (örn. login / karakter adı kolonları ascii).
+character_set_server = utf8mb4
+collation_server     = utf8mb4_turkish_ci
+
+# Tüm zamanlar UTC tutulur; yerel saate çevirmek uygulamanın işidir.
+default_time_zone = '+00:00'
+
+# Bağlanan istemciler için DNS çözümlemesi yapılmaz (hızlı bağlantı, kullanıcılar IP / '%' ile tanımlanır).
+skip_name_resolve = ON
+
+# Kilit beklemelerinde sonsuza kadar asılı kalmayı önler.
+# lock_wait_timeout: metadata kilitleri (DDL), varsayılanı 1 gün. innodb_lock_wait_timeout: satır kilitleri.
+lock_wait_timeout        = 60
+innodb_lock_wait_timeout = 30
+
+[client]
+default_character_set = utf8mb4

@@ -1,0 +1,41 @@
+[package]
+workspace = "../../src"
+name = "hyunasf-tools"
+description = "Developer tools for HyunaSF (quest tree inspection, proto and data file utilities) behind one command line program. Dev tool, not shipped."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "hyunasf_tools"
+path = "src/lib.rs"
+
+[[bin]]
+name = "hyunasf-tools"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+hyunasf-assets.workspace = true
+hyunasf-common.workspace = true
+hyunasf-lua.workspace = true
+hyunasf-proto.workspace = true
+hyunasf-protocol.workspace = true
+# Only for `written_function_names` (the list of quest functions the server registers); pulls tokio / sqlx, which
+# the workspace builds anyway.
+hyunasf-game-service = { path = "../../src/game" }
+clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
+sqlx.workspace = true
+tokio.workspace = true
+serde = { version = "1", features = ["derive"] }
+# preserve_order: JSON exports keep the proto column order.
+serde_json = { version = "1", features = ["preserve_order"] }
+# Pure Rust image decoding for client assets (icons, textures); only the formats the packs hold. No C is compiled.
+image = { version = "0.25", default-features = false, features = ["tga", "dds", "png", "jpeg", "bmp"] }
+# Pure Rust decoding of the client's single byte code pages (windows-125x) for the localisation tables.
+encoding_rs = "0.8"
+
+[dev-dependencies]
+# The drop chance test rolls the server's own drop tables.
+fastrand.workspace = true

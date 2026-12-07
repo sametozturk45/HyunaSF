@@ -1,0 +1,36 @@
+/* Görev çubuğu, modern tema. ELLE YAZILMIŞ (bkz. task-bar.ui). Ortak kurallar: common.css
+   Ekranın alt ortasında duran bir çubuk; kök parça bütün genişliği kaplar ama fareyi tutmaz. */
+
+#task-bar { position: absolute; left: 0; right: 0; bottom: 12; direction: row; justify: center; pointer: none; }
+#bar-body { direction: row; align: center; gap: 12; padding: 8 12; background: $panel; radius: 12; border-color: $line; shadow: #05070bc9 22 0 5; }
+
+/* Can ve enerji göstergeleri: mantık doluluk payını söyler, dolan parça soldan o kadar genişler. */
+#gauges { direction: column; gap: 5; width: 96; }
+.gauge-track { height: 8; background: $well; radius: 4; border-color: #2c3543; }
+#hp-gauge, #sp-gauge { width: 100%; height: 100%; radius: 4; fill-axis: horizontal; }
+#hp-gauge { background: #c9504c; }
+#sp-gauge { background: #4c7fd0; }
+/* Tecrübe: bir sonraki seviyeye giden yol dört parçalı ince bir çubuk; parçalar sırayla soldan dolar. */
+#exp-gauges { direction: row; gap: 3; height: 4; }
+.exp-track { grow: 1; basis: 0; height: 100%; background: $well; radius: 2; }
+#exp-gauge-01, #exp-gauge-02, #exp-gauge-03, #exp-gauge-04 { width: 100%; height: 100%; radius: 2; background: $accent; fill-axis: horizontal; }
+
+/* İki grup dörder slot: sayı tuşları ve F tuşları. Dinlenen becerinin üstü kararır (item-rest). */
+#quick-slot-1, #quick-slot-2 { columns: 4; rows: 1; cell-size: 32; gap: 0; padding: 3; background: #111722; radius: 8; border-color: #303a49; item-rest: #05070bb8; }
+
+/* Tuş adı slotun sol üst köşesinde, ikonun üstünde. */
+.key-label { position: absolute; top: 3; font-size: 9; text-color: $accent; }
+.key-1 { left: 5; }
+.key-2 { left: 37; }
+.key-3 { left: 69; }
+.key-4 { left: 101; }
+
+/* Sayfa seçici: önceki, sayfa numarası, sonraki. */
+#quick-page { direction: row; align: center; gap: 4; }
+.page-step { width: 18; height: 22; justify: center; align: center; background: $cell; radius: 6; border-color: $line; }
+.page-step:hover { background: #303b4b; border-color: #56647a; }
+.page-step:pressed { background: $accent; border-color: $accent; }
+.page-step:pressed text { text-color: #171b24; }
+#quick-page-number { min-width: 12; text-align: center; font-size: 13; text-color: $accent; }
+
+.item-tooltip { position: absolute; }

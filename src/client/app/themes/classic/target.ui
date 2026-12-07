@@ -1,0 +1,14 @@
+// Hedef tahtası (seçili canavarın adı ve canı), klasik tema. ELLE YAZILMIŞ: orijinal client bu pencereyi bir
+// uiscript dosyasından değil kodla kurar (root/uitarget.py, TargetBoard), üretici bu dosyaya dokunmaz.
+// Kimlikler: docs/client/ui.md, "Hedef tahtası (U8f)".
+window#target-board {
+    panel#main-board
+    text#name ""
+    panel#hp-gauge-board {
+        image#hp-gauge-empty
+        image#hp-gauge
+        text#hp-percent ""
+        text#hp-amount ""
+    }
+    button#close-button
+}

@@ -1,0 +1,8 @@
+// question (evet / hayır sorusu), modern tema. ELLE YAZILMIŞ. Kimlikler: `message`, `accept`, `cancel`.
+window#question-dialog.window {
+    text#message "@MESSAGE"
+    panel.button-row {
+        button#accept.chip { text "@YES" }
+        button#cancel.chip { text "@NO" }
+    }
+}

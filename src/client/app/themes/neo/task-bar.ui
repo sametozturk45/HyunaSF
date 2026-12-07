@@ -1,0 +1,23 @@
+// Görev çubuğu, neo tema. Kimlikler klasik tema sözleşmesiyle aynıdır.
+window#task-bar {
+    panel#bar-body {
+        panel#gauges {
+            panel.gauge-track { panel#hp-gauge  tooltip "@TASKBAR_HP" }
+            panel.gauge-track { panel#sp-gauge  tooltip "@TASKBAR_SP" }
+        }
+        button#character-button.chip { text "Karakter" tooltip "@TASKBAR_CHARACTER" }
+        slots#quick-slot-1 {
+            text.key-label.key-1 "1"  text.key-label.key-2 "2"  text.key-label.key-3 "3"  text.key-label.key-4 "4"
+        }
+        slots#quick-slot-2 {
+            text.key-label.key-1 "F1"  text.key-label.key-2 "F2"  text.key-label.key-3 "F3"  text.key-label.key-4 "F4"
+        }
+        panel#quick-page {
+            button#quick-page-up-button.page-step { text "‹" tooltip "@TASKBAR_PREV_QUICKSLOT" }
+            text#quick-page-number.page-1 "1"
+            button#quick-page-down-button.page-step { text "›" tooltip "@TASKBAR_NEXT_QUICKSLOT" }
+        }
+        button#inventory-button.chip { text "Envanter" tooltip "@TASKBAR_INVENTORY" }
+    }
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+}

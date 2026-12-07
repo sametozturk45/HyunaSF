@@ -1,0 +1,21 @@
+/* area-map, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: uiscript/atlaswindow.py (tools/client-ui/generate-classic-theme.py).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* Basılıp sürüklenince pencereyi taşıyan parçalar (orijinalde `movable` + `attach`). */
+#area-map { drag: window; }
+
+/* --- area-map --- */
+
+#area-map { top: 0; right: 131; width: 271; height: 294; }
+#board { left: 0; top: 0; width: 271; height: 294; }
+#board-title-bar { left: 8; top: 7; width: 256; }
+#board-title { left: 128; top: 4; width: 0; text-align: center; text-color: #c7c7c7; }
+
+/* Ekran mantığının parçalara verdiği sınıflar (orijinalde Python başka resim yükler ya da parçayı taşır). */
+#area-map { width: auto; height: auto; }
+#board { left: auto; top: auto; width: auto; height: auto; position: relative; padding: 30 8 8 7; }
+#board-title-bar { right: 7; width: auto; }
+#board-title { left: 50%; }
+#area-map-picture { position: relative; content: area-map; }
+#pointed-place { left: 0; top: 0; padding: 0; background: #00000000; }

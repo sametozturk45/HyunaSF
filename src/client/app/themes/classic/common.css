@@ -1,0 +1,167 @@
+/* Klasik temanın her ekranında geçerli kurallar. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Her ekranın stil dosyasından önce yüklenir; ekranın kendi kuralları eşit özgüllükte bunları ezer.
+   Üreten: tools/client-ui/generate-classic-theme.py. */
+
+* { position: absolute; }
+
+/* Pencere tahtası: köşeler kendi boyunda, kenarlar ve dolgu döşenir (ui.py, Board). */
+.board {
+    frame-corners: "d:/ymir work/ui/pattern/board_corner_lefttop.tga" "d:/ymir work/ui/pattern/board_corner_righttop.tga" "d:/ymir work/ui/pattern/board_corner_rightbottom.tga" "d:/ymir work/ui/pattern/board_corner_leftbottom.tga";
+    frame-edges: "d:/ymir work/ui/pattern/board_line_top.tga" "d:/ymir work/ui/pattern/board_line_right.tga" "d:/ymir work/ui/pattern/board_line_bottom.tga" "d:/ymir work/ui/pattern/board_line_left.tga";
+    frame-fill: "d:/ymir work/ui/pattern/board_base.tga";
+}
+
+/* Başlık çubuğu: iki uç resmi, arası döşenir (ui.py, TitleBar). */
+.title-bar { height: 23; frame-edges: none "d:/ymir work/ui/pattern/titlebar_right.tga" none "d:/ymir work/ui/pattern/titlebar_left.tga"; frame-fill: "d:/ymir work/ui/pattern/titlebar_center.tga"; }
+
+/* Kapatma düğmesi (ui.py, TitleBar.MakeTitleBar). */
+.close-button         { right: 3; top: 3; image: "d:/ymir work/ui/public/close_button_01.sub"; }
+.close-button:hover   { image: "d:/ymir work/ui/public/close_button_02.sub"; }
+.close-button:pressed { image: "d:/ymir work/ui/public/close_button_03.sub"; }
+
+/* Yatay çubuk: iki uç resmi, arası döşenir (ui.py, HorizontalBar). */
+.horizontal-bar { height: 17; frame-edges: none "d:/ymir work/ui/pattern/horizontalbar_right.tga" none "d:/ymir work/ui/pattern/horizontalbar_left.tga"; frame-fill: "d:/ymir work/ui/pattern/horizontalbar_center.tga"; }
+
+/* İnce tahta: resimli çerçeve (ui.py, ThinBoard). */
+.thin-board {
+    frame-corners: "d:/ymir work/ui/pattern/thinboard_corner_lefttop.tga" "d:/ymir work/ui/pattern/thinboard_corner_righttop.tga" "d:/ymir work/ui/pattern/thinboard_corner_rightbottom.tga" "d:/ymir work/ui/pattern/thinboard_corner_leftbottom.tga";
+    frame-edges: "d:/ymir work/ui/pattern/thinboard_line_top.tga" "d:/ymir work/ui/pattern/thinboard_line_right.tga" "d:/ymir work/ui/pattern/thinboard_line_bottom.tga" "d:/ymir work/ui/pattern/thinboard_line_left.tga";
+}
+
+/* İnce tahtanın içi: köşe ve kenarların bıraktığı alan yarı saydam siyah (ui.py, ThinBoard.Base). */
+.thin-board { frame-fill: #00000082; }
+
+/* Altın ince tahta: resimli çerçeve (ui.py, ThinBoardGold). */
+.thin-board-gold {
+    frame-corners: "d:/ymir work/ui/pattern/thinboardgold/thinboard_corner_lefttop_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_corner_righttop_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_corner_rightbottom_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_corner_leftbottom_gold.tga";
+    frame-edges: "d:/ymir work/ui/pattern/thinboardgold/thinboard_line_top_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_line_right_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_line_bottom_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_line_left_gold.tga";
+}
+
+/* Altın ince tahtanın içi: 0,8 saydamlıkta resim; `frame-fill` saydamlık taşımadığı için ayrı parça. */
+.thin-board-gold-fill { left: 16; top: 16; right: 16; bottom: 16; width: auto; height: auto; image: "d:/ymir work/ui/pattern/board_base.tga"; image-fit: tile; opacity: 0.8; pointer: none; }
+
+/* Yuvarlak köşeli ince tahta: resimli çerçeve (ui.py, ThinBoardCircle). */
+.thin-board-circle {
+    frame-corners: "d:/ymir work/ui/pattern/thinboardcircle/thinboard_corner_lefttop_circle.tga" "d:/ymir work/ui/pattern/thinboardcircle/thinboard_corner_righttop_circle.tga" "d:/ymir work/ui/pattern/thinboardcircle/thinboard_corner_rightbottom_circle.tga" "d:/ymir work/ui/pattern/thinboardcircle/thinboard_corner_leftbottom_circle.tga";
+    frame-edges: "d:/ymir work/ui/pattern/thinboardcircle/thinboard_line_top_circle.tga" "d:/ymir work/ui/pattern/thinboardcircle/thinboard_line_right_circle.tga" "d:/ymir work/ui/pattern/thinboardcircle/thinboard_line_bottom_circle.tga" "d:/ymir work/ui/pattern/thinboardcircle/thinboard_line_left_circle.tga";
+}
+
+/* Yuvarlak köşeli ince tahtanın içi: köşe ve kenarların bıraktığı alan siyah (ui.py, ThinBoardCircle.Base). */
+.thin-board-circle { frame-fill: #000000; }
+
+/* Kabartma çizgileri (PythonWindow.cpp, CBar3D::OnRender): üst ve sol çizgi dikdörtgenin içinde, alt ve sağ çizgi bir piksel dışındadır (`RenderLine2d(left, bottom, right, bottom)`); iç kenarlıkla (`border-color`) aynı pikseller değil. */
+.edge-top    { left: 0; top: 0; width: 100%; height: 1; pointer: none; }
+.edge-left   { left: 0; top: 0; width: 1; height: 100%; pointer: none; }
+.edge-bottom { left: 0; top: 100%; width: 100%; height: 1; pointer: none; }
+.edge-right  { left: 100%; top: 0; width: 1; height: 100%; pointer: none; }
+
+/* Slot çubuğu: siyah zemin, üst ve sol kenar koyu, alt ve sağ kenar açık çizgi (PythonWindow.cpp, CBar3D). */
+.slot-bar { background: #000000; }
+.slot-bar .edge-top, .slot-bar .edge-left { background: #333333; }
+.slot-bar .edge-bottom, .slot-bar .edge-right { background: #b3b3b3; }
+
+/* Çerçeve (PythonWindow.cpp, CBox -> GrpScreen.cpp, RenderBox3d): dört çizgi parçadan bir piksel geniş ve yüksek bir dikdörtgenin iç kenarlığına düşer; rengi parçanın kendi kuralında. */
+.box-outline { left: 0; top: 0; right: -1; bottom: -1; pointer: none; }
+
+/* Ölçer: yuva (iki uç + döşenen orta) ve içindeki dolgu (ui.py, Gauge). Dolgu tam dolu yazılır. */
+.gauge { height: 7; frame-edges: none "d:/ymir work/ui/pattern/gauge_slot_right.tga" none "d:/ymir work/ui/pattern/gauge_slot_left.tga"; frame-fill: "d:/ymir work/ui/pattern/gauge_slot_center.tga"; }
+.gauge-fill { left: 12; top: 0; right: 12; width: auto; height: 7; image-fit: tile; pointer: none; }
+
+/* Kaydırma çubuğu: iki düğme, yuva ve tutamak (ui.py, ScrollBar). Davranışı yok. */
+.scroll-bar { width: 17; }
+.scroll-bar-track { left: 0; top: 17; width: 15; bottom: 19; background: #000000; }
+.scroll-bar-track .edge-top, .scroll-bar-track .edge-left { background: #333333; }
+.scroll-bar-track .edge-bottom, .scroll-bar-track .edge-right { background: #b3b3b3; }
+.scroll-bar-handle { left: 5; top: 20; width: 10; height: 12; frame-edges: "d:/ymir work/ui/pattern/scrollbar_top.tga" none "d:/ymir work/ui/pattern/scrollbar_bottom.tga" none; frame-fill: "d:/ymir work/ui/pattern/scrollbar_middle.tga"; }
+.scroll-bar-up           { left: 0; top: 0; image: "d:/ymir work/ui/public/scrollbar_up_button_01.sub"; }
+.scroll-bar-up:hover     { image: "d:/ymir work/ui/public/scrollbar_up_button_02.sub"; }
+.scroll-bar-up:pressed   { image: "d:/ymir work/ui/public/scrollbar_up_button_03.sub"; }
+.scroll-bar-down         { left: 0; bottom: 0; image: "d:/ymir work/ui/public/scrollbar_down_button_01.sub"; }
+.scroll-bar-down:hover   { image: "d:/ymir work/ui/public/scrollbar_down_button_02.sub"; }
+.scroll-bar-down:pressed { image: "d:/ymir work/ui/public/scrollbar_down_button_03.sub"; }
+
+/* İnce kaydırma çubuğu: üç düğme (ui.py, ThinScrollBar). Davranışı yok. */
+.thin-scroll-bar-up             { left: 0; top: 0; image: "d:/ymir work/ui/public/scrollbar_thin_up_button_01.sub"; }
+.thin-scroll-bar-up:hover       { image: "d:/ymir work/ui/public/scrollbar_thin_up_button_02.sub"; }
+.thin-scroll-bar-up:pressed     { image: "d:/ymir work/ui/public/scrollbar_thin_up_button_03.sub"; }
+.thin-scroll-bar-down           { left: 0; bottom: 0; image: "d:/ymir work/ui/public/scrollbar_thin_down_button_01.sub"; }
+.thin-scroll-bar-down:hover     { image: "d:/ymir work/ui/public/scrollbar_thin_down_button_02.sub"; }
+.thin-scroll-bar-down:pressed   { image: "d:/ymir work/ui/public/scrollbar_thin_down_button_03.sub"; }
+.thin-scroll-bar-handle         { left: 0; image: "d:/ymir work/ui/public/scrollbar_thin_middle_button_01.sub"; }
+.thin-scroll-bar-handle:hover   { image: "d:/ymir work/ui/public/scrollbar_thin_middle_button_02.sub"; }
+.thin-scroll-bar-handle:pressed { image: "d:/ymir work/ui/public/scrollbar_thin_middle_button_03.sub"; }
+
+/* Sürgü: zemin resmi ve imleci (ui.py, SliderBar). Davranışı yok. */
+.slider { image: "d:/ymir work/ui/game/windows/sliderbar.sub"; }
+.slider-cursor { left: 0; top: 0; image: "d:/ymir work/ui/game/windows/sliderbar_cursor.sub"; }
+
+/* Düğme yazısı düğmenin ortasında (ui.py, Button.SetText). */
+.button-label { left: 0; top: 0; width: 100%; height: 100%; text-align: center center; text-color: #c7c7c7; }
+
+/* Liste düğmesi yazısı: soldan, dikeyde ortada (ui.py, Button.SetListText). */
+.button-label-left { top: 0; height: 100%; text-align: start center; text-color: #c7c7c7; }
+
+/* Yazılar fareyi tutmaz (orijinalde yazı parçasının boyu sıfırdır). */
+text { text-color: #dadada; pointer: none; }
+
+/* Slotlar (elle yazılmış envanter örneğindeki değerler). */
+slot, slots { cell-highlight: #ffffff30; item-mark: "d:/ymir work/ui/public/slotactiveeffect/00.sub"; item-rest: #00000080; font-size: 11; }
+
+/* İpucu imlecin yanında çizilir (elle yazılmış envanter örneğindeki değerler). */
+tooltip { left: 0; top: 22; padding: 5 8; background: #000000d0; radius: 3; text-color: #ffffff; }
+
+/* Eşya ipucu (uitooltip.py, ItemToolTip): ince tahta, en az 190 genişlik, ortalı satırlar, satır aralığı 17, gruplar arası 5 boşluk. Satır sınıflarını ekran mantığı verir (item_tooltip.rs), renkleri orijinaldeki sabitlerdir. Soket sınıfları resimli girdidir (paint.rs, tooltip_commands). */
+.item-tooltip { min-width: 190; padding: 10 10 5 10; line-height: 17; gap: 5; text-align: center; background: #00000000; radius: 0; text-color: #c2c2c2; }
+.item-tooltip .title         { text-color: #f2e7c1; }
+.item-tooltip .special-title { text-color: #ffc800; }
+.item-tooltip .description   { text-color: #c2c2c2; }
+.item-tooltip .condition     { text-color: #beb47d; }
+.item-tooltip .normal        { text-color: #c2c2c2; }
+.item-tooltip .positive      { text-color: #8ab98e; }
+.item-tooltip .bonus         { text-color: #b0dfb4; }
+.item-tooltip .rare-bonus    { text-color: #e1fae1; }
+.item-tooltip .negative      { text-color: #e67976; }
+.item-tooltip .disabled      { text-color: #e67976; }
+.item-tooltip .look-title    { text-color: #a3b5d9; }
+.item-tooltip .look-name     { text-color: #c6d874; }
+.item-tooltip .socket        { image: "d:/ymir work/ui/game/windows/metin_slot_silver.sub"; left: -1; top: -1; padding: 2 0 1 40; height: 35; line-height: 16; text-align: start; text-color: #c2c2c2; }
+.item-tooltip .gold-socket   { image: "d:/ymir work/ui/game/windows/metin_slot_gold.sub"; left: -1; top: -1; padding: 2 0 1 40; height: 35; line-height: 16; text-align: start; text-color: #c2c2c2; }
+
+/* Temadaki slotların çoğunun boyu; başka boyda slotları olan ekran kendi dosyasında ezer. */
+slot { width: 32; height: 32; }
+
+/* --- Birden çok ekranda aynı sınıf adı ve aynı resimlerle geçen düğme görünümleri --- */
+.accept-button { image: "d:/ymir work/ui/game/windows/accept_button_off.sub"; }
+.accept-button:pressed { image: "d:/ymir work/ui/game/windows/accept_button_on.sub"; }
+.check-0-selectable { image: "d:/ymir work/ui/game/gameoption/check_0.png"; }
+.check-0-selectable:hover { image: "d:/ymir work/ui/game/gameoption/check_1.png"; }
+.check-0-selectable:pressed, .check-0-selectable:selected { image: "d:/ymir work/ui/game/gameoption/check_2.png"; }
+.large-button { image: "d:/ymir work/ui/public/Large_Button_01.sub"; }
+.large-button:hover { image: "d:/ymir work/ui/public/Large_Button_02.sub"; }
+.large-button:pressed { image: "d:/ymir work/ui/public/Large_Button_03.sub"; }
+.middle-button { image: "d:/ymir work/ui/public/middle_button_01.sub"; }
+.middle-button:hover { image: "d:/ymir work/ui/public/middle_button_02.sub"; }
+.middle-button:pressed { image: "d:/ymir work/ui/public/middle_button_03.sub"; }
+.middle-button-selectable { image: "d:/ymir work/ui/public/Middle_Button_01.sub"; }
+.middle-button-selectable:hover { image: "d:/ymir work/ui/public/Middle_Button_02.sub"; }
+.middle-button-selectable:pressed, .middle-button-selectable:selected { image: "d:/ymir work/ui/public/Middle_Button_03.sub"; }
+.mouse-button-move { image: "d:/ymir work/ui/game/TaskBar/Mouse_Button_Move_01.sub"; }
+.mouse-button-move:hover { image: "d:/ymir work/ui/game/TaskBar/Mouse_Button_Move_02.sub"; }
+.mouse-button-move:pressed { image: "d:/ymir work/ui/game/TaskBar/Mouse_Button_Move_03.sub"; }
+.parameter-slot-02 { image: "d:/ymir work/ui/public/parameter_slot_02.sub"; }
+.radio-unselected-selectable { image: "d:/ymir work/ui/game/gameoption/radio_unselected.tga"; }
+.radio-unselected-selectable:pressed, .radio-unselected-selectable:selected { image: "d:/ymir work/ui/game/gameoption/radio_selected.tga"; }
+.skill-tab-button-selectable { image: "d:/ymir work/ui/game/windows/skill_tab_button_01.sub"; }
+.skill-tab-button-selectable:hover { image: "d:/ymir work/ui/game/windows/skill_tab_button_02.sub"; }
+.skill-tab-button-selectable:pressed, .skill-tab-button-selectable:selected { image: "d:/ymir work/ui/game/windows/skill_tab_button_03.sub"; }
+.small-button { image: "d:/ymir work/ui/public/Small_Button_01.sub"; }
+.small-button:hover { image: "d:/ymir work/ui/public/Small_Button_02.sub"; }
+.small-button:pressed { image: "d:/ymir work/ui/public/Small_Button_03.sub"; }
+.small-button-selectable { image: "d:/ymir work/ui/public/small_button_01.sub"; }
+.small-button-selectable:hover { image: "d:/ymir work/ui/public/small_button_02.sub"; }
+.small-button-selectable:pressed, .small-button-selectable:selected { image: "d:/ymir work/ui/public/small_button_03.sub"; }
+.tab-button-large-half-selectable { image: "d:/ymir work/ui/game/windows/tab_button_large_half_01.sub"; }
+.tab-button-large-half-selectable:hover { image: "d:/ymir work/ui/game/windows/tab_button_large_half_02.sub"; }
+.tab-button-large-half-selectable:pressed, .tab-button-large-half-selectable:selected { image: "d:/ymir work/ui/game/windows/tab_button_large_half_03.sub"; }
+.toggle-unselected-selectable { image: "d:/ymir work/ui/game/gameoption/toggle_unselected.tga"; }
+.toggle-unselected-selectable:pressed, .toggle-unselected-selectable:selected { image: "d:/ymir work/ui/game/gameoption/toggle_selected.tga"; }

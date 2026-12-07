@@ -1,0 +1,18 @@
+/* item-count, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: uiscript/picketcdialog.py (tools/client-ui/generate-classic-theme.py).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* Basılıp sürüklenince pencereyi taşıyan parçalar (orijinalde `movable` + `attach`). */
+#pick-etc-dialog { drag: window; }
+
+/* --- item-count --- */
+
+#pick-etc-dialog { left: 100; top: 100; width: 170; height: 90; }
+#board { left: 0; top: 0; width: 170; height: 90; }
+#board-title-bar { left: 8; top: 7; width: 155; }
+#title { left: 77; top: 4; width: 0; text-align: center; text-color: #c7c7c7; }
+#money-slot { left: 20; top: 34; image: "d:/ymir work/ui/public/Parameter_Slot_02.sub"; }
+#count { left: 3; top: 2; width: 60; height: 18; }
+#count-limit { left: 63; top: 3; }
+#accept { left: 19; top: 58; }
+#cancel { left: 90; top: 58; }

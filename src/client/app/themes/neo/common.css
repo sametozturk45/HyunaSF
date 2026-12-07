@@ -1,0 +1,46 @@
+/* NEO visual system: dark wood, aged bronze and parchment highlights. */
+$surface: #211b17;
+$surface-raised: #33251d;
+$surface-inset: #100f10;
+$stroke: #685039;
+$mint: #e2b978;
+$gold: #d69b4d;
+$copy: #e7dfd4;
+$muted: #a4947d;
+
+.window { position: absolute; direction: column; gap: 8; padding: 15; background: #171514f7; radius: 4; shadow: #050404c9 22 0 5; frame-corners: "d:/ymir work/ui/pattern/board_corner_lefttop.tga" "d:/ymir work/ui/pattern/board_corner_righttop.tga" "d:/ymir work/ui/pattern/board_corner_rightbottom.tga" "d:/ymir work/ui/pattern/board_corner_leftbottom.tga"; frame-edges: "d:/ymir work/ui/pattern/board_line_top.tga" "d:/ymir work/ui/pattern/board_line_right.tga" "d:/ymir work/ui/pattern/board_line_bottom.tga" "d:/ymir work/ui/pattern/board_line_left.tga"; frame-fill: #171514; drag: window; }
+text { font-size: 12; text-color: $copy; pointer: none; }
+.window-title { font-size: 15; text-color: #f4f7fb; }
+.caption { font-size: 10; text-color: $muted; }
+.notice-mark { align-self: start; padding: 4 8; background: #4c2420; radius: 3; text-color: $mint; font-size: 9; }
+.chip { min-width: 68; height: 28; padding: 4 12; justify: center; align: center; background: $surface-raised; radius: 4; border-color: $stroke; }
+.chip:hover { background: #49352a; border-color: #a27a45; }
+.chip:pressed { background: $mint; border-color: $mint; }
+.chip:pressed text { text-color: #201811; }
+.chip:disabled { opacity: 0.45; }
+.tab { grow: 1; basis: 0; min-width: 0; height: 28; justify: center; align: center; background: $surface-inset; radius: 3; border-color: #44362a; }
+.tab:hover { background: $surface-raised; }
+.tab:pressed { background: #4c3028; }
+.tab:selected { background: #632a25; border-color: #d2a258; }
+.tab text { font-size: 10; text-color: $muted; }
+.tab:selected text { text-color: $mint; }
+.button-row { direction: row; justify: center; gap: 8; }
+.close-button { image: "d:/ymir work/ui/public/close_button_01.sub"; }
+.close-button:hover { image: "d:/ymir work/ui/public/close_button_02.sub"; }
+.close-button:pressed { image: "d:/ymir work/ui/public/close_button_03.sub"; }
+slot, slots { cell-highlight: #d6a35655; item-mark: "d:/ymir work/ui/public/slotactiveeffect/00.sub"; font-size: 11; text-color: #ffffff; }
+slot { width: 32; height: 32; background: #38291e; radius: 2; border-color: #9a7042; }
+slots { cell-background: #38291e; cell-border-color: #9a7042; cell-border-width: 1; cell-radius: 2; }
+tooltip { left: 0; top: 22; padding: 6 9; background: #100f10f7; radius: 4; border-color: $stroke; text-color: #ffffff; shadow: #00000088 12 0 3; }
+.item-tooltip { min-width: 190; padding: 10 10 6 10; line-height: 17; gap: 5; text-align: center; background: #100f10fa; radius: 5; border-color: $stroke; shadow: #00000099 14 0 3; text-color: #d2c9bc; }
+.item-tooltip .title { text-color: #f5e6c4; }
+.item-tooltip .special-title { text-color: $gold; }
+.item-tooltip .description, .item-tooltip .normal { text-color: #d6c8b5; }
+.item-tooltip .condition { text-color: #d1b77d; }
+.item-tooltip .positive, .item-tooltip .bonus { text-color: #8fdbab; }
+.item-tooltip .rare-bonus { text-color: #b7ebc4; }
+.item-tooltip .negative, .item-tooltip .disabled { text-color: #ed9292; }
+.item-tooltip .look-title { text-color: #e2bd7d; }
+.item-tooltip .look-name { text-color: #c6d49a; }
+.item-tooltip .socket { image: "d:/ymir work/ui/game/windows/metin_slot_silver.sub"; left: -1; top: -1; padding: 2 0 1 40; height: 35; line-height: 16; text-align: start; text-color: #d6c8b5; }
+.item-tooltip .gold-socket { image: "d:/ymir work/ui/game/windows/metin_slot_gold.sub"; left: -1; top: -1; padding: 2 0 1 40; height: 35; line-height: 16; text-align: start; text-color: #d6c8b5; }

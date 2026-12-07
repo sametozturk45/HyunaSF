@@ -1,0 +1,6 @@
+window#money-panel.window {
+    image#cheque-icon { tooltip "Won" }
+    panel#cheque-slot.amount { text#cheque "0" }
+    image#money-icon { tooltip "Yang" }
+    panel#money-slot.amount { text#money "0" }
+}

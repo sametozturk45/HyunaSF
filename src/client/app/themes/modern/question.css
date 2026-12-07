@@ -1,0 +1,5 @@
+/* question, modern tema. ELLE YAZILMIŞ (bkz. question.ui). Ortak kurallar: common.css */
+
+/* Ekranın ortasında açılır. */
+#question-dialog { left: 50%; top: 50%; margin: -54 0 0 -180; width: 360; min-height: 108; padding: 18 18 14 18; gap: 16; justify: between; }
+#message { align-self: center; text-align: center; }

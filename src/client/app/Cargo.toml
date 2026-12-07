@@ -1,0 +1,26 @@
+[package]
+name = "hyunasf-app"
+description = "The playable Rust client: window, input and the game loop on top of hyunasf-client, hyunasf-render and hyunasf-assets."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "hyunasf_app"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow.workspace = true
+glam.workspace = true
+hyunasf-assets.workspace = true
+hyunasf-client.workspace = true
+hyunasf-protocol.workspace = true
+hyunasf-render.workspace = true
+hyunasf-poly.workspace = true
+hyunasf-ui.workspace = true
+image.workspace = true
+pollster.workspace = true
+tokio.workspace = true
+wgpu.workspace = true
+winit.workspace = true

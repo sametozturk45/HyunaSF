@@ -1,0 +1,15 @@
+/* Hedef tahtası, modern tema. ELLE YAZILMIŞ (bkz. target.ui). Ortak kurallar: common.css
+   Ekranın üst ortasında duran bir kutu; kök parça bütün genişliği kaplar ama fareyi tutmaz. */
+
+#target-board { position: absolute; left: 0; right: 0; top: 12; direction: row; justify: center; pointer: none; }
+#target-body { direction: column; gap: 7; width: 300; padding: 9 12; background: $panel; radius: 12; border-color: $line; shadow: #05070bc9 22 0 5; }
+
+/* Ad solda, kapatma düğmesi sağda. */
+#title-row { direction: row; align: center; justify: between; gap: 8; }
+#name { font-size: 13; text-color: $accent; }
+
+/* Can göstergesi: mantık doluluk payını söyler, dolan parça soldan o kadar genişler. */
+#hp-gauge-board { direction: column; gap: 4; }
+.gauge-track { height: 9; background: $well; radius: 4; border-color: #2c3543; }
+#hp-gauge { width: 100%; height: 100%; radius: 4; background: #c9504c; fill-axis: horizontal; }
+#hp-texts { direction: row; justify: between; }

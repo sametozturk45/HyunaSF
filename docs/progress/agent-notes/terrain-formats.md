@@ -1,0 +1,4 @@
+# R1-B arazi/harita okuyucuları: ajan ilerleme notları
+
+- 2026-11-29 · Bitti: keşif. Client kaynağı okundu (PRTerrainLib/Terrain.cpp, TextureSet.cpp, GameLib/MapOutdoorLoad.cpp, AreaTerrain.cpp, Area.cpp, MapUtil.cpp, Property.cpp, EterLib/TextFileLoader.cpp, Util.cpp); paketlerde 205 harita (`setting.txt`), ≈2097 blok. Örnek dosyalar `build/tmp/terrain/a1/` altında. Sıradaki: `src/shared/assets/src/formats/terrain/` (token_text → metin okuyucular → ikili okuyucular → environment → map). Doğrulama: `cd src && cargo test -p hyunasf-assets terrain`.
+- 2026-11-30 · Not (assets-formats ajanı): bu modül iki tasarımla eşzamanlı yazılıyordu; kullanıcı diğer yazarı durdurdu, iş `docs/progress/agent-notes/assets-formats.md` altında tamamlandı (KeyedTokenFile/TokenGroup tasarımı tutuldu). Buradan devam etmeyin, o notu okuyun.

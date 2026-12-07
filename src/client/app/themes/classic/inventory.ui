@@ -1,0 +1,101 @@
+// inventory, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/inventorywindowex.py (tools/client-ui/generate-classic-theme.py).
+window#inventory {
+    panel#board.board {
+        image#separate-base-image {
+            button#sort-button { tooltip "@ORGANIZE_ITEMS_BUTTON" }
+        }
+        panel#title-bar.title-bar {
+            button#close.close-button { tooltip "@UI_CLOSE" }
+            text#title "@INVENTORY_TITLE"
+        }
+        panel#equipment-panel {
+            image#equipment {
+                slot#body
+                slot#head
+                slot#shoes
+                slot#wrist
+                slot#weapon
+                slot#neck
+                slot#ear
+                slot#unique-1
+                slot#unique-2
+                slot#arrow
+                slot#shield
+                slot#belt
+                slot#pendant
+                slot#glove
+                slot#costume-sash
+                button#dragon-soul-button { tooltip "@TASKBAR_DRAGON_SOUL" }
+                button#mall-button { tooltip "@MALL_TITLE" }
+                button#wiki-button { tooltip "Wiki" }
+                button#switch-button { tooltip "Switchbot" }
+                button#shop-button { tooltip "@SHOP_TITLE" }
+                button#acce-tool-tip-button.eye-normal-selectable { tooltip "@HIDE_COSTUME" }
+            }
+        }
+        panel#costume-panel {
+            image#costume-base {
+                slot#costume-body
+                slot#costume-hair
+                slot#costume-mount
+                slot#costume-weapon
+                slot#shining-weapon-1
+                slot#shining-weapon-2
+                slot#shining-weapon-3
+                slot#shining-armor-1
+                slot#shining-armor-2
+            }
+            button#body-tool-tip-button.eye-normal-selectable { tooltip "@HIDE_COSTUME" }
+            button#hair-tool-tip-button.eye-normal-selectable { tooltip "@HIDE_COSTUME" }
+            button#weapon-tool-tip-button.eye-normal-selectable { tooltip "@HIDE_COSTUME" }
+        }
+        panel#buffi-panel {
+            image#buffi-base {
+                slot#buffi-body
+                slot#buffi-head
+                slot#buffi-weapon
+                slot#buffi-sash
+                slot#buffi-ring-1
+                slot#buffi-ring-2
+                slot#buffi-ring-3
+            }
+        }
+        panel#pendants-panel {
+            image#pendants-base {
+                button#pendant-page-0
+                button#pendant-page-1
+            }
+        }
+        button#bag-page-1.tab-button-large-half-selectable {
+            text#inventory-tab-01-print "I"
+            tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_1"
+        }
+        button#bag-page-2.tab-button-large-half-selectable {
+            text#inventory-tab-02-print "II"
+            tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_2"
+        }
+        button#bag-page-3.tab-button-large-half-selectable {
+            text#inventory-tab-03-print "III"
+            tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_3"
+        }
+        button#bag-page-4.tab-button-large-half-selectable {
+            text#inventory-tab-04-print "IV"
+            tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_4"
+        }
+        slots#bag
+        image#money-icon
+        button#money-slot {
+            text#money "123456789"
+        }
+        image#cheque-icon
+        button#cheque-slot {
+            text#cheque "99"
+        }
+        tooltip#item-tooltip.item-tooltip.thin-board { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+    }
+    button#equipment-page-1.inv-cat-butto-selectable
+    button#equipment-page-2.inv-cat-butto-selectable
+    button#equipment-page-3.inv-cat-butto-selectable
+    button#equipment-page-4.inv-cat-butto-selectable
+}

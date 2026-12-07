@@ -1,0 +1,14 @@
+//! Unit tests of `src/client/app/src/game/game_scene.rs`; compiled into that module as its `tests` child.
+
+use super::*;
+
+#[test]
+fn a_ray_finds_the_box_in_front_of_it() {
+    let (minimum, maximum) = (Vec3::new(-1.0, -1.0, 0.0), Vec3::new(1.0, 1.0, 2.0));
+    assert_eq!(ray_box_distance(Vec3::new(0.0, -5.0, 1.0), Vec3::Y, minimum, maximum), Some(4.0));
+    assert_eq!(ray_box_distance(Vec3::new(0.0, 0.0, 1.0), Vec3::Y, minimum, maximum), Some(0.0), "from inside");
+    assert_eq!(ray_box_distance(Vec3::new(0.0, -5.0, 1.0), -Vec3::Y, minimum, maximum), None, "behind");
+    assert_eq!(ray_box_distance(Vec3::new(3.0, -5.0, 1.0), Vec3::Y, minimum, maximum), None, "beside");
+    let diagonal = Vec3::new(1.0, 1.0, 0.0).normalize();
+    assert!(ray_box_distance(Vec3::new(-3.0, -3.0, 1.0), diagonal, minimum, maximum).is_some());
+}

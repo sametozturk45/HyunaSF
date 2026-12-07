@@ -1,0 +1,10 @@
+/* Hedef tahtası, neo tema. GEÇİCİ (bkz. target.ui): görünümü Arayüz Tasarımcısı'nındır. */
+
+#target-board { position: absolute; left: 0; right: 0; top: 12; direction: row; justify: center; pointer: none; }
+#target-body { direction: column; gap: 7; width: 300; padding: 9 12; background: $surface; radius: 4; border-color: $stroke; shadow: #050404c9 22 0 5; }
+#title-row { direction: row; align: center; justify: between; gap: 8; }
+#name { font-size: 13; text-color: $mint; }
+#hp-gauge-board { direction: column; gap: 4; }
+.gauge-track { height: 9; background: $surface-inset; radius: 2; border-color: $stroke; }
+#hp-gauge { width: 100%; height: 100%; radius: 2; background: #bd493e; fill-axis: horizontal; }
+#hp-texts { direction: row; justify: between; }

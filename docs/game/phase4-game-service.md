@@ -1,0 +1,401 @@
+# Faz 4 — game / auth servisi ve ilk client bağlantısı
+
+## Kararlar
+
+* **Client:** ilk bağlantılar değiştirilmemiş Windows client ile, **Wine** altında yapılır (kullanıcı kararı). Client: `extern/Source/Gelismis_Nidavelir2/Client/Client/Nidavelir2.exe` (PE32 i386; yanında `Nidavelir2_debug.exe`, `.nid/.nidx` paketleri, `python27.dll`, `CShield.dll`). Wine 10.0 sistemde kurulu (`/usr/bin/wine`, `winetricks` var). Rust client Faz 5'te.
+* **Faz 3'ün kalanı ertelendi:** S7c ranking, S7d Fatal Fury, S7e Arena League, S7f Ikarus mağaza giriş akışının ön koşulu değil; client oyuna girdikten sonra, ilgili özellik gerektiğinde alınacak (görevler #41–#44 bekliyor, CShield kapalı).
+
+## Dilimler
+
+| Dilim | İçerik | Bitiş ölçütü |
+|---|---|---|
+| F4.0 | Wine ortamı, client açılıyor mu, sunucu adresi nereden geliyor, pack anahtarı (F2.4e) gerekli mi | Client login ekranına kadar açılıyor, hedef adres belirlenmiş |
+| F4.1 | game servisi iskeleti: DB bağlantısı, `GD_SETUP`/`GD_BOOT`, proto tabloları, client/p2p dinleyicileri, desc yönetimi, şifreli oturum | Servis ayağa kalkıyor, boot tablolarını çözüyor, bağlantı kabul ediyor |
+| F4.2 | el sıkışma (DH2), auth sunucusu girişi, login anahtarı, kanal girişi, karakter listesi | **İlk client bağlantısı:** Wine client hesabıyla girip karakter listesini görür |
+| F4.3 | karakter seçimi, oluşturma, silme | Karakter oluşturulup silinebilir, seçilebilir |
+| F4.4 | harita yükleme, karakter dünyaya girer, yürüme, temel sohbet | **Oyuna giriş:** boş dünyada yürüyebilir (canavar/quest/savaş yok) |
+
+Sonrası: oyun mantığı (canavarlar, savaş, eşya kullanımı, quest motoru kararı) dilim dilim; orijinal game kaynağı ~180 bin satır.
+
+## Orijinal kaynak girişleri (okunacak)
+
+`game/src`: `main.cpp`, `desc.cpp` (1148), `desc_client.cpp`, `desc_manager.cpp`, `input_auth.cpp` (222), `input_login.cpp` (1467), `input_main.cpp` (4945), `input_db.cpp`, `char.cpp` (11536), `sectree*.cpp`.
+
+## Bilinen riskler
+
+* Çözüldü (F4.0, bkz. `docs/client/phase4-wine-client.md`): client Wine'da açılıyor; sunucu adresi `root.nid` içindeki `serverinfo.py`'de sabitti (özgün sunucunun genel adresi); kullanıcı kararıyla client'ın `root` paketi `127.0.0.1` (docker) olacak şekilde yeniden üretildi (`tools/set-client-server-ip.sh`). Pack anahtarı client tarafında sorun değil.
+
+## F4.1 — game servisi iskeleti (tamam)
+
+* `tools/gen-client-packet-table.py` → `client_packet_table.rs` (üretilmiş): orijinal `packet_info.cpp`'den 86 client paketinin sabit uzunluğu (başlık baytı dahil; bu build'de `ENABLE_SEQUENCE_SYSTEM` kapalı, sıra baytı yok; kapalı özellikler atlanır).
+* `client_stream.rs`: bir client'ın bayt akışı — paket ayırma (sabit uzunluk + paketin bildirdiği ek bayt, sıfır bayt dolgu), parçalı/yapışık okuma, **şifre**: yalnız işlenmekte olan paketin baytları çözülür; böylece anahtar anlaşması paketinden sonra aynı okumada gelen baytlar, şifre etkinleştirilene kadar ham kalır. Giden baytlar şifre etkinse şifrelenir.
+* `connection.rs`: `ClientConnection` (orijinal `DESC`) — evre makinesi ve el sıkışma: `GC_PHASE(HANDSHAKE)` + `GC_HANDSHAKE` → client'ın saat yankısı (`bias` 0..50 ms, değilse düzeltilmiş `delta` ile en çok 32 yeniden deneme) → `GC_KEY_AGREEMENT` → client yanıtı → `GC_KEY_AGREEMENT_COMPLETED` (açık metin) → şifre etkinleşir → `AUTH` (auth çekirdeği) ya da `LOGIN` (kanal çekirdeği) evresi. Yanlış el sıkışma kimliği, hazırlanmamış şifre ve başarısız anahtar anlaşması bağlantıyı `CLOSE` evresiyle kapatır.
+* `main.rs`: client dinleyicisi her bağlantı için görev açar.
+* Test: 13 birim testi; Rust tarafında client rolündeki `Cipher` ile **uçtan uca el sıkışma** (saat düzeltmesi dahil) ve iki rolün sonraki evresi doğrulanır.
+* Ertelenenler: `GC_PING`/zaman aşımı, `CG_TEXT` (dinamik uzunluklu yönetim komutu), `DG_BOOT` tablolarının çözülmesi (F4.4'te haritalar/mob/eşya gerekince), p2p dinleyicisi.
+
+## F4.2 — giriş akışı (kod tamam, Wine ile doğrulanacak)
+
+**Akış**
+- Auth core: `CG_LOGIN3` → hesap veritabanında doğrudan sorgu (`AccountDirectory`, `PLAYER_SQL` = account DB) → `GD_AUTH_LOGIN` → `DG_AUTH_LOGIN` → `GC_AUTH_SUCCESS` (login anahtarı). Hata kodları: `NOID`, `WRONGPWD`, `ALREADY`.
+- Channel core: `CG_LOGIN2` → `GD_LOGIN_BY_KEY` → `DG_LOGIN_SUCCESS` (AccountTable) → `GC_EMPIRE` + `GC_PHASE(SELECT)` + `GC_LOGIN_SUCCESS_NEWSLOT` (5 karakter yuvası).
+- Karakter adresi: konumdan harita indeksi (`MapRegions`, `MAP_DIR` içindeki `index`/`Setting.txt`) → `MapLocations` (`DG_MAP_LOCATIONS`) → IP/port; `PROXY_IP` varsa o kullanılır. Hiçbir core konumu barındırmıyorsa karakter imparatorluk başlangıç konumuna alınır ve adres 0 gönderilir.
+- Bağlantı kapanınca hesap `GD_LOGOUT` ile bırakılır (`release_account`).
+
+**Yapılandırma**
+- `PLAYER_SQL` (auth.conf: account DB), `MAP_DIR` (varsayılan `/data/maps`).
+- `tools/docker/compose/templates.yml`: `game-core` artık `extern/legacy/server/main/srv1/share/locale/english/map` dizinini `/data/maps` olarak salt okunur bağlar.
+- Client sunucu IP'si `tools/set-client-server-ip.sh` ile 127.0.0.1 yapıldı; IP alias'a gerek yok.
+
+**Test**: `cargo test -p hyunasf-game-service` (28 test, sahte DB/hesap dizini); clippy temiz.
+
+**Gerçek deneme (kullanıcı)**: `docker compose up` (db + auth + channel-1 core) → `tools/wine-client.sh` → hesapla giriş → karakter listesi. Bilinen: channel-2 portu uyuşmazlığı (client 30013 / compose 30201).
+
+## F4.3 — karakter oluşturma / silme / imparatorluk seçimi (kod tamam, Wine ile doğrulanacak)
+
+- **Giriş sırasında bulunan hata (F4.2'ye ek)**: client şifre çözmeyi `recv()` anında yapar ve şifreyi, `KEY_AGREEMENT_COMPLETED` paketini *işledikten sonra* açar. Bu paketle şifreli `PHASE` aynı TCP okumasında gelirse client PHASE'i çöpe çevirir ("bağlanıyor"da takılır). Orijinal sunucu araya bir ana döngü darbesi koyuyordu; `KEY_AGREEMENT_FLUSH_DELAY` (150 ms) aynı işi yapar.
+- `character_creation.rs` (saf mantık): ırk→sınıf (`RaceToJob`), sınıf başlangıç puanları (`JobInitialPoints`), imparatorluk başlangıç konumu ±300, binek/pet/kostüm listeleri, isim kuralları (2–24 harf/rakam), kurt adam oluşturma kapalı (`DISABLE_WOLFMAN_ON_CREATE`), isim = hesap adı → "isim var" (tür 1).
+- `connection.rs` (Select fazı): `CG_EMPIRE` → `GD_EMPIRE_SELECT` → `DG_EMPIRE_SELECT` (karakterler başkente taşınır, liste yeniden gider); `CG_CHARACTER_CREATE` → `GD_PLAYER_CREATE` → `DG_PLAYER_CREATE_SUCCESS/ALREADY/FAILED`; `CG_CHARACTER_DELETE` → `GD_PLAYER_DELETE` (sosyal no `private_code` db'de denetlenir); `CG_CHARACTER_SELECT` → `GD_PLAYER_LOAD` (cevabı F4.4'te işlenir).
+- **Bilinen eksik**: isimde yasaklı kelime ve canavar adı denetimi (`NameValidator::with_lists`) hazır ama listeleri taşıyan `DG_BOOT` tabloları henüz çözülmüyor; şimdilik yalnızca harf/rakam + uzunluk denetimi var.
+- Testler: 40 (game-service), clippy temiz.
+
+## F4.4 — haritaya giriş, sohbet, çıkış komutları (Wine ile doğrulandı: giriş + yürüme; sohbet/çıkış kodu tamam)
+
+- **Yükleme → oyun**: `DG_PLAYER_LOAD_SUCCESS` → LOADING fazı (`MAIN_CHARACTER`, `CHARACTER_POINTS`, `SKILL_LEVEL`); `CG_ENTERGAME` → GAME fazı (`CHARACTER_ADD`, `CHAR_ADDITIONAL_INFO`, `CHARACTER_UPDATE`, `GC_TIME`, `GC_CHANNEL`). Karakter mantığı `player_character.rs`, sınıf verisi `job.rs`, exp tablosu `tools/gen-experience-table.py` ile üretilir.
+- **Değişken uzunluklu paketler** (`variable_packets.rs`): client akışı paketlere bölmek için uzunluğu paket işlenmeden önce bilmeli. Şimdilik `CHAT`, `WHISPER`, `SYNC_POSITION` (toplam uzunluk başlıktan sonraki `u16`'da). Listede olmayan değişken paket (mağaza, mesajlaşma, lonca…) akışı bozar; ilgili özellik portlanırken eklenecek. (Envanterde sayfa değiştirince oluşan bağlantı kopması bu yüzdendi: sohbet paketi sabit 4 bayt sanılmıştı.)
+- **Sohbet ve çıkış** (`chat.rs`, saf mantık + `connection.rs`): normal konuşma `"Ad : mesaj"` olarak yankılanır (aynı haritadaki herkese yayın, dünya kaydı gelince); `/logout`, `/quit`, `/phase_select` 3 saniyelik geri sayımla çalışır (`[LS;510;n]` bilgi satırları, ikinci komut ilkini iptal eder). Bitişte `GD_VALID_LOGOUT`; logout bağlantıyı kapatır, quit client'a `quit` komutunu yollayıp kapatır, phase_select karakter seçimine döner.
+- **Henüz yok**: hareketin diğer oyunculara yayını (dünya/görünürlük kaydı), GM yetkisinin karaktere bağlanması, sohbet spam sayacı, yasaklı kelime filtresi, karakter kaydı (`PLAYER_SAVE`), envanter/eşya yükleme.
+
+## F4.6 — kayıt ve eşyalar (kod tamam, Wine ile doğrulanacak)
+
+- **Kayıt** (`PlayerCharacter::save_table`, `ClientConnection::save_character`): karakterin tablosu (konum, yön, harita, oynama süresi — tam dakikalar —, istemci adresi) `GD_PLAYER_SAVE` ile db servisine gider; db bunu önbelleğine alıp sonra yazar. Üç yerde: 5 dakikada bir (`SAVE_INTERVAL`), karakter seçimine dönerken, bağlantı biterken (çıkış, kopma, çökme dahil). Hareket (`CG_MOVE`) şimdilik client'ın bildirdiği konumu olduğu gibi alır (orijinal hız/mesafe denetimi ve sunucu tarafı yürüme dünya kaydıyla gelecek).
+- **Boot tabloları** (`boot_tables.rs`): `DG_BOOT` artık çözülüyor: eşya tablosu (aralıklı vnum'lar dahil), canavar adları, yasaklı kelimeler, yöneticiler. Element boyutları denetlenir (db ile game farklı tablo düzeniyle derlenmişse reddedilir). Karakter adı denetimi artık yasaklı kelime ve canavar adlarını da içerir (F4.3'teki eksik kapandı).
+- **Eşyalar** (`inventory.rs`): `DG_ITEM_LOAD` çözülür; bilinmeyen vnum'lar atlanır, dolu hücreye düşenler ilk boş hücreye gider (orijinal gibi); taşınan ve giyilen eşyalar `GC_ITEM_SET` ile (bayraklar eşya tablosundan) client'a gider, ardından puanlar yeniden. Diğer pencereler (depo vb.) açılınca gösterilecek.
+- **Henüz yok**: giyilen eşyanın görünüme (parts) yansıması, eşya taşıma/giyme/atma paketleri, quest ve affect yükleme (`DG_QUEST_LOAD`, `DG_AFFECT_LOAD` hâlâ yok sayılıyor).
+- Deneme için `Hyuna`'ya 5 eşya eklendi (kılıç, kırmızı iksir ×50, hançer, zırh, yeşil iksir ×20).
+
+## F4.6c — eşya giyme / çıkarma / taşıma (kod tamam, Wine ile doğrulanacak)
+
+- **Düzeltme**: giyili eşyalar client'a `INVENTORY` penceresinde, taşınan hücrelerin ardından (`1080 + giyme hücresi`) gösterilir; db ise `EQUIPMENT` penceresi + giyme hücresi olarak saklar (`inventory::client_cell` / `slot_of_client_cell`). Önceki sürümde giyili eşyalar yanlış hücreye gidiyordu.
+- **Kurallar** (`equipment.rs`, saf mantık): giyme hücresi eşyanın `wear_flags`'inden; sınıf yasağı (`[LS;1004]`), cinsiyet yasağı (`[LS;1005]`), seviye / güç / zeka / çeviklik / canlılık sınırı (`[LS;462..466]`). Şimdilik silah ve zırh.
+- **İşlemler** (`PlayerCharacter::use_item` / `move_item`): çift tık giyer ya da çıkarır (dolu hücredeki eşya yer değiştirir, çıkarılan ilk boş hücreye döner); sürükleme yalnızca eşyanın kendi hücresine giydirir; envanter içinde boşa taşır, doluyla yer değiştirir. Her değişiklik `ITEM_DEL`/`ITEM_SET` ile client'a, `GD_ITEM_SAVE` ile db'ye gider.
+- **Görünüm**: silah ve gövde zırhı modeli değiştirir (`CHARACTER_UPDATE`); çıkarınca silah 0, gövde karakterin kendi gövdesine döner. Giriş sırasında giyili eşyalar da görünümü belirler.
+- **Henüz yok**: giyilen eşyanın verdiği statlar/saldırı-savunma (`ComputePoints`), eşya boyutuna göre ızgara yerleşimi, yığınlama/bölme, atma/yok etme, kullanılabilir eşyalar (iksir vb.), kostüm/yüzük/kemer hücreleri.
+
+### Envanter ızgarası (F4.6c düzeltmesi)
+
+Taşınan hücreler 5 sütun × 9 satırlık sayfalardır (45 hücre); bir eşya `size` satır yüksekliğindedir ve kendi hücresinin altındaki hücreleri de kaplar (`hücre + 5·satır`), sayfa sınırını ve envanter sonunu aşamaz (orijinal `IsEmptyItemGrid`). Önceki sürüm her eşyayı 1 hücre sandığı için iki satırlık zırhın altına başka eşya düşüyordu.
+- `Inventory::fits` / `first_free_cell`: boyut eşya tablosundan (`ItemTable::size`); yüklemede çakışan eşya ilk uygun boş yere gider; giyilen eşyanın yerine eski eşya sığıyorsa oraya, sığmıyorsa ilk uygun yere gider, yer yoksa işlem reddedilir; çıkarılan eşya ilk uygun yere ya da sürüklenen hücreye (sığıyorsa) iner; envanter içinde sürükleme boşa taşır, üst hücresine bırakılan eşyayla ikisi de sığıyorsa yer değiştirir.
+- Yeni eşyaların özel sayfalara (kitap, taş, yükseltme, sandık, değiştirici) otomatik yerleşmesi henüz yok; hepsi normal sayfalara (ilk 180 hücre) gider.
+
+## F4.7 — GM yetkisi ve komutlar (kod tamam, Wine ile doğrulanacak)
+
+- **Yetki** (`gm.rs`): `DG_BOOT` yönetici listesi artık çözülüyor; karakter yüklenince adı ve hesabı listeyle eşleşirse seviyesi (`LOW_WIZARD`…`IMPLEMENTOR`) alır. Başkasının hesabıyla aynı adlı karakter açılırsa yetki verilmez (hesap eşleşmesi şart). GM'lere girişte client konsolu açılır (`ConsoleEnable`). Seviyesi `LOW_WIZARD`'ın üstündeki GM'ler karakterin üstünde GM işaretini taşır: etki bayrağı `AFF_YMIR` (`CHARACTER_ADD` / `CHARACTER_UPDATE`'te `affect_flag[0]` bit 0) ve korumalı PK modu; 30. seviyenin altındakiler de korumalıdır.
+- **Komut kaydı** (`commands.rs`, Command deseni): her komut `GameCommand` nesnesi (asgari seviye, kullanım, çalıştırma); kayıt adından bulur. Seviyesi yetmeyen ya da olmayan komut aynı cevabı alır ("There is no such command.", orijinal gibi). Çıkış komutları (`/logout`…) hâlâ `chat.rs`'te.
+- **Komutlar**: `/item <vnum> [adet]` (GOD; yığınlanabilir eşyada adet, en çok 200; sığacak yer yoksa uyarı), `/gold <miktar>` (IMPLEMENTOR; eksiye düşmez), `/level <seviye>` (LOW_WIZARD; 1–250, tecrübe sıfırlanır).
+- **Eşya kimlikleri** (`item_ids.rs`): boot paketindeki çalışma aralığından sırayla verilir (orijinal `GetNewID`); aralık bitince komut hata mesajı verir. Yeni eşya `GD_ITEM_SAVE` ile db'ye yazılır.
+- Sıradaki komutlar (ışınlanma, canavar çağırma, duyuru vb.) dünya kaydıyla birlikte eklenecek.
+
+## F4.5 — dünya kaydı: çok oyunculu (kod tamam, Wine ile doğrulanacak)
+
+- **Dünya** (`world.rs`): oyundaki karakterlerin ortak kaydı. Her bağlantı oyuna girerken `World::join` ile katılır ve dünyanın ona paket yolladığı bir kanal alır (`select!` döngüsünde ayrı kol); `WorldMember` düşünce (çıkış, kopma, `/phase_select`) karakter, onu gören herkesin ekranından silinir (`GC_CHARACTER_DEL`). Kilitler hiçbir `.await` boyunca tutulmaz (kanallar sınırsız, gönderim engellemez).
+- **Görünürlük**: aynı haritada, iki eksende de `VISIBLE_DISTANCE` (12800) içindeki oyuncular birbirini görür. Orijinal 6400'lük sektör ızgarası (3×3) kullanıyordu; ızgara canavar/NPC ile birlikte gelecek.
+- **Yayınlar**: girişte görüş alanındakiler karşılıklı belirir (`CHARACTER_ADD` + `ADDITIONAL_INFO` + `UPDATE`); yürüyüş `GC_MOVE` ile görenlere gider (görüşe girenler belirir, çıkanlar silinir); konuşma aynı haritadaki herkese (konuşan dahil); eşya giyince/çıkarınca yeni görünüm görenlere `CHARACTER_UPDATE` ile gider, sonradan gelenler güncel görünümü alır.
+- **Yürüyüş süresi** (`move_duration`): hareket verisi (motion) portlanana kadar, client art arda adım atıyorsa adımlar arasındaki zaman farkı (gerçek tempo); ilk adımda ya da duraklamadan sonra mesafe / 300 birim·sn⁻¹ (orijinalin motion bulunamayınca kullandığı değer).
+- **Henüz yok**: aynı çekirdekte olmayan oyuncular (P2P), harita/kanal geçişi, grid tabanlı görünürlük, empire diline göre bozulan konuşma, fısıltı/bağırma/parti/lonca sohbeti.
+- Test için ikinci hesap: `$HYUNASF_PLAYER_LOGIN` / `$HYUNASF_PLAYER_PASSWORD` (`src/.env`) (karakteri client'tan oluşturulur).
+
+### Işınlanma (F4.5 eki)
+
+Orijinal `WarpSet` gibi: `/goto <x> <y>` (harita köşesinden metre; LOW_WIZARD) ve `/warp <ad>` (oyundaki oyuncunun yerine; LOW_WIZARD). Karakter yeni yerde kaydedilir (`GD_PLAYER_SAVE`), dünyadan çıkar (diğerlerinin ekranından silinir), client'a `GC_WARP` gider (konumu barındıran çekirdeğin adresi/portu, `PROXY_IP` varsa o); client yeniden bağlanıp login anahtarıyla girer ve karakter kayıtlı yerde yüklenir. Harita ya da kanal geçişi de bu yoldan çalışır; başka çekirdekte barındırılan harita için yeni çekirdek aynı akışı karşılar. `/goto <harita adı>` ve `/transfer` henüz yok.
+
+## F4.8 — canavar ve NPC'ler (kod tamam, Wine ile doğrulanacak)
+
+- **Veri:** her harita klasöründe `regen.txt`, `npc.txt`, `boss.txt`, `stone.txt` (aynı format); gruplar `share/locale/english/group.txt` ve `group_group.txt`. Compose bu klasörü `/data/locale` olarak bağlar (`GROUP_DIR`).
+- `spawn_rules.rs`: saf ayrıştırıcı. Satır = `tip cx cy rx ry z yön süre yüzde adet vnum`; tipler `m` (tek mob), `g` (grup), `r` (grup grubu), `e` (istisna, şimdilik yok sayılır), `s` (haritada her yer, şimdilik yok sayılır); sonuna `a` = agresif. Koordinatlar metre → harita başlangıcına eklenip ×100.
+- `boot_tables.rs`: tam mob tablosu (`mobs`) tutulur; `BootTableStore::wait_for_tables` ilk DG_BOOT'u bekler.
+- `non_player.rs`: `plan_spawns` (kurallar → konumlar, rastgelelik dışarıdan verilir, testler sabit tohumla), `NonPlayer` (CHARACTER_ADD; NPC için ek olarak CHAR_ADDITIONAL_INFO), `Population` (dünyaya koyar, her tik'te gezinmeyi yürütür).
+- **Gezinme:** yalnızca `kind = canavar` ve hızı > 0 olanlar; 3–8 sn bekleme, sonra ev alanında (nokta ise 600 birim yarıçapta) en çok 800 birimlik yürüyüş. **Sabit hız tablosu:** 150 birim/sn × `moving_speed`/100 (hareket verisi — motion — portlanınca yerini alacak).
+- `world.rs`: girdiler artık oyuncu + oyuncu olmayan (outbox yok); `spawn_non_player` / `move_non_player` / `despawn_non_player`; görünürlük kuralı aynı (12800 birim).
+- `world_population.rs`: boot tabloları gelince çekirdeğin `MAP_ALLOW` haritalarını doldurur ve 500 ms'lik dünya tik'ini çalıştırır.
+- Henüz yok: ölüm/yeniden doğma (F4.9), `e`/`s` kuralları, saldırı/agresiflik, dungeon örnekleri.
+- Gerçek veriyle: bir çekirdekte ~13 bin mob (ör. core3).
+
+## F4.9a — saldırı, hasar, ölüm, yeniden doğma (kod tamam, Wine ile doğrulanacak)
+
+- `combat.rs` (saf): orijinal `CalcAttackRating` + `CalcMeleeDamage` + `CalcBattleDamage`. Saldırı gücü = seviye×2 + sınıfa göre stat karışımı; silah hasarı = rastgele(value3..value4)×2; rating = saldırı − kaçınma; savunma düşülür; <3 ise 1–5 arası. Eşya/skill/direnç bonusları henüz 0.
+- `PlayerCharacter::attacker_profile`: kuşanılan silahtan value3/4/5 okur; yay → `None` (yay `CG_SHOOT` ile gelecek).
+- `Population` artık paylaşımlı (`ServiceContext::population`, `Mutex`): `hit()` hasarı uygular, görüş alanındakilere `GC_DAMAGE_INFO`, ölümde `GC_DEAD` yayar; ceset 2 sn kalır, sonra kaldırılır; `respawn_seconds` sonra **yeni VID** ile tam canla geri doğar (0 ise geri gelmez).
+- `connection.rs`: `CG_TARGET` → `GC_TARGET` (can çubuğu); `CG_ATTACK` (yalnızca `kind = 0`, menzil ±800 birim, yalnızca canavar/metin taşı). Skill saldırıları (`kind > 0`) beceri sistemiyle gelecek.
+- Henüz yok: exp/seviye atlama (F4.9b), altın ve eşya düşürme (F4.9b/c), canavarların karşı saldırısı ve takibi, oyuncu ölümü.
+
+## F4.9d — mob yapay zekası, oyuncu canı/ölümü, metin taşı (kod tamam, Wine ile doğrulanacak)
+
+- `vitals.rs`: oyuncu canı ve ölü durumu; bağlantı (sahibi) ile dünya tik'i (canavar vuruşları) arasında paylaşılan küçük kilitli nesne. `PlayerCharacter::vitals`; kayıtta can yazılır (ölü ise 1).
+- `world.rs`: `attach_vitals` / `update_defense` / `player_snapshots` / `send_to` / `broadcast_around`. Oyuncunun savunması (zırh) dünyaya verilir, canavar vuruşları onu kullanır.
+- `combat.rs`: `AttackerProfile` artık oyuncu ve canavar için ortak (`player(..)`, `monster(..)`); canavarda `dam_multiply` uygulanır. Paket yardımcıları: `damage_info_packet`, `dead_packet`, `hit_points_change_packet`.
+- `mob_ai.rs` (saf): en yakın canlı hedef, kovalama noktası, saldırı aralığı, yön, tasma mesafesi (4000).
+- `non_player.rs`: `NonPlayer::think` — hedefi koru/bırak, agresifse 1 sn'de bir çevreye bak (`regen` kuralındaki `a` soneki veya mob `AIFLAG_AGGRESSIVE`), menzildeyse vur (menzil ×1.15, bekleme = 1500 ms × 100/saldırı hızı), değilse hedefe koş (en çok 600 birimlik adımlar), hedef kaybolunca eve dön. Vurulan canavar (kind=canavar) saldırgana döner. `strike_player`: saldırı hareketi (`FUNC_ATTACK`), hasar sayısı, oyuncuya can değişimi, öldürücü vuruşta `GC_DEAD`.
+- **Metin taşı:** canı %30/%20/%10'un altına inince (bir kez) çevresine 500/1000/1500 birim yarıçapta üç grup çağırır (grup vnum'u = taşın `attack_speed`..`move_speed` aralığından rastgele); çağrılanlar agresif ve saldırgana döner, öldüklerinde geri gelmez.
+- **Oyuncu ölümü:** `/restart_here` (düştüğü yerde, tam can) ve `/restart_town` (haritanın şehrinde, tam can; ışınlanma). Ölüm cezası (exp kaybı) henüz yok. Ölü oyuncu saldıramaz.
+- **Can yenilenmesi:** 3 sn'de bir maksimumun %2'si (basitleştirilmiş).
+- Dünya tik'i 250 ms.
+- Henüz yok: mob becerileri, korkak/kaçan mob, party/koruma, oyuncu hasarında direnç/bonuslar, mob'ların birbirine saldırısı.
+
+## F4.9e — düzeltmeler: gruplar, metin taşı aşamaları, gerçek zamanlı hareket
+
+Wine denemesindeki geri bildirimlere göre F4.9d'nin davranışı orijinale yaklaştırıldı:
+
+- **Modül ayrımı:** `spawn_planner.rs` (yerleşim), `non_player.rs` (mob + düşünme + hareket), `population.rs` (mob topluluğu, vuruşlar, gruplar, metin taşı), `metin_stone.rs` (taş aşamaları, saf).
+- **Gruplar:** `g`/`r` kurallarıyla doğan mobların her örneği tek bir grup (`group_slot` → `Population` grup kimliği). Bir üye vurulur ya da bir oyuncuyu fark ederse **tüm grup** aynı oyuncuya saldırır (orijinal `PM_ATTACKED_BY`). Tek mob (`m` kuralı) grupsuzdur.
+- **Metin taşı:** orijinaldeki 9 aşama (canın %90, %80, … %10'una inince; her aşamada farklı yarıçaplarda 1–3 grup, %10/%20 aşamalarında 500/1000/1500). Aşama atlanırsa telafi edilmez (orijinaldeki `MaxSP` sayacı gibi). Çağrılan gruplar taşa vuranla savaşır.
+- **Hareket gerçek zamanlı:** her yürüyüşün başlangıcı, hedefi ve süresi var (`NonPlayer::current_position`); kararlar mobun o anki yerinden verilir, sunucu ile client aynı şeyi görür. Kovalarken hedef 200 birimden fazla kaçınca (en çok 500 ms'de bir) yeniden nişan alır.
+- **Eve dönüş kaldırıldı:** orijinalde mob hedefini kaybedince eve gitmez, olduğu yerden gezinmeyi sürdürür. Gezinme doğduğu alanın 1500 birim çevresiyle sınırlı (orijinal arazi kontrolü kullanır; arazi verisi henüz okunmuyor).
+- Hedef bırakma nedenleri `debug` log'a yazılır (`a monster gives up its target`).
+
+## F4.9f — motion verisi, yeniden başla düzeltmeleri
+
+- **Motion verisi (`motion_data.rs`):** sunucunun `share/data/monster/<klasör>/motlist.txt` ve `.msa` dosyalarından mobun gerçek koşu hızı (`-Accumulation.y / MotionDuration`) ve normal saldırı süresi okunur (compose `DATA_DIR=/data/game`). Yürüyüş süresi orijinaldeki gibi `CalculateDuration(hareket_hızı, mesafe/koşu_hızı)`; iki saldırı arası = `max(CalculateDuration(saldırı_hızı, 2000), saldırı animasyon süresi)`. Sabit hız tablosu kaldırıldı; verisi olmayan mob 300 birim/sn'ye düşer. (Örnek: kurt 425 birim/sn — eski tablo 150'ydi, bu yüzden gruplar geç yetişiyordu.)
+- **`/restart_here` haritayı siliyordu:** client kendi `CHARACTER_DEL` paketini alınca çevresindeki her şeyi unutuyor; orijinal `RestartAtSamePos` sonra çevredeki herkesi yeniden gönderiyor. `World::refresh_view` aynısını yapar.
+- **Yeniden başlayınca 5 sn dokunulmazlık** (orijinal `ReviveInvisible(5)`): `Vitals::revive(can, süre)`; korunan oyuncuya mob saldırmaz, hedefi de bırakır. (Önceden yanındaki mobların hemen tekrar öldürmesi "yeniden başlamak için bekleme" gibi görünüyordu.)
+
+## F4.9g — yön, yeniden başla davranışı
+
+- **Yön (açı) düzeltildi:** oyunun açı düzeni `GetDegreeFromPosition`: 0° = +y, açı +x yönüne (doğu = 90°) artar. Mob yönünü ters hesaplıyordum (atan2(dy,dx)); saldırı/yürüyüş paketlerindeki `rot` yanlış tarafa bakıyordu. `mob_ai::facing_degrees` düzeltildi.
+- **Dünya tik'i 100 ms** (grup üyeleri uyarıdan sonra daha çabuk harekete geçer).
+- **Yeniden başla bekleme süresi:** ölümden sonra 3 sn dolmadan `/restart_here` ve `/restart_town` canlandırmaz, `[LS;516;<kalan sn>]` ("n saniye bekleyin") satırı gönderir (orijinal: şehir 7 sn, burada 10 sn; istenen: 3).
+- **`/restart_here` sırası düzeltildi:** karakterin kendi `CHARACTER_DEL`'i client'ın bildiği her şeyi siler; önceki sürümde çevredeki mobların yeniden gönderimi bu silmeden önce gidebiliyordu (sıra rastgele). Şimdi önce kendi DEL+ADD'i, sonra çevredekilerin görünümü gider.
+- **Canlanınca 3 sn yarı görünmez:** `AFF_REVIVE_INVISIBLE` (bit 27) 3 sn boyunca karakterin affect bayraklarında; client yarı saydam çizer (`AFFECT_REVIVE_INVISIBILITY`). Süre bitince `CHARACTER_UPDATE` ile bayrak kalkar (client yavaşça tam görünür yapar). Bu sürede mobların hedefi düşer, yeni hedef almazlar; süre sonunda tekrar odaklanırlar.
+
+## F4.9h — grup bütünlüğü, canlanınca yarım can
+
+- **Grup bütünlüğü:** her grubun ilk üyesi lider (`PlannedSpawn::is_group_leader`). Üyeler gezinirken liderin çevresinde (±400 birim) dolaşır; hedefleri yokken lidere 1000 birimden fazla uzaklaşan üye hemen liderine döner (orijinal `Follow(protege)`). Lider ölünce üyeler serbest kalır. Böylece üyeler birbirinden kopmaz ve gruba vurulunca hepsi kısa sürede yetişir.
+- **Canlanınca can:** `/restart_here` ve `/restart_town` canı doldurmaz, maksimumun %50'sine getirir (`REVIVE_HIT_POINT_PERCENT`); orijinalde geri getirme yolunda da yarım can kullanılır. Doğal can yenilenmesi devam eder.
+- Ölçüm: 21 bin varlıklı dünyada 4000 hareket ≈ 0,43 sn (release). Şimdilik sorun değil; kalabalıkta sektör ızgarası önerilir.
+
+## F4.9i — grupları orijinal kurallarla eşleştirme (regen.cpp / CHARACTER_MANAGER::SpawnGroup / StateIdle)
+
+- **Yüzde sütunu yok sayılır:** orijinal `regen.txt`'deki `percent` değerini okuyup kullanmaz; her satır her zaman doğar (`5000` gibi değerli satırlar da). Önceki sürüm %<100 satırları eliyordu → mob/grup sayısı eksikti.
+- **Grup yerleşimi (zincir):** lider kuralın alanında rastgele bir noktada; sonraki her üye bir önceki üyenin etrafında ±(300..500) birimlik kutuda (`SpawnGroup`).
+- **Yeniden doğma:** tek mob (`m`) süre sonra **alanın başka bir rastgele noktasında** doğar. **Grup yalnızca ustası** (grubun ilk üyesi, orijinal `pkChrMaster`) ölünce, süre sonunda **bütün üyeleriyle yeni bir grup** olarak doğar; usta yaşarken ölen üyeler yerine konmaz (orijinalde yalnızca usta regen'i taşır). Usta ölünce hayatta kalan üyeler yeni grupla birlikte durur.
+- **Lider/takip:** grubun lideri = hayatta olan ilk üye (orijinal parti lideri). Üyeler kendi başlarına gezinir; **lidere 1000 birimden fazla uzaklaşırsa** boşta bir sonraki vuruşta lidere 150..400 birim kala yürüyerek döner (`Follow(protege)`). Önceki "lideri çevrele" davranışı kaldırıldı.
+- **Boşta davranışı:** her 3–5 sn'de bir (agresifte 1–3 sn) boşta vuruşu; yedide bir olasılıkla rastgele yönde 300–700 birim yürür (öncekinde sürekli geziyorlardı, çok hareketliydi).
+
+## F4.9j — yeniden başla süreleri ve odak
+
+- **Süreler:** `/restart_here` 5 sn, `/restart_town` 10 sn (`RESTART_HERE_DELAY` / `RESTART_TOWN_DELAY`, `commands.rs`). Erken basılırsa `[LS;516;<kalan sn>]`.
+- **Düğmelerde geri sayım:** client'ın ölüm penceresi (`uirestart.py`) bizim sürümümüzle değiştirildi: düğmeler "Burada yeniden başla (5)" / "Şehirde yeniden başla (10)" diye geri sayar ve süre dolana kadar pasiftir. Kaynak `tools/client-ui/uirestart.py`; `tools/install-client-ui-pack.sh` onu `hyunasf_ui` paketine koyup `pack/Index`'in **başına** ekler (yama paketleri gibi ilk paket kazanır); `--restore` geri alır.
+- **Odak:** canlanan oyuncu korunurken (yarı görünmez) onu hedef alan mob hedefini **bırakmaz**, sadece bir şey yapmadan bekler; koruma bitince saldırıya/kovalamaya devam eder (yeni mobların bakışı da süre bitince döner).
+
+## F4.9k — ölüm sonrası odak, burada yeniden başla 5 sn
+
+- `/restart_here` bekleme süresi **5 sn** (client düğmesi de 5'ten geri sayar).
+- Hedefi ölen ya da korunan (yeni kalkan) bir oyuncu olan mob hedefini hemen bırakmaz: **30 sn** boyunca aklında tutar, bu sürede hiçbir şey yapmadan bekler; oyuncu kalkıp koruması bitince saldırıya devam eder. 30 sn dolarsa ya da oyuncu dünyadan/haritadan çıkarsa (şehirde yeniden başla) bırakır. Önceki sürüm ölen hedefi anında bırakıyordu; ölümü gören mobun (özellikle saldırgan olmayanların) sonra kimseye odaklanmaması bundandı.
+
+## F4.9l — canlanınca can
+
+`/restart_here` ve `/restart_town` karakteri **10 canla** kaldırır (`REVIVE_HIT_POINTS`, `commands.rs`); önceki %50 kaldırıldı. Doğal can yenilenmesi devam eder.
+
+## F4.9b — tecrübe ve seviye atlama (kod tamam, Wine ile doğrulanacak)
+
+- `experience.rs` (saf): seviye farkı tablosu (`mob seviyesi + 15 − oyuncu seviyesi`, 0..30 → %1…%180), bir öldürmeden en çok seviyenin onda biri, hasara göre paylaşım (en çok vuran önce beşte bir bonus alır, kalan hasar oranında bölünür; orijinal `DistributeExp`).
+- Mob her vuranın hasarını tutar (`damage_by_player`); öldüğünde `KillReport`'ta liste gider. Öldüren oyuncunun bağlantısı payları hesaplar ve her oyuncuya `PlayerEvent::KillCredit` olarak dünya üzerinden yollar (başkasının bağlantısına doğrudan dokunulmaz); her bağlantı kendi seviyesine göre `experience_from_kill` ile ölçekleyip kendini büyütür.
+- `PlayerCharacter::gain_experience`: çubuk dolarken her çeyrekte seviye adımı (ilk üçünde +1 stat puanı, 90. seviyeye kadar), dördüncüde seviye atlama: rastgele +36..44 can, +18..22 SP, 5. seviyeden beceri puanı (9'dan alt beceri), tam can/SP/stamina, artan tecrübe sonraki seviyeye taşınır, en çok seviye 99. Her nokta değişimi `GC_CHARACTER_POINT_CHANGE` ile gider; seviye ve seviye adımı çevredekilere de yayınlanır (`World::broadcast_to_others`).
+- Seviye atlayınca: 2 iksir hediyesi (27001 ≤10. seviye, sonra 27002; mevcut yığına eklenir — `PlayerCharacter::give_new_item`, `/item` komutu da artık bunu kullanır), savunma güncellenir, karakter hemen kaydedilir.
+- Altın düşürme F4.9c ile birlikte (yerdeki eşya olarak) gelecek.
+
+## F4.9m — takipten vazgeçip geri dönme (orijinal `Follow` / `Return`)
+
+Orijinalde kovalayan mob, hedefe yetişmeye çalışırken iki durumda vazgeçip **geri yürür** (hedefi unutur):
+- **Spawn noktasından 8000 birimden fazla** uzaklaştıysa (`ENABLE_AGGR_MOB_AWAY_FIX`) → spawn noktasına döner.
+- **15 sn'dir vurulmadıysa** ve **en son vurulduğu yerden 5000 birimden fazla** uzaklaştıysa (yalnızca grubun lideri/tek mob karar verir) → o yere döner.
+
+Ayrıca (eskisi gibi) hedef mobdan 4000 birimden uzaklaşırsa mob hedefi bırakır (geri dönmeden, olduğu yerden gezinir).
+Lider vazgeçince grup üyeleri de aynı noktaya döner (`PM_RETURN`). Mob vurulunca "son vurulduğu yer ve zaman" güncellenir (`NonPlayer::note_hit`), spawn'dan itibaren varsayılan yer spawn noktasıdır. Daha önce "eve dönüş" eklemiştim, sonra kaldırmıştım; asıl orijinal kural bu iki eşikti.
+
+## F4.9c — altın ve eşya düşürme, yerden alma (kod tamam, Wine ile doğrulanacak)
+
+- **Veri:** `mob_drop_item.txt` (mob başına gruplar: `drop` her eşya kendi şansıyla, `limit` yalnızca yeterli seviyedeki öldürene, `kill` her N öldürmede bir eşya) ve `etc_drop_item.txt` (mob tablosundaki `DROP_ITEM` eşyasının şansı) — compose'ta `/data/locale` altında. Eşya alanı vnum ya da orijinal addır (ad karşılaştırması bayt bazlıdır; dosyalar EUC-KR). `drop_item_group.txt` ve `common_drop_item.txt` kaynak veride boş.
+- `drop_tables.rs` (saf): orijinal `CreateDropItem` şans kuralları (şans × seviye farkı yüzdesi ≥ rastgele(1..4.000.000); patronlar için ayrı fark tablosu; nadir ×1000/×500 şans artışı; `limit` grubunda sabit 1.000.000 aralığı) ve `RewardGold` (rütbeye göre altın düşme yüzdesi 20/20/25/30/50/100, 1–3 yığın, %1'de 10 yığın, patronda 25–35 yığın).
+- `ground_items.rs`: yerdeki eşyalar dünyanın nesneleri (`World::spawn_object`; görenler `ITEM_GROUND_ADD` (+ sahibi varsa `ITEM_OWNERSHIP`), kalkınca `ITEM_GROUND_DEL`). Eşya 30 sn öldürene aittir, sonra herkese açılır (sahip adı kalkar); 300 sn sonra (altın 150 sn) kaybolur. Altının sahibi yoktur.
+- **Akış:** öldüren bağlantı exp paylarını dağıtırken, en çok hasar veren oyuncunun bağlantısına `PlayerEvent::Loot` yollar; o bağlantı kendi seviyesine göre altını ve eşyaları hesaplar ve ölen mobun yerine bırakır. `CG_ITEM_PICKUP`: yakınlık (900 birim), sahiplik; altın cüzdana eklenir (`POINT_GOLD`), eşya yığına/boş hücreye girer (`give_new_item`), `[LS;444;ad]` ("... aldınız") ya da envanter doluysa `[LS;445]`.
+- Test: `tests/in-game/loot.rs` (kral mobun yağması → yığınlar → alma → cüzdan + kaldırma).
+- Henüz yok: parti/zar sistemi, otomatik toplama (premium), metin taşı özel düşürmeleri (`aStoneDrop` kaynakta boş), görev düşürmeleri, oyuncunun kendi eşyasını yere atması.
+
+## F4.10 — eşya kullanma (iksir) (kod tamam, Wine ile doğrulanacak)
+
+- `item_use.rs`: **Strategy** deseni — `ITEM_USE` türündeki her alt tür için bir `ItemUseHandler`; `ItemUseRegistry` (tür, alt tür) → işleyici. Yeni tür eklemek = işleyici yazıp kaydetmek. Şimdilik `USE_POTION`.
+- **İksir** (value0 = can, value1 = SP): puan hemen eklenmez, bir havuza girer; havuz saniyede en çok maksimumun %7'si kadar boşalır (`PlayerCharacter::recovery_tick`, bağlantıda 1 sn'lik zamanlayıcı). Zaten dolu olan (havuz + mevcut ≥ maksimum) iksiri kullanamaz (kullanılmaz, yığın azalmaz). Efekt: kırmızı/mavi parıltı (`GC_SPECIAL_EFFECT`, görenlere de gider). Ölü kullanamaz.
+- Yığın azalır (`ITEM_SET` + kayıt); son iksir bitince hücre boşalır ve eşya `GD_ITEM_DESTROY` ile kalıcı silinir (`ItemChange::destroys`).
+- Henüz yok: bekleme süresi (cooldown), `USE_POTION_CONTINUE`, kitaplar, bonus iksirler, yetenek yükseltme eşyaları.
+
+## F4.11 — eşya ve altın atma, yok etme (kod tamam, Wine ile doğrulanacak)
+
+- `CG_ITEM_DROP` / `CG_ITEM_DROP2` (adetli): altın (`gold > 0`, cüzdandan düşer, `[LS;1057;2]`) ya da envanter eşyası (tamamı ya da `count` kadarı; yığın bölünür). `ANTIFLAG_DROP/GIVE` bayraklı eşya atılamaz (`[LS;442]`), ölü atamaz. Atılan eşya oyuncunun ayağının altına düşer, sahibi yoktur (herkes alır), 300 sn (altın 150 sn) sonra kaybolur; `[LS;443]`.
+- Atılan eşya, yerde **orijinal verisini** (soket, nitelikler, görünüm) taşır (`GroundItem::original`); geri alınınca (`receive_item`) aynen döner, yeni bir db satırı olarak (yığınlanabilir sade eşya mevcut yığına eklenir). Atma anında db satırı silinir (`GD_ITEM_DESTROY`), almada yeniden kaydedilir.
+- `CG_ITEM_DESTROY`: eşya kalıcı silinir (`PlayerCharacter::destroy_item`).
+- `give_new_item` artık `receive_item`'in ince bir sarmalayıcısı (DRY).
+
+## F4.13 — dünya sektör ızgarası (performans)
+
+- `world.rs`: girdiler artık yere göre dizinli (`Space`): hücre genişliği = görüş mesafesi (12800 birim), bir girdinin göreceği her şey kendi hücresinde ve çevresindeki sekizinde. `cells` (hepsi) ve `player_cells` (yalnızca oyuncular) ayrı tutulur; hareket eden bir mob yalnızca çevresindeki **oyunculara** bakar (diğer mobların istemcisi yok). Katılma/ayrılma/hareket/yayın/oyuncu listesi artık dünyanın tamamı yerine yakın hücrelerle çalışır.
+- Ölçüm (release, 21 bin varlık): 4000 hareket **433 ms → 0,8 ms**, 21 bin doğma ≈ 3,7 ms (eskiden ikinci dereceden), 1000 oyuncu listesi 17 µs.
+- Hata düzeltmesi: bir mob görüşe girerken oyuncu artık mobun **eski** konumunu değil yeni konumunu alıyor (yeni görünüm önce yazılır, sonra yayın yapılır).
+- Test: sıfır noktası ve hücre sınırlarından geçen görüş (`sight_works_across_the_borders...`).
+
+## F4.12a — becerilerin öğrenilmesi ve seviyelendirilmesi (kod tamam, Wine ile doğrulanacak)
+
+- **Beceri tablosu:** `DG_BOOT` içindeki `skills` bölümü artık okunuyor (`BootTables::skills`, 100+ beceri); eleman boyutu yine kontrol edilir.
+- `skills.rs` (saf): sınıf/grup beceri listeleri (`SkillList`: her sınıf iki grup × 6 beceri), `can_use_skill`, `level_up_by_point` (orijinal `SkillLevelUp` / `SKILL_UP_BY_POINT`): beceri tablosu var mı, sınıf becerisi/destek becerisi mi, grup seçilmiş mi, usta türü (puanla yalnızca normal seviyeler; usta/büyük usta seviyeleri kitap/görev işi), `DISABLE_BY_POINT_UP` bayrağı, seviye sınırı, ön koşul beceri, beceri puanı havuzu (sınıf = `POINT_SKILL`, destek = `POINT_SUB_SKILL`). 15. seviyeden sonra 1/(21−seviye) olasılıkla 20 (usta) seviyeye sıçrar. `set_skill_level` seviyeye göre usta türünü (20/30/40) ayarlar.
+- `/skillup <vnum>` (herkes; client'ın beceri düğmesi bunu yollar): puan düşer, `POINT_SKILL`/`POINT_SUB_SKILL` değişimi ve tüm beceri seviyeleri (`GC_SKILL_LEVEL`) gider. Reddedilen puan sessizce yok sayılır (orijinal gibi).
+- GM komutları: `/setjob <grup 0-2>` (beceri grubu; sınıf becerileri silinir, destek becerileri kalır; client'a `MAIN_CHARACTER` + beceri seviyeleri), `/setskillpoint <n>`, `/setskill <vnum> <seviye>`.
+- **F4.12b (aşağıda):** becerileri kullanma — hasar, SP, bekleme, buff'lar.
+
+## F4.10b – Affect (timed effects), ability potions and ground item lifetimes
+
+* `affects.rs`: pure `AffectList` (kind + point + value + seconds left). Adding the same kind/point twice is refused
+  (the player sees `[LS;99]`); `tick()` runs once a second from the connection's potion timer and returns the
+  effects that ended. `GC_AFFECT_ADD` / `GC_AFFECT_REMOVE` tell the client.
+* `USE_ABILITY_UP` (e.g. vnum 27100): `AbilityPotion` handler. Value 0 = `APPLY_*` (attack / move / cast speed are
+  supported so far), value 1 = seconds, value 2 = amount. The bonus is added to the speed point
+  (`PlayerCharacter::speed_point`) and a `GC_CHARACTER_POINT_CHANGE` is sent when it starts and when it ends.
+* Not done yet: other `APPLY_*` targets (stats, max HP...), saving affects to the DB, the visible potion flags
+  (`AFF_*_POTION`), moving speed bonus on the server's movement checks.
+* Red potions (`USE_POTION`, 27001) are, like in the original, silently not used while HP is already full.
+* Ground item lifetimes: items a player throws away vanish after 5 s (`PLAYER_DROP_LIFETIME_MS`); monster drops
+  belong to the killer for 30 s, then to everybody, and vanish after 60 s in total (`MONSTER_DROP_LIFETIME_MS`).
+
+### Potion pools on the gauge
+The client draws the pale part of the HP / SP gauge from `POINT_HP_RECOVERY` (35) / `POINT_SP_RECOVERY` (36).
+`PlayerCharacter::recovery_pool_packets` sends both when a potion is drunk and whenever a recovery tick changes a pool.
+
+## F4.15 – NPC shops (2026-11-29)
+* `shop.rs`: `NpcShop` lays the items of a shop table out in the 5x9 window (tall items take rows, `CGrid::FindBlank` order);
+  `buy`, `sell`, packets `GC_SHOP` (start/answers). Boot tables now keep `shops` and `shop_by_npc`.
+* Click flow: quest thread first; if no quest takes the click it posts `ConnectionRequest::UnhandledClick`, and a shopkeeper
+  (`on_click_type == ON_CLICK_SHOP`) opens its shop. `npc.open_shop([shop vnum])` posts `OpenShop`.
+* Requests: `CG_SHOP` (end/buy/sell/sell2, body length in `variable_packets`) and `CG_SELL_RENEWAL`. Open within 1000 units, buy within 2000.
+* Prices follow the original build (`ENABLE_SHOP_USE_CHEQUE`): only a negative price is refused, 0 yang is free. Cheque priced items
+  are refused (no cheque currency yet). Selling pays a fifth of the shop buy price.
+* Not done: `shop_table_ex.txt` (tabbed shops), monarch tax, cheques, player shops (`MYSHOP`).
+
+## F4.12b — skill kullanımı (2026-11-29, Wine ile doğrulanacak)
+
+Akış (orijinal `CInputMain::UseSkill` + `CHARACTER::UseSkill/ComputeSkill`):
+1. `CG_USE_SKILL(vnum, vid)` → `on_use_skill`: beceri bu karakterin mi + öğrenilmiş mi, SP (veya `USE_HP_AS_COST` ise HP) yeterli mi,
+   bekleme (`cooldown_poly` × casting speed) bitmiş mi. Bekleme **ödemeden önce** kontrol edilir (orijinalde SP önce düşer; sapma: tekrar
+   basmak SP yemesin). Saldırı olmayan beceriler (`FLAG_ATTACK` yok) hemen `support_effects` ile uygulanır.
+2. Saldırı becerilerinde client her vuruş için `CG_ATTACK(kind = skill vnum)` yollar → `on_skill_attack`: `CheckSkillHitCount`
+   (hedef başına vuruş sınırı), `HitOnce` (kullanım başına `max_hit`, bekleme penceresi), menzil (`target_range + 50`), hasar
+   (`skill_casting::attack_skill_damage`: poly formülü + `atk/wep/mtk/ar/k` değişkenleri, melee için savunma düşümü, penetrate,
+   ana hedef dışındakilere `splash_around_damage_adjust_poly`, 1–5 minimum). `FLAG_SPLASH` ise `splash_range` içindeki tüm canavarlar vurulur.
+3. `k` = `skill_power(seviye) * max_level / 100`; güç tablosu orijinalde hesap DB'sindeki `locale.SKILL_POWER_BY_LEVEL` — tüm satırlar aynı
+   olduğu için koda sabit olarak gömüldü (DB refactor fazında yeniden değerlendirilecek).
+
+Buff / destek (`skill_casting::support_effects` → `PlayerCharacter::apply_skill_effects`):
+* `Timed` etki = `AddAffect` (override/ikinci nokta mantığı orijinalle aynı), `Immediate` = `PointChange` (iyileştirme), `ClearOwn` = `RemoveAffect(skill)`.
+* `GC_AFFECT_ADD/REMOVE` → client'ın sol üstteki etki listesi (`Affect` artık `flag` + `sp_cost` taşır).
+* Görsel efekt: etkinin `affect_flag` numarası (n → bit n-1) `CHARACTER_UPDATE.affect_flag`'e girer ve çevreye yayılır; hız bonusları da
+  update paketindeki `moving_speed/attack_speed`'e yansır. Etki bitince (`on_potion_tick`) görünüm yeniden yayınlanır.
+* Toggle becerileri tekrar basınca kapanır. Başka oyuncuya atılan destek `PlayerEvent::SkillEffects` ile o oyuncunun bağlantısına gider.
+* Sunucunun modellediği noktalar: hız (ATT/MOV/CAST), MAX_HP/MAX_SP, ATT/DEF_GRADE_BONUS; diğer noktalar (kritik, blok, kaçınma,
+  yansıtma...) listeye girer ama savaş formüllerine henüz bağlı değil.
+
+Henüz yok: `CG_SHOOT` (ok becerileri, `USE_ARROW_DAMAGE`), yavaşlatma/sersemletme/zehir/yanma/kanama etkileri ve bağışıklıkları,
+parti buff'ları, `MUYEONG`/charge becerileri, `AMSEOP` arkadan vuruş çarpanı, zincir şimşek, buff'ların DB'ye kaydedilmesi (oturum kapanınca
+buff'lar kaybolur), süre başına SP maliyetinin (`sp_cost`) düşülmesi.
+
+### F4.12b-3 — buff etkileri (2026-11-29)
+* Karakter penceresi: `ComputeBattlePoints` portu — saldırı/savunma/büyü saldırısı/büyü savunması/silah hasarı (`point_value`) ve
+  buff noktaları (`BONUS_ONLY_POINTS`: kritik, kaçınma, blok, yansıtma, hasar direnci...) `GC_CHARACTER_POINTS` ile gidiyor ve buff
+  başlayınca/bitince `GC_CHARACTER_POINT_CHANGE` ile güncelleniyor (öncesinde bu noktalar hiç gönderilmiyordu: pencere sıfır gösteriyordu).
+* Savaşa bağlı olanlar: `ATT_GRADE`, `DEF_GRADE` (zaten), `RESIST_NORMAL` (gelen vuruştan yüzde düşer), `DODGE` (vuruş ıskalar),
+  `CRITICAL` (vuruş iki katı). Sadece gösterilenler (formüle bağlı değil): blok, yansıtma, mana kalkanı, vuruşta HP/SP kazanma, öldürmede kazanma.
+* Giyilen eşyanın zırh/silah değerleri `refresh_parts` ile önbelleğe alınır (`GearStats`).
+
+### F4.10c — iksir etkileri, etki kaldırma, benzersiz eşya, özütler (2026-11-29)
+* **Hız iksirleri** artık `AFF_MOV_SPEED_POTION` / `AFF_ATT_SPEED_POTION` bayrağını taşır: client'ın etki listesi simgeyi *bayrağa* göre
+  çizer (`uiaffectshower.py` AFFECT_DATA_DICT; 500 altı tür numaraları listede yoktur), iksir içilince görünüm paketi de çevreye yollanır.
+* **Etki kaldırma:** `tools/client-ui/pack/uiaffectshower.py` (özgün betik + HyunaSF değişikliği): bir etki simgesine tıklayınca
+  "Bu etkiyi kaldırmak istiyor musun?" sorulur, Evet → `/remove_affect <anahtar>`. Anahtar: bayrak etkileri için bit numarası (`flag-1`),
+  diğerleri için tür. Kurulum: `tools/install-client-ui-pack.sh` (client'ı yeniden başlat). Sunucu: `RemoveAffect` komutu.
+* **Benzersiz (unique) eşyalar** (`ITEM_UNIQUE`, wear flag 128; örn. 72702 Rüzgarın Ayakkabıları): `WEAR_UNIQUE1/2` hücreleri (7, 8). Zamanlı
+  kalan süre (socket `ITEM_SOCKET_UNIQUE_REMAIN_TIME`) henüz işlenmiyor.
+* **Giyilen eşya bonusları** (`APPLY_*` → nokta, `equipment::point_of_item_apply`): hız, max HP/SP, kritik, kaçınma, blok, yenilenme,
+  saldırı/savunma/büyü derecesi bonusları. Eşya değişince tüm noktalar client'a yeniden gider. Statü (STR/DEX...) ve direnç applyları henüz yok.
+* **Güneş / Ay özütleri** (`auto_recovery.rs`): 72723–72726 / 72727–72730 (özgün), 76004/76005/76021/76022, 79012/79013 ve bu tablodaki eski
+  39037–39042. Kullanınca açılır/kapanır (yığından bir tane ayrılır), açıkken her saniye eksik HP (güneş) / SP (ay) kadarını kendi
+  deposundan iyileşme havuzuna aktarır; depo bitince eşya yok olur ve etki listeden düşer. "E" özütleri açıkken maksimumu %4 artırır.
+  Etki listesi simgesi `NEW_AFFECT_AUTO_HP/SP_RECOVERY` (534/535). Henüz yok: oturum kapanınca etkinin DB'ye kaydı (özüt eşyası "açık"
+  kalır, bir kez daha kullanınca yeniden çalışır).
+
+## F4.16 — kostümler (2026-12-06)
+
+Kostümlerin giyilmesi ve görünüme yansıması. Kaynak: client'ın beklediği parça değerleri (`appearance.rs` başındaki
+tablo) ve eşya tablosu; eski sunucu koduna bakılmadı.
+
+* **Hücreler** (`equipment.rs`): kostümlerin `wear_flags` değeri 0'dır; hücreyi alt tür belirler (`costume_wear_cell`):
+  kıyafet `WEAR_COSTUME_BODY` (19), saç `WEAR_COSTUME_HAIR` (20), kuşak `WEAR_COSTUME_SASH` (22), silah kostümü
+  `WEAR_COSTUME_WEAPON` (23). Sınıf / cinsiyet / seviye sınırları diğer eşyalarla aynı yoldan (`check_wearable`).
+* **Görünüm** (`equipment::visible_parts`, saf; `PlayerCharacter::refresh_parts` buna dayanır):
+
+  | Parça | Değer |
+  |---|---|
+  | gövde | kıyafet kostümü varsa onun vnum'u, yoksa gövde zırhı, yoksa karakterin kendi gövdesi |
+  | silah | silah; üstünde aynı türden (kostümün `value3` = silahın alt türü) bir silah kostümü varsa kostümün vnum'u |
+  | saç | saç kostümünün `value3` değeri (saç numarası; vnum değil), yoksa 0 |
+  | kuşak | kuşağın vnum'u, yoksa 0 |
+
+* **Silah kostümü kuralı**: elde aynı türden silah yokken giyilmez (`[LS;1220]` "Bu kostümü bu silah için alamazsın");
+  silah sonradan çıkarılır ya da başka türle değiştirilirse kostüm hücresinde kalır ama görünmez
+  (`costume_fits_weapon`).
+* **Bonuslar**: eşya tablosundaki `APPLY_*` satırları diğer giyilen eşyalar gibi sayılır (`worn_gear` bütün giyme
+  hücrelerini gezer).
+* **Henüz yok**: binek kostümleri (`COSTUME_MOUNT`; binme sistemi yok, giyilmez), aura kıyafeti (alt tür 5), kuşağın
+  emdiği bonuslar (`APPLY_ACCEDRAIN_RATE`, soketteki emilmiş silah), süreli kostümün süresi dolunca silinmesi
+  (`LIMIT_REAL_TIME`; kalan süre ipucunda görünür ama sunucu saymıyor), kostüm bonus eşyaları
+  (`USE_*_COSTUME_*`). Rust client kuşağı henüz çizmiyor (ölçek + kendi hareketi gerekir; parça değeri gidiyor).
+* **Doğrulama**: `equipment` birim testleri (8); ayrı bir test çekirdeğinde (yeni imaj, port 30011; canlı kanal
+  yeniden başlatılmadı) Cabbar ile canlı: silahsızken silah kostümü reddedildi; kıyafet 41003, saç 45003 (parça 141),
+  kuşak 85001, kılıç 19 üstüne kılıç kostümü 40101 giyildi; her adımda `karakter:` satırındaki parçalar değişti,
+  yeniden girişte korundu; Rust client görüntüsünde kıyafet, saç ve silah görünümü doğru, envanterin kostüm
+  sayfasında eşyalar ve ipuçları yerinde.
+
+## F4.17 — giyili eşya bonusları (2026-12-06)
+
+Hata: giyili eşyadan yalnız eşya tablosunun (`item_proto`) üç bonusu sayılıyordu. Eşyanın kendi bonusları (`attr`, efsunlar), soketlerine takılı taşların bonusları ve STR / DEX / CON / INT bonusları hiç hesaba girmiyordu.
+
+Yapılan (`equipment::worn_item_bonuses`, `PlayerCharacter::strength / health / dexterity / intelligence`):
+
+- Bonus kaynakları: eşya tablosu + eşyanın kendi `attr` satırları + soketteki taşların tablo bonusları (yalnız silah ve zırhta; kostümün soketi süre tutar).
+- `APPLY_STR / DEX / CON / INT` artık saldırı değerini, savunmayı, azami HP / SP / dayanıklılığı, skill formüllerini ve karakter penceresindeki sayıları taşır. Kayıtlı tablo yalnız verilen statları tutar.
+
+- Girişte eşyalar karakterden sonra gelir: `PlayerCharacter::equipment_loaded` azami canı yeniler ve çıplak sınırın kestiği kayıtlı canı geri verir (önceden azami can girişte eşyasız kalıyordu).
+- Canlıya alındı 2026-12-06 (yan kanal 98'de Cabbar ile doğrulandı: azami can 852 -> 1352 + seviye).
+
+### F4.17a — hasar çarpanları (2026-12-06, kullanıcı onaylı kurallar; oyun içi testi kullanıcı yapacak)
+
+Formüllerin Rust tarafında ve DB'de kaynağı yoktu; aşağıdaki kurallar kullanıcıya sunuldu ve onaylandı. Kod: `combat.rs` (`normal_hit_damage`, `melee_damage`, `RaceAttackBonuses`), `skill_casting::attack_skill_damage`.
+
+| Bonus | Etki |
+|---|---|
+| Irk bonusları (hayvan, ölümsüz, şeytan, insan, ork, mistik, böcek, çöl) | Savunma düşülmeden önce saldırı `× (100 + bonus) / 100`; canavar birden fazla ırktaysa bu sıradaki ilk ırk sayılır (orijinal `CalcAttBonus`, kullanıcı 2026-12-06'da orijinale bakılmasını istedi) |
+| `ATTBONUS_MONSTER` | Irk bonusundan sonra saldırı bir kez daha `× (100 + bonus) / 100` |
+| `MALL_ATTBONUS` (`POINT_ATT_BONUS`) | Savunma düşülmeden önce saldırı `× (100 + bonus) / 100` |
+| `MALL_DEFBONUS` (`POINT_DEF_BONUS`) | Savunma `× (100 + bonus) / 100` |
+| Delici vuruş | `bonus` % ihtimalle savunma yok sayılır |
+| Ortalama zarar / karşı koyma | Düz vuruşta son hasar `× (100 + bonus) / 100`, alınan `× (100 − bonus) / 100` |
+| Beceri hasarı / karşı koyma | Skill vuruşunda aynı kural |
+| Blok | Düz vuruş `bonus` % ihtimalle 0 hasar |
+
+Dışarıda: zehir / sersemletme / yavaşlatma, HP / SP emme, silah ve büyü dirençleri, sınıf bonusları (oyuncuya karşı dövüş yok), element bonusları, `ATTBONUS_CZ` (puan numarası bilinmiyor).
+
+Açık:
+
+- [ ] F4.17b — azami HP / SP yüzdesi (`APPLY_MAX_HP_PCT / MAX_SP_PCT`): formülde özel iksir için 3500 sınırı var, eşya için aynı sınır mı?
+- [ ] F4.17c — skill hasarında savunma iki kez düşülüyor olabilir (`atk` içinde ve sonunda); doğrulanacak.
+- [ ] F4.17d — giyme şartı (`check_wearable`) hâlâ verilen statlara bakıyor, bonuslu toplamlara değil.
+
+## F4.18 — `/mob` (`/m`) ile canavar çağırma (2026-12-06)
+
+`/mob <vnum> [adet]`, kısa adı `/m`: GM'in çevresine (her yöne 5 m) verilen vnum'dan canavar çıkarır. En az `HIGH_WIZARD`, bir komutta en çok 20, çağrılanlar ölünce geri gelmez; saldırganlık mob tablosundaki bayraktan gelir. Kod: `commands.rs` (`SummonMonster`, `MonsterSummon`), `Population::summon_around`, uygulama `connection.rs` `run_command`.

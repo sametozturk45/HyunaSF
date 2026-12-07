@@ -1,0 +1,259 @@
+//! Phase flow of one account: auth login, login by key at a channel core, character selection, entering the game.
+//!
+//! Each function drives one connection that already finished the handshake ([`crate::handshake`]).
+
+use hyunasf_protocol::generated::client_to_game::{Attack as ClientAttack, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, UseSkill as ClientUseSkill, Chat as ClientChat, Empire as ClientEmpire, EnterGame, ItemDestroy, ItemDrop2, ItemMove, ItemPickup, ItemUse, ItemUseToItem, Login2, Login3, Move as ClientMove, PlayerCreate, PlayerSelect, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, Target as ClientTarget};
+use hyunasf_protocol::generated::headers::game_to_client as server_header;
+use hyunasf_protocol::generated::constants::{PHASE_AUTH, PHASE_GAME, PHASE_LOADING, PHASE_LOGIN};
+use hyunasf_protocol::generated::headers::client_to_game as header;
+use hyunasf_protocol::wire::{FixedCString, WireCodec};
+use tokio::io::{AsyncRead, AsyncWrite};
+
+use crate::error::{ClientError, ClientResult};
+use crate::events::{ItemPlace, QuickSlotContent, ServerEvent, decode_server_packet};
+use crate::transport::ServerConnection;
+
+/// Key material the server stores per login; any value is accepted (the original sent per-client random data).
+const CLIENT_KEY: [u32; 4] = [1, 2, 3, 4];
+
+/// What a new character starts with unless the player picks otherwise on the creation screen: the first entry of
+/// each list the server accepts (`game/src/character_creation.rs`).
+const DEFAULT_STARTING_MOUNT: u32 = 71_300;
+const DEFAULT_STARTING_PET: u32 = 53_348;
+const DEFAULT_STARTING_COSTUME_ARMOR: u32 = 49_007;
+const DEFAULT_STARTING_COSTUME_HAIR: u32 = 49_008;
+const DEFAULT_STARTING_COSTUME_WEAPON: u32 = 40_192;
+
+/// A character slot of the select phase.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CharacterSummary {
+    pub slot: u8,
+    pub player_id: u32,
+    pub name: String,
+    pub level: u8,
+}
+
+/// What the server tells a client after a login by key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectPhaseInfo {
+    /// 0 while the account still has to choose an empire.
+    pub empire: u8,
+    pub characters: Vec<CharacterSummary>,
+}
+
+/// The character this client plays after selecting a slot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayedCharacter {
+    pub vid: u32,
+    /// The race number: 0..7 are the playable jobs, each as man and woman.
+    pub race: u32,
+    pub name: String,
+    /// The skill group the character has taken: 0 is none, 1 and 2 are the job's two schools.
+    pub skill_group: u8,
+    pub x: i32,
+    pub y: i32,
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> ServerConnection<S> {
+    /// Waits for the next packet and decodes it.
+    pub async fn next_event(&mut self) -> ClientResult<ServerEvent> {
+        decode_server_packet(self.next_packet().await?)
+    }
+
+    /// Reads events until `matches` picks one; events before it are dropped.
+    async fn wait_for<T>(&mut self, phase: &'static str, mut matches: impl FnMut(ServerEvent) -> Option<T>) -> ClientResult<T> {
+        loop {
+            let event = self.next_event().await?;
+            if let ServerEvent::LoginRefused { status } = &event {
+                return Err(ClientError::LoginRefused(status.clone()));
+            }
+            if let Some(found) = matches(event) {
+                return Ok(found);
+            }
+            tracing::trace!(phase, "skipped a server event while waiting");
+        }
+    }
+
+    async fn wait_for_phase(&mut self, name: &'static str, expected: u32) -> ClientResult<()> {
+        self.wait_for(name, |event| matches!(event, ServerEvent::PhaseChanged(phase) if u32::from(phase) == expected).then_some(())).await
+    }
+
+    /// Auth core: logs in with account name and password and returns the key for the channel cores.
+    pub async fn authenticate(&mut self, login: &str, password: &str) -> ClientResult<u32> {
+        self.wait_for_phase("auth", PHASE_AUTH).await?;
+        let request = Login3 { header: header::LOGIN3, login: FixedCString::from_text(login), passwd: FixedCString::from_text(password), client_key: CLIENT_KEY };
+        self.send(&request.to_wire_bytes()).await?;
+        self.wait_for("auth", |event| if let ServerEvent::AuthAccepted { login_key } = event { Some(login_key) } else { None }).await
+    }
+
+    /// Channel core: presents the key of [`Self::authenticate`] and returns the character list.
+    pub async fn login_with_key(&mut self, login: &str, login_key: u32) -> ClientResult<SelectPhaseInfo> {
+        self.wait_for_phase("login", PHASE_LOGIN).await?;
+        let request = Login2 { header: header::LOGIN2, login: FixedCString::from_text(login), login_key, client_key: CLIENT_KEY };
+        self.send(&request.to_wire_bytes()).await?;
+
+        let mut empire = 0;
+        let list = self
+            .wait_for("login", |event| match event {
+                ServerEvent::Empire(chosen) => {
+                    empire = chosen;
+                    None
+                }
+                ServerEvent::CharacterList(list) => Some(list),
+                _ => None,
+            })
+            .await?;
+        let characters = list.players.iter().enumerate().filter(|(_, player)| player.id != 0).map(|(slot, player)| CharacterSummary { slot: slot as u8, player_id: player.id, name: player.name.to_text_lossy(), level: player.level }).collect();
+        Ok(SelectPhaseInfo { empire, characters })
+    }
+
+    /// Select phase: chooses the empire of an account that has none yet (1 ..= 3). The server answers with the
+    /// empire and the character list again.
+    pub async fn choose_empire(&mut self, empire: u8) -> ClientResult<()> {
+        self.send(&ClientEmpire { header: header::EMPIRE, empire }.to_wire_bytes()).await?;
+        self.wait_for("empire", |event| matches!(event, ServerEvent::Empire(chosen) if chosen == empire).then_some(())).await
+    }
+
+    /// Select phase: creates a character of `race` (0 ..= 7: warrior, assassin, sura, shaman, then the same four of
+    /// the other sex) called `name` in `slot`, with the server's first choice of the starting mount, pet and
+    /// costumes. Returns whether the server made it (a name that is taken or not allowed is refused).
+    pub async fn create_character(&mut self, slot: u8, name: &str, race: u16) -> ClientResult<bool> {
+        let request = PlayerCreate {
+            header: header::CHARACTER_CREATE,
+            index: slot,
+            name: FixedCString::from_text(name),
+            job: race,
+            mount: DEFAULT_STARTING_MOUNT,
+            pet: DEFAULT_STARTING_PET,
+            costume_armor: DEFAULT_STARTING_COSTUME_ARMOR,
+            costume_hair: DEFAULT_STARTING_COSTUME_HAIR,
+            costume_weapon: DEFAULT_STARTING_COSTUME_WEAPON,
+            ..PlayerCreate::default()
+        };
+        self.send(&request.to_wire_bytes()).await?;
+        self.wait_for("create", |event| match event {
+            ServerEvent::Other { header, .. } if header == server_header::CHARACTER_CREATE_SUCCESS => Some(true),
+            ServerEvent::Other { header, .. } if header == server_header::CHARACTER_CREATE_FAILURE => Some(false),
+            _ => None,
+        })
+        .await
+    }
+
+    /// Select phase (entered by [`Self::login_with_key`], which already consumed the phase announcement): chooses a
+    /// slot; the server loads the character and answers with the loading phase.
+    pub async fn select_character(&mut self, slot: u8) -> ClientResult<PlayedCharacter> {
+        self.send(&PlayerSelect { header: header::CHARACTER_SELECT, index: slot, country: FixedCString::default() }.to_wire_bytes()).await?;
+        self.wait_for_phase("loading", PHASE_LOADING).await?;
+        self.wait_for("loading", |event| if let ServerEvent::MainCharacter(main) = event { Some(PlayedCharacter { vid: main.vid, race: main.race_num, name: main.name.to_text_lossy(), skill_group: main.skill_group, x: main.lx, y: main.ly }) } else { None }).await
+    }
+
+    /// Loading phase: tells the server the client is ready. The server answers with the packets of the loading
+    /// phase (points, skills, inventory, ...) and then the game phase; a caller that wants to keep them reads them
+    /// with [`Self::next_event`].
+    pub async fn request_enter_game(&mut self) -> ClientResult<()> {
+        self.send(&EnterGame { header: header::ENTERGAME }.to_wire_bytes()).await
+    }
+
+    /// Loading phase: tells the server the client is ready and waits for the game phase, dropping the packets of
+    /// the loading phase (enough for bots that only act in the game phase).
+    pub async fn enter_game(&mut self) -> ClientResult<()> {
+        self.request_enter_game().await?;
+        self.wait_for_phase("game", PHASE_GAME).await
+    }
+
+    /// Game phase: says `text` in the given chat channel (`CHAT_TYPE_*`).
+    pub async fn send_chat(&mut self, kind: u8, text: &str) -> ClientResult<()> {
+        let size = u16::try_from(ClientChat::WIRE_SIZE + text.len() + 1).map_err(|_| ClientError::MessageTooLong)?;
+        let mut packet = ClientChat { header: header::CHAT, size, kind }.to_wire_bytes();
+        packet.extend_from_slice(text.as_bytes());
+        packet.push(0);
+        self.send(&packet).await
+    }
+
+    /// Game phase: reports a movement (`func` and `arg` as in the original move packet; 1 = walk).
+    pub async fn send_move(&mut self, func: u8, arg: u8, rotation: u8, x: i32, y: i32, time: u32) -> ClientResult<()> {
+        self.send(&ClientMove { header: header::MOVE, func, arg, rot: rotation, x, y, time }.to_wire_bytes()).await
+    }
+}
+
+impl<S: AsyncRead + AsyncWrite + Unpin> ServerConnection<S> {
+    /// Game phase: attacks `victim_vid`. `kind` 0 is the normal melee attack, other values are skill numbers.
+    pub async fn send_attack(&mut self, kind: u8, victim_vid: u32) -> ClientResult<()> {
+        self.send(&ClientAttack { header: header::ATTACK, kind, vid: victim_vid, crc_magic_cube_proc_piece: 0, crc_magic_cube_file_piece: 0 }.to_wire_bytes()).await
+    }
+
+    /// Game phase: starts the skill `skill_vnum` on `target_vid` (0: on nobody). The server takes the cost and
+    /// starts the cool down; the hits of an attack skill follow as attacks with the skill's number.
+    pub async fn send_use_skill(&mut self, skill_vnum: u32, target_vid: u32) -> ClientResult<()> {
+        self.send(&ClientUseSkill { header: header::USE_SKILL, vnum: skill_vnum, vid: target_vid }.to_wire_bytes()).await
+    }
+
+    /// Game phase: names `target_vid`, standing at this place, as the one the next shot flies at.
+    pub async fn send_fly_targeting(&mut self, target_vid: u32, x: i32, y: i32) -> ClientResult<()> {
+        self.send(&ClientFlyTargeting { header: header::FLY_TARGETING, target_vid, x, y }.to_wire_bytes()).await
+    }
+
+    /// Game phase: fires the shot of the skill `kind` at whoever was named with [`Self::send_fly_targeting`].
+    pub async fn send_shoot(&mut self, kind: u8) -> ClientResult<()> {
+        self.send(&ClientShoot { header: header::SHOOT, kind }.to_wire_bytes()).await
+    }
+
+    /// Game phase: selects `target_vid`; the server answers a monster's selection with its health
+    /// ([`ServerEvent::TargetUpdated`]).
+    pub async fn send_target(&mut self, target_vid: u32) -> ClientResult<()> {
+        self.send(&ClientTarget { header: header::TARGET, vid: target_vid }.to_wire_bytes()).await
+    }
+
+    /// Game phase: picks the ground item `item_vid` up. The server refuses silently when the character stands too
+    /// far away or the item still belongs to somebody else.
+    pub async fn send_item_pickup(&mut self, item_vid: u32) -> ClientResult<()> {
+        self.send(&ItemPickup { header: header::ITEM_PICKUP, vid: item_vid }.to_wire_bytes()).await
+    }
+
+    /// Game phase: uses the item at `place` (what a secondary click on it does): equipment is put on or taken off,
+    /// a potion is drunk. The server answers with the item packets of whatever changed.
+    pub async fn send_item_use(&mut self, place: ItemPlace) -> ClientResult<()> {
+        self.send(&ItemUse { header: header::ITEM_USE, cell: place.to_wire() }.to_wire_bytes()).await
+    }
+
+    /// Game phase: moves `count` of the item at `from` to `to`; a count of zero moves the whole stack. The server
+    /// refuses silently what cannot be done.
+    pub async fn send_item_move(&mut self, from: ItemPlace, to: ItemPlace, count: u16) -> ClientResult<()> {
+        self.send(&ItemMove { header: header::ITEM_MOVE, cell: from.to_wire(), cell_to: to.to_wire(), count: i16::try_from(count).unwrap_or(i16::MAX) }.to_wire_bytes()).await
+    }
+
+    /// Game phase: uses the item at `place` on the item at `target` (a refine scroll on a weapon, a stone on an
+    /// armor; `SendItemUseToItemPacket`). The server says in the chat what cannot be done.
+    pub async fn send_item_use_to_item(&mut self, place: ItemPlace, target: ItemPlace) -> ClientResult<()> {
+        self.send(&ItemUseToItem { header: header::ITEM_USE_TO_ITEM, cell: place.to_wire(), target_cell: target.to_wire() }.to_wire_bytes()).await
+    }
+
+    /// Game phase: throws `count` of the item at `place` onto the ground at the character's feet, where anybody
+    /// may take it; a count of zero throws the whole stack (`SendItemDropPacketNew`). The server refuses what
+    /// cannot be dropped, with a chat line or silently.
+    pub async fn send_item_drop(&mut self, place: ItemPlace, count: u16) -> ClientResult<()> {
+        // The same packet throws gold; none is thrown here.
+        self.send(&ItemDrop2 { header: header::ITEM_DROP2, cell: place.to_wire(), gold: 0, count: i16::try_from(count).unwrap_or(i16::MAX) }.to_wire_bytes()).await
+    }
+
+    /// Game phase: puts `content` into the slot `position` of the quick slot bar (`SendQuickSlotAddPacket`). The
+    /// server answers with the slots that changed; only that answer makes the bar show it.
+    pub async fn send_quick_slot_set(&mut self, position: u8, content: QuickSlotContent) -> ClientResult<()> {
+        self.send(&ClientQuickslotAdd { header: header::QUICKSLOT_ADD, pos: position, slot: content.to_wire() }.to_wire_bytes()).await
+    }
+
+    /// Game phase: empties the slot `position` of the quick slot bar (`SendQuickSlotDelPacket`).
+    pub async fn send_quick_slot_clear(&mut self, position: u8) -> ClientResult<()> {
+        self.send(&ClientQuickslotDel { header: header::QUICKSLOT_DEL, pos: position }.to_wire_bytes()).await
+    }
+
+    /// Game phase: lets two slots of the quick slot bar change places (`SendQuickSlotMovePacket`).
+    pub async fn send_quick_slot_swap(&mut self, first: u8, second: u8) -> ClientResult<()> {
+        self.send(&ClientQuickslotSwap { header: header::QUICKSLOT_SWAP, pos: first, change_pos: second }.to_wire_bytes()).await
+    }
+
+    /// Game phase: throws the item at `place` away for good (`SendItemDestroyPacket`).
+    pub async fn send_item_destroy(&mut self, place: ItemPlace) -> ClientResult<()> {
+        self.send(&ItemDestroy { header: header::ITEM_DESTROY, cell: place.to_wire() }.to_wire_bytes()).await
+    }
+}

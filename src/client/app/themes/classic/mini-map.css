@@ -1,0 +1,34 @@
+/* mini-map, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: uiscript/minimap.py (tools/client-ui/generate-classic-theme.py).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* --- mini-map --- */
+
+#mini-map { top: 0; right: 10; width: 141; height: 194; }
+#open-window { left: 0; top: 0; width: 141; height: 194; }
+#open-window-bgi { left: 0; top: 0; image: "d:/ymir work/ui/ingame/minimapa.tga"; }
+#mini-map-window { left: 4; top: 5; width: 128; height: 128; }
+#scale-up-button { left: 129; top: 67; image: "d:/ymir work/ui/ingame/minimap_scaleup_default.tga"; }
+#scale-up-button:hover { image: "d:/ymir work/ui/ingame/minimap_scaleup_over.tga"; }
+#scale-up-button:pressed { image: "d:/ymir work/ui/ingame/minimap_scaleup_down.tga"; }
+#scale-down-button { left: -9; top: 67; image: "d:/ymir work/ui/ingame/minimap_scaledown_default.tga"; }
+#scale-down-button:hover { image: "d:/ymir work/ui/ingame/minimap_scaledown_over.tga"; }
+#scale-down-button:pressed { image: "d:/ymir work/ui/ingame/minimap_scaledown_down.tga"; }
+#mini-map-hide-button { left: 58; top: 0; image: "d:/ymir work/ui/ingame/minimap_close_default.tga"; }
+#mini-map-hide-button:hover { image: "d:/ymir work/ui/ingame/minimap_close_over.tga"; }
+#mini-map-hide-button:pressed { image: "d:/ymir work/ui/ingame/minimap_close_down.tga"; }
+#atlas-show-button { left: 60; top: 129; image: "d:/ymir work/ui/ingame/atlas_open_default.tga"; }
+#atlas-show-button:hover { image: "d:/ymir work/ui/ingame/atlas_open_over.tga"; }
+#atlas-show-button:pressed { image: "d:/ymir work/ui/ingame/atlas_open_down.tga"; }
+#server-info { left: 70; top: 145; width: 0; text-color: #ffe9b5; text-align: center; }
+#position-info { left: 64; top: 158; width: 0; text-align: center; }
+#fps-info { left: 70; top: 176; width: 0; text-color: #ffff00; text-align: center; }
+#observer-count { left: 70; top: 180; width: 0; text-align: center; }
+#battlepass { left: 1; top: 97; image: "d:/ymir work/ui/ingame/battlepass_icon_0.tga"; }
+#battlepass:hover { image: "d:/ymir work/ui/ingame/battlepass_icon_1.tga"; }
+#battlepass:pressed { image: "d:/ymir work/ui/ingame/battlepass_icon_2.tga"; }
+#close-window { left: 0; top: 0; width: 132; height: 48; }
+#mini-map-show-button { left: 100; top: 4; image: "d:/ymir work/ui/minimap/minimap_open_default.sub"; }
+
+/* Ekran mantığının parçalara verdiği sınıflar (orijinalde Python başka resim yükler ya da parçayı taşır). */
+#map-picture { left: 11; top: 10; width: 128; height: 128; radius: 64; content: mini-map; pointer: none; }

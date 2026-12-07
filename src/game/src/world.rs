@@ -1,0 +1,469 @@
+//! Who is in the game and who can see whom (the part of the original `SECTREE_MANAGER` / `CEntity` that decides
+//! which players know about each other).
+//!
+//! Every connection that has a character in the game joins the world and gets a channel on which the world
+//! pushes the packets meant for its client. Visibility is a plain distance rule on the same map: two players see
+//! each other while they are within [`VISIBLE_DISTANCE`] on both axes. The original used a grid of sectors
+//! (6400 units wide, the 3x3 around the player); the effect is the same for a handful of players, and the grid
+//! comes with the monsters and NPCs that make it worth having.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex};
+
+use hyunasf_protocol::generated::game_to_client::CharacterDelete;
+use hyunasf_protocol::generated::headers::game_to_client;
+use hyunasf_protocol::wire::WireCodec;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+use crate::combat::DefenderProfile;
+use crate::vitals::Vitals;
+
+/// Players closer than this on both axes (world units) see each other.
+pub const VISIBLE_DISTANCE: i32 = 12_800;
+
+/// Something that happens to a player and is decided elsewhere (by the world tick or by another player's
+/// connection); the player's own connection carries it out.
+#[derive(Debug, Clone, PartialEq)]
+pub enum PlayerEvent {
+    /// A monster the player hurt was killed: the player's share of its experience (before the level factor)
+    /// and the level of the monster.
+    KillCredit { experience: u32, monster_level: u8 },
+    /// The player did the most damage to a monster that was killed: its drops are the player's (original
+    /// `Reward` for the attacker `DistributeExp` returns).
+    Loot { kill: Box<crate::population::KillReport> },
+    /// A game master wants this player turned back into a new character (`/resetalldata <name>`).
+    ResetAllData,
+    /// Another player cast a support skill on this one: what it does (computed with the caster's numbers).
+    SkillEffects { skill_vnum: u32, effects: Vec<crate::skill_casting::SkillEffect> },
+}
+
+/// Bytes that go to one client, already encoded (and not yet encrypted).
+pub type Outbox = UnboundedSender<Vec<u8>>;
+
+struct Entry {
+    name: String,
+    map_index: i32,
+    x: i32,
+    y: i32,
+    /// Where the world pushes packets for this entry; `None` for monsters and NPCs, which have no client.
+    outbox: Option<Outbox>,
+    /// The packets that make this entry appear on a client (add, additional info, update).
+    appearance: Vec<u8>,
+    /// The health of a player; monsters hit players through it.
+    vitals: Option<Arc<Vitals>>,
+    /// What the player defends with; monsters need it for their hits.
+    defense: DefenderProfile,
+    /// Where events for this player are sent.
+    events: Option<UnboundedSender<PlayerEvent>>,
+    /// What makes this entry disappear from a client; the removal of a character for everything but objects
+    /// (items on the ground have their own packet).
+    removal: Option<Vec<u8>>,
+}
+
+/// A player as the world tick sees it.
+#[derive(Clone)]
+pub struct PlayerSnapshot {
+    pub vid: u32,
+    pub map_index: i32,
+    pub x: i32,
+    pub y: i32,
+    pub vitals: Arc<Vitals>,
+    pub defender: DefenderProfile,
+}
+
+impl Entry {
+    /// The packet that removes the entry `vid` from a client.
+    fn removal_for(&self, vid: u32) -> Vec<u8> {
+        self.removal.clone().unwrap_or_else(|| removal_packet(vid))
+    }
+
+    /// Sends to the client of this entry, if it has one.
+    fn deliver(&self, bytes: Vec<u8>) {
+        if let Some(outbox) = &self.outbox {
+            let _ = outbox.send(bytes);
+        }
+    }
+}
+
+/// Two places on the same map closer than [`VISIBLE_DISTANCE`] on both axes.
+fn in_sight(map_a: i32, x_a: i32, y_a: i32, map_b: i32, x_b: i32, y_b: i32) -> bool {
+    map_a == map_b && (x_a - x_b).abs() <= VISIBLE_DISTANCE && (y_a - y_b).abs() <= VISIBLE_DISTANCE
+}
+
+/// A map cell of the index: `(map index, column, row)`. Cells are as wide as the sight, so everything an entry
+/// can see lies in its own cell and the eight around it.
+type CellKey = (i32, i32, i32);
+
+/// Everything that is in the world, with an index by place (the part of the original that sectors do) so that
+/// asking "who is around here" costs the few entries nearby instead of the whole world.
+#[derive(Default)]
+struct Space {
+    /// Players and non-players alike, by VID.
+    entries: HashMap<u32, Entry>,
+    /// Every entry by cell.
+    cells: HashMap<CellKey, HashSet<u32>>,
+    /// Only the players by cell: a monster that moves has to tell players, not other monsters.
+    player_cells: HashMap<CellKey, HashSet<u32>>,
+}
+
+fn cell_of(map_index: i32, x: i32, y: i32) -> CellKey {
+    (map_index, x.div_euclid(VISIBLE_DISTANCE), y.div_euclid(VISIBLE_DISTANCE))
+}
+
+impl Space {
+    fn insert(&mut self, vid: u32, entry: Entry) {
+        let cell = cell_of(entry.map_index, entry.x, entry.y);
+        self.cells.entry(cell).or_default().insert(vid);
+        if entry.outbox.is_some() {
+            self.player_cells.entry(cell).or_default().insert(vid);
+        }
+        self.entries.insert(vid, entry);
+    }
+
+    fn remove(&mut self, vid: u32) -> Option<Entry> {
+        let entry = self.entries.remove(&vid)?;
+        let cell = cell_of(entry.map_index, entry.x, entry.y);
+        for grid in [&mut self.cells, &mut self.player_cells] {
+            if let Some(members) = grid.get_mut(&cell) {
+                members.remove(&vid);
+                if members.is_empty() {
+                    grid.remove(&cell);
+                }
+            }
+        }
+        Some(entry)
+    }
+
+    /// Puts an entry at a new place, moving it between cells when it crosses a border.
+    fn move_entry(&mut self, vid: u32, map_index: i32, x: i32, y: i32) {
+        let Some(entry) = self.entries.get_mut(&vid) else { return };
+        let (old_cell, new_cell) = (cell_of(entry.map_index, entry.x, entry.y), cell_of(map_index, x, y));
+        (entry.map_index, entry.x, entry.y) = (map_index, x, y);
+        if old_cell == new_cell {
+            return;
+        }
+        let is_player = entry.outbox.is_some();
+        for (grid, relevant) in [(&mut self.cells, true), (&mut self.player_cells, is_player)] {
+            if !relevant {
+                continue;
+            }
+            if let Some(members) = grid.get_mut(&old_cell) {
+                members.remove(&vid);
+                if members.is_empty() {
+                    grid.remove(&old_cell);
+                }
+            }
+            grid.entry(new_cell).or_default().insert(vid);
+        }
+    }
+
+    /// The entries within sight of a place (the entry standing there, if any, included); only players when
+    /// `players_only`.
+    fn near(&self, map_index: i32, x: i32, y: i32, players_only: bool) -> Vec<u32> {
+        let (_, column, row) = cell_of(map_index, x, y);
+        let grid = if players_only { &self.player_cells } else { &self.cells };
+        let mut found = Vec::new();
+        for delta_column in -1..=1 {
+            for delta_row in -1..=1 {
+                let Some(members) = grid.get(&(map_index, column + delta_column, row + delta_row)) else { continue };
+                found.extend(members.iter().copied().filter(|vid| self.entries.get(vid).is_some_and(|other| in_sight(map_index, x, y, other.map_index, other.x, other.y))));
+            }
+        }
+        found
+    }
+
+    /// The entries that see the entry `vid` (itself included).
+    fn around(&self, vid: u32, players_only: bool) -> Vec<u32> {
+        self.entries.get(&vid).map(|center| self.near(center.map_index, center.x, center.y, players_only)).unwrap_or_default()
+    }
+}
+
+#[derive(Default)]
+pub struct World {
+    space: Mutex<Space>,
+}
+
+impl World {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Space> {
+        self.space.lock().expect("world poisoned")
+    }
+
+    /// Puts a character into the world. Everybody within sight appears on its client and it appears on theirs.
+    pub fn join(self: &Arc<Self>, vid: u32, name: &str, map_index: i32, x: i32, y: i32, appearance: Vec<u8>) -> (WorldMember, UnboundedReceiver<Vec<u8>>) {
+        let (outbox, inbox) = unbounded_channel();
+        let entry = Entry { name: name.to_string(), map_index, x, y, outbox: Some(outbox), appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal: None };
+        let mut space = self.lock();
+        for other_vid in space.near(map_index, x, y, false) {
+            let other = &space.entries[&other_vid];
+            entry.deliver(other.appearance.clone());
+            other.deliver(entry.appearance.clone());
+        }
+        space.insert(vid, entry);
+        (WorldMember { world: Arc::clone(self), vid }, inbox)
+    }
+
+    /// Puts a monster or NPC into the world; the players in sight see it appear.
+    pub fn spawn_non_player(&self, vid: u32, map_index: i32, x: i32, y: i32, appearance: Vec<u8>) {
+        self.spawn_entry(vid, map_index, x, y, appearance, None);
+    }
+
+    /// Puts an object into the world (an item on the ground): the players in sight see `appearance`, and
+    /// `removal` is what they get when it goes away.
+    pub fn spawn_object(&self, vid: u32, map_index: i32, x: i32, y: i32, appearance: Vec<u8>, removal: Vec<u8>) {
+        self.spawn_entry(vid, map_index, x, y, appearance, Some(removal));
+    }
+
+    fn spawn_entry(&self, vid: u32, map_index: i32, x: i32, y: i32, appearance: Vec<u8>, removal: Option<Vec<u8>>) {
+        let entry = Entry { name: String::new(), map_index, x, y, outbox: None, appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal };
+        let mut space = self.lock();
+        for other_vid in space.near(map_index, x, y, true) {
+            space.entries[&other_vid].deliver(entry.appearance.clone());
+        }
+        space.insert(vid, entry);
+    }
+
+    /// The look of an entry changes for those who come into sight later, and `update` goes to those who see it now
+    /// (an item whose owner changed, ...).
+    pub fn replace_appearance(&self, vid: u32, update: Vec<u8>, appearance: Vec<u8>) {
+        let mut space = self.lock();
+        for other_vid in space.around(vid, true) {
+            space.entries[&other_vid].deliver(update.clone());
+        }
+        if let Some(entry) = space.entries.get_mut(&vid) {
+            entry.appearance = appearance;
+        }
+    }
+
+    /// Takes a monster, NPC or object out of the world; the players that saw it get a removal.
+    pub fn despawn_non_player(&self, vid: u32) {
+        let mut space = self.lock();
+        let watchers = space.around(vid, true);
+        let Some(gone) = space.remove(vid) else { return };
+        for watcher in watchers.into_iter().filter(|watcher| *watcher != vid) {
+            space.entries[&watcher].deliver(gone.removal_for(vid));
+        }
+    }
+
+    /// A monster or NPC walks to a new place. `movement` is the step packet, `appearance` the look it shows to
+    /// players that come into sight from now on (it carries the new position).
+    pub fn move_non_player(&self, vid: u32, x: i32, y: i32, movement: &[u8], appearance: Vec<u8>) {
+        let mut space = self.lock();
+        let Some(entry) = space.entries.get_mut(&vid) else { return };
+        // The new look first: whoever comes into sight with this step gets it, not the old position.
+        entry.appearance = appearance;
+        let map_index = entry.map_index;
+        relocate(&mut space, vid, map_index, x, y, movement);
+    }
+
+    /// Sends something to every player that sees the entry `vid` (a hit, a death, ...).
+    pub fn broadcast_around(&self, vid: u32, bytes: Vec<u8>) {
+        let space = self.lock();
+        for other in space.around(vid, true) {
+            space.entries[&other].deliver(bytes.clone());
+        }
+    }
+
+    /// Hands the health of a joined player to the world, so monsters can hit it.
+    pub fn attach_vitals(&self, vid: u32, vitals: Arc<Vitals>, defense: DefenderProfile) {
+        if let Some(entry) = self.lock().entries.get_mut(&vid) {
+            entry.vitals = Some(vitals);
+            entry.defense = defense;
+        }
+    }
+
+    /// Hands the world the channel on which events for a player arrive.
+    pub fn attach_events(&self, vid: u32, events: UnboundedSender<PlayerEvent>) {
+        if let Some(entry) = self.lock().entries.get_mut(&vid) {
+            entry.events = Some(events);
+        }
+    }
+
+    /// Tells a player something (a kill credit, ...). Players that left in the meantime miss it.
+    pub fn notify(&self, vid: u32, event: PlayerEvent) {
+        if let Some(events) = self.lock().entries.get(&vid).and_then(|entry| entry.events.as_ref()) {
+            let _ = events.send(event);
+        }
+    }
+
+    /// Tells the player of this name something; `false` when nobody of that name is in the game.
+    pub fn notify_by_name(&self, name: &str, event: PlayerEvent) -> bool {
+        let space = self.lock();
+        let target = space.player_cells.values().flatten().filter_map(|vid| space.entries.get(vid)).find(|entry| entry.name.eq_ignore_ascii_case(name));
+        match target.and_then(|entry| entry.events.as_ref()) {
+            Some(events) => events.send(event).is_ok(),
+            None => false,
+        }
+    }
+
+    /// Sends something to everybody that sees the entry `vid` except the entry itself.
+    pub fn broadcast_to_others(&self, vid: u32, bytes: Vec<u8>) {
+        let space = self.lock();
+        for other in space.around(vid, true).into_iter().filter(|other| *other != vid) {
+            space.entries[&other].deliver(bytes.clone());
+        }
+    }
+
+    /// The defense of a player changed (armor, level).
+    pub fn update_defense(&self, vid: u32, defense: DefenderProfile) {
+        if let Some(entry) = self.lock().entries.get_mut(&vid) {
+            entry.defense = defense;
+        }
+    }
+
+    /// All players that have health attached (the world tick asks once per beat).
+    pub fn player_snapshots(&self) -> Vec<PlayerSnapshot> {
+        let space = self.lock();
+        let players = space.player_cells.values().flatten();
+        players.filter_map(|vid| space.entries.get(vid).map(|entry| (*vid, entry))).filter_map(|(vid, entry)| Some(PlayerSnapshot { vid, map_index: entry.map_index, x: entry.x, y: entry.y, vitals: Arc::clone(entry.vitals.as_ref()?), defender: entry.defense })).collect()
+    }
+
+    /// Sends something to one entry only (a point change for the player who was hit, ...).
+    pub fn send_to(&self, vid: u32, bytes: Vec<u8>) {
+        if let Some(entry) = self.lock().entries.get(&vid) {
+            entry.deliver(bytes);
+        }
+    }
+
+    /// The player is shown again to everybody in sight (original `RestartAtSamePos`): everybody gets `own_look` (a
+    /// removal followed by the appearance of the player) and the player itself gets, after its own removal, the
+    /// appearance of everything in sight again. The removal of itself makes the client forget the whole
+    /// neighbourhood, so it has to be told about it anew.
+    pub fn refresh_view(&self, vid: u32, own_look: Vec<u8>) {
+        let space = self.lock();
+        let Some(me) = space.entries.get(&vid) else { return };
+        // The player's own removal must reach its client first: it wipes what the client knows, so everything
+        // sent before it would be gone again.
+        me.deliver(own_look.clone());
+        for other_vid in space.around(vid, false).into_iter().filter(|other| *other != vid) {
+            let other = &space.entries[&other_vid];
+            me.deliver(other.appearance.clone());
+            other.deliver(own_look.clone());
+        }
+    }
+
+    /// Where the player of this name is (original `FindPC`), leaving out the asking character itself.
+    pub fn position_of(&self, name: &str, except_vid: u32) -> Option<(i32, i32)> {
+        let space = self.lock();
+        space.player_cells.values().flatten().filter(|vid| **vid != except_vid).filter_map(|vid| space.entries.get(vid)).find(|entry| entry.name.eq_ignore_ascii_case(name)).map(|entry| (entry.x, entry.y))
+    }
+
+    /// Number of players in the world.
+    pub fn player_count(&self) -> usize {
+        self.lock().player_cells.values().map(HashSet::len).sum()
+    }
+
+    /// Number of monsters, NPCs and objects in the world.
+    pub fn non_player_count(&self) -> usize {
+        let space = self.lock();
+        space.entries.len() - space.player_cells.values().map(HashSet::len).sum::<usize>()
+    }
+}
+
+/// Moves an entry and tells whoever needs to know: entries that stay in sight get `movement`, entries that come
+/// into sight get the appearance (and the mover theirs), entries that fall out of sight get a removal. A monster
+/// only has to look at the players around: the others have no client to tell.
+fn relocate(space: &mut Space, vid: u32, map_index: i32, x: i32, y: i32, movement: &[u8]) {
+    let Some(mover) = space.entries.get(&vid) else { return };
+    let (before_map, before_x, before_y) = (mover.map_index, mover.x, mover.y);
+    let players_only = mover.outbox.is_none();
+    let mut candidates = space.near(before_map, before_x, before_y, players_only);
+    candidates.extend(space.near(map_index, x, y, players_only));
+    candidates.sort_unstable();
+    candidates.dedup();
+    for other_vid in candidates.into_iter().filter(|other| *other != vid) {
+        let other = &space.entries[&other_vid];
+        let was_visible = in_sight(before_map, before_x, before_y, other.map_index, other.x, other.y);
+        let is_visible = in_sight(map_index, x, y, other.map_index, other.x, other.y);
+        let mover = &space.entries[&vid];
+        match (was_visible, is_visible) {
+            (true, true) => other.deliver(movement.to_vec()),
+            (false, true) => {
+                mover.deliver(other.appearance.clone());
+                other.deliver(mover.appearance.clone());
+            }
+            (true, false) => {
+                mover.deliver(other.removal_for(other_vid));
+                other.deliver(mover.removal_for(vid));
+            }
+            (false, false) => {}
+        }
+    }
+    space.move_entry(vid, map_index, x, y);
+}
+
+/// A character's place in the world. Dropping it removes the character and makes it vanish for everybody who saw it.
+pub struct WorldMember {
+    world: Arc<World>,
+    vid: u32,
+}
+
+impl WorldMember {
+    /// The character walked to a new place. `movement` is the packet that tells the others about the step; players
+    /// that stay in sight get it, players that come into sight get the character's appearance (and it theirs),
+    /// players that fall out of sight get a removal (and the character gets theirs). `appearance` is the look
+    /// with the new place in it: whoever comes into sight from now on (a player that enters the game next to a
+    /// character standing still, too) must see the character where it stands, not where it once appeared.
+    pub fn moved(&self, map_index: i32, x: i32, y: i32, movement: &[u8], appearance: Vec<u8>) {
+        let mut space = self.world.lock();
+        let Some(entry) = space.entries.get_mut(&self.vid) else { return };
+        // The new look first: whoever comes into sight with this step gets it, not the old position.
+        entry.appearance = appearance;
+        relocate(&mut space, self.vid, map_index, x, y, movement);
+    }
+
+    /// The look of the character changed (it put on armor, ...): `update` goes to the players in sight and the
+    /// stored appearance, which newcomers get, follows.
+    pub fn appearance_changed(&self, update: &[u8], appearance: Vec<u8>) {
+        let mut space = self.world.lock();
+        for other in space.around(self.vid, true).into_iter().filter(|other| *other != self.vid) {
+            space.entries[&other].deliver(update.to_vec());
+        }
+        if let Some(me) = space.entries.get_mut(&self.vid) {
+            me.appearance = appearance;
+        }
+    }
+
+    /// Something said aloud: everybody on the map hears it, the speaker included (original `FEmpireChatPacket`
+    /// without the empire garbling).
+    pub fn say_on_map(&self, packet: &[u8]) {
+        let space = self.world.lock();
+        let Some(me) = space.entries.get(&self.vid) else { return };
+        for other in space.player_cells.values().flatten().filter_map(|vid| space.entries.get(vid)).filter(|other| other.map_index == me.map_index) {
+            other.deliver(packet.to_vec());
+        }
+    }
+}
+
+impl Drop for WorldMember {
+    fn drop(&mut self) {
+        let mut space = self.world.lock();
+        let watchers = space.around(self.vid, true);
+        let Some(me) = space.remove(self.vid) else { return };
+        for watcher in watchers.into_iter().filter(|watcher| *watcher != self.vid) {
+            space.entries[&watcher].deliver(me.removal_for(self.vid));
+        }
+    }
+}
+
+/// Original `GC_CHARACTER_DEL`: the character is gone from the client's world.
+pub fn removal_packet(vid: u32) -> Vec<u8> {
+    CharacterDelete { header: game_to_client::CHARACTER_DEL, id: vid }.to_wire_bytes()
+}
+
+/// How long the step to a new place takes (original `CalculateDuration` with the default speed and motion data
+/// not ported): when the client keeps walking its own timestamps give the real pace, otherwise the distance is
+/// walked at the default pace.
+pub fn move_duration(distance: f32, client_time: u32, previous_client_time: Option<u32>) -> u32 {
+    /// Pace of a run in world units per second (original fallback `GetMoveMotionSpeed`).
+    const DEFAULT_MOTION_SPEED: f32 = 300.0;
+    /// A step that follows the previous one within this time continues the same walk.
+    const CONTINUOUS_WALK_MS: u32 = 1_500;
+    match previous_client_time.map(|previous| client_time.wrapping_sub(previous)) {
+        Some(elapsed) if (1..=CONTINUOUS_WALK_MS).contains(&elapsed) => elapsed,
+        _ => (distance / DEFAULT_MOTION_SPEED * 1000.0) as u32,
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/game/world.rs"]
+mod tests;

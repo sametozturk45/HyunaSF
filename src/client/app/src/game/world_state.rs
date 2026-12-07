@@ -1,0 +1,693 @@
+//! The client's picture of the game world, built from what the server sends: who is around, where they are and
+//! where they are walking, what lies on the ground, the played character's points, and the chat. Pure state: no network, no drawing, time is
+//! handed in, so it can be tested and reused by bots.
+
+use std::collections::{HashMap, VecDeque};
+
+use glam::Vec2;
+use hyunasf_client::events::{ItemPlace, ItemProperties, ServerEvent, SkillRank};
+use hyunasf_client::session::PlayedCharacter;
+use hyunasf_protocol::generated::constants::{CHAR_TYPE_MONSTER, CHAR_TYPE_NPC, CHAR_TYPE_PC, CHAR_TYPE_STONE, CHAR_TYPE_WARP, CHAT_TYPE_COMMAND, CHAT_TYPE_INFO, FUNC_ATTACK, FUNC_COMBO, FUNC_MOB_SKILL, FUNC_MOVE, FUNC_SKILL};
+use hyunasf_assets::formats::motion::motion_names::motion_name;
+
+use super::quick_slots::QuickSlotTable;
+
+/// Degrees per unit of the rotation byte of move packets.
+pub const DEGREES_PER_ROTATION_UNIT: f32 = 5.0;
+/// Pace assumed for a walk whose packet carries no duration, in centimetres per second.
+const FALLBACK_MOVE_SPEED: f32 = 450.0;
+/// Chat lines kept for display.
+const MAXIMUM_CHAT_LINES: usize = 100;
+/// How long the number of a hit floats over the one that was hit, in seconds.
+pub const DAMAGE_NUMBER_SECONDS: f64 = 1.2;
+/// The attack speed point at which an attack plays at its own pace.
+pub const NORMAL_ATTACK_SPEED: u8 = 100;
+
+/// Point types of the played character the client shows (`POINT_*`; indices into the points packet).
+pub mod point_type {
+    pub const LEVEL: u8 = 1;
+    pub const EXPERIENCE: u8 = 3;
+    pub const NEXT_EXPERIENCE: u8 = 4;
+    pub const HIT_POINTS: u8 = 5;
+    pub const MAXIMUM_HIT_POINTS: u8 = 6;
+    pub const SPELL_POINTS: u8 = 7;
+    pub const MAXIMUM_SPELL_POINTS: u8 = 8;
+    pub const GOLD: u8 = 11;
+    /// The four stats a character raises with stat points (`POINT_ST`, `POINT_HT`, `POINT_DX`, `POINT_IQ`).
+    pub const STRENGTH: u8 = 12;
+    pub const VITALITY: u8 = 13;
+    pub const DEXTERITY: u8 = 14;
+    pub const INTELLIGENCE: u8 = 15;
+    pub const ATTACK_SPEED: u8 = 17;
+    pub const MOVING_SPEED: u8 = 19;
+    pub const DEFENCE_GRADE: u8 = 20;
+    pub const CASTING_SPEED: u8 = 21;
+    pub const MAGIC_ATTACK_GRADE: u8 = 22;
+    pub const MAGIC_DEFENCE_GRADE: u8 = 23;
+    /// Stat points not spent yet (`POINT_STAT`).
+    pub const STAT_POINTS: u8 = 26;
+    /// Skill points not spent yet: for support skills (`POINT_SUB_SKILL`), for the job's skills (`POINT_SKILL`)
+    /// and for the horse skills (`POINT_HORSE_SKILL`).
+    pub const SUPPORT_SKILL_POINTS: u8 = 27;
+    pub const SKILL_POINTS: u8 = 28;
+    pub const HORSE_SKILL_POINTS: u8 = 113;
+    /// What the party adds to the attack (`POINT_PARTY_ATT_GRADE`).
+    pub const PARTY_ATTACK_GRADE: u8 = 91;
+    /// What items and effects add to the attack (`POINT_ATT_GRADE_BONUS`).
+    pub const ATTACK_GRADE_BONUS: u8 = 95;
+    /// Won, the second currency (`POINT_CHEQUE`); one won is worth `YANG_PER_CHEQUE` yang.
+    pub const CHEQUE: u8 = 145;
+}
+
+/// How many 32 bit words the visible conditions of an actor take in the packets (`CAffectFlagContainer`).
+pub const AFFECT_FLAG_WORD_COUNT: usize = 2;
+
+/// Bit numbers of the visible conditions of an actor (`CInstanceBase::EAffectBits`).
+pub mod affect_bit {
+    /// The mark of a game master (`AFFECT_YMIR`), shown above the head.
+    pub const GAME_MASTER: u32 = 0;
+}
+
+/// The direction a character facing `degrees` looks along, in game world axes: 0 is +y, 90 is +x.
+pub fn direction_of_facing(degrees: f32) -> Vec2 {
+    let (sine, cosine) = degrees.to_radians().sin_cos();
+    Vec2::new(sine, cosine)
+}
+
+/// The facing (0..360 degrees) of a character looking along `direction`; the inverse of [`direction_of_facing`].
+pub fn facing_of_direction(direction: Vec2) -> f32 {
+    direction.x.atan2(direction.y).to_degrees().rem_euclid(360.0)
+}
+
+/// What kind of thing an actor is (`CHAR_TYPE_*`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActorKind {
+    Monster,
+    NonPlayer,
+    Stone,
+    Warp,
+    Player,
+    Other(u8),
+}
+
+impl ActorKind {
+    /// Whether the client names it from its own table: the server describes players and NPCs only
+    /// (`CPythonNetworkStream::RecvCharacterAdditionalInfo` and the append packets).
+    pub fn is_named_by_client(self) -> bool {
+        !matches!(self, Self::Player | Self::NonPlayer)
+    }
+
+    /// Whether the played character can fight it (players are left out until duels and wars exist).
+    pub fn is_attackable(self) -> bool {
+        matches!(self, Self::Monster | Self::Stone)
+    }
+
+    pub fn from_wire(kind: u8) -> Self {
+        match u32::from(kind) {
+            CHAR_TYPE_MONSTER => Self::Monster,
+            CHAR_TYPE_NPC => Self::NonPlayer,
+            CHAR_TYPE_STONE => Self::Stone,
+            CHAR_TYPE_WARP => Self::Warp,
+            CHAR_TYPE_PC => Self::Player,
+            _ => Self::Other(kind),
+        }
+    }
+}
+
+/// A walk in progress: a straight line covered in a given time.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ActorMovement {
+    pub from: Vec2,
+    pub to: Vec2,
+    pub started_at: f64,
+    pub duration_seconds: f64,
+}
+
+impl ActorMovement {
+    /// Where the walk is at `now`, and whether it has arrived.
+    pub fn position_at(&self, now: f64) -> (Vec2, bool) {
+        let progress = if self.duration_seconds <= 0.0 { 1.0 } else { ((now - self.started_at) / self.duration_seconds).clamp(0.0, 1.0) };
+        (self.from.lerp(self.to, progress as f32), progress >= 1.0)
+    }
+}
+
+/// Which attack an actor swings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttackMotion {
+    /// Any of the actor's normal attacks (monsters; `FUNC_ATTACK`).
+    Normal,
+    /// The combo step with this motion number (players; the argument of `FUNC_COMBO`).
+    Combo(u16),
+    /// The skill motion with this motion number (players; the low bits of a `FUNC_SKILL` function).
+    Skill(u16),
+}
+
+/// The latest attack an actor started. `sequence` grows with every attack, so whoever animates the actor can
+/// tell a new swing from the one it already plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttackCue {
+    pub motion: AttackMotion,
+    pub sequence: u32,
+}
+
+/// Anything the server shows in the world: players, monsters, NPCs, stones.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Actor {
+    pub vid: u32,
+    pub kind: ActorKind,
+    /// 0..8 for players (job and gender), the monster / NPC vnum otherwise.
+    pub race: u32,
+    /// Empty until the server describes the actor (monsters are named by the client's own tables).
+    pub name: String,
+    pub level: u32,
+    /// Equipment looks: body, weapon, head, hair, sash.
+    pub parts: [u32; 5],
+    /// Game world position in centimetres.
+    pub position: Vec2,
+    pub facing_degrees: f32,
+    pub movement: Option<ActorMovement>,
+    /// 100 is the normal pace.
+    pub moving_speed: u8,
+    /// 100 is the normal pace.
+    pub attack_speed: u8,
+    pub is_dead: bool,
+    pub attack_cue: Option<AttackCue>,
+    /// How many hits that hurt the actor has taken while in sight (each one makes it flinch).
+    pub hit_sequence: u32,
+    /// The lasting conditions everybody can see on the actor, one bit each (`dwAffectFlag`; bit numbers in
+    /// [`affect_bit`]).
+    pub affect_flags: [u32; AFFECT_FLAG_WORD_COUNT],
+}
+
+impl Actor {
+    /// Notes that the actor starts swinging `motion`.
+    fn begin_attack(&mut self, motion: AttackMotion) {
+        let sequence = self.attack_cue.map_or(1, |cue| cue.sequence.wrapping_add(1));
+        self.attack_cue = Some(AttackCue { motion, sequence });
+    }
+
+    pub fn is_moving(&self) -> bool {
+        self.movement.is_some()
+    }
+
+    /// Whether the condition with this bit number ([`affect_bit`]) is on the actor.
+    pub fn has_affect(&self, bit: u32) -> bool {
+        let (word, bit_in_word) = ((bit / u32::BITS) as usize, bit % u32::BITS);
+        self.affect_flags.get(word).is_some_and(|flags| flags & (1 << bit_in_word) != 0)
+    }
+}
+
+/// The played character's numbers shown on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct PlayerStatus {
+    pub level: i64,
+    pub experience: i64,
+    pub next_experience: i64,
+    pub hit_points: i64,
+    pub maximum_hit_points: i64,
+    pub spell_points: i64,
+    pub maximum_spell_points: i64,
+    pub gold: i64,
+    /// Won (`POINT_CHEQUE`).
+    pub cheque: i64,
+    pub moving_speed: i64,
+    pub attack_speed: i64,
+    pub strength: i64,
+    pub vitality: i64,
+    pub dexterity: i64,
+    pub intelligence: i64,
+    /// Stat points not spent yet.
+    pub stat_points: i64,
+    pub defence_grade: i64,
+    pub casting_speed: i64,
+    pub magic_attack_grade: i64,
+    pub magic_defence_grade: i64,
+    pub party_attack_grade: i64,
+    pub attack_grade_bonus: i64,
+    /// Skill points not spent yet, by what they can be spent on.
+    pub skill_points: i64,
+    pub support_skill_points: i64,
+    pub horse_skill_points: i64,
+}
+
+impl PlayerStatus {
+    fn set(&mut self, kind: u8, value: i64) {
+        let field = match kind {
+            point_type::LEVEL => &mut self.level,
+            point_type::EXPERIENCE => &mut self.experience,
+            point_type::NEXT_EXPERIENCE => &mut self.next_experience,
+            point_type::HIT_POINTS => &mut self.hit_points,
+            point_type::MAXIMUM_HIT_POINTS => &mut self.maximum_hit_points,
+            point_type::SPELL_POINTS => &mut self.spell_points,
+            point_type::MAXIMUM_SPELL_POINTS => &mut self.maximum_spell_points,
+            point_type::GOLD => &mut self.gold,
+            point_type::CHEQUE => &mut self.cheque,
+            point_type::MOVING_SPEED => &mut self.moving_speed,
+            point_type::ATTACK_SPEED => &mut self.attack_speed,
+            point_type::STRENGTH => &mut self.strength,
+            point_type::VITALITY => &mut self.vitality,
+            point_type::DEXTERITY => &mut self.dexterity,
+            point_type::INTELLIGENCE => &mut self.intelligence,
+            point_type::STAT_POINTS => &mut self.stat_points,
+            point_type::DEFENCE_GRADE => &mut self.defence_grade,
+            point_type::CASTING_SPEED => &mut self.casting_speed,
+            point_type::MAGIC_ATTACK_GRADE => &mut self.magic_attack_grade,
+            point_type::MAGIC_DEFENCE_GRADE => &mut self.magic_defence_grade,
+            point_type::PARTY_ATTACK_GRADE => &mut self.party_attack_grade,
+            point_type::ATTACK_GRADE_BONUS => &mut self.attack_grade_bonus,
+            point_type::SKILL_POINTS => &mut self.skill_points,
+            point_type::SUPPORT_SKILL_POINTS => &mut self.support_skill_points,
+            point_type::HORSE_SKILL_POINTS => &mut self.horse_skill_points,
+            _ => return,
+        };
+        *field = value;
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChatLine {
+    /// `CHAT_TYPE_*`.
+    pub kind: u8,
+    pub text: String,
+    pub received_at: f64,
+}
+
+/// What the server writes into an NPC's name where the name of the client's own table belongs (`@NPCNAME@`).
+pub const NPC_NAME_PLACEHOLDER: &str = "@NPCNAME@";
+/// The race whose NPCs keep the name the server gives them (`dwRace != 65000`).
+pub const SERVER_NAMED_NPC_RACE: u32 = 65000;
+
+/// The name an NPC is shown with: the server names NPCs in its own language, so the client puts the name of its
+/// own table (`table_name`, in the client's language) in its place, as the old client built for several languages
+/// does (`RecvCharacterAdditionalInfo`, `__BL_MULTI_LANGUAGE__`). Where the server's name holds
+/// [`NPC_NAME_PLACEHOLDER`], only that part is replaced. An NPC the table does not name keeps the server's name.
+pub fn translated_npc_name(server_name: &str, race: u32, table_name: Option<&str>) -> String {
+    match table_name {
+        Some(table_name) if server_name.contains(NPC_NAME_PLACEHOLDER) => server_name.replacen(NPC_NAME_PLACEHOLDER, table_name, 1),
+        Some(table_name) if race != SERVER_NAMED_NPC_RACE => table_name.to_owned(),
+        _ => server_name.to_owned(),
+    }
+}
+
+/// What the server told about the health of the selected one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TargetHealth {
+    /// 0..=100.
+    pub percent: u8,
+    /// How many hit points it has left and how many it has when unhurt.
+    pub hit_points: i32,
+    pub maximum_hit_points: i32,
+}
+
+/// Whom the played character has selected, and what the server told about its health.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TargetStatus {
+    pub vid: u32,
+    /// `None` until the server answers (it answers for monsters and stones only).
+    pub health: Option<TargetHealth>,
+}
+
+impl TargetStatus {
+    /// How much of its health the selected one has left, 0..=100, once the server has told.
+    pub fn hit_points_percent(&self) -> Option<u8> {
+        self.health.map(|health| health.percent)
+    }
+}
+
+/// The number of one hit, floating where the victim stood.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DamageNumber {
+    pub victim_vid: u32,
+    /// Zero is a miss.
+    pub amount: i32,
+    /// `DAMAGE_FLAG_*` bits.
+    pub flag: u8,
+    pub position: Vec2,
+    pub shown_at: f64,
+}
+
+/// An item lying on the ground.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GroundItem {
+    pub vid: u32,
+    /// The item's vnum; [`MONEY_VNUM`] for a heap of gold.
+    pub vnum: u32,
+    /// Game world position in centimetres.
+    pub position: Vec2,
+    /// Who alone may pick it up for now; empty when anybody may.
+    pub owner_name: String,
+    /// When the item came into sight (seconds on the world's clock); it falls to the ground from then.
+    pub appeared_at: f64,
+}
+
+/// The vnum the server uses for gold lying on the ground (`VNUM_MONEY`).
+pub const MONEY_VNUM: u32 = 1;
+
+/// An item the played character carries or wears.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OwnedItem {
+    pub place: ItemPlace,
+    pub vnum: u32,
+    pub properties: ItemProperties,
+}
+
+#[derive(Debug, Default)]
+pub struct WorldState {
+    actors: HashMap<u32, Actor>,
+    player: Option<PlayedCharacter>,
+    /// How far every skill is trained, by vnum (see [`Self::skill_rank`]).
+    skill_ranks: Vec<SkillRank>,
+    pub status: PlayerStatus,
+    chat_lines: VecDeque<ChatLine>,
+    target: Option<TargetStatus>,
+    damage_numbers: VecDeque<DamageNumber>,
+    ground_items: HashMap<u32, GroundItem>,
+    owned_items: HashMap<ItemPlace, OwnedItem>,
+    /// Goes up with every change of the owned items, and never back (not even for another character).
+    owned_items_revision: u64,
+    /// The places of the items that arrived as new ones and that nobody has asked for yet
+    /// ([`Self::take_new_item_places`]).
+    new_item_places: Vec<ItemPlace>,
+    /// What the slots of the quick slot bar point at.
+    quick_slots: QuickSlotTable,
+}
+
+impl WorldState {
+    /// Starts the world of a freshly selected character: nothing is around yet.
+    pub fn begin(&mut self, player: PlayedCharacter) {
+        // The server tells the new character's items anew; whoever shows items has to notice that the old ones are gone.
+        *self = Self { player: Some(player), owned_items_revision: self.owned_items_revision + 1, ..Self::default() };
+    }
+
+    /// The skill group the played character has taken: 0 is none, 1 and 2 are the job's two schools.
+    pub fn skill_group(&self) -> u8 {
+        self.player.as_ref().map_or(0, |player| player.skill_group)
+    }
+
+    /// How far the played character has trained the skill `vnum`; untrained when the server said nothing of it.
+    pub fn skill_rank(&self, vnum: u32) -> SkillRank {
+        self.skill_ranks.get(vnum as usize).copied().unwrap_or_default()
+    }
+
+    pub fn player(&self) -> Option<&PlayedCharacter> {
+        self.player.as_ref()
+    }
+
+    pub fn player_vid(&self) -> Option<u32> {
+        self.player.as_ref().map(|player| player.vid)
+    }
+
+    pub fn actors(&self) -> impl Iterator<Item = &Actor> {
+        self.actors.values()
+    }
+
+    pub fn actor(&self, vid: u32) -> Option<&Actor> {
+        self.actors.get(&vid)
+    }
+
+    pub fn actor_count(&self) -> usize {
+        self.actors.len()
+    }
+
+    pub fn chat_lines(&self) -> impl DoubleEndedIterator<Item = &ChatLine> {
+        self.chat_lines.iter()
+    }
+
+    pub fn target(&self) -> Option<TargetStatus> {
+        self.target
+    }
+
+    pub fn ground_items(&self) -> impl Iterator<Item = &GroundItem> {
+        self.ground_items.values()
+    }
+
+    pub fn ground_item(&self, vid: u32) -> Option<&GroundItem> {
+        self.ground_items.get(&vid)
+    }
+
+    /// The items the played character carries and wears, in no particular order.
+    pub fn owned_items(&self) -> impl Iterator<Item = &OwnedItem> {
+        self.owned_items.values()
+    }
+
+    /// What the slots of the played character's quick slot bar point at.
+    pub fn quick_slots(&self) -> &QuickSlotTable {
+        &self.quick_slots
+    }
+
+    /// Where items arrived that are new to the character, since the last call.
+    pub fn take_new_item_places(&mut self) -> Vec<ItemPlace> {
+        std::mem::take(&mut self.new_item_places)
+    }
+
+    pub fn owned_item(&self, place: ItemPlace) -> Option<&OwnedItem> {
+        self.owned_items.get(&place)
+    }
+
+    /// A number that differs whenever the owned items differ from what they were: screens showing them compare it
+    /// instead of the items.
+    pub fn owned_items_revision(&self) -> u64 {
+        self.owned_items_revision
+    }
+
+    /// Whether the played character may pick `item` up: nobody owns it, or the character does
+    /// (`CPythonPlayer::SendClickItemPacket`; sharing inside a party comes with parties).
+    pub fn can_pick_up(&self, item: &GroundItem) -> bool {
+        item.owner_name.is_empty() || self.player.as_ref().is_some_and(|player| player.name == item.owner_name)
+    }
+
+    /// The ground item nearest to `position` within `maximum_distance` centimetres, whoever owns it
+    /// (`CPythonItem::GetCloseItem`).
+    pub fn nearest_ground_item(&self, position: Vec2, maximum_distance: f32) -> Option<&GroundItem> {
+        let within_reach = self.ground_items.values().filter(|item| item.position.distance(position) <= maximum_distance);
+        within_reach.min_by(|first, second| first.position.distance(position).total_cmp(&second.position.distance(position)))
+    }
+
+    /// Gives the actor `vid` the name the client's own table has for it.
+    pub fn name_actor(&mut self, vid: u32, name: &str) {
+        if let Some(actor) = self.actors.get_mut(&vid) {
+            actor.name = name.to_string();
+        }
+    }
+
+    /// Adds a line of the client's own to the chat (what the old client shows as an information line).
+    pub fn add_notice(&mut self, text: String, now: f64) {
+        self.push_chat_line(ChatLine { kind: CHAT_TYPE_INFO as u8, text, received_at: now });
+    }
+
+    fn push_chat_line(&mut self, line: ChatLine) {
+        if self.chat_lines.len() == MAXIMUM_CHAT_LINES {
+            self.chat_lines.pop_front();
+        }
+        self.chat_lines.push_back(line);
+    }
+
+    /// The played character's own actor.
+    pub fn player_actor(&self) -> Option<&Actor> {
+        self.actors.get(&self.player_vid()?)
+    }
+
+    /// Selects `vid` (`None`: nobody). Selecting the same one again keeps what is known about its health.
+    pub fn select_target(&mut self, vid: Option<u32>) {
+        if self.target.map(|target| target.vid) != vid {
+            self.target = vid.map(|vid| TargetStatus { vid, health: None });
+        }
+    }
+
+    /// The numbers of the recent hits, oldest first.
+    pub fn damage_numbers(&self) -> impl Iterator<Item = &DamageNumber> {
+        self.damage_numbers.iter()
+    }
+
+    /// The played character starts swinging `motion` (its attacks are decided by the client, like its steps).
+    pub fn begin_player_attack(&mut self, motion: AttackMotion) {
+        if let Some(actor) = self.player.as_ref().and_then(|player| self.actors.get_mut(&player.vid)) {
+            actor.begin_attack(motion);
+        }
+    }
+
+    /// Puts the played character's own actor where the client's movement has it (the client decides its own
+    /// position; the server only relays it).
+    pub fn place_player_actor(&mut self, position: Vec2, facing_degrees: f32, is_moving: bool) {
+        let Some(actor) = self.player.as_ref().and_then(|player| self.actors.get_mut(&player.vid)) else {
+            return;
+        };
+        actor.position = position;
+        actor.facing_degrees = facing_degrees;
+        // A zero length walk marks the actor as moving for whoever animates it.
+        actor.movement = is_moving.then_some(ActorMovement { from: position, to: position, started_at: 0.0, duration_seconds: f64::INFINITY });
+    }
+
+    /// Takes one server event in at time `now` (seconds on any steady clock).
+    pub fn apply(&mut self, event: ServerEvent, now: f64) {
+        match event {
+            ServerEvent::CharacterAdded(added) => {
+                let actor = Actor {
+                    vid: added.vid,
+                    kind: ActorKind::from_wire(added.kind),
+                    race: added.race_num,
+                    name: String::new(),
+                    level: 0,
+                    parts: [0; 5],
+                    position: Vec2::new(added.x as f32, added.y as f32),
+                    facing_degrees: added.angle.rem_euclid(360.0),
+                    movement: None,
+                    moving_speed: added.moving_speed,
+                    attack_speed: added.attack_speed,
+                    is_dead: false,
+                    attack_cue: None,
+                    hit_sequence: 0,
+                    affect_flags: added.affect_flag,
+                };
+                self.actors.insert(added.vid, actor);
+            }
+            ServerEvent::CharacterDescribed(description) => {
+                if let Some(actor) = self.actors.get_mut(&description.vid) {
+                    actor.name = description.name.to_text_lossy();
+                    actor.level = description.level;
+                    actor.parts = description.part;
+                }
+            }
+            ServerEvent::CharacterUpdated(update) => {
+                if let Some(actor) = self.actors.get_mut(&update.vid) {
+                    actor.parts = update.part;
+                    actor.moving_speed = update.moving_speed;
+                    actor.attack_speed = update.attack_speed;
+                    actor.affect_flags = update.affect_flag;
+                }
+            }
+            ServerEvent::CharacterRemoved { vid } => {
+                self.actors.remove(&vid);
+                if self.target.is_some_and(|target| target.vid == vid) {
+                    self.target = None;
+                }
+            }
+            ServerEvent::CharacterMoved(movement) => {
+                // The played character moves by the client's own hand.
+                if Some(movement.vid) == self.player_vid() {
+                    return;
+                }
+                if let Some(actor) = self.actors.get_mut(&movement.vid) {
+                    let destination = Vec2::new(movement.x as f32, movement.y as f32);
+                    actor.facing_degrees = f32::from(movement.rot) * DEGREES_PER_ROTATION_UNIT;
+                    let function = u32::from(movement.func);
+                    if function == FUNC_MOVE {
+                        let duration_seconds = if movement.duration > 0 { f64::from(movement.duration) / 1000.0 } else { f64::from(actor.position.distance(destination) / FALLBACK_MOVE_SPEED) };
+                        actor.movement = Some(ActorMovement { from: actor.position, to: destination, started_at: now, duration_seconds });
+                    } else {
+                        actor.position = destination;
+                        actor.movement = None;
+                        // An attack is a move packet too: the actor stands at the place and swings.
+                        match function {
+                            FUNC_COMBO => actor.begin_attack(AttackMotion::Combo(u16::from(movement.arg))),
+                            FUNC_ATTACK | FUNC_MOB_SKILL => actor.begin_attack(AttackMotion::Normal),
+                            // A player's skill: the function carries the skill's motion in its low bits.
+                            function if function & FUNC_SKILL != 0 => actor.begin_attack(AttackMotion::Skill(motion_name::SKILL + (function & !FUNC_SKILL) as u16)),
+                            _ => {}
+                        }
+                    }
+                }
+            }
+            ServerEvent::Died { vid } => {
+                if let Some(actor) = self.actors.get_mut(&vid) {
+                    actor.is_dead = true;
+                    actor.movement = None;
+                }
+                // Nothing is left of a dead one's health; how much it had stays as it was told.
+                if let Some(target) = self.target.as_mut().filter(|target| target.vid == vid) {
+                    let maximum_hit_points = target.health.map_or(0, |health| health.maximum_hit_points);
+                    target.health = Some(TargetHealth { percent: 0, hit_points: 0, maximum_hit_points });
+                }
+            }
+            ServerEvent::Damaged { vid, flag, damage } => {
+                if let Some(actor) = self.actors.get_mut(&vid) {
+                    if damage > 0 {
+                        actor.hit_sequence = actor.hit_sequence.wrapping_add(1);
+                    }
+                    self.damage_numbers.push_back(DamageNumber { victim_vid: vid, amount: damage, flag, position: actor.position, shown_at: now });
+                }
+            }
+            ServerEvent::TargetUpdated { vid, hit_points_percent, hit_points, maximum_hit_points } => {
+                if let Some(target) = self.target.as_mut().filter(|target| target.vid == vid) {
+                    target.health = Some(TargetHealth { percent: hit_points_percent, hit_points, maximum_hit_points });
+                }
+            }
+            // Commands for the old client's interface (closing its windows and the like) are not talk.
+            ServerEvent::Chat(message) if u32::from(message.kind) == CHAT_TYPE_COMMAND => {}
+            ServerEvent::Chat(message) => self.push_chat_line(ChatLine { kind: message.kind, text: message.text, received_at: now }),
+            ServerEvent::GroundItemAdded { vid, vnum, x, y } => {
+                self.ground_items.insert(vid, GroundItem { vid, vnum, position: Vec2::new(x as f32, y as f32), owner_name: String::new(), appeared_at: now });
+            }
+            ServerEvent::GroundItemRemoved { vid } => {
+                self.ground_items.remove(&vid);
+            }
+            ServerEvent::ItemPlaced { place, vnum, properties, is_new } => {
+                self.owned_items.insert(place, OwnedItem { place, vnum, properties });
+                if is_new {
+                    self.new_item_places.push(place);
+                }
+                self.owned_items_revision += 1;
+            }
+            ServerEvent::ItemRemoved { place } => {
+                if self.owned_items.remove(&place).is_some() {
+                    self.owned_items_revision += 1;
+                }
+            }
+            ServerEvent::ItemChanged { place, properties } => {
+                // A change of an item the client was never told about has nothing to change.
+                if let Some(item) = self.owned_items.get_mut(&place).filter(|item| item.properties != properties) {
+                    item.properties = properties;
+                    self.owned_items_revision += 1;
+                }
+            }
+            ServerEvent::GroundItemOwned { vid, owner_name } => {
+                if let Some(item) = self.ground_items.get_mut(&vid) {
+                    item.owner_name = owner_name;
+                }
+            }
+            ServerEvent::SkillRanks(skill_ranks) => self.skill_ranks = skill_ranks,
+            ServerEvent::QuickSlotSet { position, content } => {
+                self.quick_slots.set(position, Some(content));
+            }
+            ServerEvent::QuickSlotCleared { position } => {
+                self.quick_slots.set(position, None);
+            }
+            ServerEvent::QuickSlotsSwapped { first, second } => {
+                self.quick_slots.swap(first, second);
+            }
+            ServerEvent::SkillGroupChanged(skill_group) => {
+                if let Some(player) = &mut self.player {
+                    player.skill_group = skill_group;
+                }
+            }
+            ServerEvent::PlayerPoints(points) => {
+                for (kind, value) in points.points.iter().enumerate() {
+                    self.status.set(kind as u8, *value);
+                }
+            }
+            ServerEvent::PointChanged { vid, kind, value } if Some(vid) == self.player_vid() => self.status.set(kind, value),
+            _ => {}
+        }
+    }
+
+    /// Moves every walking actor to where it is at `now` and forgets the hit numbers that have floated away.
+    pub fn advance(&mut self, now: f64) {
+        while self.damage_numbers.front().is_some_and(|number| now - number.shown_at > DAMAGE_NUMBER_SECONDS) {
+            self.damage_numbers.pop_front();
+        }
+        let player_vid = self.player_vid();
+        for actor in self.actors.values_mut().filter(|actor| Some(actor.vid) != player_vid) {
+            if let Some(movement) = actor.movement {
+                let (position, arrived) = movement.position_at(now);
+                actor.position = position;
+                if arrived {
+                    actor.movement = None;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../../tests/unit/client/app/game/world_state.rs"]
+mod tests;

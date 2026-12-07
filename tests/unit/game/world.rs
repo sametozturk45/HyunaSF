@@ -1,0 +1,165 @@
+//! Unit tests of `src/game/src/world.rs`; compiled into that module as its `tests` child.
+
+use super::*;
+
+fn world() -> Arc<World> {
+    Arc::new(World::default())
+}
+
+fn drain(inbox: &mut UnboundedReceiver<Vec<u8>>) -> Vec<Vec<u8>> {
+    std::iter::from_fn(|| inbox.try_recv().ok()).collect()
+}
+
+#[test]
+fn players_in_sight_see_each_other_when_one_joins() {
+    let world = world();
+    let (_first, mut first_inbox) = world.join(1, "p1", 1, 0, 0, b"first".to_vec());
+    let (_second, mut second_inbox) = world.join(2, "p2", 1, 100, 100, b"second".to_vec());
+    assert_eq!(drain(&mut first_inbox), [b"second".to_vec()]);
+    assert_eq!(drain(&mut second_inbox), [b"first".to_vec()]);
+}
+
+#[test]
+fn players_far_away_or_on_another_map_do_not_see_each_other() {
+    let world = world();
+    let (_first, mut first_inbox) = world.join(1, "p1", 1, 0, 0, b"first".to_vec());
+    let (_far, _far_inbox) = world.join(2, "p2", 1, VISIBLE_DISTANCE + 1, 0, b"far".to_vec());
+    let (_other_map, _other_inbox) = world.join(3, "p3", 2, 0, 0, b"other map".to_vec());
+    assert!(drain(&mut first_inbox).is_empty());
+}
+
+#[test]
+fn walking_shows_the_step_to_players_in_sight_only() {
+    let world = world();
+    let (walker, mut walker_inbox) = world.join(1, "p1", 1, 0, 0, b"walker".to_vec());
+    let (_near, mut near_inbox) = world.join(2, "p2", 1, 500, 0, b"near".to_vec());
+    let (_far, mut far_inbox) = world.join(3, "p3", 1, 90_000, 0, b"far".to_vec());
+    drain(&mut walker_inbox);
+    drain(&mut near_inbox);
+    walker.moved(1, 600, 0, b"step", b"walker".to_vec());
+    assert_eq!(drain(&mut near_inbox), [b"step".to_vec()]);
+    assert!(drain(&mut far_inbox).is_empty());
+    assert!(drain(&mut walker_inbox).is_empty(), "the walker does not get its own step back");
+}
+
+#[test]
+fn a_player_that_joins_later_sees_a_walker_where_it_stands_now() {
+    let world = world();
+    let (walker, _walker_inbox) = world.join(1, "p1", 1, 0, 0, b"walker at the start".to_vec());
+    walker.moved(1, 600, 0, b"step", b"walker after the step".to_vec());
+    let (_late, mut late_inbox) = world.join(2, "p2", 1, 500, 0, b"late".to_vec());
+    assert_eq!(drain(&mut late_inbox), [b"walker after the step".to_vec()]);
+}
+
+#[test]
+fn walking_into_and_out_of_sight_adds_and_removes_the_characters() {
+    let world = world();
+    let (walker, mut walker_inbox) = world.join(1, "p1", 1, 0, 0, b"walker".to_vec());
+    let (_other, mut other_inbox) = world.join(2, "p2", 1, 2 * VISIBLE_DISTANCE, 0, b"other".to_vec());
+    assert!(drain(&mut walker_inbox).is_empty());
+    // The walker comes into sight.
+    walker.moved(1, VISIBLE_DISTANCE, 0, b"step", b"walker".to_vec());
+    assert_eq!(drain(&mut walker_inbox), [b"other".to_vec()]);
+    assert_eq!(drain(&mut other_inbox), [b"walker".to_vec()]);
+    // And leaves again.
+    walker.moved(1, -VISIBLE_DISTANCE - 1, 0, b"step", b"walker".to_vec());
+    assert_eq!(drain(&mut walker_inbox), [removal_packet(2)]);
+    assert_eq!(drain(&mut other_inbox), [removal_packet(1)]);
+}
+
+#[test]
+fn leaving_removes_the_character_for_those_who_saw_it() {
+    let world = world();
+    let (leaver, _leaver_inbox) = world.join(1, "p1", 1, 0, 0, b"leaver".to_vec());
+    let (_watcher, mut watcher_inbox) = world.join(2, "p2", 1, 10, 10, b"watcher".to_vec());
+    let (_stranger, mut stranger_inbox) = world.join(3, "p3", 2, 10, 10, b"stranger".to_vec());
+    drain(&mut watcher_inbox);
+    drop(leaver);
+    assert_eq!(drain(&mut watcher_inbox), [removal_packet(1)]);
+    assert!(drain(&mut stranger_inbox).is_empty());
+    assert_eq!(world.player_count(), 2);
+}
+
+#[test]
+fn refreshing_the_view_resends_the_neighbourhood_to_the_player_and_the_look_to_the_others() {
+    let world = world();
+    let (_hero, mut hero_inbox) = world.join(1, "hero", 1, 0, 0, b"hero".to_vec());
+    let (_friend, mut friend_inbox) = world.join(2, "friend", 1, 50, 0, b"friend".to_vec());
+    world.spawn_non_player(3, 1, 80, 0, b"wolf".to_vec());
+    world.spawn_non_player(4, 1, 90_000, 0, b"far wolf".to_vec());
+    drain(&mut hero_inbox);
+    drain(&mut friend_inbox);
+    world.refresh_view(1, b"reborn".to_vec());
+    let hero_got = drain(&mut hero_inbox);
+    assert_eq!(hero_got[0], b"reborn".to_vec(), "its own removal and look come first");
+    assert!(hero_got.contains(&b"friend".to_vec()) && hero_got.contains(&b"wolf".to_vec()), "the neighbourhood again");
+    assert!(!hero_got.contains(&b"far wolf".to_vec()));
+    assert_eq!(drain(&mut friend_inbox), [b"reborn".to_vec()]);
+}
+
+#[test]
+fn speech_reaches_the_whole_map_including_the_speaker() {
+    let world = world();
+    let (speaker, mut speaker_inbox) = world.join(1, "p1", 1, 0, 0, b"speaker".to_vec());
+    let (_listener, mut listener_inbox) = world.join(2, "p2", 1, 50_000, 0, b"listener".to_vec());
+    let (_elsewhere, mut elsewhere_inbox) = world.join(3, "p3", 2, 0, 0, b"elsewhere".to_vec());
+    drain(&mut speaker_inbox);
+    drain(&mut listener_inbox);
+    speaker.say_on_map(b"hello");
+    assert_eq!(drain(&mut speaker_inbox), [b"hello".to_vec()]);
+    assert_eq!(drain(&mut listener_inbox), [b"hello".to_vec()], "a far listener on the same map still hears it");
+    assert!(drain(&mut elsewhere_inbox).is_empty());
+}
+
+#[test]
+fn a_new_look_goes_to_the_watchers_and_to_newcomers() {
+    let world = world();
+    let (changer, _inbox) = world.join(1, "p1", 1, 0, 0, b"old look".to_vec());
+    let (_watcher, mut watcher_inbox) = world.join(2, "p2", 1, 10, 0, b"watcher".to_vec());
+    drain(&mut watcher_inbox);
+    changer.appearance_changed(b"update", b"new look".to_vec());
+    assert_eq!(drain(&mut watcher_inbox), [b"update".to_vec()]);
+    let (_newcomer, mut newcomer_inbox) = world.join(3, "p3", 1, 20, 0, b"newcomer".to_vec());
+    assert!(drain(&mut newcomer_inbox).contains(&b"new look".to_vec()));
+}
+
+#[test]
+fn a_player_is_found_by_name_but_not_the_asker() {
+    let world = world();
+    let (_hyuna, _inbox) = world.join(1, "Hyuna", 1, 100, 200, Vec::new());
+    let (_nova, _other) = world.join(2, "Nova", 1, 300, 400, Vec::new());
+    assert_eq!(world.position_of("nova", 1), Some((300, 400)), "names ignore the case");
+    assert_eq!(world.position_of("Hyuna", 1), None, "the asker is left out");
+    assert_eq!(world.position_of("Nobody", 1), None);
+}
+
+#[test]
+fn steps_take_the_pace_of_the_walk_or_the_default_pace() {
+    // A step 150 ms after the previous one is part of the same walk: that is how long it takes.
+    assert_eq!(move_duration(100.0, 1_150, Some(1_000)), 150);
+    // The first step, or one after a pause: the distance at 300 units a second.
+    assert_eq!(move_duration(300.0, 5_000, Some(1_000)), 1_000);
+    assert_eq!(move_duration(150.0, 5_000, None), 500);
+    // The client clock wrapping around does not produce nonsense.
+    assert_eq!(move_duration(300.0, 100, Some(u32::MAX - 49)), 150);
+}
+
+#[test]
+fn sight_works_across_the_borders_of_the_index_cells_and_through_the_zero_point() {
+    let world = world();
+    let (_hero, mut inbox) = world.join(1, "hero", 1, -5, -5, b"hero".to_vec());
+    // A monster on the other side of the zero point and one in the next cell, both within sight.
+    world.spawn_non_player(2, 1, 5, 5, b"near".to_vec());
+    world.spawn_non_player(3, 1, VISIBLE_DISTANCE - 10, 0, b"next cell".to_vec());
+    // One that is too far, just beyond the border.
+    world.spawn_non_player(4, 1, VISIBLE_DISTANCE + 100, 0, b"far".to_vec());
+    assert_eq!(drain(&mut inbox), [b"near".to_vec(), b"next cell".to_vec()]);
+    // The far one walks into sight across the border: the hero is told.
+    world.move_non_player(4, VISIBLE_DISTANCE - 20, 0, b"step", b"far, now near".to_vec());
+    assert_eq!(drain(&mut inbox), [b"far, now near".to_vec()]);
+    // And out of it again.
+    world.move_non_player(4, 3 * VISIBLE_DISTANCE, 0, b"step", b"gone".to_vec());
+    assert_eq!(drain(&mut inbox), [removal_packet(4)]);
+    assert_eq!(world.non_player_count(), 3);
+    assert_eq!(world.player_count(), 1);
+}

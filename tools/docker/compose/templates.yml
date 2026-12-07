@@ -1,0 +1,52 @@
+# Building blocks shared by the stack. Services here are never started directly: other files
+# pull them in with `extends`.
+services:
+  rust-service:
+    image: hyunasf:local
+    build:
+      context: ../../..
+      dockerfile: src/Dockerfile
+    restart: unless-stopped
+    environment:
+      RUST_LOG: ${RUST_LOG:-info}
+
+  # Any game channel core. Instance values (HOSTNAME, CHANNEL, PORT, P2P_PORT) are added by the
+  # channel files through HYUNASF_* variables; everything else lives in tools/docker/config/game.conf.
+  game-core:
+    extends: rust-service
+    command: ["hyunasf-game-service", "/config/game.conf"]
+    volumes:
+      - ../config:/config:ro
+      # Shipped map settings (index, Setting.txt, Town.txt): the cores derive map regions from them.
+      - ../../../extern/legacy/server/main/srv1/share/locale/english/map:/data/maps:ro
+      # group.txt / group_group.txt: which monsters spawn together.
+      - ../../../extern/legacy/server/main/srv1/share/locale/english:/data/locale:ro
+      # Monster motions (run speed, attack time).
+      - ../../../extern/legacy/server/main/srv1/share/data:/data/game:ro
+    environment:
+      # Address announced to other cores and clients. Set PUBLIC_HOST in .env for remote players.
+      HYUNASF_PROXY_IP: ${PUBLIC_HOST:-127.0.0.1}
+    depends_on:
+      db:
+        condition: service_started
+
+  # Map sets of the regular cores (the original ch1-core1..3 split). Every normal channel runs
+  # all three so each channel hosts the complete world.
+  core1:
+    extends: game-core
+    environment:
+      HYUNASF_MAP_ALLOW: "1 21 41 3 23 43 4 24 44 5 25 45 108 109 112 301 302 303 304"
+  core2:
+    extends: game-core
+    environment:
+      HYUNASF_MAP_ALLOW: "61 62 63 64 65 66 67 68 69 70 71 72 73 104 193 206 208 207 216 217 351"
+  core3:
+    extends: game-core
+    environment:
+      HYUNASF_MAP_ALLOW: "352 353 253 499 215 498 218 219 247 360 150 151 152 355 153 154 161 171"
+
+  # Channel 99: the special channel hosting war/event maps.
+  core99:
+    extends: game-core
+    environment:
+      HYUNASF_MAP_ALLOW: "81 103 105 110 111 113 114 118 119 120 121 122 123 124 125 126 127 128 181 182 183 200 155"

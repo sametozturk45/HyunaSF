@@ -1,0 +1,30 @@
+# HyunaSF yeni veritabanı sunucusu (MariaDB 12.3 LTS).
+#
+# Bu dosyayı doğrudan değil, rebuild.sh üzerinden kullanın: rebuild.sh sunucuyu verisiyle birlikte siler,
+# yeniden başlatır ve tüm scriptleri sırayla çalıştırır. Ayrıntılar: KURULUM.md
+name: hyunasf-db
+
+services:
+  mariadb:
+    image: mariadb:12.3
+    container_name: hyunasf-db
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:?MARIADB_ROOT_PASSWORD .env dosyasinda tanimli olmali}
+      # root yalnızca container içinden (unix socket / localhost) bağlanabilir; dışarıya açık değildir.
+      MARIADB_ROOT_HOST: localhost
+    volumes:
+      - hyunasf-db-data:/var/lib/mysql
+      - ./conf/hyunasf.cnf:/etc/mysql/conf.d/hyunasf.cnf:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+    # Sadece loopback adresine yayınlanır; ağdaki başka makineler erişemez.
+    ports:
+      - "127.0.0.1:${HYUNASF_DB_HOST_PORT:-3307}:3306"
+
+volumes:
+  hyunasf-db-data:
+    name: hyunasf-db-data

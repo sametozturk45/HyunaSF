@@ -1,0 +1,33 @@
+[package]
+name = "hyunasf-game-service"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "hyunasf_game_service"
+path = "src/lib.rs"
+
+[[bin]]
+name = "hyunasf-game-service"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+bytes.workspace = true
+fastrand.workspace = true
+futures.workspace = true
+hyunasf-common.workspace = true
+hyunasf-crypto.workspace = true
+hyunasf-lua.workspace = true
+hyunasf-poly.workspace = true
+hyunasf-protocol.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }

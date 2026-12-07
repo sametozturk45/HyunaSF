@@ -1,0 +1,5 @@
+/* popup, modern tema. ELLE YAZILMIŞ (bkz. popup.ui). Ortak kurallar: common.css */
+
+/* Ekranın ortasında açılır. */
+#popup-dialog { left: 50%; top: 50%; margin: -50 0 0 -160; width: 320; min-height: 100; padding: 18 18 14 18; gap: 16; justify: between; }
+#message { align-self: center; text-align: center; }

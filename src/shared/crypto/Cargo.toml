@@ -1,0 +1,22 @@
+[package]
+name = "hyunasf-crypto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+num-bigint = "0.5"
+getrandom = "0.3"
+# Block ciphers that exist in the RustCrypto ecosystem. MARS, SEED, TEA and SHACAL-2 are implemented in-crate.
+cipher = "0.5"
+twofish = "0.8"
+serpent = "0.6"
+rc6 = "0.1"
+cast6 = "0.2"
+idea = "0.6"
+des = "0.9"
+camellia = "0.2"
+rc5 = "0.1"
+blowfish = "0.10"

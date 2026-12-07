@@ -1,0 +1,34 @@
+//! Unit tests of `src/client/app/src/game/scripted_input.rs`; compiled into that module as its `tests` child.
+
+use super::*;
+
+#[test]
+fn a_script_is_read_step_by_step() {
+    let steps = parse_input_script("move:10,20; shift-click:1447,745;type:5 ;key:enter; right-click:3,4;click:1,2;").unwrap();
+    assert_eq!(
+        steps,
+        [
+            InputStep::Move(Vec2::new(10.0, 20.0)),
+            InputStep::Click { position: Vec2::new(1447.0, 745.0), button: MouseButton::Left, with_shift: true },
+            InputStep::Type("5".to_owned()),
+            InputStep::Key(KeyCode::Enter),
+            InputStep::Click { position: Vec2::new(3.0, 4.0), button: MouseButton::Right, with_shift: false },
+            InputStep::Click { position: Vec2::new(1.0, 2.0), button: MouseButton::Left, with_shift: false },
+        ]
+    );
+    assert!(parse_input_script("").unwrap().is_empty());
+}
+
+#[test]
+fn mistakes_in_a_script_are_refused() {
+    for script in ["click", "click:1", "click:a,b", "jump:1,2", "key:f13"] {
+        assert!(parse_input_script(script).is_err(), "{script}");
+    }
+}
+
+#[test]
+fn keys_can_be_held_down_and_let_go() {
+    let steps = parse_input_script("press:space;press:d;release:d").unwrap();
+    assert_eq!(steps, [InputStep::Hold { key: KeyCode::Space, pressed: true }, InputStep::Hold { key: KeyCode::KeyD, pressed: true }, InputStep::Hold { key: KeyCode::KeyD, pressed: false }]);
+    assert!(parse_input_script("press:f13").is_err());
+}

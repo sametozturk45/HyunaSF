@@ -1,0 +1,378 @@
+//! Everything that lives in the world without a client: owns the monsters and NPCs, gives them beats, applies the
+//! hits of players, lets monsters strike players and keeps groups and metin stones working.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use hyunasf_protocol::generated::tables::MobTable;
+
+use crate::boot_tables::BootTables;
+use crate::combat::{self, DefenderProfile};
+use crate::metin_stone;
+use crate::motion_data::MotionCatalog;
+use crate::non_player::{Life, MOB_KIND_MONSTER, MOB_KIND_STONE, MobAction, NonPlayer, time_reached};
+use crate::spawn_planner::{PlannedSpawn, place_group_members, plan_rule_instance, random_point_in};
+use crate::spawn_rules::{MobGroups, SpawnArea, SpawnKind, SpawnRule};
+use crate::world::{PlayerSnapshot, World};
+
+/// How long a dead mob lies on the ground before it vanishes.
+const CORPSE_LINGER_MS: u32 = 2_000;
+
+/// What a killed mob leaves behind (original `CHARACTER::Dead` / `Reward` inputs).
+#[derive(Debug, Clone, PartialEq)]
+pub struct KillReport {
+    pub vnum: u32,
+    pub level: u8,
+    pub experience: u32,
+    pub gold_minimum: u32,
+    pub gold_maximum: u32,
+    pub drop_item_vnum: u32,
+    pub x: i32,
+    pub y: i32,
+    /// The players that hurt it and how much (VID, damage), for sharing the experience.
+    pub damage_by_player: Vec<(u32, u32)>,
+    pub map_index: i32,
+    /// The monster's table entry (for its drops).
+    pub table: MobTable,
+}
+
+/// What a hit did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HitReport {
+    pub damage: i32,
+    /// `GC_TARGET` for the attacker's client: the new health bar of the victim.
+    pub target_packet: Vec<u8>,
+    /// Set when the hit killed the mob.
+    pub kill: Option<KillReport>,
+}
+
+/// How far from the game master summoned monsters may appear (five metres to every side).
+const SUMMON_SPREAD_UNITS: i32 = 500;
+/// Degrees of a full turn: summoned monsters face a random way.
+const FULL_TURN_DEGREES: u16 = 360;
+
+/// What a population needs to create monsters while the game runs (metin stones call groups).
+pub struct SpawnCatalog {
+    pub groups: MobGroups,
+    pub tables: Arc<BootTables>,
+    pub motions: MotionCatalog,
+}
+
+pub struct Population {
+    mobs: HashMap<u32, NonPlayer>,
+    random: fastrand::Rng,
+    catalog: Option<SpawnCatalog>,
+    /// Last identity handed out to a group of mobs.
+    last_group_id: u32,
+    /// Groups whose master died: a new group of the same rule appears when the time comes (original regen event).
+    pending_groups: Vec<PendingGroup>,
+}
+
+/// A group that is to come back.
+struct PendingGroup {
+    due_ms: u32,
+    rule: Arc<SpawnRule>,
+    map_index: i32,
+}
+
+impl Default for Population {
+    fn default() -> Self {
+        Self::new(fastrand::Rng::new())
+    }
+}
+
+impl Population {
+    pub fn new(random: fastrand::Rng) -> Self {
+        Self { mobs: HashMap::new(), random, catalog: None, last_group_id: 0, pending_groups: Vec::new() }
+    }
+
+    /// Gives the population the groups and tables it needs to create monsters on its own.
+    pub fn set_catalog(&mut self, catalog: SpawnCatalog) {
+        self.catalog = Some(catalog);
+    }
+
+    /// Creates the planned mobs of one map and lets players see them. `next_vid` hands out the identities.
+    /// Mobs planned with the same group slot become one group. Returns the VIDs of the new mobs.
+    pub fn spawn_map(&mut self, world: &World, map_index: i32, planned: &[PlannedSpawn], mobs: &HashMap<u32, MobTable>, now_ms: u32, mut next_vid: impl FnMut() -> u32) -> Vec<u32> {
+        let mut created = Vec::with_capacity(planned.len());
+        let mut group_ids: HashMap<u32, u32> = HashMap::new();
+        for spawn in planned {
+            let Some(table) = mobs.get(&spawn.vnum) else { continue };
+            let mut mob = NonPlayer::new(next_vid(), map_index, spawn, table, self.catalog.as_ref().map(|catalog| catalog.motions.get(spawn.vnum)).unwrap_or_default(), now_ms, &mut self.random);
+            mob.group = spawn.group_slot.map(|slot| {
+                *group_ids.entry(slot).or_insert_with(|| {
+                    self.last_group_id += 1;
+                    self.last_group_id
+                })
+            });
+            world.spawn_non_player(mob.vid, map_index, mob.x, mob.y, mob.appearance_packets());
+            created.push(mob.vid);
+            self.mobs.insert(mob.vid, mob);
+        }
+        created
+    }
+
+    /// One beat of the world: monsters think (wander, chase, strike), corpses vanish and dead monsters come back.
+    /// `players` are the players of the world as the beat sees them.
+    pub fn tick(&mut self, world: &World, now_ms: u32, mut next_vid: impl FnMut() -> u32, players: &[PlayerSnapshot]) {
+        let mut vanished = Vec::new();
+        let mut returning = Vec::new();
+        let mut found_targets = Vec::new();
+        let mut pending_groups = Vec::new();
+        let mut returns = Vec::new();
+        // The leader of a group is its first member that is alive (original: the party leader); the others
+        // keep within reach of it.
+        let mut leaders: HashMap<u32, (u32, u32, (i32, i32))> = HashMap::new();
+        for mob in self.mobs.values().filter(|mob| mob.life == Life::Alive) {
+            if let Some(group) = mob.group {
+                let entry = leaders.entry(group).or_insert((mob.group_order, mob.vid, mob.current_position(now_ms)));
+                if mob.group_order < entry.0 {
+                    *entry = (mob.group_order, mob.vid, mob.current_position(now_ms));
+                }
+            }
+        }
+        for mob in self.mobs.values_mut() {
+            match mob.life {
+                Life::Alive => {
+                    let leader_position = mob.group.and_then(|group| leaders.get(&group)).filter(|(_, leader_vid, _)| *leader_vid != mob.vid).map(|(_, _, position)| *position);
+                    match mob.think(now_ms, players, leader_position, &mut self.random) {
+                        Some(MobAction::Walk(step)) => world.move_non_player(mob.vid, mob.x, mob.y, &mob.step_packet(&step, now_ms), mob.appearance_packets()),
+                        Some(MobAction::Strike { victim }) => {
+                            // The attack motion goes out as the monster's movement: it stands still where it is.
+                            world.move_non_player(mob.vid, mob.x, mob.y, &mob.attack_packet(now_ms), mob.appearance_packets());
+                            if let Some(player) = players.iter().find(|player| player.vid == victim) {
+                                strike_player(world, mob, player, &mut self.random);
+                            }
+                        }
+                        None => {}
+                    }
+                    if let (Some(group), Some(victim)) = (mob.group, mob.take_found_target()) {
+                        found_targets.push((group, victim, mob.vid));
+                    }
+                    if let (Some(group), Some(place)) = (mob.group, mob.take_returned()) {
+                        returns.push((group, place, mob.vid));
+                    }
+                }
+                Life::Dying { remove_at_ms } if time_reached(now_ms, remove_at_ms) => {
+                    world.despawn_non_player(mob.vid);
+                    let respawn_ms = mob.spawn.respawn_seconds * 1000;
+                    if mob.group.is_some() {
+                        // A group comes back as a whole when its master died; the other members are not replaced
+                        // one by one (original: only the master carries the regen).
+                        if mob.group_order == 0 && respawn_ms > 0 {
+                            pending_groups.push(PendingGroup { due_ms: now_ms + respawn_ms, rule: Arc::clone(&mob.spawn.rule), map_index: mob.map_index });
+                        }
+                        vanished.push(mob.vid);
+                    } else if respawn_ms == 0 {
+                        vanished.push(mob.vid);
+                    } else {
+                        mob.life = Life::WaitingForRespawn { respawn_at_ms: now_ms + respawn_ms };
+                    }
+                }
+                Life::WaitingForRespawn { respawn_at_ms } if time_reached(now_ms, respawn_at_ms) => returning.push(mob.vid),
+                _ => {}
+            }
+        }
+        // A monster that found somebody tells its group, which then fights the same player.
+        for (group, victim, finder) in found_targets {
+            self.alert_group(group, victim, finder);
+        }
+        // A monster that gave up tells its group to come back with it.
+        for (group, place, quitter) in returns {
+            for mate in self.mobs.values_mut().filter(|mate| mate.group == Some(group) && mate.vid != quitter) {
+                mate.order_return(place);
+            }
+        }
+        for vid in vanished {
+            self.mobs.remove(&vid);
+        }
+        self.pending_groups.extend(pending_groups);
+        self.bring_back_groups(world, now_ms, &mut next_vid);
+        // A mob that comes back is a new object of the world with a new identity (original: a new CHARACTER).
+        for old_vid in returning {
+            let Some(old) = self.mobs.remove(&old_vid) else { continue };
+            // A monster that comes back stands at a new random place of its area.
+            let spawn = old.spawn.relocated(&mut self.random);
+            let reborn = NonPlayer::new(next_vid(), old.map_index, &spawn, &old.table, old.motion, now_ms, &mut self.random);
+            world.spawn_non_player(reborn.vid, reborn.map_index, reborn.x, reborn.y, reborn.appearance_packets());
+            self.mobs.insert(reborn.vid, reborn);
+        }
+    }
+
+    /// Groups whose master died appear again, complete, at a random place of their area.
+    fn bring_back_groups(&mut self, world: &World, now_ms: u32, next_vid: &mut dyn FnMut() -> u32) {
+        if self.pending_groups.iter().all(|pending| !time_reached(now_ms, pending.due_ms)) {
+            return;
+        }
+        let (due, waiting): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pending_groups).into_iter().partition(|pending| time_reached(now_ms, pending.due_ms));
+        self.pending_groups = waiting;
+        let Some(catalog) = &self.catalog else { return };
+        let tables = Arc::clone(&catalog.tables);
+        for pending in due {
+            let mut unknown = Vec::new();
+            let planned = plan_rule_instance(&pending.rule, &self.catalog.as_ref().expect("checked above").groups, &tables.mobs, &mut self.random, 1, &mut unknown);
+            self.spawn_map(world, pending.map_index, &planned, &tables.mobs, now_ms, &mut *next_vid);
+        }
+    }
+
+    /// The members of a group (all but `except`) fight the player `victim` (original `PM_ATTACKED_BY`).
+    fn alert_group(&mut self, group: u32, victim: u32, except: u32) {
+        for mate in self.mobs.values_mut().filter(|mate| mate.group == Some(group) && mate.vid != except) {
+            mate.set_target(victim);
+        }
+    }
+
+    /// The vnum of a monster, NPC or other non-player the quests may know by vnum (original `GetRaceNum`).
+    pub fn vnum_of(&self, vid: u32) -> Option<u32> {
+        self.mobs.get(&vid).map(|mob| mob.vnum)
+    }
+
+    /// A non-player of this race, preferably one standing on `map_index` (original `find_npc_by_vnum`).
+    pub fn find_by_vnum(&self, vnum: u32, map_index: i32) -> Option<u32> {
+        let mut candidates = self.mobs.values().filter(|mob| mob.vnum == vnum);
+        candidates.clone().find(|mob| mob.map_index == map_index).or_else(|| candidates.next()).map(|mob| mob.vid)
+    }
+
+    /// Where a non-player stands.
+    pub fn position_of(&self, vid: u32) -> Option<(i32, i32)> {
+        self.mobs.get(&vid).map(|mob| (mob.x, mob.y))
+    }
+
+    /// The empire an NPC belongs to (0 for none), original `GetEmpire`.
+    pub fn empire_of(&self, vid: u32) -> Option<u8> {
+        self.mobs.get(&vid).map(|mob| mob.empire)
+    }
+
+    /// Whether a player can attack this: a living monster or metin stone. Returns where it stands.
+    pub fn attackable_position(&self, vid: u32) -> Option<(i32, i32)> {
+        let mob = self.mobs.get(&vid)?;
+        (mob.life == Life::Alive && matches!(mob.kind, MOB_KIND_MONSTER | MOB_KIND_STONE)).then_some((mob.x, mob.y))
+    }
+
+    /// The living monsters and stones within `radius` of the monster `center_vid`, the center first (original
+    /// `ForEachAround` + the splash range check of `FuncSplashDamage`).
+    pub fn attackables_around(&self, center_vid: u32, radius: i32) -> Vec<u32> {
+        let Some(center) = self.mobs.get(&center_vid) else { return Vec::new() };
+        let (center_position, map_index) = ((center.x, center.y), center.map_index);
+        let mut around: Vec<u32> = self
+            .mobs
+            .values()
+            .filter(|mob| mob.vid != center_vid && mob.map_index == map_index && mob.life == Life::Alive && matches!(mob.kind, MOB_KIND_MONSTER | MOB_KIND_STONE))
+            .filter(|mob| crate::mob_ai::distance(center_position, (mob.x, mob.y)) <= radius as f32)
+            .map(|mob| mob.vid)
+            .collect();
+        // A stable order keeps the hit limit of a skill from favouring whichever the hash map listed first.
+        around.sort_unstable();
+        std::iter::once(center_vid).chain(around).collect()
+    }
+
+    /// What the damage formula needs to know about the victim.
+    pub fn defender_profile(&self, vid: u32) -> Option<DefenderProfile> {
+        self.mobs.get(&vid).map(|mob| DefenderProfile::monster(mob.dexterity, mob.defense_grade, mob.race_flags()))
+    }
+
+    /// `GC_TARGET` (health bar) of a living mob, for a client that selected it.
+    pub fn target_packet(&self, vid: u32) -> Option<Vec<u8>> {
+        self.mobs.get(&vid).filter(|mob| mob.life == Life::Alive).map(NonPlayer::target_packet)
+    }
+
+    /// Applies a hit of the player `attacker_vid`: the players in sight see the damage number, a killing hit also
+    /// the death. The monster and its whole group turn on the attacker, and a metin stone that reached a new
+    /// stage calls monsters that attack the same player.
+    pub fn hit(&mut self, world: &World, vid: u32, attacker_vid: u32, damage: i32, now_ms: u32, mut next_vid: impl FnMut() -> u32) -> Option<HitReport> {
+        let mob = self.mobs.get_mut(&vid).filter(|mob| mob.life == Life::Alive)?;
+        mob.hit_points = mob.hit_points.saturating_sub(damage.max(0) as u32);
+        mob.note_hit(now_ms);
+        *mob.damage_by_player.entry(attacker_vid).or_insert(0) += damage.max(0) as u32;
+        mob.set_target(attacker_vid);
+        world.broadcast_around(vid, combat::damage_info_packet(vid, damage));
+        let kill = (mob.hit_points == 0).then(|| {
+            mob.life = Life::Dying { remove_at_ms: now_ms + CORPSE_LINGER_MS };
+            world.broadcast_around(vid, combat::dead_packet(vid));
+            KillReport { vnum: mob.vnum, level: mob.level, experience: mob.table.exp, gold_minimum: mob.table.gold_min, gold_maximum: mob.table.gold_max, drop_item_vnum: mob.table.drop_item_vnum, x: mob.x, y: mob.y, damage_by_player: mob.damage_by_player.iter().map(|(player, damage)| (*player, *damage)).collect(), map_index: mob.map_index, table: mob.table.clone() }
+        });
+        let report = HitReport { damage, target_packet: mob.target_packet(), kill };
+
+        // A stone that falls to its next stage calls groups; the others of a group stand together.
+        let stage = (report.kill.is_none() && mob.kind == MOB_KIND_STONE).then(|| metin_stone::next_stage(mob.health_percent(), mob.stone_level)).flatten();
+        if let Some(stage) = stage {
+            mob.stone_level = stage.level;
+            world.broadcast_around(vid, mob.attack_packet(now_ms));
+        }
+        let (group, stone_position, map_index, group_range) = (mob.group, (mob.x, mob.y), mob.map_index, (mob.attack_speed, mob.moving_speed));
+        if let Some(group) = group {
+            self.alert_group(group, attacker_vid, vid);
+        }
+        for radius in stage.map_or(&[][..], |stage| stage.radii) {
+            self.summon_group_around(world, stone_position, *radius, map_index, group_range, attacker_vid, now_ms, &mut next_vid);
+        }
+        Some(report)
+    }
+
+    /// A metin stone calls one group at a random place around it; the group fights whoever hurt the stone. The
+    /// group vnum is chosen from the range the stone's table keeps in its attack and moving speed.
+    #[allow(clippy::too_many_arguments)]
+    fn summon_group_around(&mut self, world: &World, center: (i32, i32), radius: i32, map_index: i32, group_range: (i16, i16), enemy_vid: u32, now_ms: u32, next_vid: &mut dyn FnMut() -> u32) {
+        let Some(catalog) = &self.catalog else { return };
+        let (low, high) = (group_range.0.min(group_range.1), group_range.0.max(group_range.1));
+        let tables = Arc::clone(&catalog.tables);
+        let group_vnum = self.random.i32(i32::from(low)..=i32::from(high)) as u32;
+        let Some(members) = catalog.groups.members_of(group_vnum) else { return };
+        let rule = Arc::new(SpawnRule {
+            kind: SpawnKind::Group,
+            aggressive: true,
+            area: SpawnArea { min_x: center.0 - radius, min_y: center.1 - radius, max_x: center.0 + radius, max_y: center.1 + radius },
+            facing_degrees: None,
+            respawn_seconds: 0,
+            percent: 100,
+            count: 1,
+            vnum: group_vnum,
+        });
+        let (mut planned, mut unknown) = (Vec::new(), Vec::new());
+        place_group_members(members, &rule, Some(1), &tables.mobs, &mut self.random, &mut planned, &mut unknown);
+        for vid in self.spawn_map(world, map_index, &planned, &tables.mobs, now_ms, next_vid) {
+            if let Some(mob) = self.mobs.get_mut(&vid) {
+                mob.set_target(enemy_vid);
+            }
+        }
+    }
+
+    /// A game master calls `count` monsters of one kind to random places around `center` (original `do_mob`).
+    /// They do not come back when they die. Returns how many appeared (none for an unknown vnum).
+    #[allow(clippy::too_many_arguments)]
+    pub fn summon_around(&mut self, world: &World, map_index: i32, center: (i32, i32), vnum: u32, count: u32, mobs: &HashMap<u32, MobTable>, now_ms: u32, next_vid: impl FnMut() -> u32) -> usize {
+        let area = SpawnArea { min_x: center.0 - SUMMON_SPREAD_UNITS, min_y: center.1 - SUMMON_SPREAD_UNITS, max_x: center.0 + SUMMON_SPREAD_UNITS, max_y: center.1 + SUMMON_SPREAD_UNITS };
+        let rule = Arc::new(SpawnRule { kind: SpawnKind::Monster, aggressive: false, area, facing_degrees: None, respawn_seconds: 0, percent: 100, count, vnum });
+        let planned: Vec<PlannedSpawn> = (0..count)
+            .map(|_| {
+                let (x, y) = random_point_in(&area, &mut self.random);
+                PlannedSpawn { vnum, x, y, facing_degrees: self.random.u16(0..FULL_TURN_DEGREES), home: area, aggressive: false, respawn_seconds: 0, group_slot: None, group_order: 0, rule: Arc::clone(&rule) }
+            })
+            .collect();
+        self.spawn_map(world, map_index, &planned, mobs, now_ms, next_vid).len()
+    }
+
+    pub fn len(&self) -> usize {
+        self.mobs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.mobs.is_empty()
+    }
+}
+
+/// A monster hits a player: everybody in sight sees the damage number, the player gets its new hit points, and
+/// a killing blow makes it fall (original `CHARACTER::Attack` + `Damage`). The attack motion was sent before.
+fn strike_player(world: &World, mob: &NonPlayer, player: &PlayerSnapshot, random: &mut fastrand::Rng) {
+    let damage = combat::normal_hit_damage(&mob.attacker_profile(), &player.defender, random);
+    let Some(hit) = player.vitals.take_damage(i64::from(damage)) else { return };
+    world.broadcast_around(player.vid, combat::damage_info_packet(player.vid, damage));
+    world.send_to(player.vid, combat::hit_points_change_packet(player.vid, -i64::from(damage), hit.hit_points));
+    if hit.killed {
+        world.broadcast_around(player.vid, combat::dead_packet(player.vid));
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/game/population.rs"]
+mod tests;

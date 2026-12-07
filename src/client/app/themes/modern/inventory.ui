@@ -1,0 +1,44 @@
+// inventory, modern tema. ELLE YAZILMIŞ: tema sisteminin kanıtı (aynı ekran mantığı, başka yerleşim ve görünüm).
+// Kimlikler klasik temayla aynıdır (docs/client/ui.md, "Kimlik sözleşmesi"); resimler eski envanterden.
+window#inventory.window {
+    panel#header {
+        text#title.window-title "@INVENTORY_TITLE"
+        panel#header-buttons {
+            button#sort-button { tooltip "@ORGANIZE_ITEMS_BUTTON" }
+            button#close.close-button { tooltip "@UI_CLOSE" }
+        }
+    }
+    panel#equipment-tabs {
+        button#equipment-page-1.tab { text "Ekipman" }
+        button#equipment-page-2.tab { text "Kostüm" }
+        button#equipment-page-3.tab { text "Buffi" }
+        button#equipment-page-4
+    }
+    panel#equipment-panel.doll {
+        slot#weapon slot#head slot#costume-sash slot#arrow
+        slot#body slot#shield slot#ear
+        slot#wrist slot#neck
+        slot#pendant slot#belt slot#glove
+        slot#unique-1 slot#shoes slot#unique-2
+        button#dragon-soul-button { tooltip "@TASKBAR_DRAGON_SOUL" }
+        button#mall-button { tooltip "@MALL_TITLE" }
+    }
+    panel#costume-panel.doll {
+        slot#costume-weapon slot#costume-hair slot#costume-mount
+        slot#costume-body
+        slot#shining-weapon-1 slot#shining-weapon-2 slot#shining-weapon-3
+        slot#shining-armor-1 slot#shining-armor-2
+    }
+    panel#buffi-panel.doll {
+        slot#buffi-sash slot#buffi-weapon slot#buffi-body slot#buffi-head
+        slot#buffi-ring-1 slot#buffi-ring-2 slot#buffi-ring-3
+    }
+    panel#bag-tabs {
+        button#bag-page-1.tab { text "I" tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_1" }
+        button#bag-page-2.tab { text "II" tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_2" }
+        button#bag-page-3.tab { text "III" tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_3" }
+        button#bag-page-4.tab { text "IV" tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_4" }
+    }
+    slots#bag
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+}

@@ -1,0 +1,29 @@
+# Build output (debug/ and release/ below it; also the agents' own build/agent-* folders)
+/build
+# Cargo's default output folder, wherever a crate was built without the workspace's build directory
+target/
+
+# External references: the original server and client sources and their data (several GB). Never committed.
+/extern
+
+# Local environment files: passwords, account names and other values of one machine. Only the *.example files are committed.
+.env
+.env.*
+!.env.example
+
+# Agent orchestration settings of this machine (contain local paths)
+/.purekit
+
+# Python byte code of the tools
+__pycache__/
+*.pyc
+
+# Editors and operating system leftovers
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+
+# Logs and screenshots written while checking things by hand
+*.log

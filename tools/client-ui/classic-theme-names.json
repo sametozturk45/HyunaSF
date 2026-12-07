@@ -1,0 +1,829 @@
+{
+  "description": "Klasik tema üreticisinin ad tablosu (tools/client-ui/generate-classic-theme.py --names). Elle düzenlenir. screens: döküm ekran adı -> { screen: dosya adı, identifiers: üretilen kimlik -> yeni kimlik, additional_parts: [{ parent: (yeni) üst kimlik, kind, identifier, classes, text, under_siblings: true ise parça üst parçasının ilk çocuğu olur (kardeşlerinin altında çizilir) }], state_rules: [{ selector, declarations: özellik -> değer }] ekran mantığının parçalara verdiği sınıfların görünümü (ekranın stil dosyasının sonuna yazılır; seçiciler yeni kimlikleri kullanır), centered: true ise pencere betikteki konumu yerine ekranın ortasında açılır (orijinalde SetCenterPosition) }. Tabloda olmayan her şey üreticinin kuralıyla kalır; ekranda olmayan kaynak kimlik ya da çakışan yeni ad üretimi durdurur. Sözleşme: docs/client/ui.md, 'Kimlik sözleşmesi'.",
+  "screens": {
+    "inventorywindowex": {
+      "screen": "inventory",
+      "identifiers": {
+        "inventory-window": "inventory",
+        "title-name": "title",
+        "equipment-window": "equipment-panel",
+        "costume-window": "costume-panel",
+        "buffi-window": "buffi-panel",
+        "pendants-window": "pendants-panel",
+        "equipment-base": "equipment",
+        "item-slot": "bag",
+        "dss-button": "dragon-soul-button",
+        "sort-inventory-button": "sort-button",
+        "equipment-body": "body",
+        "equipment-head": "head",
+        "equipment-shoes": "shoes",
+        "equipment-wrist": "wrist",
+        "equipment-weapon": "weapon",
+        "equipment-neck": "neck",
+        "equipment-ear": "ear",
+        "equipment-arrow": "arrow",
+        "equipment-shield": "shield",
+        "equipment-belt": "belt",
+        "equipment-pendant": "pendant",
+        "equipment-glove": "glove",
+        "equipment-unique1": "unique-1",
+        "equipment-unique2": "unique-2",
+        "equipment-tab-01": "equipment-page-1",
+        "inventory-tab-01": "bag-page-1",
+        "equipment-tab-02": "equipment-page-2",
+        "inventory-tab-02": "bag-page-2",
+        "equipment-tab-03": "equipment-page-3",
+        "inventory-tab-03": "bag-page-3",
+        "equipment-tab-04": "equipment-page-4",
+        "inventory-tab-04": "bag-page-4",
+        "costume-slot-start": "costume-body",
+        "costume-slot-start-plus-1": "costume-hair",
+        "costume-slot-start-plus-2": "costume-mount",
+        "costume-slot-start-plus-3": "costume-sash",
+        "costume-slot-start-plus-4": "costume-weapon",
+        "shining-slot-start": "shining-weapon-1",
+        "shining-slot-start-plus-1": "shining-weapon-2",
+        "shining-slot-start-plus-2": "shining-weapon-3",
+        "shining-slot-start-plus-3": "shining-armor-1",
+        "shining-slot-start-plus-4": "shining-armor-2",
+        "buffi-slot-body": "buffi-body",
+        "buffi-slot-head": "buffi-head",
+        "buffi-slot-weapon": "buffi-weapon",
+        "buffi-slot-sash": "buffi-sash",
+        "buffi-slot-ring-0": "buffi-ring-1",
+        "buffi-slot-ring-1": "buffi-ring-2",
+        "buffi-slot-ring-2": "buffi-ring-3"
+      },
+      "additional_parts": [
+        {
+          "parent": "board",
+          "kind": "tooltip",
+          "identifier": "item-tooltip",
+          "classes": [
+            "item-tooltip",
+            "thin-board"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "special-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "description"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "condition"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "normal"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "positive"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "rare-bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "negative"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "disabled"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-name"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "socket"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "gold-socket"
+          ]
+        }
+      ]
+    },
+    "questiondialogitem": {
+      "screen": "item-question",
+      "centered": true
+    },
+    "popupdialog": {
+      "screen": "popup",
+      "centered": true
+    },
+    "picketcdialog": {
+      "screen": "item-count",
+      "identifiers": {
+        "money-value": "count",
+        "max-value": "count-limit",
+        "accept-button": "accept",
+        "cancel-button": "cancel",
+        "board-title": "title"
+      }
+    },
+    "questiondialog": {
+      "screen": "question",
+      "centered": true
+    },
+    "characterwindow": {
+      "screen": "character",
+      "identifiers": {
+        "character-window": "character",
+        "character-title-bar-close": "close",
+        "close": "skill-close",
+        "emoticon-title-bar-close": "emotion-close",
+        "quest-title-bar-close": "quest-close",
+        "tab-button-01": "page-button-1",
+        "tab-button-02": "page-button-2",
+        "tab-button-03": "page-button-3",
+        "tab-button-04": "page-button-4",
+        "tab-01": "page-tab-1",
+        "tab-02": "page-tab-2",
+        "tab-03": "page-tab-3",
+        "tab-04": "page-tab-4",
+        "character-page": "status-page",
+        "emoticon-page": "emotion-page",
+        "character-title-bar": "status-title-bar",
+        "emoticon-title-bar": "emotion-title-bar",
+        "face-image": "face",
+        "level-value": "level",
+        "exp-value": "experience",
+        "rest-exp-value": "remaining-experience",
+        "status-plus-label": "stat-points-label",
+        "status-plus-value": "stat-points",
+        "hth-value": "vitality",
+        "int-value": "intelligence",
+        "str-value": "strength",
+        "dex-value": "dexterity",
+        "hth-plus": "vitality-plus",
+        "int-plus": "intelligence-plus",
+        "str-plus": "strength-plus",
+        "dex-plus": "dexterity-plus",
+        "hth-minus": "vitality-minus",
+        "int-minus": "intelligence-minus",
+        "str-minus": "strength-minus",
+        "dex-minus": "dexterity-minus",
+        "hp-value": "hit-points",
+        "sp-value": "spell-points",
+        "att-value": "attack",
+        "def-value": "defence",
+        "mspd-value": "moving-speed",
+        "aspd-value": "attack-speed",
+        "cspd-value": "casting-speed",
+        "matt-value": "magic-attack",
+        "mdef-value": "magic-defence",
+        "er-value": "evade-rate",
+        "skill-active-slot-1": "skill-1-normal",
+        "skill-active-slot-21": "skill-1-master",
+        "skill-active-slot-41": "skill-1-grand-master",
+        "skill-active-slot-2": "skill-2-normal",
+        "skill-active-slot-22": "skill-2-master",
+        "skill-active-slot-42": "skill-2-grand-master",
+        "skill-active-slot-3": "skill-3-normal",
+        "skill-active-slot-23": "skill-3-master",
+        "skill-active-slot-43": "skill-3-grand-master",
+        "skill-active-slot-4": "skill-4-normal",
+        "skill-active-slot-24": "skill-4-master",
+        "skill-active-slot-44": "skill-4-grand-master",
+        "skill-active-slot-5": "skill-5-normal",
+        "skill-active-slot-25": "skill-5-master",
+        "skill-active-slot-45": "skill-5-grand-master",
+        "skill-active-slot-6": "skill-6-normal",
+        "skill-active-slot-26": "skill-6-master",
+        "skill-active-slot-46": "skill-6-grand-master",
+        "skill-active-slot-7": "skill-7-normal",
+        "skill-active-slot-27": "skill-7-master",
+        "skill-active-slot-47": "skill-7-grand-master",
+        "skill-active-slot-8": "skill-8-normal",
+        "skill-active-slot-28": "skill-8-master",
+        "skill-active-slot-48": "skill-8-grand-master",
+        "skill-etc-slot": "support-skills",
+        "active-skill-point-value": "skill-points",
+        "active-skill-group-name": "skill-group-name",
+        "skill-group-button-1-label": "skill-group-name-1",
+        "skill-group-button-2-label": "skill-group-name-2"
+      },
+      "state_rules": [
+        {
+          "selector": "#face.warrior-male",
+          "declarations": {
+            "image": "\"icon/face/warrior_m.tga\""
+          }
+        },
+        {
+          "selector": "#face.warrior-female",
+          "declarations": {
+            "image": "\"icon/face/warrior_w.tga\""
+          }
+        },
+        {
+          "selector": "#face.assassin-male",
+          "declarations": {
+            "image": "\"icon/face/assassin_m.tga\""
+          }
+        },
+        {
+          "selector": "#face.assassin-female",
+          "declarations": {
+            "image": "\"icon/face/assassin_w.tga\""
+          }
+        },
+        {
+          "selector": "#face.sura-male",
+          "declarations": {
+            "image": "\"icon/face/sura_m.tga\""
+          }
+        },
+        {
+          "selector": "#face.sura-female",
+          "declarations": {
+            "image": "\"icon/face/sura_w.tga\""
+          }
+        },
+        {
+          "selector": "#face.shaman-male",
+          "declarations": {
+            "image": "\"icon/face/shaman_m.tga\""
+          }
+        },
+        {
+          "selector": "#face.shaman-female",
+          "declarations": {
+            "image": "\"icon/face/shaman_w.tga\""
+          }
+        },
+        {
+          "selector": "#face.wolfman-male",
+          "declarations": {
+            "image": "\"icon/face/wolfman_m.tga\""
+          }
+        },
+        {
+          "selector": "#character-name-slot.without-guild",
+          "declarations": {
+            "left": "109"
+          }
+        },
+        {
+          "selector": "#skill-1-raise",
+          "declarations": {
+            "left": "18",
+            "top": "53",
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_up.sub\""
+          }
+        },
+        {
+          "selector": "#skill-1-raise:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_over.sub\""
+          }
+        },
+        {
+          "selector": "#skill-1-raise:pressed",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_down.sub\""
+          }
+        },
+        {
+          "selector": "#skill-2-raise",
+          "declarations": {
+            "left": "130",
+            "top": "53",
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_up.sub\""
+          }
+        },
+        {
+          "selector": "#skill-2-raise:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_over.sub\""
+          }
+        },
+        {
+          "selector": "#skill-2-raise:pressed",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_down.sub\""
+          }
+        },
+        {
+          "selector": "#skill-3-raise",
+          "declarations": {
+            "left": "18",
+            "top": "89",
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_up.sub\""
+          }
+        },
+        {
+          "selector": "#skill-3-raise:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_over.sub\""
+          }
+        },
+        {
+          "selector": "#skill-3-raise:pressed",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_down.sub\""
+          }
+        },
+        {
+          "selector": "#skill-4-raise",
+          "declarations": {
+            "left": "130",
+            "top": "89",
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_up.sub\""
+          }
+        },
+        {
+          "selector": "#skill-4-raise:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_over.sub\""
+          }
+        },
+        {
+          "selector": "#skill-4-raise:pressed",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_down.sub\""
+          }
+        },
+        {
+          "selector": "#skill-5-raise",
+          "declarations": {
+            "left": "18",
+            "top": "125",
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_up.sub\""
+          }
+        },
+        {
+          "selector": "#skill-5-raise:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_over.sub\""
+          }
+        },
+        {
+          "selector": "#skill-5-raise:pressed",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_down.sub\""
+          }
+        },
+        {
+          "selector": "#skill-6-raise",
+          "declarations": {
+            "left": "130",
+            "top": "125",
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_up.sub\""
+          }
+        },
+        {
+          "selector": "#skill-6-raise:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_over.sub\""
+          }
+        },
+        {
+          "selector": "#skill-6-raise:pressed",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/btn_plus_down.sub\""
+          }
+        },
+        {
+          "selector": "#skill-page slot",
+          "declarations": {
+            "item-dim": "#000000a0"
+          }
+        }
+      ],
+      "additional_parts": [
+        {
+          "parent": "skill-page",
+          "kind": "button",
+          "identifier": "skill-1-raise"
+        },
+        {
+          "parent": "skill-page",
+          "kind": "button",
+          "identifier": "skill-2-raise"
+        },
+        {
+          "parent": "skill-page",
+          "kind": "button",
+          "identifier": "skill-3-raise"
+        },
+        {
+          "parent": "skill-page",
+          "kind": "button",
+          "identifier": "skill-4-raise"
+        },
+        {
+          "parent": "skill-page",
+          "kind": "button",
+          "identifier": "skill-5-raise"
+        },
+        {
+          "parent": "skill-page",
+          "kind": "button",
+          "identifier": "skill-6-raise"
+        },
+        {
+          "parent": "skill-page",
+          "kind": "tooltip",
+          "identifier": "skill-tooltip",
+          "classes": [
+            "item-tooltip",
+            "thin-board"
+          ]
+        },
+        {
+          "parent": "skill-tooltip",
+          "kind": "text",
+          "classes": [
+            "title"
+          ]
+        },
+        {
+          "parent": "skill-tooltip",
+          "kind": "text",
+          "classes": [
+            "description"
+          ]
+        },
+        {
+          "parent": "skill-tooltip",
+          "kind": "text",
+          "classes": [
+            "condition"
+          ]
+        },
+        {
+          "parent": "skill-tooltip",
+          "kind": "text",
+          "classes": [
+            "normal"
+          ]
+        }
+      ]
+    },
+    "taskbar": {
+      "screen": "task-bar",
+      "additional_parts": [
+        {
+          "parent": "task-bar",
+          "kind": "tooltip",
+          "identifier": "item-tooltip",
+          "classes": [
+            "item-tooltip",
+            "thin-board"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "special-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "description"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "condition"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "normal"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "positive"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "rare-bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "negative"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "disabled"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-name"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "socket"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "gold-socket"
+          ]
+        }
+      ],
+      "state_rules": [
+        {
+          "selector": "#slot-1",
+          "declarations": {
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#slot-2",
+          "declarations": {
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#slot-3",
+          "declarations": {
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#slot-4",
+          "declarations": {
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#slot-5",
+          "declarations": {
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#slot-6",
+          "declarations": {
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#slot-7",
+          "declarations": {
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#slot-8",
+          "declarations": {
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#quick-page-number.page-1",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/taskbar/1.sub\""
+          }
+        },
+        {
+          "selector": "#quick-page-number.page-2",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/taskbar/2.sub\""
+          }
+        },
+        {
+          "selector": "#quick-page-number.page-3",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/taskbar/3.sub\""
+          }
+        },
+        {
+          "selector": "#quick-page-number.page-4",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/taskbar/4.sub\""
+          }
+        },
+        {
+          "selector": "#antiexp-button",
+          "declarations": {
+            "display": "none"
+          }
+        },
+        {
+          "selector": "#hp-gauge",
+          "declarations": {
+            "image-fit": "tile"
+          }
+        },
+        {
+          "selector": "#sp-gauge",
+          "declarations": {
+            "image-fit": "tile"
+          }
+        },
+        {
+          "selector": "#exp-gauge-01, #exp-gauge-02, #exp-gauge-03, #exp-gauge-04",
+          "declarations": {
+            "image-fit": "tile-up",
+            "fill-axis": "vertical"
+          }
+        }
+      ]
+    },
+    "minimap": {
+      "screen": "mini-map",
+      "additional_parts": [
+        {
+          "parent": "open-window",
+          "kind": "panel",
+          "identifier": "map-picture",
+          "under_siblings": true
+        }
+      ],
+      "state_rules": [
+        {
+          "selector": "#map-picture",
+          "declarations": {
+            "left": "11",
+            "top": "10",
+            "width": "128",
+            "height": "128",
+            "radius": "64",
+            "content": "mini-map",
+            "pointer": "none"
+          }
+        }
+      ]
+    },
+    "atlaswindow": {
+      "screen": "area-map",
+      "identifiers": {
+        "atlas-window": "area-map"
+      },
+      "additional_parts": [
+        {
+          "parent": "board",
+          "kind": "panel",
+          "identifier": "area-map-picture"
+        },
+        {
+          "parent": "area-map-picture",
+          "kind": "tooltip",
+          "identifier": "pointed-place"
+        }
+      ],
+      "state_rules": [
+        {
+          "selector": "#area-map",
+          "declarations": {
+            "width": "auto",
+            "height": "auto"
+          }
+        },
+        {
+          "selector": "#board",
+          "declarations": {
+            "position": "relative",
+            "left": "auto",
+            "top": "auto",
+            "width": "auto",
+            "height": "auto",
+            "padding": "30 8 8 7"
+          }
+        },
+        {
+          "selector": "#board-title-bar",
+          "declarations": {
+            "right": "7",
+            "width": "auto"
+          }
+        },
+        {
+          "selector": "#board-title",
+          "declarations": {
+            "left": "50%"
+          }
+        },
+        {
+          "selector": "#area-map-picture",
+          "declarations": {
+            "position": "relative",
+            "content": "area-map"
+          }
+        },
+        {
+          "selector": "#pointed-place",
+          "declarations": {
+            "left": "0",
+            "top": "0",
+            "padding": "0",
+            "background": "#00000000"
+          }
+        }
+      ]
+    }
+  }
+}

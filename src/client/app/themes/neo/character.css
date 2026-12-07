@@ -1,0 +1,70 @@
+/* Character dashboard: identity at the top, core attributes grouped by purpose. */
+#character { left: 18; top: 50%; margin: -170 0 0 0; width: 286; gap: 9; padding: 12; }
+window#character.window { background: #00000000; frame-fill: "theme:neo/assets/board-content-seamless.png"; shadow: none; }
+#header { direction: row; justify: between; align: center; min-height: 25; padding: 0 2 3 2; drag: window; }
+#page-tabs { direction: row; gap: 4; }
+.page { direction: column; gap: 9; min-height: 0; }
+.well { background: #17131000; radius: 9; border-color: #00000000; }
+#identity { direction: row; align: center; gap: 11; padding: 10; background: #17131000; radius: 9; border-color: #00000000; }
+#face { width: 48; height: 53; radius: 7; background: #33251d; }
+#face.warrior-male { image: "icon/face/warrior_m.tga"; }
+#face.warrior-female { image: "icon/face/warrior_w.tga"; }
+#face.assassin-male { image: "icon/face/assassin_m.tga"; }
+#face.assassin-female { image: "icon/face/assassin_w.tga"; }
+#face.sura-male { image: "icon/face/sura_m.tga"; }
+#face.sura-female { image: "icon/face/sura_w.tga"; }
+#face.shaman-male { image: "icon/face/shaman_m.tga"; }
+#face.shaman-female { image: "icon/face/shaman_w.tga"; }
+#face.wolfman-male { image: "icon/face/wolfman_m.tga"; }
+#names { direction: column; gap: 5; grow: 1; }
+#character-name { font-size: 15; text-color: #f0e2cb; }
+#guild-name-slot { direction: column; }
+#guild-name { font-size: 10; text-color: $mint; }
+#level-box { direction: column; align: center; gap: 2; padding: 6 10; background: #46331f; radius: 7; border-color: #9a7042; }
+#level-box .caption { text-color: $mint; }
+#level { font-size: 15; text-color: #ffffff; }
+#experience-row { direction: row; align: center; gap: 6; padding: 8 10; background: #17131000; radius: 8; border-color: #00000000; }
+#experience, #remaining-experience { text-color: #ffffff; }
+#stat-points-label { direction: row; align: center; align-self: start; gap: 5; padding: 4 10; background: #423622; radius: 6; border-color: #8f7446; }
+#stat-points-label text { text-color: $gold; }
+.stat-grid { display: grid; columns: 2; gap: 6 9; padding: 9; }
+.stat-row { direction: row; align: center; gap: 6; height: 27; }
+.stat-value { grow: 1; height: 23; justify: center; align: center; background: #2b211a; radius: 5; border-color: #59432f; }
+.stat-value text { text-color: #eee2cf; }
+.raise-button { image: "d:/ymir work/ui/game/windows/btn_plus_up.sub"; }
+.raise-button:hover { image: "d:/ymir work/ui/game/windows/btn_plus_over.sub"; }
+.raise-button:pressed { image: "d:/ymir work/ui/game/windows/btn_plus_down.sub"; }
+#vitality-icon { image: "d:/ymir work/ui/game/windows/char_info_con.sub"; }
+#intelligence-icon { image: "d:/ymir work/ui/game/windows/char_info_int.sub"; }
+#strength-icon { image: "d:/ymir work/ui/game/windows/char_info_str.sub"; }
+#dexterity-icon { image: "d:/ymir work/ui/game/windows/char_info_dex.sub"; }
+#hit-points-icon { image: "d:/ymir work/ui/game/windows/char_info_hp.sub"; }
+#spell-points-icon { image: "d:/ymir work/ui/game/windows/char_info_sp.sub"; }
+#attack-icon { image: "d:/ymir work/ui/game/windows/char_info_att.sub"; }
+#defence-icon { image: "d:/ymir work/ui/game/windows/char_info_def.sub"; }
+#moving-speed-icon { image: "d:/ymir work/ui/game/windows/char_info_movespeed.sub"; }
+#attack-speed-icon { image: "d:/ymir work/ui/game/windows/char_info_attspeed.sub"; }
+#casting-speed-icon { image: "d:/ymir work/ui/game/windows/char_info_magspeed.sub"; }
+#magic-attack-icon { image: "d:/ymir work/ui/game/windows/char_info_magatt.sub"; }
+#magic-defence-icon { image: "d:/ymir work/ui/game/windows/char_info_magdef.sub"; }
+#evade-rate-icon { image: "d:/ymir work/ui/game/windows/char_info_hitpct.sub"; }
+#skill-header { direction: row; align: center; gap: 5; }
+#skill-group-name { grow: 1; font-size: 13; text-color: $mint; }
+#skill-points-label { direction: row; align: center; gap: 5; padding: 4 9; background: #2b211a; radius: 6; border-color: #59432f; }
+#skill-points { text-color: #ffffff; }
+#job-skills { display: grid; columns: 2; gap: 7 8; padding: 9; }
+.skill-row { direction: row; align: center; gap: 2; }
+.skill-row .raise-button { margin: 0 0 0 2; }
+#skill-page slot, #support-skills { item-dim: #000000a0; }
+#support-skills { columns: 6; rows: 2; cell-size: 32; gap: 4 5; align-self: center; }
+#skill-tooltip { position: absolute; }
+.feature-card { direction: row; align: center; gap: 12; min-height: 118; padding: 12; background: #00000000; radius: 8; border-color: $stroke; frame-corners: "d:/ymir work/ui/pattern/board_corner_lefttop.tga" "d:/ymir work/ui/pattern/board_corner_righttop.tga" "d:/ymir work/ui/pattern/board_corner_rightbottom.tga" "d:/ymir work/ui/pattern/board_corner_leftbottom.tga"; frame-edges: "d:/ymir work/ui/pattern/board_line_top.tga" "d:/ymir work/ui/pattern/board_line_right.tga" "d:/ymir work/ui/pattern/board_line_bottom.tga" "d:/ymir work/ui/pattern/board_line_left.tga"; frame-fill: "theme:neo/assets/board-content-seamless.png"; }
+#emotion-art, #quest-art { width: 68; height: 92; image: "theme:neo/assets/character.png"; }
+#emotion-copy, #quest-copy { direction: column; gap: 7; grow: 1; }
+#emotion-heading, #quest-heading { font-size: 17; text-color: #f0d7ac; }
+#emotion-description, #quest-description { text-color: $copy; line-height: 16; }
+.section-title { font-size: 10; text-color: $mint; }
+#emotion-collection, #quest-summary { direction: column; gap: 8; padding: 11; }
+.emotion-entry, .quest-stat { direction: row; justify: between; align: center; min-height: 31; padding: 0 9; background: #2b211a; radius: 4; border-color: #59432f; }
+.hint, .value { text-color: $muted; font-size: 10; }
+#quest-empty-note { padding: 8 2 2 2; text-color: $muted; line-height: 16; }

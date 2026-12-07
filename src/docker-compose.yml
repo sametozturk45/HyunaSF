@@ -1,0 +1,68 @@
+# HyunaSF stack. Infrastructure (mariadb, db, auth) always runs; every game channel is its own
+# set of containers behind a compose profile, so channels start/stop independently:
+#
+#   docker compose up -d                                  # infrastructure + COMPOSE_PROFILES channels (.env)
+#   docker compose --profile channel-2 up -d              # add channel 2
+#   docker compose stop ch2-core1 ch2-core2 ch2-core3     # take channel 2 down, others keep running
+#
+# Adding a channel: copy tools/docker/compose/channel-2.yml, change the number, ports and `include` it below.
+name: hyunasf
+
+include:
+  - ../tools/docker/compose/channel-1.yml
+  - ../tools/docker/compose/channel-2.yml
+  - ../tools/docker/compose/channel-99.yml
+
+services:
+  mariadb:
+    image: mariadb:10.6
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-change-me-root}
+      MARIADB_USER: ${MARIADB_USER:-mt2}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD:-mt2}
+    volumes:
+      - mariadb_data:/var/lib/mysql
+      # Schemas + seed data (item/mob protos, shops, ...) imported on first start only.
+      - ../tools/docker/mariadb/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    # Published on the loopback address only (never to the network): tools that run on the host (`hyunasf-tools`)
+    # reach the database at 127.0.0.1:3306 with the credentials of tools/docker/config/db.conf. The game services
+    # still use the compose network. Set MARIADB_HOST_PORT in .env if 3306 is taken on this machine.
+    ports:
+      - "127.0.0.1:${MARIADB_HOST_PORT:-3306}:3306"
+
+  db:
+    extends:
+      file: ../tools/docker/compose/templates.yml
+      service: rust-service
+    command: ["hyunasf-db-service", "/config/db.conf"]
+    volumes:
+      - ../tools/docker/config:/config:ro
+      # item_proto.txt, mob_proto.txt and the *_names.txt files served to the cores at boot.
+      - ../extern/legacy/server/main/srv1/share/conf:/data/proto:ro
+    depends_on:
+      mariadb:
+        condition: service_healthy
+
+  auth:
+    extends:
+      file: ../tools/docker/compose/templates.yml
+      service: rust-service
+    command: ["hyunasf-game-service", "/config/auth.conf"]
+    volumes:
+      - ../tools/docker/config:/config:ro
+    environment:
+      HYUNASF_PROXY_IP: ${PUBLIC_HOST:-127.0.0.1}
+    ports:
+      - "30001:30001"
+    depends_on:
+      db:
+        condition: service_started
+
+volumes:
+  mariadb_data:

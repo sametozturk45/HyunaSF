@@ -1,0 +1,9 @@
+// item-question (yere at / yok et sorusu), modern tema. ELLE YAZILMIŞ. Kimlikler: `message`, `accept`, `destroy`, `cancel`.
+window#question-dialog.window {
+    text#message "@MESSAGE"
+    panel.button-row {
+        button#accept.chip { text "@YES" }
+        button#destroy.chip { text "@DESTROY" }
+        button#cancel.chip { text "@NO" }
+    }
+}

@@ -1,0 +1,12 @@
+/* Büyük harita, modern tema. ELLE YAZILMIŞ (bkz. area-map.ui). Ortak kurallar: common.css
+   Mini haritanın solunda açılır; pencere, haritanın resmi kadar büyür (resimler haritadan haritaya değişir). */
+
+#area-map { top: 12; right: 220; gap: 8; }
+#header { direction: row; align: center; justify: between; gap: 12; }
+
+/* Resmi oyun çizer; en ve boy verilmez: resmin kendi boyu geçerli olur. */
+#map-well { padding: 4; background: $well; radius: 8; }
+#area-map-picture { radius: 5; background: #0b0e14; content: area-map; }
+
+/* İmlecin altındaki yerin adı: imlecin hemen yanında, küçük bir etiket. */
+#pointed-place { left: 12; top: 14; padding: 3 7; }

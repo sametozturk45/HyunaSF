@@ -1,0 +1,12 @@
+// Büyük harita (bulunulan haritanın tamamı), neo tema.
+// Kimlikler klasik temayla aynıdır (docs/client/ui.md, "Büyük harita (U8g-3)"). Haritanın resmini oyun çizer:
+// `content: area-map` isteyen parçanın içine (area-map.css); parçanın boyunu resim verir.
+window#area-map.window {
+    panel#header {
+        text#title.window-title "@ZONE_MAP"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel#map-well {
+        panel#area-map-picture { tooltip#pointed-place }
+    }
+}

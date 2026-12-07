@@ -1,0 +1,16 @@
+// item-count, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/picketcdialog.py (tools/client-ui/generate-classic-theme.py).
+window#pick-etc-dialog {
+    panel#board.board {
+        panel#board-title-bar.title-bar {
+            button#close.close-button { tooltip "@UI_CLOSE" }
+            text#title "@PICK_MONEY_TITLE"
+        }
+        image#money-slot {
+            input#count  // input_limit 6, only_number, text "1"
+            text#count-limit "/ 999999"
+        }
+        button#accept.middle-button { text.button-label "@OK" }
+        button#cancel.middle-button { text.button-label "@CANCEL" }
+    }
+}

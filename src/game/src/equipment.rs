@@ -1,0 +1,294 @@
+//! Rules for wearing items (original `CHARACTER::EquipItem`, `CanEquipNow`, `CItem::FindEquipCell`,
+//! `CItem::CanUsedBy`, `FN_check_item_sex`): which cell an item goes to and whether a character may wear it.
+
+use hyunasf_protocol::generated::constants::{
+    APPLY_ATTBONUS_ANIMAL, APPLY_ATTBONUS_DESERT, APPLY_ATTBONUS_DEVIL, APPLY_ATTBONUS_HUMAN, APPLY_ATTBONUS_INSECT, APPLY_ATTBONUS_MILGYO, APPLY_ATTBONUS_MONSTER, APPLY_ATTBONUS_ORC, APPLY_ATTBONUS_UNDEAD, APPLY_MALL_ATTBONUS, APPLY_MALL_DEFBONUS,
+    APPLY_NORMAL_HIT_DAMAGE_BONUS, APPLY_NORMAL_HIT_DEFEND_BONUS, APPLY_PENETRATE_PCT, APPLY_SKILL_DAMAGE_BONUS, APPLY_SKILL_DEFEND_BONUS,
+    APPLY_ATT_GRADE_BONUS, APPLY_ATT_SPEED, APPLY_BLOCK, APPLY_BOW_DISTANCE, APPLY_CAST_SPEED, APPLY_CON, APPLY_CRITICAL_PCT, APPLY_DEF_GRADE_BONUS, APPLY_DEX, APPLY_DODGE, APPLY_HP_REGEN, APPLY_INT, APPLY_KILL_HP_RECOVER, APPLY_KILL_SP_RECOVER,
+    APPLY_MAGIC_ATT_GRADE, APPLY_MAGIC_DEF_GRADE, APPLY_MAX_HP, APPLY_MAX_SP, APPLY_MOV_SPEED, APPLY_POISON_PCT, APPLY_REFLECT_MELEE, APPLY_RESIST_BOW, APPLY_SP_REGEN, APPLY_STR, ITEM_STONES_MAX_NUM,
+    ITEM_ANTIFLAG_ASSASSIN, ITEM_ANTIFLAG_FEMALE, ITEM_ANTIFLAG_MALE, ITEM_ANTIFLAG_SHAMAN, ITEM_ANTIFLAG_SURA, ITEM_ANTIFLAG_WARRIOR, ITEM_ANTIFLAG_WOLFMAN,
+    COSTUME_ACCE, COSTUME_BODY, COSTUME_HAIR, COSTUME_WEAPON, ITEM_ARMOR, ITEM_COSTUME, ITEM_UNIQUE, ITEM_WEAPON, LIMIT_CON, LIMIT_DEX, LIMIT_INT, LIMIT_LEVEL, LIMIT_STR, WEARABLE_ARROW, WEARABLE_BODY, WEARABLE_EAR, WEARABLE_FOOTS, WEARABLE_HEAD,
+    WEARABLE_NECK, WEARABLE_SHIELD, WEARABLE_UNIQUE, WEARABLE_WEAPON, WEARABLE_WRIST,
+};
+use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem};
+
+use crate::boot_tables::BootTables;
+use crate::job::CharacterJob;
+use crate::stone_setting;
+
+/// Cells of the worn items (original `EWearPositions`).
+pub const WEAR_BODY: u8 = 0;
+pub const WEAR_HEAD: u8 = 1;
+pub const WEAR_FOOTS: u8 = 2;
+pub const WEAR_WRIST: u8 = 3;
+pub const WEAR_WEAPON: u8 = 4;
+/// Number of wear cells (original `WEAR_MAX_NUM`).
+pub const WEAR_CELL_COUNT: u8 = 32;
+pub const WEAR_NECK: u8 = 5;
+pub const WEAR_EAR: u8 = 6;
+/// The two cells of the unique items (the boots of the wind and the like).
+pub const WEAR_UNIQUE_FIRST: u8 = 7;
+pub const WEAR_UNIQUE_SECOND: u8 = 8;
+pub const WEAR_ARROW: u8 = 9;
+pub const WEAR_SHIELD: u8 = 10;
+/// The cells of the costumes: an outfit over the armor, a hair style, a sash on the back and a skin over the
+/// weapon (original `WEAR_COSTUME_BODY`, `WEAR_COSTUME_HAIR`, `WEAR_COSTUME_ACCE`, `WEAR_COSTUME_WEAPON`).
+pub const WEAR_COSTUME_BODY: u8 = 19;
+pub const WEAR_COSTUME_HAIR: u8 = 20;
+pub const WEAR_COSTUME_SASH: u8 = 22;
+pub const WEAR_COSTUME_WEAPON: u8 = 23;
+
+/// The value of a costume's item table row that says what it looks like: the hair number of a hair costume, the
+/// weapon kind (a weapon sub type) of a weapon costume.
+const COSTUME_LOOK_VALUE_INDEX: usize = 3;
+/// Indices of the look parts (original `PART_MAIN`, `PART_WEAPON`, `PART_HEAD`, `PART_HAIR`, `PART_ACCE`).
+const PART_BODY_INDEX: usize = 0;
+const PART_WEAPON_INDEX: usize = 1;
+const PART_HEAD_INDEX: usize = 2;
+const PART_HAIR_INDEX: usize = 3;
+const PART_SASH_INDEX: usize = 4;
+
+/// Armor sub type of a body armor (original `ARMOR_BODY`).
+const ARMOR_SUB_TYPE_BODY: u8 = 0;
+
+/// What the character needs to show to wear something.
+#[derive(Debug, Clone, Copy)]
+pub struct Wearer {
+    /// Race (class and sex in one number); decides the job and the sex.
+    pub race: u16,
+    pub level: u8,
+    pub strength: i16,
+    pub health: i16,
+    pub dexterity: i16,
+    pub intelligence: i16,
+}
+
+/// Why an item cannot be worn. Every refusal but `NotWearable` has a line for the chat window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WearRefusal {
+    NotWearable,
+    Job,
+    Sex,
+    Level,
+    Strength,
+    Intelligence,
+    Dexterity,
+    Constitution,
+    /// A weapon costume goes over a weapon of its own kind only.
+    CostumeWeaponMismatch,
+}
+
+impl WearRefusal {
+    /// The locale string line the original sent (`[LS;<id>]`).
+    pub fn info_line(self) -> Option<&'static str> {
+        match self {
+            Self::NotWearable => None,
+            Self::Job => Some("[LS;1004]"),
+            Self::Sex => Some("[LS;1005]"),
+            Self::Level => Some("[LS;462]"),
+            Self::Strength => Some("[LS;463]"),
+            Self::Intelligence => Some("[LS;464]"),
+            Self::Dexterity => Some("[LS;465]"),
+            Self::Constitution => Some("[LS;466]"),
+            Self::CostumeWeaponMismatch => Some("[LS;1220]"),
+        }
+    }
+}
+
+/// The cell a costume belongs to: costumes carry no wear flag, their sub type decides (original `FindEquipCell`).
+/// Mounts are costumes by type too; they are ridden, not worn, and riding is not in this service yet.
+fn costume_wear_cell(proto: &ItemTable) -> Option<u8> {
+    match u32::from(proto.sub_type) {
+        COSTUME_BODY => Some(WEAR_COSTUME_BODY),
+        COSTUME_HAIR => Some(WEAR_COSTUME_HAIR),
+        COSTUME_ACCE => Some(WEAR_COSTUME_SASH),
+        COSTUME_WEAPON => Some(WEAR_COSTUME_WEAPON),
+        _ => None,
+    }
+}
+
+/// Whether the item is a costume of the given sub type (`COSTUME_*`).
+fn is_costume(proto: &ItemTable, sub_type: u32) -> bool {
+    u32::from(proto.kind) == ITEM_COSTUME && u32::from(proto.sub_type) == sub_type
+}
+
+/// The cell of the worn items an item belongs to (original `FindEquipCell`, the common cells).
+pub fn wear_cell(proto: &ItemTable) -> Option<u8> {
+    if u32::from(proto.kind) == ITEM_COSTUME {
+        return costume_wear_cell(proto);
+    }
+    let flags = proto.wear_flags;
+    [
+        (WEARABLE_BODY, WEAR_BODY),
+        (WEARABLE_HEAD, WEAR_HEAD),
+        (WEARABLE_FOOTS, WEAR_FOOTS),
+        (WEARABLE_WRIST, WEAR_WRIST),
+        (WEARABLE_WEAPON, WEAR_WEAPON),
+        (WEARABLE_SHIELD, WEAR_SHIELD),
+        (WEARABLE_NECK, WEAR_NECK),
+        (WEARABLE_EAR, WEAR_EAR),
+        (WEARABLE_ARROW, WEAR_ARROW),
+        (WEARABLE_UNIQUE, WEAR_UNIQUE_FIRST),
+    ]
+    .into_iter()
+    .find(|(flag, _)| flags & flag != 0)
+    .map(|(_, cell)| cell)
+}
+
+/// Is the sex of the race male? (original race table: warrior m, assassin w/m, sura m/w, shaman w/m, wolfman m)
+fn is_male(race: u16) -> bool {
+    matches!(race, 0 | 2 | 5 | 7 | 8)
+}
+
+/// May this character wear the item, and where does it go? Checks in the order of the original.
+pub fn check_wearable(proto: &ItemTable, wearer: &Wearer) -> Result<u8, WearRefusal> {
+    let cell = wear_cell(proto).ok_or(WearRefusal::NotWearable)?;
+
+    let job_flag = match CharacterJob::from_race(wearer.race) {
+        Some(CharacterJob::Warrior) => ITEM_ANTIFLAG_WARRIOR,
+        Some(CharacterJob::Assassin) => ITEM_ANTIFLAG_ASSASSIN,
+        Some(CharacterJob::Sura) => ITEM_ANTIFLAG_SURA,
+        Some(CharacterJob::Shaman) => ITEM_ANTIFLAG_SHAMAN,
+        Some(CharacterJob::Wolfman) => ITEM_ANTIFLAG_WOLFMAN,
+        None => 0,
+    };
+    if proto.anti_flags & job_flag != 0 {
+        return Err(WearRefusal::Job);
+    }
+    let sex_flag = if is_male(wearer.race) { ITEM_ANTIFLAG_MALE } else { ITEM_ANTIFLAG_FEMALE };
+    if proto.anti_flags & sex_flag != 0 {
+        return Err(WearRefusal::Sex);
+    }
+    for limit in &proto.limits {
+        let (value, refusal) = match u32::from(limit.kind) {
+            LIMIT_LEVEL => (i32::from(wearer.level), WearRefusal::Level),
+            LIMIT_STR => (i32::from(wearer.strength), WearRefusal::Strength),
+            LIMIT_INT => (i32::from(wearer.intelligence), WearRefusal::Intelligence),
+            LIMIT_DEX => (i32::from(wearer.dexterity), WearRefusal::Dexterity),
+            LIMIT_CON => (i32::from(wearer.health), WearRefusal::Constitution),
+            _ => continue,
+        };
+        if value < limit.value {
+            return Err(refusal);
+        }
+    }
+    Ok(cell)
+}
+
+/// Whether a weapon costume may go over the worn weapon: both have to be the same kind of weapon (a sword skin
+/// over a sword), and without a weapon there is nothing to dress.
+pub fn costume_fits_weapon(costume: &ItemTable, weapon: Option<&ItemTable>) -> bool {
+    weapon.is_some_and(|weapon| u32::from(weapon.kind) == ITEM_WEAPON && costume.values[COSTUME_LOOK_VALUE_INDEX] == i32::from(weapon.sub_type))
+}
+
+/// The worn items that decide what a character looks like, each as its item table row; `None` for an empty cell
+/// (and for an item the tables do not know).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WornLook<'tables> {
+    pub body: Option<&'tables ItemTable>,
+    pub weapon: Option<&'tables ItemTable>,
+    pub costume_body: Option<&'tables ItemTable>,
+    pub costume_hair: Option<&'tables ItemTable>,
+    pub costume_sash: Option<&'tables ItemTable>,
+    pub costume_weapon: Option<&'tables ItemTable>,
+}
+
+/// What the worn items show on the character (original `CItem::ModifyPoints`, the `SetPart` calls): the five part
+/// numbers everybody around is told.
+///
+/// * body: the outfit when one is worn, else the body armor, else `bare_body` (the character's own body);
+/// * weapon: the weapon, or the costume over it while that fits the weapon ([`costume_fits_weapon`]);
+/// * head: nothing wears there, it stays as it is;
+/// * hair: the hair number of the hair costume, else the character's own hair (0);
+/// * sash: the sash.
+pub fn visible_parts(worn: &WornLook, bare_body: u32, head: u32) -> [u32; 5] {
+    let body_armor = worn.body.filter(|proto| u32::from(proto.kind) == ITEM_ARMOR && proto.sub_type == ARMOR_SUB_TYPE_BODY);
+    let outfit = worn.costume_body.filter(|proto| is_costume(proto, COSTUME_BODY));
+    let weapon = worn.weapon.filter(|proto| u32::from(proto.kind) == ITEM_WEAPON);
+    let weapon_skin = worn.costume_weapon.filter(|proto| is_costume(proto, COSTUME_WEAPON) && costume_fits_weapon(proto, weapon));
+    let hair = worn.costume_hair.filter(|proto| is_costume(proto, COSTUME_HAIR));
+    let sash = worn.costume_sash.filter(|proto| is_costume(proto, COSTUME_ACCE));
+
+    let mut parts = [0; 5];
+    parts[PART_BODY_INDEX] = outfit.or(body_armor).map_or(bare_body, |proto| proto.vnum);
+    parts[PART_WEAPON_INDEX] = weapon_skin.or(weapon).map_or(0, |proto| proto.vnum);
+    parts[PART_HEAD_INDEX] = head;
+    parts[PART_HAIR_INDEX] = hair.map_or(0, |proto| u32::try_from(proto.values[COSTUME_LOOK_VALUE_INDEX]).unwrap_or(0));
+    parts[PART_SASH_INDEX] = sash.map_or(0, |proto| proto.vnum);
+    parts
+}
+
+/// Weapons, armor, unique items and costumes are the items this service can wear so far.
+pub fn is_equipment(proto: &ItemTable) -> bool {
+    matches!(u32::from(proto.kind), ITEM_WEAPON | ITEM_ARMOR | ITEM_UNIQUE | ITEM_COSTUME)
+}
+
+/// The point an `APPLY_*` bonus of a worn item changes, for the points this service models (original
+/// `aApplyInfo`). The attribute bonuses move everything computed from the attribute (attack, defense, maxima).
+pub fn point_of_item_apply(apply: u8) -> Option<usize> {
+    use crate::point_types::*;
+    Some(match u32::from(apply) {
+        APPLY_MAX_HP => POINT_MAX_HP,
+        APPLY_MAX_SP => POINT_MAX_SP,
+        APPLY_CON => POINT_HT,
+        APPLY_INT => POINT_IQ,
+        APPLY_STR => POINT_ST,
+        APPLY_DEX => POINT_DX,
+        APPLY_ATT_SPEED => POINT_ATT_SPEED,
+        APPLY_MOV_SPEED => POINT_MOV_SPEED,
+        APPLY_CAST_SPEED => POINT_CASTING_SPEED,
+        APPLY_HP_REGEN => POINT_HP_REGEN,
+        APPLY_SP_REGEN => POINT_SP_REGEN,
+        APPLY_POISON_PCT => POINT_POISON_PCT,
+        APPLY_CRITICAL_PCT => POINT_CRITICAL_PCT,
+        APPLY_PENETRATE_PCT => POINT_PENETRATE_PCT,
+        APPLY_ATTBONUS_HUMAN => POINT_ATTBONUS_HUMAN,
+        APPLY_ATTBONUS_ANIMAL => POINT_ATTBONUS_ANIMAL,
+        APPLY_ATTBONUS_ORC => POINT_ATTBONUS_ORC,
+        APPLY_ATTBONUS_MILGYO => POINT_ATTBONUS_MILGYO,
+        APPLY_ATTBONUS_UNDEAD => POINT_ATTBONUS_UNDEAD,
+        APPLY_ATTBONUS_DEVIL => POINT_ATTBONUS_DEVIL,
+        APPLY_ATTBONUS_INSECT => POINT_ATTBONUS_INSECT,
+        APPLY_ATTBONUS_DESERT => POINT_ATTBONUS_DESERT,
+        APPLY_ATTBONUS_MONSTER => POINT_ATTBONUS_MONSTER,
+        APPLY_MALL_ATTBONUS => POINT_ATT_BONUS,
+        APPLY_MALL_DEFBONUS => POINT_DEF_BONUS,
+        APPLY_SKILL_DAMAGE_BONUS => POINT_SKILL_DAMAGE_BONUS,
+        APPLY_NORMAL_HIT_DAMAGE_BONUS => POINT_NORMAL_HIT_DAMAGE_BONUS,
+        APPLY_SKILL_DEFEND_BONUS => POINT_SKILL_DEFEND_BONUS,
+        APPLY_NORMAL_HIT_DEFEND_BONUS => POINT_NORMAL_HIT_DEFEND_BONUS,
+        APPLY_BLOCK => POINT_BLOCK,
+        APPLY_DODGE => POINT_DODGE,
+        APPLY_RESIST_BOW => POINT_RESIST_BOW,
+        APPLY_REFLECT_MELEE => POINT_REFLECT_MELEE,
+        APPLY_KILL_SP_RECOVER => POINT_KILL_SP_RECOVER,
+        APPLY_KILL_HP_RECOVER => POINT_KILL_HP_RECOVERY,
+        APPLY_BOW_DISTANCE => POINT_BOW_DISTANCE,
+        APPLY_ATT_GRADE_BONUS => POINT_ATT_GRADE_BONUS,
+        APPLY_DEF_GRADE_BONUS => POINT_DEF_GRADE_BONUS,
+        APPLY_MAGIC_ATT_GRADE => POINT_MAGIC_ATT_GRADE_BONUS,
+        APPLY_MAGIC_DEF_GRADE => POINT_MAGIC_DEF_GRADE_BONUS,
+        _ => return None,
+    })
+}
+
+/// Every bonus one worn item gives, as (point, amount): the bonuses of its kind (the item table), the ones this
+/// very item carries (its attributes) and those of the spirit stones set into it (original `CItem::ModifyPoints`).
+/// Bonuses of points this service does not model are left out.
+pub fn worn_item_bonuses(item: &PlayerItem, proto: &ItemTable, tables: &BootTables) -> Vec<(usize, i32)> {
+    let of_kind = proto.applies.iter().map(|apply| (apply.kind, apply.value));
+    let of_this_item = item.attr.iter().map(|attribute| (attribute.kind, i32::from(attribute.value)));
+    // Only weapons and armor hold stones; other items use their sockets for something else (a costume's time).
+    let holds_stones = matches!(u32::from(proto.kind), ITEM_WEAPON | ITEM_ARMOR);
+    let of_stones = item.sockets[..ITEM_STONES_MAX_NUM as usize]
+        .iter()
+        .filter(move |_| holds_stones)
+        .filter_map(|socket| tables.item(u32::try_from(*socket).ok()?))
+        .filter(|stone| stone_setting::is_stone(stone))
+        .flat_map(|stone| stone.applies.iter().map(|apply| (apply.kind, apply.value)));
+    of_kind.chain(of_this_item).chain(of_stones).filter(|(_, amount)| *amount != 0).filter_map(|(apply, amount)| Some((point_of_item_apply(apply)?, amount))).collect()
+}
+
+#[cfg(test)]
+#[path = "../../../tests/unit/game/equipment.rs"]
+mod tests;

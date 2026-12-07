@@ -1,0 +1,13 @@
+[package]
+workspace = "../../src"
+name = "hyunasf-protocol-gen"
+description = "Generates Rust packet types from the legacy C++ headers via the clang AST. Dev tool, not shipped."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+regex = "1"
+serde_json = "1"

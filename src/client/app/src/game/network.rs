@@ -1,0 +1,280 @@
+//! The connection to the game servers, on its own thread. The window thread must never wait for the network, so
+//! the whole session (auth core, channel core, character selection, the game phase) runs on a small async runtime
+//! here; the two sides talk through channels: [`NetworkCommand`]s go in, [`NetworkEvent`]s come out.
+
+use std::net::Ipv4Addr;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::thread::JoinHandle;
+use std::time::Instant;
+
+use anyhow::{Context, Result, anyhow};
+use hyunasf_client::events::{ItemPlace, QuickSlotContent, ServerEvent};
+use hyunasf_client::session::{PlayedCharacter, SelectPhaseInfo};
+use hyunasf_client::transport::ServerConnection;
+use hyunasf_protocol::generated::constants::{CHAT_TYPE_TALKING, FUNC_COMBO, FUNC_MOVE, FUNC_SKILL, FUNC_WAIT};
+use tokio::net::TcpStream;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+
+use super::player_movement::MovementReport;
+
+/// Where the servers are.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ServerAddress {
+    pub host: String,
+    pub auth_port: u16,
+    pub channel_port: u16,
+}
+
+impl Default for ServerAddress {
+    /// The local development servers (`src/docker-compose.yml`): the auth core and the first core of channel 1.
+    fn default() -> Self {
+        Self { host: "127.0.0.1".to_string(), auth_port: 30001, channel_port: 30003 }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Credentials {
+    pub login: String,
+    pub password: String,
+}
+
+/// What the game asks of the network thread.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NetworkCommand {
+    /// Select phase: play the character in this slot.
+    SelectCharacter { slot: u8 },
+    /// Game phase: where the played character is.
+    ReportMovement(MovementReport),
+    /// Game phase: say something in the normal chat.
+    Say { text: String },
+    /// Game phase: the played character selected somebody (the server answers with a monster's health).
+    SelectTarget { vid: u32 },
+    /// Game phase: the played character, standing at this place, starts the combo step with this motion number.
+    /// Everybody in sight sees the swing.
+    SwingCombo { motion_name: u8, x: i32, y: i32, rotation: u8 },
+    /// Game phase: a swing of the played character connected with this one; the server works out the damage.
+    Hit { victim_vid: u32 },
+    /// Game phase: the played character starts this skill on this one (0: on nobody).
+    UseSkill { skill_vnum: u32, target_vid: u32 },
+    /// Game phase: the played character, standing at this place, plays the skill motion with this index (counted
+    /// from the first skill motion). Everybody in sight sees it.
+    ShowSkillMotion { motion_index: u8, x: i32, y: i32, rotation: u8 },
+    /// Game phase: the skill the played character is using connected with this one.
+    HitWithSkill { skill_vnum: u8, victim_vid: u32 },
+    /// Game phase: the skill the played character is using flies at this one, who stands at this place.
+    ShootSkill { skill_vnum: u8, target_vid: u32, x: i32, y: i32 },
+    /// Game phase: the played character picks this ground item up.
+    PickUpItem { item_vid: u32 },
+    /// Game phase: use the item at this place (wear it, take it off, drink it).
+    UseItem { place: ItemPlace },
+    /// Game phase: move `count` of the stack at `from` to `to` (zero: the whole stack).
+    MoveItem { from: ItemPlace, to: ItemPlace, count: u16 },
+    /// Game phase: use the item at `place` on the item at `target`.
+    UseItemOnItem { place: ItemPlace, target: ItemPlace },
+    /// Game phase: throw `count` of the item at this place onto the ground (zero: the whole stack).
+    DropItem { place: ItemPlace, count: u16 },
+    /// Game phase: throw the item at this place away for good.
+    DestroyItem { place: ItemPlace },
+    /// Game phase: put this into the slot `position` of the quick slot bar.
+    SetQuickSlot { position: u8, content: QuickSlotContent },
+    /// Game phase: empty the slot `position` of the quick slot bar.
+    ClearQuickSlot { position: u8 },
+    /// Game phase: let two slots of the quick slot bar change places.
+    SwapQuickSlots { first: u8, second: u8 },
+}
+
+/// What the network thread tells the game, in order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NetworkEvent {
+    /// The account was accepted and these are its characters.
+    CharacterList(SelectPhaseInfo),
+    /// The selected character is loaded and about to enter the game.
+    CharacterSelected(PlayedCharacter),
+    /// A packet of the loading or game phase.
+    Server(ServerEvent),
+    /// The server sends the character to another place; a new [`NetworkEvent::CharacterSelected`] follows once
+    /// the character is loaded there.
+    Warping,
+    /// The session is over; the text says why (a refused login, a lost connection).
+    Ended { reason: String },
+}
+
+/// The game's end of the connection.
+pub struct NetworkLink {
+    commands: UnboundedSender<NetworkCommand>,
+    events: Receiver<NetworkEvent>,
+    /// Kept so the thread is not detached silently; it ends when the link is dropped (the command channel closes).
+    _thread: JoinHandle<()>,
+}
+
+impl NetworkLink {
+    /// Starts the network thread and the login of `credentials` at `address`. Nothing here waits for the network.
+    pub fn connect(address: ServerAddress, credentials: Credentials) -> Result<Self> {
+        let (command_sender, command_receiver) = unbounded_channel();
+        let (event_sender, event_receiver) = channel();
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().context("ağ çalışma zamanı kurulamadı")?;
+        let thread = std::thread::Builder::new()
+            .name("network".to_string())
+            .spawn(move || {
+                let outcome = runtime.block_on(run_session(&address, &credentials, command_receiver, &event_sender));
+                let reason = match outcome {
+                    Ok(()) => "bağlantı kapatıldı".to_string(),
+                    Err(error) => format!("{error:#}"),
+                };
+                // The game may already be gone; then nobody needs to know.
+                let _ = event_sender.send(NetworkEvent::Ended { reason });
+            })
+            .context("ağ iş parçacığı başlatılamadı")?;
+        Ok(Self { commands: command_sender, events: event_receiver, _thread: thread })
+    }
+
+    /// Hands a command to the network thread; commands after the session ended are dropped.
+    pub fn send(&self, command: NetworkCommand) {
+        let _ = self.commands.send(command);
+    }
+
+    /// The next event that already arrived, without waiting (`None` also once the session is over and drained).
+    pub fn poll(&self) -> Option<NetworkEvent> {
+        self.events.try_recv().ok()
+    }
+}
+
+/// Human readable reason of a refused login (`LOGIN_FAILURE` status texts of the server).
+fn describe_refusal(status: &str) -> String {
+    let meaning = match status {
+        "NOID" => "böyle bir hesap yok",
+        "WRONGPWD" => "şifre yanlış",
+        "ALREADY" => "bu hesap şu an başka bir yerde oyunda",
+        "BLOCK" => "hesap engellenmiş",
+        "FULL" => "sunucu dolu",
+        "SHUTDOWN" => "sunucu kapanıyor",
+        _ => "sunucu girişi reddetti",
+    };
+    format!("{meaning} ({status})")
+}
+
+fn explain(error: hyunasf_client::error::ClientError) -> anyhow::Error {
+    match error {
+        hyunasf_client::error::ClientError::LoginRefused(status) => {
+            anyhow!("{}", describe_refusal(&status))
+        }
+        other => anyhow!(other),
+    }
+}
+
+/// How the stay on one channel core ended.
+enum CoreOutcome {
+    /// The game closed the link.
+    Closed,
+    /// The server sent the character to a place hosted at this address (`GC_WARP`).
+    Warped { host: String, port: u16 },
+}
+
+/// The whole session: the auth login, then one channel core after another (a warp moves the character to a new
+/// connection, often on the same core) until either side ends.
+async fn run_session(address: &ServerAddress, credentials: &Credentials, mut commands: UnboundedReceiver<NetworkCommand>, events: &Sender<NetworkEvent>) -> Result<()> {
+    // 1. Auth core: account name + password -> login key, which every channel core accepts afterwards.
+    let mut auth = ServerConnection::connect((address.host.as_str(), address.auth_port)).await.with_context(|| format!("giriş sunucusuna bağlanılamadı ({}:{})", address.host, address.auth_port))?;
+    auth.handshake().await.context("giriş sunucusuyla el sıkışma başarısız")?;
+    let login_key = auth.authenticate(&credentials.login, &credentials.password).await.map_err(explain)?;
+    drop(auth);
+
+    // 2. Channel cores. The first visit asks the player for a character; after a warp the same slot is played.
+    let (mut host, mut port) = (address.host.clone(), address.channel_port);
+    let mut played_slot = None;
+    loop {
+        match play_on_core(&host, port, &credentials.login, login_key, &mut played_slot, &mut commands, events).await? {
+            CoreOutcome::Closed => return Ok(()),
+            CoreOutcome::Warped { host: next_host, port: next_port } => (host, port) = (next_host, next_port),
+        }
+    }
+}
+
+/// One connection to a channel core: login by key, character selection, then the loading and game phases.
+async fn play_on_core(host: &str, port: u16, login: &str, login_key: u32, played_slot: &mut Option<u8>, commands: &mut UnboundedReceiver<NetworkCommand>, events: &Sender<NetworkEvent>) -> Result<CoreOutcome> {
+    // The game is gone when it no longer listens; every send checks that.
+    let emit = |event: NetworkEvent| events.send(event).map_err(|_| anyhow!("oyun kapandı"));
+
+    let mut channel = ServerConnection::connect((host, port)).await.with_context(|| format!("oyun sunucusuna bağlanılamadı ({host}:{port})"))?;
+    channel.handshake().await.context("oyun sunucusuyla el sıkışma başarısız")?;
+    let select = channel.login_with_key(login, login_key).await.map_err(explain)?;
+
+    let slot = match *played_slot {
+        Some(slot) => slot,
+        None => {
+            emit(NetworkEvent::CharacterList(select))?;
+            // Select phase: wait for the player's choice.
+            loop {
+                match commands.recv().await {
+                    Some(NetworkCommand::SelectCharacter { slot }) => break slot,
+                    Some(_) => {}
+                    None => return Ok(CoreOutcome::Closed),
+                }
+            }
+        }
+    };
+    *played_slot = Some(slot);
+    let character = channel.select_character(slot).await.map_err(explain)?;
+    emit(NetworkEvent::CharacterSelected(character))?;
+    channel.request_enter_game().await?;
+
+    // Loading and game phase: relay in both directions.
+    let clock = Instant::now();
+    loop {
+        tokio::select! {
+            command = commands.recv() => match command {
+                Some(command) => send_command(&mut channel, command, clock.elapsed().as_millis() as u32).await?,
+                None => return Ok(CoreOutcome::Closed),
+            },
+            event = channel.next_event() => match event.context("sunucu bağlantısı koptu")? {
+                ServerEvent::Warped { address, port, .. } => {
+                    emit(NetworkEvent::Warping)?;
+                    return Ok(CoreOutcome::Warped { host: warp_host(address, host), port });
+                }
+                event => emit(NetworkEvent::Server(event))?,
+            },
+        }
+    }
+}
+
+/// The host a warp packet names: its address is an IPv4 address in network byte order kept in a little endian
+/// integer; zero means "the core you are on".
+fn warp_host(address: i32, current_host: &str) -> String {
+    if address == 0 { current_host.to_string() } else { Ipv4Addr::from(address.to_le_bytes()).to_string() }
+}
+
+async fn send_command(channel: &mut ServerConnection<TcpStream>, command: NetworkCommand, client_time: u32) -> Result<()> {
+    match command {
+        NetworkCommand::ReportMovement(MovementReport::Walking { x, y, rotation }) => channel.send_move(FUNC_MOVE as u8, 0, rotation, x, y, client_time).await?,
+        NetworkCommand::ReportMovement(MovementReport::Stopped { x, y, rotation }) => channel.send_move(FUNC_WAIT as u8, 0, rotation, x, y, client_time).await?,
+        NetworkCommand::Say { text } => channel.send_chat(CHAT_TYPE_TALKING as u8, &text).await?,
+        NetworkCommand::SelectTarget { vid } => channel.send_target(vid).await?,
+        NetworkCommand::SwingCombo { motion_name, x, y, rotation } => channel.send_move(FUNC_COMBO as u8, motion_name, rotation, x, y, client_time).await?,
+        // Kind 0 is the plain melee hit (skills send their number).
+        NetworkCommand::Hit { victim_vid } => channel.send_attack(0, victim_vid).await?,
+        NetworkCommand::UseSkill { skill_vnum, target_vid } => channel.send_use_skill(skill_vnum, target_vid).await?,
+        // The function is the skill flag with the motion in its low bits; the argument would be a loop count.
+        NetworkCommand::ShowSkillMotion { motion_index, x, y, rotation } => channel.send_move(FUNC_SKILL as u8 | motion_index, 0, rotation, x, y, client_time).await?,
+        NetworkCommand::HitWithSkill { skill_vnum, victim_vid } => channel.send_attack(skill_vnum, victim_vid).await?,
+        NetworkCommand::ShootSkill { skill_vnum, target_vid, x, y } => {
+            channel.send_fly_targeting(target_vid, x, y).await?;
+            channel.send_shoot(skill_vnum).await?;
+        }
+        NetworkCommand::PickUpItem { item_vid } => channel.send_item_pickup(item_vid).await?,
+        NetworkCommand::UseItem { place } => channel.send_item_use(place).await?,
+        NetworkCommand::MoveItem { from, to, count } => channel.send_item_move(from, to, count).await?,
+        NetworkCommand::UseItemOnItem { place, target } => channel.send_item_use_to_item(place, target).await?,
+        NetworkCommand::DropItem { place, count } => channel.send_item_drop(place, count).await?,
+        NetworkCommand::DestroyItem { place } => channel.send_item_destroy(place).await?,
+        NetworkCommand::SetQuickSlot { position, content } => channel.send_quick_slot_set(position, content).await?,
+        NetworkCommand::ClearQuickSlot { position } => channel.send_quick_slot_clear(position).await?,
+        NetworkCommand::SwapQuickSlots { first, second } => channel.send_quick_slot_swap(first, second).await?,
+        // Only meaningful in the select phase.
+        NetworkCommand::SelectCharacter { .. } => {}
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "../../../../../tests/unit/client/app/game/network.rs"]
+mod tests;

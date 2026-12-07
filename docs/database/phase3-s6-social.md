@@ -1,0 +1,85 @@
+# Faz 3 / S6 — sosyal sistemler (parti, lonca, evlilik, monarş, arazi/bina)
+
+Orijinal kaynaklar: `ClientManagerParty.cpp`, `GuildManager.cpp`, `ClientManagerGuild.cpp`, `Marriage.cpp`, `Monarch.cpp`.
+Alt dilimler: S6a parti, S6b lonca, S6c evlilik/düğün, S6d monarş, S6e arazi/bina.
+
+## S6a — parti (tamam)
+
+* `party.rs`: saf durum (`PartyRegistry`): kanal → lider oyuncu → üyeler (rol, seviye). Yalnız bellekte; parti kanallar arası olmaz.
+* `handlers/party.rs`: `GD_PARTY_CREATE/DELETE/ADD/REMOVE/STATE_CHANGE/SET_MEMBER_LEVEL`. Değişiklik uygulanırsa gönderen kanalın **diğer** çekirdeklerine iletilir; reddedilirse (zaten var / yok / üye değil) yalnız log yazılır, gönderene cevap yoktur (orijinal). İstisna: `SET_MEMBER_LEVEL` gönderen dahil kanaldaki herkese gider (orijinal `ForwardPacket` çıkarma parametresiz).
+* `STATE_CHANGE`: bayrak açıksa verilen rol, kapalıysa rol 0 saklanır.
+* `PartySetupListener`: yeni kaydolan çekirdeğe kendi kanalının partileri tekrarlanır (parti başına `CREATE`, üye başına `ADD` (rol) + `SET_MEMBER_LEVEL`); orijinal sıra: parti → priv → event flag.
+* Orijinal davranış korunan eksik: çekirdek kopunca onun partileri silinmez.
+* Test: `tests/party_flow.rs` (veritabanı gerekmez) + 2 birim testi.
+
+## S6b — lonca
+
+Orijinal `GuildManager.cpp` (savaş + istatistik + rezerv savaş) ve `ClientManagerGuild.cpp` üç dilime bölündü: S6b-1 temel, S6b-2 savaş çekirdeği, S6b-3 rezerv savaş/bahis/ödüller. Loncanın kendisini (üyeler, dereceler, beceriler) oyun çekirdekleri yazar; db yalnız aktarır ve savaş/ladder/altın için gereken sayıları tutar.
+
+### S6b-1 — temel (tamam)
+
+* `guild.rs`: saf `GuildRegistry` — lonca istatistikleri (ad, ladder, galibiyet/beraberlik/yenilgi, altın, seviye), ladder sıralaması, beceri bekleme kuyruğu. `repository/guild.rs`: SQL (`guild`, `guild_member`, `guild_grade`, `guild_comment`, çıkış/dağılma `quest` işaretleri). `handlers/guild.rs`: işleyiciler + saniyelik zamanlayıcı (`run_guild_timers`).
+* Açılışta tüm lonca istatistikleri ve ilk 20 sıralama okunur (`initialize_guilds`). `GD_GUILD_CREATE` → önce istatistik okunur, sonra tüm çekirdeklere `DG_GUILD_LOAD`.
+* Röleler: `CHANGE_GRADE`, `SKILL_UPDATE` herkese; `EXP_UPDATE`, `CHANGE_MEMBER_DATA` gönderen hariç. `ADD_MEMBER`: satır eklenir, oyuncu tablosuyla birleştirilmiş üye bilgisi herkese gider (satır yoksa hata loglanır, yayın yok). `REMOVE_MEMBER`: satır silinir, `guild_manage/new_withdraw_time` işareti yazılır. `DISBAND`: lonca, derece, üye, yorum satırları silinir; üyelere `new_disband_time` işareti (üyeler silinmeden önce) yazılır.
+* Ladder: sıfırın altına inmez, SQL'e yazılır, `DG_GUILD_LADDER` herkese. Altın: yatırma (>0, bilinen lonca) `DG_GUILD_MONEY_CHANGE`; çekme önce altını düşer ve yalnız gönderene `DG_GUILD_WITHDRAW_MONEY_GIVE` yollar (yetersizse sessiz); çekirdeğin cevabı başarısızsa altın sessizce iade edilir, başarılıysa toplam duyurulur. Beceri kullanımı: `usable=0` hemen, bekleme bitince `usable=1`.
+* `REQ_CHANGE_GUILD_MASTER`: bilinen lonca için `master` güncellenir, yeni usta derece 1, eski usta derece 15, ardından sıfır kimlikli onay herkese.
+* Orijinal tuhaflıklar korunanlar: sıralama her satırı bir alta koyar (eşit ladder aynı sırayı almaz; kod "son ladder"ı hiç güncellemiyordu); (Kullanıcı kararıyla iki tanesi **düzeltildi**: negatif altın çekme reddedilir — çekme cevabında negatif iade de yok sayılır —, dağılan lonca bellekteki istatistik/sıralama/beceri bekleme kayıtlarından silinir.)
+* Küçük sıra değişiklikleri (aynı etki): `CREATE`'te oku→yayınla, altın değişiminde yaz→yayınla (orijinal tek iş parçacığında kesintisiz olduğundan fark yok).
+* Test: `tests/guild_flow.rs` (gerçek MariaDB, tüm akış) + 5 birim testi.
+
+### S6b-2 — savaş çekirdeği (tamam)
+
+* `guild_war.rs`: saf `GuildWarBoard` — açık ilanlar (çift başına tek, ilk ilan korunur; kaldırma iki yönde), çalışan savaşlar (id sırasıyla çift; skor/bahis skoru, bitiş zamanı), son savaş zamanı (rövanş cezası), bekleyen savaş kuyruğu. `handlers/guild_war.rs`: `GD_GUILD_WAR`, `GD_GUILD_WAR_SCORE`, zamanlayıcı geçişi (`run_war_timers_once`, saniyelik `run_guild_timers` içinden), `GuildWarSetupListener`.
+* `GD_GUILD_WAR` durum makinesi (her adım sonunda paket tüm çekirdeklere gider): `SEND_DECLARE` ilan ekler; `REFUSE` ilanı siler; `ON_WAR` ilanı silip savaşı başlatır (alan savaşı 1800 sn, diğerleri 2 gün); `CANCEL` ilan+savaşı siler; `OVER` (bu pakette `kind` savaş türü değil, 1 = beraberlik) ödülü yatırır ve sonucu işler; `END` zorunlu beraberlik demektir ve **yayınlanmaz**; `WAIT_START`/`RESERVE` → rezervasyon (S6b-3; şimdilik hep iptal edilir, cevap `CANCEL`).
+* Sonuç hesabı: kazanan kaybedenin ladder puanının %5'ini kazanır (yakın zamanda rövanşsa yarısı, 12 saat), kaybeden %7 kaybeder; beraberlikte ladder değişmez ama duyurulur; kayıt (galibiyet/beraberlik/yenilgi) SQL'e yazılır; sonra sıralama yenilenir. Süresi dolan savaşı skor belirler (eşitlik beraberlik), ardından herkese `GUILD_WAR_END` gider.
+* Skor: `GD_GUILD_WAR_SCORE` kazanan tarafın skorunu artırır, yeni sayılar `DG_GUILD_WAR_SCORE` ile herkese. Bekleyen savaş başlayınca başlangıç skoru iki tarafa da uygulanır ve `ON_WAR` yayınlanır.
+* Orijinal tuhaflıklar korunanlar: (1) ~~çekirdek kaydolurken savaş/ilan tekrarında ve savaş-bitti duyurusunda iki loncanın yeri rastgele değiştirilir (orijinal `FSendPeerWar`)~~ — **kullanıcı kararıyla düzeltildi**: lonca sırası artık sabit (ilan yönü korunur). (2) kayıtta skor paketleri hazırlanır ama hiç gönderilmez, yeni çekirdek skoru bir sonraki değişimde öğrenir. (3) Aynı çift için ikinci `ON_WAR` savaşı skorlarıyla birlikte değiştirir.
+* Test: `tests/guild_war_flow.rs` (gerçek MariaDB: ilan/ret, rezervasyon iptali, başlangıç ve geç kaydolan çekirdeğe tekrar, skor, zaman aşımıyla bitiş ve ladder hesabı, beraberlik, zorunlu bitiş) + 4 birim testi.
+
+### S6b-3 — rezerv savaş, bahis, ödüller, `hyunasf-poly` (tamam)
+
+* **`src/shared/poly`** (yeni, db ve ileride game tarafından ortak kullanılır): orijinal `libpoly` formül değerlendiricisinin portu (`Poly::analyze`, `set_var`, `eval`). Aynı dilbilgisi ve kurallar: yalnız harflerden oluşan isimler, bilinmeyen isim = 0 değerli değişken, `pi`/`e` hazır değişken; başta işaret "0 ± ..." sayılır (operatörden sonra işaret hata); `^` **sola** birleşir; `min/max/irandom/frandom/sqrt/abs/floor/sign/log/ln/log10/mod/sin/cos/tan/cot/csc/sec`; geçersiz işlem (sıfıra bölme, negatif kök, `ln(0)` ...) tüm sonucu 0 yapar; boş metin "başarılı" ama kullanılamaz. Eksik işlenenli ifade (`1 +`) orijinalde çöp okurdu, burada 0 döner. Rastgelelik `PolyRandom` trait'i (testte sabitlenebilir). 9 birim testi.
+* **Derecelendirme** (`guild_reservation.rs`, `WarFormulas`): güç = `POLY_POWER` formülü, değişkenler `lvp` (lonca seviyesi puanı), `rkp` (ladder sırası puanı, ilk 20 dışı = 500), `alv` (üye ortalama seviyesi, **aşağı yuvarlanır**), `mc` (üye sayısı); handikap = `POLY_HANDICAP`, değişkenler `pA` (güçlü), `pB` (zayıf). Formül yoksa/bozuksa güç ve handikap 0 olur (bozuksa açılışta hata loglanır). **Uyarı: gönderilen `db/conf.txt` bu iki anahtarı içermiyor**; bahis sonuçları için `POLY_POWER` / `POLY_HANDICAP` konfigürasyona eklenmeli (ör. test formülleri). Sıfır handikapta eşit skor `to` loncası lehinedir (orijinal koşul).
+* **Rezervasyon** (`GD_GUILD_WAR` `RESERVE`/`WAIT_START`): ücret (`war_price`) iki loncadan da alınıp (`take_entry_fee`) para değişimi yayınlanır, güç/handikap hesaplanır, satır eklenir, `DG_GUILD_WAR_RESERVE_ADD` yayınlanır, cevap `RESERVE`; ücret yetmez/lonca yoksa cevap `CANCEL`. Süreler yerel ayara göre (`WarTimings::for_locale`, `LOCALE`): Avrupa dilleri 180 sn rezerv + 60 sn bekleme, diğerleri (varsayılan `latin1`) 10 + 5 sn.
+* **Geri sayım** (saniyelik zamanlayıcıdan): vadesine 30 dk kala dakika başına bir "The war between X and Y will start after N minutes!" duyurusu (`DG_NOTICE`); vade gelince SQL `started=1`, `DG_GUILD_WAR_RESERVE_DEL`, bekleyen savaş kuyruğu (S6b-2) ve `WAIT_START` paketi.
+* **Bahis** (`GD_GUILD_WAR_BET`): geçerli bahis (lonca savaşta, başlamamış, kullanıcı daha önce oynamamış) `guild_war_bet`'e yazılır, toplamlar güncellenip `RESERVE_ADD` + `WAR_BET` herkese gider. **Reddedilen bahis** (bilinmeyen rezervasyon, geçersiz lonca, başlamış, ikinci bahis, SQL hatası) bahis tutarı `item_award` olarak (ELK, `socket0`=tutar) iade edilir; bu ödüller S5c sistemiyle mall'a teslim edilir.
+* **Sonuçlandırma** (savaş `OVER` ile bitince, `recv_war_over`): beraberlikte tüm bahisler iade (`started=1, winner=0`); `BATTLE` türü savaşta kazananı bahis skorları + handikap belirler (güçlü taraf, handikaptan **fazla** farkla kazanmalı yoksa zayıf kazanır), kazanan bahisçiler havuzun %90'ını bahis oranında paylaşır (`item_award`); sonuç `result1/result2/winner` olarak yazılır. Kazananın bahsi yoksa hata loglanır, ödeme olmaz.
+* **Açılış** (`boot_reservations`): savaş sırasında düşmüş (started=1, winner=-1) ve vadesi geçmiş bekleyen rezervasyonlar beraberlik sayılır (iade); diğerleri bahisleriyle belleğe alınır. Çekirdek kaydolurken bekleyen rezervasyonlar ve bahisler tekrarlanır (savaş paketi `RESERVE` + `RESERVE_ADD` + her bahis için `WAR_BET`).
+* **Sapmalar:** (1) Satıra yazılan `time` artık bellekteki vadeyle aynı (orijinal SQL'e her zaman +180 sn yazıyor, bellekte yerel ayarın süresini tutuyordu; sunucu yeniden açılınca farklı davranırdı). (2) Satır eklenemezse alınan ücret iade edilir (orijinal ücreti alıp rezervasyon yaratmıyordu). (3) Sonuçlanan/iade edilen rezervasyon bellekten silinir (orijinal sonsuza dek tutuyordu; sonuç aynı).
+* **Orijinal tuhaflıklar korunanlar:** yalnız `BATTLE` türü rezerve savaşlar bahis öder; alan/bayrak türü ve süresi dolarak biten rezerve savaşlar bahsi hiç sonuçlandırmaz (sunucu yeniden başlayınca "yarıda kalan savaş" olarak iade edilir); iade/ödeme `item_award` ile yapıldığından oyuncu mall'ı açana kadar para görmez.
+* Test: `tests/guild_reservation_flow.rs` (gerçek MariaDB: derecelendirme + ücret, bahisler ve iadeler, geç kaydolan çekirdeğe tekrar, geri sayım duyurusu, vade → bekleme → savaş, bahis skoruyla kazanan ve ödeme, açılış temizliği) + 6 birim testi (`guild_reservation`) + 1 (`guild`).
+
+## S6c — evlilik ve düğün (tamam)
+
+* `marriage.rs`: saf `MarriageBook` (çiftler, id'ler artan sırada) ve `WeddingBoard` (başlama/bitiş kuyrukları, çalışan düğünler); `repository/marriage.rs` (`marriage` tablosu, postfix'siz; isimler `player{postfix}` ile birleştirilir); `handlers/marriage.rs` (işleyiciler, zamanlayıcı, `MarriageSetupListener`).
+* Açılışta nişanlılar (`is_married = 0`) silinir, evlilikler isimleriyle okunur (`initialize_marriages`).
+* `GD_MARRIAGE_ADD`: ikisi de zaten bir ilişkideyse reddedilir; satır eklenir (id'ler artan), bellekteki çift ve `DG_MARRIAGE_ADD` (artan id'ler + isimler) herkese gider. `GD_MARRIAGE_UPDATE`: doğru çift değilse reddedilir; **hiçbir şeyi değiştirmeyen güncelleme yok sayılır** (orijinal SQL'in "değişen satır yok" cevabına dayanıyordu; Rust'ta bellekle karşılaştırılarak aynı etki sağlanır); değişiklik `DG_MARRIAGE_UPDATE` olarak herkese gider. `GD_MARRIAGE_REMOVE` ve `GD_BREAK_MARRIAGE` (iki id) aynı işi yapar: çift doğrulanır, satır silinir, `DG_MARRIAGE_REMOVE` herkese gider.
+* Düğün: `GD_WEDDING_REQUEST` herkese iletilir; `GD_WEDDING_READY` iletilir ve düğün **5 sn sonra** başlar (`DG_WEDDING_START`); başlangıçtan **1 saat** sonra otomatik biter (`DG_WEDDING_END`). `GD_WEDDING_END` çalışan düğünü bitirir (id sırası gönderilen sırayla aranır), çalışmıyorsa yalnız loglanır. Düğün bittiğinde çift hâlâ nişanlıysa nişan bozulur (SQL + `DG_MARRIAGE_REMOVE`).
+* Çekirdek kaydolurken her çift için `MARRIAGE_ADD` + `MARRIAGE_UPDATE`, her çalışan düğün için `WEDDING_READY` + `WEDDING_START` tekrarlanır (orijinal sıra: parti, lonca, priv, event flag, evlilik).
+* **Sapma (kullanıcıya bildirildi):** id'ler artan sıraya çevrilirken isimler de oyuncularıyla birlikte yer değiştirir (orijinal isimleri istek sırasında bırakıyordu; yeniden başlatmadan önce çiftin isimleri yanlış oyuncunun altında görünürdü, açılışta SQL'den doğru okunurdu).
+* Kullanılmayan orijinal kod: `EngageToMarriage` hiçbir paketten çağrılmıyor, taşınmadı.
+* Test: `tests/marriage_flow.rs` (gerçek MariaDB: nişan + isim sırası, ikinci nişan reddi, güncelleme ve no-op, düğün isteği/hazır/başlama, geç kaydolan çekirdeğe tekrar, düğünü çekirdeğin bitirmesi, evlenme, düğün süresi dolan nişanın bozulması, kaldırma, açılış temizliği) + 4 birim testi.
+
+## S6d — monarş (tamam)
+
+* `monarch.rs`: saf `MonarchBook` — imparatorluk başına monarş (pid, ad, kasa), aday listesi, verilmiş oylar. `repository/monarch.rs` (SQL), `handlers/monarch.rs` (işleyiciler). Monarş bilgisi artık canlı durumdan gelir: `GD_BOOT` yanıtı `BootData::monarch` yerine `MonarchBook::info()` ve adayları gönderir (`BootPacketContext.monarch`); açılışta defter boot tablolarından doldurulur (`initialize_monarchy`).
+* Oyunun gönderdikleri: `GD_ADD/DEC/TAKE_MONARCH_MONEY`, `GD_CHANGE_MONARCH_LORD`, `GD_COME_TO_VOTE`, GM komutları `GD_RMCANDIDACY` / `GD_SETMONARCH` / `GD_RMMONARCH` (32 baytlık ad). `GD_ELECT_MONARCH` ve `GD_CANDIDACY` oyun tarafından hiç gönderilmiyor ama taşındı. Oyun yalnız ADD/DEC/TAKE yanıtlarını, `CHANGE_MONARCH_LORD_ACK` ve `UPDATE_MONARCH_INFO`'yu işler; diğer yanıtlar (ELECT/CANDIDACY/RMCANDIDACY/SETMONARCH/RMMONARCH) oyunda tanımsız başlık olarak yok sayılır.
+* Kasa: `ADD` toplamı 2 000 000 000'ı aşacaksa yok sayılır, `DEC` yetmiyorsa yok sayılır; her iki durumda da **istenen miktar** kanal kaydı olan tüm çekirdeklere yayınlanır (isteyen çekirdeğe kendi `handle`'ı ile, diğerlerine 0 ile) ve yalnız gerçekten değişen kasa SQL'e yazılır. `TAKE` yalnız o imparatorluğun monarşi içindir; isteyene miktar, reddedilirse 0 döner.
+* Oylama: oyuncu başına bir oy (`monarch_election`). Aday: oyuncu başına bir kayıt (`monarch_candidacy`, ad SQL'e yazılmaz); başarıda tüm çekirdeklere (isteyene `handle` ile) `(pid, ad)`, reddedilirse isteyene `(0, ad)`. `RMCANDIDACY` ada göre siler, başarıyı herkese, başarısızlığı isteyene bildirir. `COME_TO_VOTE` orijinalde yalnız log için sayım yapıyordu: etkisi yok.
+* `CHANGE_MONARCH_LORD`: karakter o imparatorluğun hesabına bağlıysa (`player_index` pid1..pid5 + `empire`) monarş satırı güncellenir, monarşler SQL'den yenilenir (yalnız monarşi olan imparatorluklar üzerine yazılır) ve **kanalı olmayanlar dahil tüm eşlere** `CHANGE_MONARCH_LORD_ACK` + `UPDATE_MONARCH_INFO` gider.
+* **Sapmalar (düzeltmeler):** (1) `SETMONARCH` orijinalde SQL'de `monarch` tablosunda olmayan bir `name` sütununa pid yazıyordu; ifade hep hata veriyor, taç yeniden başlatmada kayboluyordu. `(empire, pid, windate, money)` olarak düzeltildi. (2) `RMMONARCH` orijinalde SQL satırını siliyor ama belleği temizlemiyor ve (silme ifadesinin satır sayısı hep 0 olduğundan) her zaman başarısız cevabı veriyordu; şimdi bellek de temizlenir ve başarı `RMMONARCH` başlığıyla herkese bildirilir.
+* Orijinalden korunanlar: `SETMONARCH` cevapları `RMCANDIDACY` başlığıyla gider (kopyala-yapıştır hatası, oyun zaten yok sayıyor); `SETMONARCH` karakterin altınını kasa yapar; geçersiz imparatorluk numarası (>3) yok sayılır (orijinal dizi dışına yazardı).
+* Test: `tests/monarch_flow.rs` (gerçek MariaDB: taç verme ve olmayan ad, kasa ekle/çıkar/limit, alma yetkisi, aday ekle/çift/sil, oy, taç devri ve başka imparatorluğun reddi, monarş silme) + 5 birim testi.
+
+## S6e — arazi ve bina (tamam)
+
+* `building.rs`: saf `BuildingBook` (arazi listesi + nesneler id sırasıyla), `repository/building.rs` (`object`, `land` yazmaları), `handlers/building.rs`. Arazi/nesne tabloları açılışta okunur; sonra değişiklikleri çekirdekler db üzerinden yapar. `GD_BOOT` yanıtı artık güncel arazi ve nesneleri gönderir (`BootPacketContext.lands/objects`), açılışta defter boot tablolarından doldurulur (`initialize_buildings`; `GD_RELOAD_PROTO` canlı durumu sıfırlamaz).
+* `GD_CREATE_OBJECT`: satır eklenir (float açı değerleri doğrudan bind edilir; orijinal `%f` ile altı basamağa yuvarlıyordu), SQL'in verdiği kimlikle nesne (yaşam puanı 0) tüm çekirdeklere `DG_CREATE_OBJECT` olarak gider; kimlik üretilemezse hata loglanır.
+* `GD_DELETE_OBJECT` (`u32 id`): satır silinir, bellekten kalkar, `DG_DELETE_OBJECT` (id) tüm çekirdeklere gider; bilinmeyen kimlik yalnız loglanır.
+* `GD_UPDATE_LAND` (`u32 arazi`, `u32 lonca`): bilinen arazinin sahibi değişir, SQL güncellenir, güncel arazi `DG_UPDATE_LAND` ile tüm çekirdeklere gider; bilinmeyen arazi yok sayılır.
+* Çekirdek kaydolurken nesne/arazi tekrarı yok (orijinalde de yoktu; yalnız `GD_BOOT`'ta gider).
+* Test: `tests/building_flow.rs` (gerçek MariaDB: nesne oluştur/duyur, arazi sahibi, silme ve bilinmeyen kimlikler) + 2 birim testi.
+
+## S6 özeti
+
+Parti, lonca (temel, savaş, rezerv savaş/bahis), evlilik/düğün, monarş ve arazi/bina tamam. Yeni ortak kütüphane: `hyunasf-poly` (libpoly portu). Kullanıcıya bildirilen/uygulanan sapmalar bu belgede dilim dilim yazılı; rastgele lonca yeri değişimi kullanıcı kararıyla kaldırıldı; `POLY_POWER`/`POLY_HANDICAP` formülleri eklenmeyecek (kullanıcı kararı: yapılandırmada boş kalır, güç ve handikap 0).

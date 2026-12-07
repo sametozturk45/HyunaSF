@@ -1,0 +1,2 @@
+SHOW_COSTUME	Show Costume
+HIDE_COSTUME	Hide Costume

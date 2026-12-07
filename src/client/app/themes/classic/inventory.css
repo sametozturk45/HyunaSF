@@ -1,0 +1,107 @@
+/* inventory, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: uiscript/inventorywindowex.py (tools/client-ui/generate-classic-theme.py).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* --- Bu ekranda birden çok düğmenin paylaştığı görünümler --- */
+.eye-normal-selectable { image: "d:/ymir work/ui/game/costume/eye_normal_01.tga"; }
+.eye-normal-selectable:hover { image: "d:/ymir work/ui/game/costume/eye_normal_02.tga"; }
+.eye-normal-selectable:pressed, .eye-normal-selectable:selected { image: "d:/ymir work/ui/game/costume/eye_normal_02.tga"; }
+.inv-cat-butto-selectable { image: "d:/ymir work/ui/game/inventory/inv_cat_button.tga"; }
+
+/* Basılıp sürüklenince pencereyi taşıyan parçalar (orijinalde `movable` + `attach`). */
+#inventory, #board, #separate-base-image, #title-bar { drag: window; }
+
+/* --- inventory --- */
+
+#inventory { right: 20; bottom: 57; width: 178; height: 545; }
+#board { left: 20; top: 0; width: 176; height: 543; }
+#separate-base-image { left: 8; top: 7; image: "d:/ymir work/ui/pattern/titlebar_inv_refresh_baseframe.tga"; }
+#sort-button { left: 11; top: 3; image: "d:/ymir work/ui/game/inventory/refresh_small_button_01.sub"; }
+#sort-button:hover { image: "d:/ymir work/ui/game/inventory/refresh_small_button_02.sub"; }
+#sort-button:pressed { image: "d:/ymir work/ui/game/inventory/refresh_small_button_03.sub"; }
+#sort-button:disabled { image: "d:/ymir work/ui/game/inventory/refresh_small_button_04.sub"; }
+#title-bar { left: 46; top: 7; width: 123; }
+#title { left: 57; top: 3; width: 0; text-align: center; }
+#equipment-panel { left: -13; top: 33; width: 178; height: 187; }
+#equipment { left: 0; top: 0; image: "d:/ymir work/ui/game/inventory/equipment_new_base.dds"; }
+#body { left: 65; top: 39; width: 32; height: 64; }
+#head { left: 65; top: 4; }
+#shoes { left: 65; top: 147; }
+#wrist { left: 101; top: 69; }
+#weapon { left: 29; top: 5; width: 32; height: 96; }
+#neck { left: 140; top: 69; }
+#ear { left: 140; top: 37; }
+#unique-1 { left: 28; top: 147; }
+#unique-2 { left: 101; top: 147; }
+#arrow { left: 140; top: 4; }
+#shield { left: 101; top: 37; }
+#belt { left: 65; top: 108; }
+#pendant { left: 29; top: 108; }
+#glove { left: 101; top: 108; }
+#costume-sash { left: 101; top: 4; }
+#dragon-soul-button { left: 138; top: 108; image: "d:/ymir work/ui/dragonsoul/dss_inventory_button_01.tga"; }
+#dragon-soul-button:hover { image: "d:/ymir work/ui/dragonsoul/dss_inventory_button_02.tga"; }
+#dragon-soul-button:pressed { image: "d:/ymir work/ui/dragonsoul/dss_inventory_button_03.tga"; }
+#mall-button { left: 141; top: 147; image: "d:/ymir work/ui/game/inventory/inv_storage_00.png"; }
+#mall-button:hover { image: "d:/ymir work/ui/game/inventory/inv_storage_01.png"; }
+#mall-button:pressed { image: "d:/ymir work/ui/game/inventory/inv_storage_02.png"; }
+#wiki-button { left: 158; top: 147; image: "d:/ymir work/ui/game/inventory/inv_wiki_00.png"; }
+#wiki-button:hover { image: "d:/ymir work/ui/game/inventory/inv_wiki_01.png"; }
+#wiki-button:pressed { image: "d:/ymir work/ui/game/inventory/inv_wiki_02.png"; }
+#switch-button { left: 141; top: 163; image: "d:/ymir work/ui/game/inventory/inv_switch_00.png"; }
+#switch-button:hover { image: "d:/ymir work/ui/game/inventory/inv_switch_01.png"; }
+#switch-button:pressed { image: "d:/ymir work/ui/game/inventory/inv_switch_02.png"; }
+#shop-button { left: 158; top: 163; image: "d:/ymir work/ui/game/inventory/inv_shop_00.png"; }
+#shop-button:hover { image: "d:/ymir work/ui/game/inventory/inv_shop_01.png"; }
+#shop-button:pressed { image: "d:/ymir work/ui/game/inventory/inv_shop_02.png"; }
+#acce-tool-tip-button { left: 122; top: 2; }
+#costume-panel { left: -13; top: 33; width: 178; height: 187; }
+#costume-base { left: 0; top: 0; image: "d:/ymir work/ui/game/inventory/equipment_new_costume.dds"; }
+#costume-body { left: 83; top: 76; width: 32; height: 64; }
+#costume-hair { left: 84; top: 33; }
+#costume-mount { left: 134; top: 9; }
+#costume-weapon { left: 33; top: 11; width: 32; height: 96; }
+#shining-weapon-1 { left: 134; top: 51; }
+#shining-weapon-2 { left: 46; top: 148; }
+#shining-weapon-3 { left: 86; top: 148; }
+#shining-armor-1 { left: 124; top: 148; }
+#shining-armor-2 { left: 133; top: 95; }
+#body-tool-tip-button { left: 112; top: 75; }
+#hair-tool-tip-button { left: 112; top: 30; }
+#weapon-tool-tip-button { left: 59; top: 14; }
+#buffi-panel { left: -13; top: 33; width: 178; height: 187; }
+#buffi-base { left: 0; top: 0; image: "d:/ymir work/ui/game/inventory/equipment_new_buffi.dds"; }
+#buffi-body { left: 133; top: 59; width: 32; height: 64; }
+#buffi-head { left: 133; top: 93; }
+#buffi-weapon { left: 84; top: 59; width: 32; height: 96; }
+#buffi-sash { left: 85; top: 16; }
+#buffi-ring-1 { left: 36; top: 143; }
+#buffi-ring-2 { left: 84; top: 143; }
+#buffi-ring-3 { left: 133; top: 143; }
+#pendants-panel { left: -13; top: 33; width: 178; height: 187; }
+#pendants-base { left: 0; top: 0; image: "d:/ymir work/ui/game/inventory/equipment_new_pendants.dds"; }
+#pendant-page-0 { left: 35; top: 147; image: "d:/ymir work/ui/game/inventory/talisman1-icon-1.png"; }
+#pendant-page-0:hover { image: "d:/ymir work/ui/game/inventory/talisman1-icon-2.png"; }
+#pendant-page-0:pressed, #pendant-page-0:selected { image: "d:/ymir work/ui/game/inventory/talisman1-icon-3.png"; }
+#pendant-page-1 { left: 136; top: 147; image: "d:/ymir work/ui/game/inventory/talisman2-icon-1.png"; }
+#pendant-page-1:hover { image: "d:/ymir work/ui/game/inventory/talisman2-icon-2.png"; }
+#pendant-page-1:pressed, #pendant-page-1:selected { image: "d:/ymir work/ui/game/inventory/talisman2-icon-3.png"; }
+#bag-page-1 { left: 10; top: 224; }
+#inventory-tab-01-print { left: 0; top: 0; width: 100%; height: 100%; text-align: center center; }
+#bag-page-2 { left: 49; top: 224; }
+#inventory-tab-02-print { left: 0; top: 0; width: 100%; height: 100%; text-align: center center; }
+#bag-page-3 { left: 88; top: 224; }
+#inventory-tab-03-print { left: 0; top: 0; width: 100%; height: 100%; text-align: center center; }
+#bag-page-4 { left: 127; top: 224; }
+#inventory-tab-04-print { left: 0; top: 0; width: 100%; height: 100%; text-align: center center; }
+#bag { left: 8; top: 246; columns: 5; rows: 9; cell-size: 32; image: "d:/ymir work/ui/public/Slot_Base.sub"; image-fit: tile; }
+#money-icon { left: 57; top: 517; image: "d:/ymir work/ui/game/windows/money_icon.sub"; }
+#money-slot { left: 75; top: 515; image: "d:/ymir work/ui/public/gold_slot.sub"; }
+#money { left: 87; top: 3; width: 0; text-align: end; }
+#cheque-icon { left: 10; top: 517; image: "d:/ymir work/ui/game/windows/cheque_icon.sub"; }
+#cheque-slot { left: 28; top: 515; image: "d:/ymir work/ui/public/cheque_slot.sub"; }
+#cheque { left: 21; top: 3; width: 0; text-align: end; }
+#equipment-page-1 { left: 5; top: 33; }
+#equipment-page-2 { left: 5; top: 56; }
+#equipment-page-3 { left: 5; top: 79; }
+#equipment-page-4 { left: 5; top: 102; }

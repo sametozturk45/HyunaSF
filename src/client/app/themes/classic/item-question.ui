@@ -1,0 +1,10 @@
+// item-question, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/questiondialogitem.py (tools/client-ui/generate-classic-theme.py).
+window#question-dialog {
+    panel#board.board {
+        text#message "@MESSAGE"
+        button#accept.middle-button { text.button-label "@YES" }
+        button#destroy.middle-button { text.button-label "@DESTROY" }
+        button#cancel.middle-button { text.button-label "@NO" }
+    }
+}

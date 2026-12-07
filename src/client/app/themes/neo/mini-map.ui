@@ -1,0 +1,20 @@
+// Mini harita (karakterin çevresi kuşbakışı), neo tema. GEÇİCİ: sözleşme tutsun diye modern temanın yapısıyla yazıldı (2026-12-06); görünümü Arayüz Tasarımcısı'nındır.
+// Kimlikler klasik temayla aynıdır (docs/client/ui.md, "Mini harita (U8g)"). Haritanın kendisini oyun çizer:
+// `content: mini-map` isteyen parçanın içine (mini-map.css).
+window#mini-map {
+    panel#open-window {
+        panel#map-row {
+            button#scale-down-button.map-step { text "−" }
+            panel#map-ring { panel#map-picture }
+            button#scale-up-button.map-step { text "+" }
+        }
+        panel#info-row {
+            text#position-info.caption ""
+            text#fps-info.caption ""
+            button#mini-map-hide-button.map-step { text "×" }
+        }
+    }
+    panel#close-window {
+        button#mini-map-show-button.chip { text "Harita" }
+    }
+}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- HyunaSF ToolKit icon: a command prompt chevron next to result rows, on a rounded tile. Shapes only (no text). -->
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b3158"/>
+      <stop offset="1" stop-color="#171a2e"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="26" fill="url(#tile)" stroke="#7aa2f7" stroke-width="4"/>
+  <path d="M30 40 L54 64 L30 88" fill="none" stroke="#7aa2f7" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="64" y="35" width="38" height="10" rx="5" fill="#e0af68"/>
+  <rect x="64" y="59" width="38" height="10" rx="5" fill="#c0caf5"/>
+  <rect x="64" y="83" width="26" height="10" rx="5" fill="#9ece6a"/>
+</svg>

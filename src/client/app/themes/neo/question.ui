@@ -1,0 +1,8 @@
+window#question-dialog.window {
+    panel.notice-mark { text "ONAY" }
+    text#message "@MESSAGE"
+    panel.button-row {
+        button#accept.chip { text "@YES" }
+        button#cancel.chip { text "@NO" }
+    }
+}

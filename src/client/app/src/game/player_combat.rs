@@ -1,0 +1,219 @@
+//! How the played character fights. As in the old client the fight is decided here, on the client: the character
+//! walks up to what it was told to attack, swings the steps of its combo one after the other while the player
+//! keeps asking for it, and at the moment a swing connects the server is told whom it hit
+//! (`CPythonPlayer::__ReserveProcess_ClickActor`, `CActorInstance::InputComboAttackCommand` / `ComboProcess`).
+//!
+//! Pure state: positions, timings and the clock come in, decisions go out ([`CombatStep`]); the scene turns them
+//! into steps, motions and packets.
+
+use glam::Vec2;
+
+use super::world_state::facing_of_direction;
+
+/// The character attacks what it was sent to once it is this close, in centimetres, measured to the rim of the
+/// target's body (`CInstanceBase::NEW_IsClickableDistanceDestInstance`).
+pub const MELEE_ENGAGE_DISTANCE: f32 = 150.0;
+/// How far from the character a swing still connects, in centimetres to the rim of the victim's body, and how
+/// far to either side of where the character looks. The old client sweeps the weapon's path through the
+/// victims' bodies; a reach and an arc stand in for that.
+pub const MELEE_HIT_REACH: f32 = 220.0;
+pub const MELEE_HIT_HALF_ARC_DEGREES: f32 = 100.0;
+/// A swing whose script names no hit window connects after this part of it.
+const FALLBACK_HIT_FRACTION: f32 = 0.4;
+/// A combo step whose script names no time for the next step can be followed after this part of it
+/// (`InputComboAttackCommand`: 90 % of the motion).
+const FALLBACK_NEXT_STEP_FRACTION: f32 = 0.9;
+
+/// One step of the character's combo.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ComboStep {
+    /// The motion number the step is announced with.
+    pub motion_name: u16,
+    pub duration_seconds: f32,
+    /// Seconds into the motion at which it connects.
+    pub hit_time_seconds: Option<f32>,
+    /// Seconds into the motion from which the next step may follow.
+    pub next_step_time_seconds: Option<f32>,
+}
+
+impl ComboStep {
+    fn hit_time(&self) -> f32 {
+        self.hit_time_seconds.unwrap_or(self.duration_seconds * FALLBACK_HIT_FRACTION)
+    }
+
+    fn next_step_time(&self) -> f32 {
+        self.next_step_time_seconds.unwrap_or(self.duration_seconds * FALLBACK_NEXT_STEP_FRACTION)
+    }
+}
+
+/// The one the character is fighting or was sent to fight.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Opponent {
+    pub vid: u32,
+    pub position: Vec2,
+    /// Distance from its middle to the rim of its body, in centimetres.
+    pub body_radius: f32,
+    /// Alive and of a kind that can be attacked.
+    pub is_attackable: bool,
+}
+
+/// What the fight looks like this frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CombatSituation<'combo> {
+    pub position: Vec2,
+    pub facing_degrees: f32,
+    /// Playing speed of the swings (1 at the normal attack speed).
+    pub attack_pace: f32,
+    pub combo: &'combo [ComboStep],
+    /// The one the character was sent to attack, as the world has it now; `None` when it is gone or nobody was
+    /// named.
+    pub pursued: Option<Opponent>,
+    /// The player keeps asking for attacks (the attack key or the mouse button is held).
+    pub attack_held: bool,
+    /// Where the held direction keys point, as a facing; `None` when none is held. A swing that starts while
+    /// they are held goes that way, so the player steers the combo without letting go of the attack key
+    /// (`CPythonPlayer::NEW_Attack`: the keys' direction relative to the camera is handed to the attack).
+    pub steered_facing_degrees: Option<f32>,
+    /// The character is alive.
+    pub can_fight: bool,
+}
+
+/// A swing that begins this frame.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StartedSwing {
+    pub motion_name: u16,
+    pub facing_degrees: f32,
+}
+
+/// What the fight asks of the rest of the game this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct CombatStep {
+    /// Walk here (toward the one to attack).
+    pub walk_to: Option<Vec2>,
+    /// A swing is in progress: the character stays where it is.
+    pub is_swinging: bool,
+    pub started: Option<StartedSwing>,
+    /// The running swing connects now.
+    pub connects: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Swing {
+    step_index: usize,
+    /// Seconds of the motion played so far.
+    motion_seconds: f32,
+    has_connected: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlayerCombat {
+    /// Whom the character was sent to attack and has not swung at yet.
+    pursued_vid: Option<u32>,
+    swing: Option<Swing>,
+}
+
+impl PlayerCombat {
+    /// Sends the character to attack `vid`: it walks up to it and swings once (and goes on while attacks are
+    /// held).
+    pub fn pursue(&mut self, vid: u32) {
+        self.pursued_vid = Some(vid);
+    }
+
+    /// The player gave another order (a step somewhere else): nobody is walked up to any more. A swing in
+    /// progress still finishes.
+    pub fn stop_pursuing(&mut self) {
+        self.pursued_vid = None;
+    }
+
+    pub fn pursued_vid(&self) -> Option<u32> {
+        self.pursued_vid
+    }
+
+    pub fn is_swinging(&self) -> bool {
+        self.swing.is_some()
+    }
+
+    fn start_swing(&mut self, step_index: usize, facing_degrees: f32, combo: &[ComboStep]) -> Option<StartedSwing> {
+        let step = combo.get(step_index)?;
+        self.swing = Some(Swing { step_index, motion_seconds: 0.0, has_connected: false });
+        Some(StartedSwing { motion_name: step.motion_name, facing_degrees })
+    }
+
+    /// Advances the fight by `elapsed_seconds`.
+    pub fn advance(&mut self, elapsed_seconds: f32, situation: &CombatSituation) -> CombatStep {
+        if !situation.can_fight {
+            *self = Self::default();
+            return CombatStep::default();
+        }
+        // Somebody who is gone or dead is not walked up to.
+        let pursued = situation.pursued.filter(|opponent| Some(opponent.vid) == self.pursued_vid && opponent.is_attackable);
+        if pursued.is_none() {
+            self.pursued_vid = None;
+        }
+        let facing_toward = |opponent: &Opponent| {
+            let direction = opponent.position - situation.position;
+            if direction.length_squared() > f32::EPSILON { facing_of_direction(direction) } else { situation.facing_degrees }
+        };
+        let is_in_reach = |opponent: &Opponent| situation.position.distance(opponent.position) <= MELEE_ENGAGE_DISTANCE + opponent.body_radius;
+        let wants_attack = situation.attack_held || pursued.as_ref().is_some_and(is_in_reach);
+        // A swing turns toward the pursued one when it is near; otherwise it goes where the direction keys point,
+        // and without them where the character looks. Like the old client the turn is taken when a step of the
+        // combo starts, not in the middle of one (`CActorInstance::InputComboAttackCommand` keeps the direction
+        // for `__RunNextCombo`).
+        let swing_facing = pursued.as_ref().filter(|opponent| is_in_reach(opponent)).map(facing_toward).or(situation.steered_facing_degrees).unwrap_or(situation.facing_degrees);
+
+        let mut step = CombatStep::default();
+        if let Some(swing) = &mut self.swing {
+            let Some(combo_step) = situation.combo.get(swing.step_index).copied() else {
+                // The combo changed under the swing (the weapon was taken off): the swing is over.
+                self.swing = None;
+                return step;
+            };
+            swing.motion_seconds += elapsed_seconds.max(0.0) * situation.attack_pace.max(0.0);
+            if !swing.has_connected && swing.motion_seconds >= combo_step.hit_time() {
+                swing.has_connected = true;
+                step.connects = true;
+            }
+            let (motion_seconds, next_index) = (swing.motion_seconds, swing.step_index + 1);
+            if wants_attack && next_index < situation.combo.len() && motion_seconds >= combo_step.next_step_time() {
+                // The next step of the combo follows without waiting for the end of this one.
+                step.started = self.start_swing(next_index, swing_facing, situation.combo);
+                self.pursued_vid = None;
+            } else if motion_seconds >= combo_step.duration_seconds {
+                self.swing = None;
+            }
+        }
+        if self.swing.is_none() && wants_attack {
+            // A fresh combo starts with its first step.
+            step.started = self.start_swing(0, swing_facing, situation.combo);
+            if step.started.is_some() {
+                self.pursued_vid = None;
+            }
+        }
+        step.is_swinging = self.swing.is_some();
+        if !step.is_swinging {
+            step.walk_to = pursued.filter(|opponent| !is_in_reach(opponent)).map(|opponent| opponent.position);
+        }
+        step
+    }
+}
+
+/// Whether a swing of a character at `position` looking along `facing_degrees` connects with a body of
+/// `body_radius` at `victim_position`.
+pub fn swing_connects(position: Vec2, facing_degrees: f32, victim_position: Vec2, body_radius: f32) -> bool {
+    let to_victim = victim_position - position;
+    let distance = to_victim.length();
+    if distance > MELEE_HIT_REACH + body_radius {
+        return false;
+    }
+    // Standing inside the victim's body there is no direction to it: it is hit.
+    if distance <= body_radius.max(1.0) {
+        return true;
+    }
+    let off_axis_degrees = (facing_of_direction(to_victim) - facing_degrees + 180.0).rem_euclid(360.0) - 180.0;
+    off_axis_degrees.abs() <= MELEE_HIT_HALF_ARC_DEGREES
+}
+
+#[cfg(test)]
+#[path = "../../../../../tests/unit/client/app/game/player_combat.rs"]
+mod tests;

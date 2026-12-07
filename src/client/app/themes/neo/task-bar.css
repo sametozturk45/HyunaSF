@@ -1,0 +1,29 @@
+/* Görev çubuğu, neo teması: alt ortada yüzen hızlı erişim çubuğu. */
+#task-bar { position: absolute; left: 0; right: 0; bottom: 12; direction: row; justify: center; pointer: none; }
+#bar-body { direction: row; align: center; gap: 10; padding: 7 10; background: $surface; radius: 4; border-color: $stroke; shadow: #050404c9 18 0 4; frame-corners: "d:/ymir work/ui/pattern/board_corner_lefttop.tga" "d:/ymir work/ui/pattern/board_corner_righttop.tga" "d:/ymir work/ui/pattern/board_corner_rightbottom.tga" "d:/ymir work/ui/pattern/board_corner_leftbottom.tga"; frame-edges: "d:/ymir work/ui/pattern/board_line_top.tga" "d:/ymir work/ui/pattern/board_line_right.tga" "d:/ymir work/ui/pattern/board_line_bottom.tga" "d:/ymir work/ui/pattern/board_line_left.tga"; frame-fill: $surface; }
+
+/* Can ve enerji göstergeleri. Doluluk soldan yatay olarak ilerler. */
+#gauges { direction: column; gap: 5; width: 88; }
+.gauge-track { height: 8; background: $surface-inset; radius: 2; border-color: $stroke; }
+#hp-gauge, #sp-gauge { width: 100%; height: 100%; radius: 2; fill-axis: horizontal; }
+#hp-gauge { background: #bd493e; }
+#sp-gauge { background: #477bb5; }
+
+/* İki dörder slot grubu; beceri beklerken ikon üstten kararır. */
+#quick-slot-1, #quick-slot-2 { columns: 4; rows: 1; cell-size: 32; gap: 0; padding: 3; background: $surface-inset; radius: 3; border-color: $stroke; item-rest: #100f10b8; item-filter: nearest; }
+.key-label { position: absolute; top: 3; font-size: 9; text-color: $mint; }
+.key-1 { left: 5; }
+.key-2 { left: 37; }
+.key-3 { left: 69; }
+.key-4 { left: 101; }
+
+#quick-page { direction: row; align: center; gap: 3; }
+.page-step { width: 18; height: 22; justify: center; align: center; background: $surface-raised; radius: 3; border-color: $stroke; }
+.page-step:hover { background: #49352a; border-color: #a27a45; }
+.page-step:pressed { background: $mint; border-color: $mint; }
+.page-step:pressed text { text-color: #201811; }
+#quick-page-number { min-width: 12; text-align: center; font-size: 13; text-color: $mint; }
+.page-1, .page-2, .page-3, .page-4 { text-color: $gold; }
+#character-button, #inventory-button { display: none; }
+
+.item-tooltip { position: absolute; }

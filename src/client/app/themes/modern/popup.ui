@@ -1,0 +1,7 @@
+// popup (bilgi penceresi), modern tema. ELLE YAZILMIŞ. Kimlikler: `message`, `accept`.
+window#popup-dialog.window {
+    text#message "@MESSAGE"
+    panel.button-row {
+        button#accept.chip { text "@OK" }
+    }
+}

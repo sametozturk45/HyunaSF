@@ -1,0 +1,11 @@
+[package]
+name = "hyunasf-lua"
+description = "Pure Rust interpreter of the Lua 5.0 / 5.1 dialect the original quest scripts are written in (no C dependency). Threads (coroutines) are hand polled futures, so a script can be suspended by the host."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+fastrand.workspace = true

@@ -1,0 +1,193 @@
+[package]
+workspace = "../src"
+name = "hyunasf-tests"
+description = "Integration tests of the HyunaSF workspace, grouped by what they exercise (see docs/setup/testing.md)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# The test files live in subfolders, so every one is listed here with its path (tools/gen-tests-manifest.py).
+[[test]]
+name = "database_boot_flow"
+path = "database/boot_flow.rs"
+
+[[test]]
+name = "database_boot_tables"
+path = "database/boot_tables.rs"
+
+[[test]]
+name = "database_building_flow"
+path = "database/building_flow.rs"
+
+[[test]]
+name = "database_character_flow"
+path = "database/character_flow.rs"
+
+[[test]]
+name = "database_event_manager_flow"
+path = "database/event_manager_flow.rs"
+
+[[test]]
+name = "database_guild_flow"
+path = "database/guild_flow.rs"
+
+[[test]]
+name = "database_guild_reservation_flow"
+path = "database/guild_reservation_flow.rs"
+
+[[test]]
+name = "database_guild_war_flow"
+path = "database/guild_war_flow.rs"
+
+[[test]]
+name = "database_helpers_flow"
+path = "database/helpers_flow.rs"
+
+[[test]]
+name = "database_item_award_flow"
+path = "database/item_award_flow.rs"
+
+[[test]]
+name = "database_item_flow"
+path = "database/item_flow.rs"
+
+[[test]]
+name = "database_item_shop_flow"
+path = "database/item_shop_flow.rs"
+
+[[test]]
+name = "database_login_flow"
+path = "database/login_flow.rs"
+
+[[test]]
+name = "database_marriage_flow"
+path = "database/marriage_flow.rs"
+
+[[test]]
+name = "database_monarch_flow"
+path = "database/monarch_flow.rs"
+
+[[test]]
+name = "database_party_flow"
+path = "database/party_flow.rs"
+
+[[test]]
+name = "database_player_flow"
+path = "database/player_flow.rs"
+
+[[test]]
+name = "database_safebox_flow"
+path = "database/safebox_flow.rs"
+
+[[test]]
+name = "database_setup_flow"
+path = "database/setup_flow.rs"
+
+[[test]]
+name = "gamemaster_commands"
+path = "gamemaster/commands.rs"
+
+[[test]]
+name = "in_game_client_handshake"
+path = "in-game/client_handshake.rs"
+
+[[test]]
+name = "in_game_client_session"
+path = "in-game/client_session.rs"
+
+[[test]]
+name = "in_game_client_world"
+path = "in-game/client_world.rs"
+
+[[test]]
+name = "in_game_handshake"
+path = "in-game/handshake.rs"
+
+[[test]]
+name = "in_game_login"
+path = "in-game/login.rs"
+
+[[test]]
+name = "in_game_loot"
+path = "in-game/loot.rs"
+
+[[test]]
+name = "in_game_world"
+path = "in-game/world.rs"
+
+[[test]]
+name = "inventory_items"
+path = "inventory/items.rs"
+
+[[test]]
+name = "modules_client_server_packet_table"
+path = "modules/client/server_packet_table.rs"
+
+[[test]]
+name = "modules_crypto_interop"
+path = "modules/crypto/interop.rs"
+
+[[test]]
+name = "modules_crypto_oracle_ctr"
+path = "modules/crypto/oracle_ctr.rs"
+
+[[test]]
+name = "modules_crypto_oracle_handshake"
+path = "modules/crypto/oracle_handshake.rs"
+
+[[test]]
+name = "modules_lua_original_scripts"
+path = "modules/lua/original_scripts.rs"
+
+[[test]]
+name = "modules_proto_real_data"
+path = "modules/proto/real_data.rs"
+
+[[test]]
+name = "modules_render_offscreen_rendering"
+path = "modules/render/offscreen_rendering.rs"
+
+[[test]]
+name = "player_character_select"
+path = "player/character_select.rs"
+
+[[test]]
+name = "player_chat"
+path = "player/chat.rs"
+
+[[test]]
+name = "player_persistence"
+path = "player/persistence.rs"
+
+[[test]]
+name = "quest_boot"
+path = "quest/boot.rs"
+
+[[test]]
+name = "quest_dialogue"
+path = "quest/dialogue.rs"
+
+[dev-dependencies]
+anyhow.workspace = true
+bytes.workspace = true
+fastrand.workspace = true
+futures.workspace = true
+glam.workspace = true
+hyunasf-client = { path = "../src/client/core" }
+hyunasf-common.workspace = true
+hyunasf-crypto.workspace = true
+hyunasf-lua.workspace = true
+hyunasf-poly.workspace = true
+hyunasf-proto.workspace = true
+hyunasf-protocol.workspace = true
+hyunasf-db-service = { path = "../src/db" }
+hyunasf-game-service = { path = "../src/game" }
+hyunasf-render.workspace = true
+pollster.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+tokio-util.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

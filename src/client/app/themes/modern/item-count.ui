@@ -1,0 +1,15 @@
+// item-count (adet penceresi), modern tema. ELLE YAZILMIŞ. Kimlikler: `count`, `count-limit`, `accept`, `cancel`.
+window#item-count-dialog.window {
+    panel#header {
+        text#title.window-title "@PICK_MONEY_TITLE"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel#count-row {
+        input#count
+        text#count-limit "/ 999999"
+    }
+    panel.button-row {
+        button#accept.chip { text "@OK" }
+        button#cancel.chip { text "@CANCEL" }
+    }
+}

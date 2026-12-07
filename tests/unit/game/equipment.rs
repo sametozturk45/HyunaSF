@@ -1,0 +1,101 @@
+//! Unit tests of `src/game/src/equipment.rs`; compiled into that module as its `tests` child.
+
+use super::*;
+use hyunasf_protocol::generated::tables::ItemLimit;
+
+fn dagger() -> ItemTable {
+    ItemTable { kind: ITEM_WEAPON as u8, wear_flags: WEARABLE_WEAPON, anti_flags: ITEM_ANTIFLAG_WARRIOR | ITEM_ANTIFLAG_SURA, ..ItemTable::default() }
+}
+
+fn assassin() -> Wearer {
+    Wearer { race: 1, level: 10, strength: 4, health: 3, dexterity: 6, intelligence: 3 }
+}
+
+#[test]
+fn items_go_to_the_cell_of_their_wear_flag() {
+    assert_eq!(wear_cell(&dagger()), Some(WEAR_WEAPON));
+    let helmet = ItemTable { wear_flags: WEARABLE_HEAD, ..ItemTable::default() };
+    assert_eq!(wear_cell(&helmet), Some(WEAR_HEAD));
+    assert_eq!(wear_cell(&ItemTable::default()), None);
+}
+
+#[test]
+fn the_job_and_the_sex_of_the_wearer_decide() {
+    assert_eq!(check_wearable(&dagger(), &assassin()), Ok(WEAR_WEAPON));
+    let warrior = Wearer { race: 0, ..assassin() };
+    assert_eq!(check_wearable(&dagger(), &warrior), Err(WearRefusal::Job));
+    let for_men = ItemTable { anti_flags: ITEM_ANTIFLAG_FEMALE, ..dagger() };
+    assert_eq!(check_wearable(&for_men, &assassin()), Err(WearRefusal::Sex), "race 1 is a woman");
+    assert_eq!(check_wearable(&for_men, &Wearer { race: 5, ..assassin() }), Ok(WEAR_WEAPON), "race 5 is a man");
+}
+
+#[test]
+fn level_and_attribute_limits_are_checked() {
+    let limited = |kind: u32, value: i32| ItemTable { limits: [ItemLimit { kind: kind as u8, value }, ItemLimit::default()], ..dagger() };
+    assert_eq!(check_wearable(&limited(LIMIT_LEVEL, 11), &assassin()), Err(WearRefusal::Level));
+    assert_eq!(check_wearable(&limited(LIMIT_LEVEL, 10), &assassin()), Ok(WEAR_WEAPON));
+    assert_eq!(check_wearable(&limited(LIMIT_DEX, 7), &assassin()), Err(WearRefusal::Dexterity));
+    assert_eq!(check_wearable(&limited(LIMIT_STR, 5), &assassin()), Err(WearRefusal::Strength));
+    assert_eq!(WearRefusal::Level.info_line(), Some("[LS;462]"));
+    assert_eq!(WearRefusal::NotWearable.info_line(), None);
+}
+
+fn costume(sub_type: u32, vnum: u32, look_value: i32) -> ItemTable {
+    let mut values = [0; 6];
+    values[3] = look_value;
+    ItemTable { vnum, kind: ITEM_COSTUME as u8, sub_type: sub_type as u8, values, ..ItemTable::default() }
+}
+
+#[test]
+fn weapons_and_body_armor_change_the_model() {
+    let dagger = ItemTable { vnum: 1_000, ..dagger() };
+    let body = ItemTable { vnum: 11_200, kind: ITEM_ARMOR as u8, sub_type: 0, ..ItemTable::default() };
+    let helmet = ItemTable { vnum: 12_200, kind: ITEM_ARMOR as u8, sub_type: 1, ..ItemTable::default() };
+    assert_eq!(visible_parts(&WornLook { body: Some(&body), weapon: Some(&dagger), ..WornLook::default() }, 1, 7), [11_200, 1_000, 7, 0, 0]);
+    assert_eq!(visible_parts(&WornLook::default(), 1, 0), [1, 0, 0, 0, 0], "bare: the character's own body, no weapon");
+    assert_eq!(visible_parts(&WornLook { body: Some(&helmet), ..WornLook::default() }, 0, 0), [0; 5], "only a body armor is a body");
+}
+
+#[test]
+fn costumes_go_to_their_own_cells_whatever_their_wear_flag() {
+    assert_eq!(wear_cell(&costume(COSTUME_BODY, 41_003, 0)), Some(WEAR_COSTUME_BODY));
+    assert_eq!(wear_cell(&costume(COSTUME_HAIR, 45_003, 141)), Some(WEAR_COSTUME_HAIR));
+    assert_eq!(wear_cell(&costume(COSTUME_ACCE, 85_001, 0)), Some(WEAR_COSTUME_SASH));
+    assert_eq!(wear_cell(&costume(COSTUME_WEAPON, 40_102, 1)), Some(WEAR_COSTUME_WEAPON));
+    assert_eq!(wear_cell(&costume(hyunasf_protocol::generated::constants::COSTUME_MOUNT, 52_001, 0)), None, "mounts are not worn");
+    assert!(is_equipment(&costume(COSTUME_BODY, 41_003, 0)));
+    assert_eq!(check_wearable(&ItemTable { anti_flags: ITEM_ANTIFLAG_FEMALE, ..costume(COSTUME_BODY, 41_003, 0) }, &assassin()), Err(WearRefusal::Sex), "a costume asks for job and sex like any other item");
+}
+
+#[test]
+fn costumes_cover_what_is_worn_under_them() {
+    let body = ItemTable { vnum: 11_200, kind: ITEM_ARMOR as u8, sub_type: 0, ..ItemTable::default() };
+    let dagger = ItemTable { vnum: 1_000, sub_type: 1, ..dagger() };
+    let (outfit, hair, sash, dagger_skin) = (costume(COSTUME_BODY, 41_003, 0), costume(COSTUME_HAIR, 45_003, 141), costume(COSTUME_ACCE, 85_001, 0), costume(COSTUME_WEAPON, 40_102, 1));
+    let dressed = WornLook { body: Some(&body), weapon: Some(&dagger), costume_body: Some(&outfit), costume_hair: Some(&hair), costume_sash: Some(&sash), costume_weapon: Some(&dagger_skin) };
+    assert_eq!(visible_parts(&dressed, 0, 0), [41_003, 40_102, 0, 141, 85_001], "the hair part is the hair number, the others are item numbers");
+    assert_eq!(visible_parts(&WornLook { body: None, ..dressed }, 0, 0)[0], 41_003, "an outfit needs no armor under it");
+}
+
+#[test]
+fn a_weapon_costume_shows_over_a_weapon_of_its_kind_only() {
+    let dagger = ItemTable { vnum: 1_000, sub_type: 1, ..dagger() };
+    let sword = ItemTable { vnum: 10, sub_type: 0, ..dagger.clone() };
+    let dagger_skin = costume(COSTUME_WEAPON, 40_102, 1);
+    assert!(costume_fits_weapon(&dagger_skin, Some(&dagger)));
+    assert!(!costume_fits_weapon(&dagger_skin, Some(&sword)));
+    assert!(!costume_fits_weapon(&dagger_skin, None), "nothing to dress");
+    let with_sword = WornLook { weapon: Some(&sword), costume_weapon: Some(&dagger_skin), ..WornLook::default() };
+    assert_eq!(visible_parts(&with_sword, 0, 0)[1], 10, "the skin stays hidden under a weapon of another kind");
+    assert_eq!(visible_parts(&WornLook { weapon: None, ..with_sword }, 0, 0)[1], 0);
+    assert_eq!(WearRefusal::CostumeWeaponMismatch.info_line(), Some("[LS;1220]"));
+}
+
+#[test]
+fn unique_items_take_the_unique_cell_and_their_applies_map_to_points() {
+    let boots = ItemTable { kind: ITEM_UNIQUE as u8, wear_flags: WEARABLE_UNIQUE, ..ItemTable::default() };
+    assert!(is_equipment(&boots));
+    assert_eq!(check_wearable(&boots, &assassin()), Ok(WEAR_UNIQUE_FIRST));
+    assert_eq!(point_of_item_apply(8), Some(crate::point_types::POINT_MOV_SPEED));
+    assert_eq!(point_of_item_apply(250), None);
+}

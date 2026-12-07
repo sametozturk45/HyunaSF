@@ -1,0 +1,602 @@
+//! The open screens together: which one is on top, which part the pointer is on, and what a press, a move or a
+//! release of the mouse means there. Pure: the client feeds in what the mouse did and reads back what happened
+//! ([`InterfaceEvent`]) and whether the interface kept the input for itself (so that the world behind it does not
+//! get it too).
+//!
+//! | Property | Values | Meaning |
+//! |---|---|---|
+//! | `pointer` | `auto` (default), `none` | `none` lets the pointer through to what is behind the part |
+//! | `drag` | `none` (default), `window` | pressing the part and moving the mouse moves its whole screen |
+//!
+//! What the kinds do: a `button` is clicked by pressing and releasing on it (the part with the id `close` hides
+//! its screen instead); an item in a `slot` / `slots` part is picked up by a click or by dragging, carried at the
+//! pointer, and put down on the next cell clicked or where the drag ends; a secondary click uses it; a click with
+//! the split key held asks for a part of its stack. An `input` part takes the keyboard when it is pressed (or when
+//! the logic gives it: [`Desktop::focus_input`]) and loses it by a press anywhere else or when its screen is hidden.
+
+use crate::kinds;
+use crate::layout::{ContentMeasurer, LayoutRectangle};
+use crate::paint::{PaintCommand, PaintContent};
+use crate::structure::ElementId;
+use crate::view::{HitTarget, InterfaceSurface, ScreenView, TextEditKey};
+
+/// The id of the button that hides its screen.
+pub const CLOSE_BUTTON_ID: &str = "close";
+/// How far (physical pixels) the mouse must move with the button down on an item before that is a drag.
+const DRAG_START_DISTANCE: f32 = 4.0;
+/// How far above the pointer a screen shown at the pointer ends, at interface scale 1.
+const POINTER_PLACEMENT_GAP: f32 = 20.0;
+
+/// Names an open screen for as long as it stays on the desktop.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ScreenHandle(u32);
+
+/// How a screen behaves among the others.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScreenRole {
+    /// Comes to the front when pressed and is hidden by the Escape key.
+    Window,
+    /// Stays where it is in the stack and is never hidden by the Escape key (bars, the minimap).
+    Fixture,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PointerButton {
+    /// The left button of a right handed mouse.
+    Primary,
+    Secondary,
+}
+
+/// A cell of a slot part of an open screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CellAddress {
+    pub screen: ScreenHandle,
+    pub slots: ElementId,
+    pub cell: usize,
+}
+
+/// Something the user did that the screens' logic has to act on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InterfaceEvent {
+    ButtonClicked { screen: ScreenHandle, button: ElementId },
+    /// A secondary click on the item whose top cell is this.
+    ItemUsed(CellAddress),
+    /// The item whose top cell is `from` was put down on the cell `to`; `count` of its stack when the user
+    /// carried only a part of it.
+    ItemMoved { from: CellAddress, to: CellAddress, count: Option<u32> },
+    /// The item whose top cell is `from` was put down outside every screen (onto the world).
+    ItemDroppedOutside { from: CellAddress, count: Option<u32> },
+    /// A click with the split key held on the item whose top cell is this: the user wants a part of the stack.
+    ItemSplitRequested(CellAddress),
+    /// The Enter key in the `input` part that has the keyboard.
+    InputAccepted { screen: ScreenHandle, input: ElementId },
+    /// The user hid the screen (its close button, the Escape key).
+    ScreenHidden { screen: ScreenHandle },
+}
+
+impl InterfaceEvent {
+    /// The screen the event happened on (for a moved item: the one it was taken from).
+    pub fn screen(&self) -> ScreenHandle {
+        match self {
+            Self::ButtonClicked { screen, .. } | Self::ScreenHidden { screen } | Self::InputAccepted { screen, .. } => *screen,
+            Self::ItemUsed(address) | Self::ItemSplitRequested(address) | Self::ItemMoved { from: address, .. } | Self::ItemDroppedOutside { from: address, .. } => address.screen,
+        }
+    }
+}
+
+/// The item the user carries at the pointer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CarriedItem {
+    pub from: CellAddress,
+    pub icon: String,
+    /// How many of the stack are carried; `None` for all of it.
+    pub count: Option<u32>,
+}
+
+/// What a button that went down is doing until it comes up again.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+enum Capture {
+    /// The press was not the interface's.
+    #[default]
+    None,
+    /// The press landed on the interface without starting anything; its release is the interface's too.
+    Inert,
+    Button { screen: ScreenHandle, button: ElementId },
+    /// The screen follows the pointer, which was last seen at `pointer`.
+    WindowDrag { screen: ScreenHandle, pointer: [f32; 2] },
+    /// An item was pressed at `origin`: a click picks it up, moving away drags it.
+    ItemPress { from: CellAddress, origin: [f32; 2] },
+    /// The carried item is put down where the button comes up.
+    ItemDrag,
+    /// A secondary press on an item; released on it, the item is used.
+    ItemUse { item: CellAddress },
+    /// A press on an item with the split key held; released on it, a part of its stack is asked for.
+    ItemSplit { item: CellAddress },
+}
+
+struct OpenScreen {
+    handle: ScreenHandle,
+    role: ScreenRole,
+    view: ScreenView,
+    is_shown: bool,
+}
+
+#[derive(Default)]
+pub struct Desktop {
+    /// Back to front.
+    screens: Vec<OpenScreen>,
+    next_handle: u32,
+    surface: Option<InterfaceSurface>,
+    pointer: Option<[f32; 2]>,
+    /// The screen under the pointer and what of it is.
+    hovered: Option<(ScreenHandle, HitTarget)>,
+    /// By [`PointerButton`]: primary, secondary.
+    captures: [Capture; 2],
+    carried: Option<CarriedItem>,
+    /// The `input` part that has the keyboard.
+    focused: Option<(ScreenHandle, ElementId)>,
+    /// The key that turns a click on an item into a request for a part of its stack is down.
+    is_split_key_held: bool,
+    /// A screen to move to the pointer once its parts have their sizes ([`Self::show_at_pointer`]).
+    pending_pointer_placement: Option<ScreenHandle>,
+    events: Vec<InterfaceEvent>,
+    /// A screen was replaced since the last [`Self::layout`]: what is under the pointer has to be found anew once
+    /// the new parts have their places.
+    is_hover_stale: bool,
+}
+
+impl Desktop {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Puts a screen on top of the others, shown.
+    pub fn open(&mut self, view: ScreenView, role: ScreenRole) -> ScreenHandle {
+        let handle = ScreenHandle(self.next_handle);
+        self.next_handle += 1;
+        self.screens.push(OpenScreen { handle, role, view, is_shown: true });
+        handle
+    }
+
+    fn screen(&self, handle: ScreenHandle) -> Option<&OpenScreen> {
+        self.screens.iter().find(|screen| screen.handle == handle)
+    }
+
+    fn screen_mut(&mut self, handle: ScreenHandle) -> Option<&mut OpenScreen> {
+        self.screens.iter_mut().find(|screen| screen.handle == handle)
+    }
+
+    pub fn view(&self, handle: ScreenHandle) -> Option<&ScreenView> {
+        self.screen(handle).map(|screen| &screen.view)
+    }
+
+    pub fn view_mut(&mut self, handle: ScreenHandle) -> Option<&mut ScreenView> {
+        self.screen_mut(handle).map(|screen| &mut screen.view)
+    }
+
+    /// Puts `view` in the place of the screen `handle` (the same screen read from another theme, or from changed
+    /// theme files): the handle, the place in the stack, whether it is shown and where the user dragged it stay.
+    /// Whatever the pointer was doing with the old parts is let go of, and so is what the logic had written into
+    /// them: the logic writes its state into the new view. Returns whether there was such a screen.
+    pub fn replace_view(&mut self, handle: ScreenHandle, view: ScreenView) -> bool {
+        if self.screen(handle).is_none() {
+            return false;
+        }
+        self.release_screen(handle);
+        // What the user did with the old parts and nobody has acted on yet names parts that are about to be gone.
+        // A screen that was hidden stays hidden, and that the logic may still want to hear.
+        self.events.retain(|event| event.screen() != handle || matches!(event, InterfaceEvent::ScreenHidden { .. }));
+        if let Some(screen) = self.screen_mut(handle) {
+            screen.view = view.with_offset_of(&screen.view);
+        }
+        // The new parts have no places yet: nothing is under the pointer until the next layout.
+        self.refresh_hover();
+        self.is_hover_stale = true;
+        true
+    }
+
+    pub fn is_shown(&self, handle: ScreenHandle) -> bool {
+        self.screen(handle).is_some_and(|screen| screen.is_shown)
+    }
+
+    /// Shows or hides a screen without an event (the logic's own decision). A screen that is shown comes to the
+    /// front; one that is hidden lets go of whatever the pointer was doing with it.
+    pub fn set_shown(&mut self, handle: ScreenHandle, is_shown: bool) {
+        let Some(screen) = self.screen_mut(handle) else { return };
+        if screen.is_shown == is_shown {
+            return;
+        }
+        screen.is_shown = is_shown;
+        if is_shown {
+            self.raise(handle);
+        } else {
+            self.release_screen(handle);
+        }
+        self.refresh_hover();
+    }
+
+    /// Shows a screen in front of the others, centered above the pointer and kept on the surface (the little
+    /// dialogs that belong to what was just clicked). Without a pointer it is shown where it was.
+    pub fn show_at_pointer(&mut self, handle: ScreenHandle) {
+        // A screen that is already shown comes to the front only by being shown anew.
+        self.set_shown(handle, false);
+        self.set_shown(handle, true);
+        self.pending_pointer_placement = Some(handle);
+    }
+
+    fn place_at_pointer(&mut self, handle: ScreenHandle, surface: InterfaceSurface) {
+        let (Some(pointer), Some(view)) = (self.pointer, self.view_mut(handle)) else { return };
+        let Some(root) = view.structure().roots().first().copied() else { return };
+        let rectangle = view.rectangle(root);
+        let left = (pointer[0] - rectangle.width / 2.0).min(surface.viewport_size[0] - rectangle.width).max(0.0);
+        let top = (pointer[1] - rectangle.height - POINTER_PLACEMENT_GAP * surface.scale).max(0.0);
+        let offset = view.offset();
+        view.set_offset([offset[0] + (left - rectangle.left) / surface.scale, offset[1] + (top - rectangle.top) / surface.scale]);
+    }
+
+    /// The shown screens, back to front.
+    pub fn shown_screens(&self) -> impl Iterator<Item = (ScreenHandle, &ScreenView)> {
+        self.screens.iter().filter(|screen| screen.is_shown).map(|screen| (screen.handle, &screen.view))
+    }
+
+    /// Places every shown screen on `surface`.
+    pub fn layout(&mut self, surface: InterfaceSurface, content_measurer: &dyn ContentMeasurer) {
+        self.surface = Some(surface);
+        self.layout_shown_screens(surface, content_measurer);
+        if std::mem::take(&mut self.is_hover_stale) {
+            // The pointer may rest on a part of a replaced screen without having moved; its `:hover` rules can
+            // change sizes, hence the second pass.
+            self.refresh_hover();
+            self.layout_shown_screens(surface, content_measurer);
+        }
+        if let Some(handle) = self.pending_pointer_placement.take() {
+            self.place_at_pointer(handle, surface);
+            self.refresh_hover();
+        }
+    }
+
+    fn layout_shown_screens(&mut self, surface: InterfaceSurface, content_measurer: &dyn ContentMeasurer) {
+        for screen in self.screens.iter_mut().filter(|screen| screen.is_shown) {
+            screen.view.layout(surface, content_measurer);
+        }
+    }
+
+    /// What happened since the last call, oldest first.
+    pub fn take_events(&mut self) -> Vec<InterfaceEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    pub fn carried_item(&self) -> Option<&CarriedItem> {
+        self.carried.as_ref()
+    }
+
+    /// Puts `count` of the item whose top cell is `from` at the pointer (all of it for `None`), as a click on
+    /// the item does: the next click puts it down. Nothing happens when there is no item there.
+    pub fn carry_item(&mut self, from: CellAddress, count: Option<u32>) {
+        let icon = self.view(from.screen).and_then(|view| view.item_at((from.slots, from.cell))).filter(|item| item.cell == from.cell).map(|item| item.icon.clone());
+        if let Some(icon) = icon {
+            self.set_carried(Some(CarriedItem { from, icon, count }));
+        }
+    }
+
+    /// Says whether the key that asks for a part of a stack (Shift) is down.
+    pub fn set_split_key_held(&mut self, is_held: bool) {
+        self.is_split_key_held = is_held;
+    }
+
+    /// Where the pointer lies inside the part `id` of the screen `handle` ([`ScreenView::point_inside`]); `None`
+    /// unless that screen is the one under the pointer and the pointer is inside the part. This is how a
+    /// screen's logic learns what of a picture the program draws there the user points at.
+    pub fn pointer_inside(&self, handle: ScreenHandle, id: &str) -> Option<[f32; 2]> {
+        let (hovered_screen, _) = self.hovered.filter(|(screen, _)| *screen == handle)?;
+        self.view(hovered_screen)?.point_inside(id, self.pointer?)
+    }
+
+    /// The item under the pointer, addressed by its top cell.
+    pub fn hovered_item_cell(&self) -> Option<CellAddress> {
+        self.hovered_item().map(|(address, _)| address)
+    }
+
+    /// Whether what the user types is the interface's right now: an `input` part has the keyboard.
+    pub fn holds_keyboard(&self) -> bool {
+        self.focused.is_some()
+    }
+
+    fn set_focus(&mut self, focus: Option<(ScreenHandle, ElementId)>) {
+        if self.focused == focus {
+            return;
+        }
+        if let Some((screen, _)) = self.focused
+            && let Some(view) = self.view_mut(screen)
+        {
+            view.set_focused_input(None);
+        }
+        self.focused = focus.filter(|(screen, input)| {
+            let Some(view) = self.view_mut(*screen) else { return false };
+            view.set_focused_input(Some(*input));
+            view.focused_input() == Some(*input)
+        });
+    }
+
+    /// Gives the keyboard to the `input` part `id` of a screen, the caret after its text.
+    pub fn focus_input(&mut self, handle: ScreenHandle, id: &str) {
+        let input = self.view(handle).and_then(|view| view.structure().find(id));
+        self.set_focus(input.map(|input| (handle, input)));
+    }
+
+    fn focused_view_mut(&mut self) -> Option<&mut ScreenView> {
+        let (screen, _) = self.focused?;
+        self.view_mut(screen)
+    }
+
+    /// Characters the keyboard produced. Returns whether an input took them: the game must not act on them.
+    pub fn text_typed(&mut self, typed: &str) -> bool {
+        self.focused_view_mut().is_some_and(|view| view.type_text(typed))
+    }
+
+    /// An editing key went down. Returns whether an input took it.
+    pub fn edit_key_pressed(&mut self, key: TextEditKey) -> bool {
+        self.focused_view_mut().is_some_and(|view| view.edit_text(key))
+    }
+
+    /// The Enter key: the input that has the keyboard is done ([`InterfaceEvent::InputAccepted`]). Returns
+    /// whether an input had the keyboard.
+    pub fn enter_pressed(&mut self) -> bool {
+        let Some((screen, input)) = self.focused else { return false };
+        self.events.push(InterfaceEvent::InputAccepted { screen, input });
+        true
+    }
+
+    /// Shows or hides the caret of the input that has the keyboard; the client calls this to make it blink.
+    pub fn set_caret_shown(&mut self, is_shown: bool) {
+        for screen in &mut self.screens {
+            screen.view.set_caret_shown(is_shown);
+        }
+    }
+
+    /// Whether the pointer is the interface's right now: on a screen, or busy with something that began on one.
+    pub fn holds_pointer(&self) -> bool {
+        self.hovered.is_some() || self.carried.is_some() || self.captures.iter().any(|capture| *capture != Capture::None)
+    }
+
+    fn raise(&mut self, handle: ScreenHandle) {
+        if let Some(position) = self.screens.iter().position(|screen| screen.handle == handle && screen.role == ScreenRole::Window) {
+            let screen = self.screens.remove(position);
+            self.screens.push(screen);
+        }
+    }
+
+    fn set_carried(&mut self, carried: Option<CarriedItem>) {
+        if let Some(previous) = self.carried.take()
+            && let Some(view) = self.view_mut(previous.from.screen)
+        {
+            view.set_carried_cell(None);
+        }
+        if let Some(carried) = &carried
+            && let Some(view) = self.view_mut(carried.from.screen)
+        {
+            view.set_carried_cell(Some((carried.from.slots, carried.from.cell)));
+        }
+        self.carried = carried;
+    }
+
+    /// Forgets everything the pointer was doing with a screen that is going away.
+    fn release_screen(&mut self, handle: ScreenHandle) {
+        for capture in &mut self.captures {
+            let belongs = match capture {
+                Capture::Button { screen, .. } | Capture::WindowDrag { screen, .. } => *screen == handle,
+                Capture::ItemPress { from: address, .. } | Capture::ItemUse { item: address } | Capture::ItemSplit { item: address } => address.screen == handle,
+                Capture::ItemDrag => self.carried.as_ref().is_some_and(|carried| carried.from.screen == handle),
+                Capture::None | Capture::Inert => false,
+            };
+            if belongs {
+                *capture = Capture::Inert;
+            }
+        }
+        if self.carried.as_ref().is_some_and(|carried| carried.from.screen == handle) {
+            self.set_carried(None);
+        }
+        if self.focused.is_some_and(|(screen, _)| screen == handle) {
+            self.set_focus(None);
+        }
+        if let Some(view) = self.view_mut(handle) {
+            view.set_hovered(None);
+        }
+    }
+
+    fn hide_by_user(&mut self, handle: ScreenHandle) {
+        self.set_shown(handle, false);
+        self.events.push(InterfaceEvent::ScreenHidden { screen: handle });
+    }
+
+    /// Works out anew what is under the pointer: the topmost shown screen with a part there.
+    fn refresh_hover(&mut self) {
+        let hovered = self.pointer.and_then(|pointer| self.screens.iter().rev().filter(|screen| screen.is_shown).find_map(|screen| Some((screen.handle, screen.view.hit_test(pointer)?))));
+        for screen in &mut self.screens {
+            screen.view.set_hovered(hovered.filter(|(handle, _)| *handle == screen.handle).map(|(_, target)| target));
+        }
+        self.hovered = hovered;
+    }
+
+    /// The item under the pointer, addressed by its top cell.
+    fn hovered_item(&self) -> Option<(CellAddress, String)> {
+        let (screen, target) = self.hovered?;
+        let item = self.view(screen)?.item_at((target.element, target.cell?))?;
+        Some((CellAddress { screen, slots: target.element, cell: item.cell }, item.icon.clone()))
+    }
+
+    /// The cell under the pointer.
+    fn hovered_cell(&self) -> Option<CellAddress> {
+        let (screen, target) = self.hovered?;
+        Some(CellAddress { screen, slots: target.element, cell: target.cell? })
+    }
+
+    /// Puts the carried item down where the pointer is.
+    fn put_down_carried(&mut self) {
+        let Some(carried) = self.carried.clone() else { return };
+        self.set_carried(None);
+        match (self.hovered_cell(), self.hovered) {
+            // Back where it came from (any of its own cells): nothing happened.
+            (Some(_), _) if self.hovered_item().is_some_and(|(address, _)| address == carried.from) => {}
+            (Some(to), _) => self.events.push(InterfaceEvent::ItemMoved { from: carried.from, to, count: carried.count }),
+            // On a screen but on no cell: the user changed their mind.
+            (None, Some(_)) => {}
+            (None, None) => self.events.push(InterfaceEvent::ItemDroppedOutside { from: carried.from, count: carried.count }),
+        }
+    }
+
+    /// The pointer moved to `position` (physical pixels); `None` when it left the surface. Returns
+    /// [`Self::holds_pointer`].
+    pub fn pointer_moved(&mut self, position: Option<[f32; 2]>) -> bool {
+        self.pointer = position;
+        let primary = PointerButton::Primary as usize;
+        match (self.captures[primary], position) {
+            (Capture::WindowDrag { screen, pointer: previous }, Some(position)) => {
+                let scale = self.surface.map_or(1.0, |surface| surface.scale);
+                if let Some(view) = self.view_mut(screen) {
+                    let offset = view.offset();
+                    view.set_offset([offset[0] + (position[0] - previous[0]) / scale, offset[1] + (position[1] - previous[1]) / scale]);
+                }
+                self.captures[primary] = Capture::WindowDrag { screen, pointer: position };
+            }
+            (Capture::ItemPress { from, origin }, Some(position)) if (position[0] - origin[0]).hypot(position[1] - origin[1]) > DRAG_START_DISTANCE => {
+                let icon = self.view(from.screen).and_then(|view| view.item_at((from.slots, from.cell))).map(|item| item.icon.clone());
+                self.set_carried(icon.map(|icon| CarriedItem { from, icon, count: None }));
+                self.captures[primary] = if self.carried.is_some() { Capture::ItemDrag } else { Capture::Inert };
+            }
+            _ => {}
+        }
+        self.refresh_hover();
+        self.holds_pointer()
+    }
+
+    /// What a primary press on the hovered part begins: the nearest part around it that does something decides.
+    fn primary_press_capture(&self, screen: ScreenHandle, target: HitTarget, pointer: [f32; 2]) -> Capture {
+        let Some(view) = self.view(screen) else { return Capture::Inert };
+        for element in view.structure().ancestry(target.element) {
+            let kind = view.structure().element(element).kind.as_str();
+            if kind == kinds::BUTTON {
+                return if view.is_disabled(element) { Capture::Inert } else { Capture::Button { screen, button: element } };
+            }
+            if kinds::holds_items(kind) {
+                let is_split_key_held = self.is_split_key_held;
+                return self.hovered_item().map_or(Capture::Inert, |(from, _)| if is_split_key_held { Capture::ItemSplit { item: from } } else { Capture::ItemPress { from, origin: pointer } });
+            }
+            if view.style(element).is_some_and(|style| style.keyword("drag") == Some("window")) {
+                return Capture::WindowDrag { screen, pointer };
+            }
+        }
+        Capture::Inert
+    }
+
+    fn pressed(&mut self, button: PointerButton) -> bool {
+        self.refresh_hover();
+        // A carried item (picked up by a click) is put down by the next press, wherever that is.
+        if self.carried.is_some() {
+            match button {
+                PointerButton::Primary => self.put_down_carried(),
+                PointerButton::Secondary => self.set_carried(None),
+            }
+            self.captures[button as usize] = Capture::Inert;
+            return true;
+        }
+        let (Some((screen, target)), Some(pointer)) = (self.hovered, self.pointer) else {
+            // A press on the world takes the keyboard from the interface.
+            self.set_focus(None);
+            return false;
+        };
+        self.raise(screen);
+        if button == PointerButton::Primary {
+            let pressed_input = self.view(screen).and_then(|view| view.structure().ancestry(target.element).find(|element| kinds::takes_text(&view.structure().element(*element).kind)));
+            self.set_focus(pressed_input.map(|input| (screen, input)));
+        }
+        let capture = match button {
+            PointerButton::Primary => self.primary_press_capture(screen, target, pointer),
+            PointerButton::Secondary => self.hovered_item().map_or(Capture::Inert, |(item, _)| Capture::ItemUse { item }),
+        };
+        if let Capture::Button { screen, button } = capture
+            && let Some(view) = self.view_mut(screen)
+        {
+            view.set_pressed(button, true);
+        }
+        self.captures[button as usize] = capture;
+        true
+    }
+
+    fn released(&mut self, button: PointerButton) -> bool {
+        self.refresh_hover();
+        match std::mem::take(&mut self.captures[button as usize]) {
+            Capture::None => return false,
+            Capture::Inert | Capture::WindowDrag { .. } => {}
+            Capture::Button { screen, button } => {
+                let Some(view) = self.view_mut(screen) else { return true };
+                view.set_pressed(button, false);
+                // A click needs the release on the button too (on it or on something inside it).
+                let is_released_on_button = self.hovered.is_some_and(|(hovered_screen, target)| hovered_screen == screen && self.view(screen).is_some_and(|view| view.structure().ancestry(target.element).any(|element| element == button)));
+                if is_released_on_button {
+                    if self.view(screen).and_then(|view| view.id_of(button)) == Some(CLOSE_BUTTON_ID) {
+                        self.hide_by_user(screen);
+                    } else {
+                        self.events.push(InterfaceEvent::ButtonClicked { screen, button });
+                    }
+                }
+            }
+            Capture::ItemPress { from, .. } => {
+                let icon = self.view(from.screen).and_then(|view| view.item_at((from.slots, from.cell))).map(|item| item.icon.clone());
+                self.set_carried(icon.map(|icon| CarriedItem { from, icon, count: None }));
+            }
+            Capture::ItemSplit { item } => {
+                if self.hovered_item().is_some_and(|(hovered, _)| hovered == item) {
+                    self.events.push(InterfaceEvent::ItemSplitRequested(item));
+                }
+            }
+            Capture::ItemDrag => self.put_down_carried(),
+            Capture::ItemUse { item } => {
+                if self.hovered_item().is_some_and(|(hovered, _)| hovered == item) {
+                    self.events.push(InterfaceEvent::ItemUsed(item));
+                }
+            }
+        }
+        true
+    }
+
+    /// A mouse button went down or up. Returns whether that was the interface's: the world must not act on it.
+    pub fn pointer_button_changed(&mut self, button: PointerButton, is_pressed: bool) -> bool {
+        if is_pressed { self.pressed(button) } else { self.released(button) }
+    }
+
+    /// The Escape key: lets go of a carried item, else hides the topmost window. Returns whether it did either.
+    pub fn escape_pressed(&mut self) -> bool {
+        if self.carried.is_some() {
+            self.set_carried(None);
+            // A drag that was under way ends here; the button's release is still the interface's.
+            for capture in self.captures.iter_mut().filter(|capture| **capture == Capture::ItemDrag) {
+                *capture = Capture::Inert;
+            }
+            return true;
+        }
+        let Some(topmost) = self.screens.iter().rev().find(|screen| screen.is_shown && screen.role == ScreenRole::Window).map(|screen| screen.handle) else { return false };
+        self.hide_by_user(topmost);
+        true
+    }
+
+    /// What is drawn over every screen: the tooltip of the part under the pointer, or the item carried at it.
+    pub fn paint_overlay(&self, content_measurer: &dyn ContentMeasurer) -> Vec<PaintCommand> {
+        let (Some(pointer), Some(surface)) = (self.pointer, self.surface) else { return Vec::new() };
+        if let Some(carried) = &self.carried {
+            let [width, height] = content_measurer.picture_size(&carried.icon).unwrap_or_default().map(|side| side * surface.scale);
+            // The pointer holds the item in the middle of its top cell.
+            let rectangle = LayoutRectangle { left: (pointer[0] - width * 0.5).round(), top: (pointer[1] - width * 0.5).round(), width, height };
+            return vec![PaintCommand { element: carried.from.slots, rectangle, content: PaintContent::Picture { path: carried.icon.clone(), tint: [1.0; 4], frame_insets: None, tiled: false } }];
+        }
+        let is_busy = self.captures.iter().any(|capture| !matches!(capture, Capture::None | Capture::Inert));
+        match self.hovered.filter(|_| !is_busy).and_then(|(screen, _)| self.view(screen)) {
+            Some(view) => view.paint_tooltip(pointer, content_measurer),
+            None => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/client/ui/desktop.rs"]
+mod tests;

@@ -1,0 +1,47 @@
+//! The game itself: logging in, the world the server describes, the played character and the scene that shows it.
+//!
+//! * [`network`]: the server connection on its own thread, commands in and events out.
+//! * [`world_state`] (pure): who is around and where, the played character's points, the chat.
+//! * [`player_movement`] (pure): how the played character walks and what the server is told.
+//! * [`player_combat`] (pure): how the played character fights: walking up to an opponent, the combo, the hit.
+//! * [`skill_use`] (pure): whether a skill can be used now, on whom, and how long it rests after.
+//! * [`player_skill`] (pure): the skill in use: walking up to a far target, the motion, the moments it hits.
+//! * [`actor_animation`]: which motion an actor plays (stand, move, attack, flinch, die) and the blended pose.
+//! * [`area_map`] (pure): the large picture of the whole map: where its marks lie, whom the pointer names.
+//! * [`atlas`] (pure): which map a game world position is on.
+//! * [`actor_catalog`]: race number -> model file.
+//! * [`character_status`] (pure): the fighting numbers the client works out itself (attack, evasion).
+//! * [`ground_item_pose`] (pure): how an item falls to the ground and lies there.
+//! * [`particle_effect`] (pure): playing `.mse` effects: particle systems step by step and what they show.
+//! * [`frame_rate_counter`] (pure): frames per second for the counter on screen.
+//! * [`game_scene`]: the map around the played character, the actors on it and the camera behind the character.
+//! * [`skill_book`] (pure): which skills the skill page lists and how their training is shown.
+//! * [`quick_slots`] (pure): what the slots of the quick slot bar point at, and the bar's pages.
+//! * [`screens`]: the logic of the themed screens (inventory...); their look is in the theme files.
+//! * [`game_client`]: the screens (login, character selection, game) and the input that drives them.
+
+pub mod actor_animation;
+pub mod actor_catalog;
+pub mod area_map;
+pub mod atlas;
+pub mod character_status;
+pub mod frame_rate_counter;
+pub mod game_client;
+pub mod game_options;
+pub mod game_scene;
+pub mod ground_item_pose;
+pub mod item_bonus_texts;
+pub mod item_on_item;
+pub mod item_tooltip;
+pub mod mini_map;
+pub mod network;
+pub mod particle_effect;
+pub mod player_combat;
+pub mod player_movement;
+pub mod player_skill;
+pub mod quick_slots;
+pub mod screens;
+pub mod skill_book;
+pub mod skill_use;
+pub mod scripted_input;
+pub mod world_state;

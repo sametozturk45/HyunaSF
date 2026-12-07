@@ -1,0 +1,915 @@
+# Arayüz (Rust client)
+
+Durum: **U1-U5 bitti (2026-12-02); envanter penceresi oyunda açılıyor (`I`), tema oyun açıkken değişiyor (`F6`), eşya ipucu renkli ve çok satırlı (soket taşları, kalan süre, türlerin kendi satırları dahil), eşya yere atılıyor / yok ediliyor (ilk soru penceresi), metin kutusu + klavye odağı var, yığın bölme ve yeni eşya işareti çalışıyor, taş takma çalışıyor (eşyayı eşyaya kullanmanın diğer türleri sunucuda yok, bkz. U6d); modern tema ve ayar dosyası var (U7, 2026-12-06), karakter penceresinin durum ve beceri sayfaları var (U8a, U8b, 2026-12-06), beceri sayfadan sağ tıkla kullanılıyor (U8c-1, 2026-12-06), görev çubuğu, hedef tahtası, mini harita ve büyük harita var (U8e-U8g, 2026-12-06); sırada U8'in devamı.** Bu belge kararların ve görevlerin tek kaynağıdır; yeni sohbet
+buradan devam eder.
+
+## Kararlar (kullanıcı, 2026-12-01)
+
+| Konu | Karar |
+|---|---|
+| Kütüphane | Hazır GUI kütüphanesi (egui vb.) yok; kendi renderer'ımızın üstünde kendi arayüz katmanımız |
+| Temalar | İki tema baştan: **klasik** (orijinal client ile birebir) ve **modern** (kullanıcının tasarımı). Oyun içinden anlık değiştirilir |
+| Ayrım | Ekran mantığı (Rust) görünümü bilmez; parçaları adla tanır. Yerleşim + görünüm temadadır (tema yalnız renk değil, yerleşimin kendisi) |
+| Tema dosyaları | Ekran başına iki dosya: yapı (`.ui`) + CSS benzeri stil (`.css`); tema başına klasör |
+| Yerleşim motoru | `taffy` (crates.io'da 0.16.1 var; kullanmadan önce API'si doğrulanacak). Klasik tema mutlak konum, modern tema flex / grid |
+| Klasik temanın kaynağı | Tek seferlik çevirici: `uiscript/*.py` gerçek Python ile değerlendirilir, bizim biçimimize yazılır. Client'a Python girmez |
+| Modern temanın görselleri | Hem resimli hem resimsiz parçalar desteklenir (düz renk, yuvarlak köşe, gölge çizim katmanında olacak). *Varsayım: kullanıcı ikisini de isteyebilir diye; kesin tasarım modern tema yazılırken konuşulacak* |
+| Arayüz ölçeği | Temadan bağımsız ölçek ayarı (1x, 1,5x, 2x...) baştan var |
+| Geliştirme | Tema dosyası değişince arayüz kendini yeniler (geliştirme modu) |
+
+## Katmanlar
+
+| Katman | İşi | Yer |
+|---|---|---|
+| Çizim | Dörtgen (resim / alt resim, 9 parçalı çerçeve, düz renk, yuvarlak köşe, gölge), kırpma, yazı; hepsi verilen sırada | `src/client/render` (`interface_pass`) |
+| Parçalar | Pencere, panel, resim, düğme, yazı, slot ızgarası, çubuk, kaydırma, metin kutusu; fare / klavye yönlendirme, odak, sürükle-bırak, ipucu | yeni crate `src/client/ui` (`hyunasf-ui`) |
+| Yerleşim | `taffy` ağacı; ölçek burada uygulanır | `src/client/ui` |
+| Tema | `.ui` + `.css` okuma, doğrulama, çalışırken değiştirme, dosya izleme | `src/client/ui` |
+| Ekranlar | Envanter, karakter, dükkân...: yalnız mantık + ihtiyaç duyduğu parça adları | `src/client/app/src/game/screens/` |
+
+Tema değişince ekranın durumu (açık mı, konumu, sayfası, içeriği) ekran mantığında kalır; yalnız görünüm ağacı yeniden
+kurulur.
+
+## Tema dosyaları (kesin; `src/client/ui`)
+
+Yer: `src/client/app/themes/<tema>/<ekran>.ui` ve `.css` (paket dışı, düz dosya). Temada `common.css` varsa her ekranın
+stil dosyasından önce yüklenir: ekranın kendi kuralları eşit özgüllükte ortak kuralları ezer, ortak dosyadaki
+değişkenler ekran dosyalarında kullanılabilir (`common` bu yüzden ekran adı olamaz). Her iki dosyada `//` ve `/* */` yorumdur;
+hatalar satır numarasıyla bildirilir.
+
+### Yapı (`.ui`)
+
+```
+window#inventory {
+    panel#board.framed {
+        text#title "@INVENTORY_TITLE"
+        slots#bag
+    }
+}
+```
+
+* Parça: `tür`, isteğe bağlı `#kimlik`, istenen kadar `.sınıf`, isteğe bağlı tırnaklı yazı, isteğe bağlı `{ alt parçalar }`.
+* Davranışı olan türler (`kinds.rs`): `text` (yazısını gösterir, boyu yazıdan), `button` (tıklanır), `input` (klavye
+  ondayken kullanıcının yazdığı tek satır; boyu stilden), `slot` (tek hücre)
+  ve `slots` (hücre ızgarası; eşya tutar), `tooltip` (üst parçasının üzerine gelinince imlecin yanında görünür; yerleşimde
+  yer tutmaz). Başka her kelime (`window`, `panel`, `image`...) yalnız görünüm taşıyan düz bir kutudur.
+* `tooltip`, en yakın üst parçanın alt parçası olarak yazılır ve o parçanın içindeki her şeye hizmet eder
+  (`image#equipment { slot#a slot#b tooltip#hint }`). İmleç bir eşyanın üzerindeyse yazı eşyadan gelir.
+* Kimliği `close` olan düğme penceresini kapatır (ekran mantığına sorulmaz).
+* Kimlik dosyada tektir (ekran mantığı parçayı onunla bulur). `@` ile başlayan yazı çeviri tablosu anahtarıdır.
+* Ekran mantığı ihtiyaç duyduğu kimlikleri ilan eder (`ScreenContract`); eksiği olan tema yüklenirken reddedilir
+  (`load_checked_screen_view`), her tema x her ekran bir testle denetlenir (bkz. "Tema yöneticisi").
+
+### Stil (`.css`)
+
+```css
+$gold: #ffd76a;                         /* değişken; değer olarak $gold */
+* { position: absolute; }               /* her parça */
+#inventory { right: 200; bottom: 37; width: 176; height: 565; }
+window button.small:hover text { text-color: $gold; }
+slot, .cell { width: 32; height: 32; }
+```
+
+* Seçici parçası: tür (ya da `*`), `#kimlik`, `.sınıf`, `:durum` (`hover`, `pressed`, `disabled`, `selected`, `focus`) herhangi
+  bir birleşimde; boşlukla ayrılan parçalar "içinde bir yerde" demektir; virgülle birden çok seçici.
+* Değerler: sayı (ölçek 1'de piksel; `px` yazılabilir), yüzde, renk (`#rgb`, `#rrggbb`, `#rrggbbaa`), tırnaklı metin,
+  kelime. Bir özellik birden çok değer alabilir (`padding: 4 8`).
+* Öncelik CSS gibi: kimlik > sınıf / durum > tür; eşitlikte sonra yazılan. **Kalıtım yok.** İç içe blok, `@` kuralı,
+  animasyon yok.
+* Bilinmeyen özellik adı hatadır (yazım hatasını yakalar); liste `style.rs` içinde `KNOWN_PROPERTIES`.
+
+Yerleşim özellikleri (`layout.rs`):
+
+| Özellik | Değerler |
+|---|---|
+| `display` | `flex` (varsayılan), `grid`, `none` |
+| `position` | `flow` (varsayılan), `absolute` |
+| `left` `top` `right` `bottom` | uzunluk, yüzde (mutlak parçalarda üst parçanın kenarından) |
+| `width` `height`, `min-…`, `max-…` | uzunluk, yüzde, `auto` |
+| `margin`, `padding` | 1, 2 ya da 4 uzunluk |
+| `direction` | `row` (varsayılan), `column` |
+| `wrap` | `wrap`, `nowrap` |
+| `gap` | 1 ya da 2 uzunluk (satır, sütun) |
+| `align`, `align-self` | `start` `end` `center` `stretch` |
+| `justify` | `start` `end` `center` `between` `around` `evenly` |
+| `grow` `shrink` `basis` | sayı / uzunluk |
+| `columns` `rows` | ızgarada eşit parça sayısı |
+| `font-size` | yazı parçasının harf yüksekliği (parçanın boyunu belirler) |
+| `image` | `width` / `height` yazılmamışsa parça resmi kadardır |
+| `cell-size` | 1 ya da 2 uzunluk; `width` / `height` yazılmamış slot parçası hücreleri kadardır (`columns` x `rows`, arada `gap`) |
+
+Görünüm özellikleri (`paint.rs`; bir parçada çizim sırası da budur):
+
+| Özellik | Değerler | Anlamı |
+|---|---|---|
+| `shadow` | renk, bulanıklık, isteğe bağlı x ve y kayması | parçanın arkasında yumuşak leke |
+| `background` | renk | dikdörtgeni doldurur |
+| `border-color` | 1, 2 ya da 4 renk (üst sağ alt sol) | kenarların iç yanında çizgi (köşeler düz) |
+| `border-width` | 1, 2 ya da 4 uzunluk (yoksa 1) | o çizgilerin kalınlığı |
+| `radius` | uzunluk | zeminin ve gölgenin köşelerini yuvarlar |
+| `frame-corners` | 4 resim ya da `none` (sol üst, sağ üst, sağ alt, sol alt) | köşelerde, kendi boyunda |
+| `frame-edges` | 4 resim ya da `none` (üst, sağ, alt, sol) | köşelerin arasında kenar boyunca döşenir |
+| `frame-fill` | resim ya da renk | köşe ve kenarların bıraktığı alana döşenir (renkse doldurulur) |
+| `image` | resim yolu | dikdörtgene gerilir |
+| `image-fit` | `stretch` (varsayılan), `tile`, `tile-up` | `tile`: resim kendi boyunda, sol üst köşeden döşenir; `tile-up`: sol alt köşeden yukarı doğru (alttan dolan gösterge) |
+| `content` | bir ad (`mini-map`, `area-map`) | parçanın içini oyun çizer (zeminin ve resmin üstüne, parçanın çerçevesine kesilerek); bkz. "Mini harita (U8g)". Stil en / boy vermezse parça, mantığın bildirdiği içerik boyunu alır (`ScreenView::set_content_size`); bkz. "Büyük harita (U8g-3)" |
+| `frame` | 4 sayı (sol üst sağ alt, resmin pikseliyle) | `image` tek resimden dokuz parçalı çerçevedir; kenarlar arayüz ölçeğiyle büyür |
+| `color` | renk | resimle çarpılır |
+| `opacity` | 0..1 | parçanın kendi çizdiklerini soldurur |
+| `text-color` | renk | yazı rengi (yoksa beyaz) |
+| `text-align` | `start` `center` `end`; bir (yatay) ya da iki (yatay, dikey) kez | yazının parça içindeki yeri (`padding` düşülerek). Genişliği 0 olan parçada `center`, yazıyı o noktaya ortalar |
+| `cell-background` | renk | `slots` ızgarasındaki her hücrenin zemini |
+| `cell-border-color` | renk | `slots` ızgarasındaki her hücrenin kenarlığı |
+| `cell-border-width` | uzunluk | hücre kenarlığının kalınlığı (yazılmazsa 1) |
+| `cell-radius` | uzunluk | `slots` ızgarasındaki hücrelerin köşe yuvarlaklığı |
+| `cell-highlight` | renk | slot parçasında imlecin altındaki hücrenin üstüne serilir |
+| `item-mark` | renk ya da resim | slot parçasında işaretli eşyanın (yeni gelen, açık olan) üstüne serilir |
+| `item-dim` | renk | slot parçasında soluk eşyanın (orada duran ama şu an geçerli olmayan) üstüne serilir |
+| `item-rest` | renk | slot parçasında dinlenen eşyanın (bekleme süresi dolmamış beceri) kalan payı kadar üstüne, üstten serilir (`SlotItem::rest_share`) |
+| `item-filter` | `linear` (varsayılan), `nearest` | eşya resimleri büyütülürken yumuşak ya da keskin örnekleme kullanır |
+| `item-fit` | `natural` (varsayılan), `cells` | eşya resmini doğal oranında bırakır ya da kapladığı hücrelere sığdırır |
+| `fill-axis` | `horizontal` (varsayılan), `vertical` | mantığın "dolu değil" dediği parçanın (`ScreenView::set_filled_share`, gösterge) hangi yönde küçüleceği: yatayda sol ucu, dikeyde alt ucu yerinde kalır; `image-fit: tile` resmi sıkıştırmaz, keser |
+| `caret-color` | renk | `input` parçasında yazma yerini gösteren çizgi (yoksa `text-color`) |
+| `line-height` | uzunluk | ipucunda satır aralığı (bkz. "Eşya ipucu") |
+
+`frame-*` üçlüsü orijinal client'ın ayrı resimlerden kurduğu parçalar içindir: pencere tahtası (4 köşe + 4 kenar +
+dolgu), başlık çubuğu ve yatay çubuklar (sol ve sağ kenar + dolgu). Slot parçası eşyalarını kendi görünümünün üstüne
+çizer: ikon hücre genişliğinde ve kendi oranında, adet sağ alt köşede parçanın `font-size` / `text-color` değeriyle.
+`tooltip` parçası yerinde çizilmez: yazısı + `padding` kadar bir kutu olarak imleçten `left` / `top` kadar ötede
+çizilir, ekrandan taşacaksa içeri alınır.
+
+Fare özellikleri (`desktop.rs`):
+
+| Özellik | Değerler | Anlamı |
+|---|---|---|
+| `pointer` | `auto` (varsayılan), `none` | `none`: fare parçanın içinden arkadakine geçer |
+| `drag` | `none` (varsayılan), `window` | parçaya basıp sürüklemek bütün ekranı taşır |
+
+## Girdi ve davranış (`src/client/ui/src/desktop.rs`, `view.rs`)
+
+* `ScreenView`: bir ekranın şu anki hâli. Ekran mantığı parçalara kimlikle yazar (`set_text`, `set_selected`,
+  `set_disabled`, `set_slot_items`, `set_hidden`, `set_class`); `set_class` parçaya stil dosyasının gördüğü bir sınıf verir
+  ya da alır (mantık bir parçanın görünümleri arasında böyle seçer: resim ve konum temada kalır); çok sayfalı pencerelerde açık olmayan sayfaları `set_hidden` ile
+  ekran mantığı gizler, temada "sayfa" kavramı yoktur; temada olmayan kimlik sessizce yok sayılır (eksikler yüklenirken denetlenir).
+  Kullanıcının sürüklediği uzaklık (`offset`, tema pikseli) burada durur. Yerleşim ancak bir şey değişince yeniden
+  hesaplanır; `revision` her görünüm değişiminde artar.
+* `Desktop`: açık ekranlar (arkadan öne), imlecin altındaki parça, basılı tuşun ne yaptığı. Oyun fareyi önce buna
+  verir; `pointer_button_changed` / `holds_pointer` "bu girdi arayüzündü" derse oyun dünyası ona dokunmaz. Bir ekranda
+  başlayan basış, bırakılışı dünyanın üstünde olsa da arayüzündür.
+* Üzerine gelinen parça ve onu içeren bütün parçalar `:hover` olur; basılı düğme `:pressed`.
+* Düğme: üstünde basılıp üstünde bırakılırsa tıklanmıştır (`ButtonClicked`); `:disabled` düğme tıklanmaz.
+* Pencere (`ScreenRole::Window`): basılınca öne gelir, `Esc` en üstteki pencereyi kapatır (`ScreenHidden`);
+  `ScreenRole::Fixture` (çubuklar) ne öne gelir ne `Esc` ile kapanır.
+* Eşya: sol tıkla alınır ve imleçte taşınır, sonraki tıkla bırakılır; ya da basılı tutup sürüklenir (4 pikselden
+  sonra) ve bırakıldığı yere konur. Hücreye bırakma `ItemMoved`, ekranların dışına bırakma `ItemDroppedOutside`,
+  hücre olmayan bir yere bırakma / sağ tık / `Esc` vazgeçmedir. Sağ tık `ItemUsed`. Yüksek eşyalar üst hücreleriyle
+  adreslenir.
+* Yığın bölme: bölme tuşu (Shift) basılıyken eşyaya tıklamak eşyayı almaz, `ItemSplitRequested` verir. Ekran mantığı
+  adedi sorup `Desktop::carry_item(hücre, adet)` ile o kadarını imlece verir; `ItemMoved` / `ItemDroppedOutside`
+  taşınan adedi (`count`; yığının tamamı için `None`) taşır.
+* Metin kutusu (`input`): üstüne basılınca ya da mantık verince (`Desktop::focus_input`) klavyeyi alır (`:focus`);
+  başka yere basılınca ya da ekranı gizlenince bırakır. Klavye ondayken (`holds_keyboard`) yazılanlar
+  (`text_typed`), düzenleme tuşları (`edit_key_pressed`: sil, geri sil, sol, sağ, baş, son) ve Enter
+  (`enter_pressed` -> `InputAccepted`) onundur; oyun o sırada tuşlara bakmaz (yürüme dahil), `Esc` penceresini
+  kapatır. Ne yazılabileceğini mantık söyler (`ScreenView::set_input_rule`: en çok harf, yalnız rakam); imleç
+  yarım saniyede bir yanıp söner (`set_caret_shown`). **Yok:** seçim, kopyala / yapıştır, kutudan taşan yazıyı
+  kaydırma, çok satır, şifre gizleme (giriş ekranı taşınırken).
+* `Desktop::show_at_pointer`: ekranı imlecin üstünde, ortalı ve yüzeyin içinde açar (adet penceresi).
+* `Desktop::hovered_item_cell`: imlecin altındaki eşya (yeni eşya işaretini kaldırmak için sorulur).
+* Çeviri anahtarları: `@ANAHTAR` yazıları ekran açılırken çevrilir (`InterfaceHost::open_screen`); tablo
+  `hyunasf_assets::formats::interface_texts` (`locale/tr/locale_interface.txt`, sonra `locale_game.txt`; aynı
+  anahtarda ilki geçerli). Bilinmeyen anahtar olduğu gibi görünür.
+* Oyun tarafı: `app/src/interface_host.rs` (`InterfaceHost`: `Desktop` + çizime hazırlık; ekran ancak `revision`
+  değişince yeniden hazırlanır), `app/src/game/screens/` (ekran mantıkları), `game_client.rs` (fare, `Esc`, `I`).
+  Tema klasörü: `HYUNASF_THEMES_DIR` ya da `<depo>/src/client/app/themes`; başlangıç teması `classic` (`--theme <ad>`).
+* Arayüz ölçeği: `--interface-scale <n>`; verilmezse ekranın ölçeği. Oyunda `Ctrl +` / `Ctrl -` 0,25'lik adımlarla
+  (0,5 .. 4) değiştirir, `Ctrl 0` ekranın ölçeğine döner. Seçim ayar dosyasına yazılır (bkz. "Modern tema ve ayar dosyası (U7)"); ayar penceresi henüz yok.
+
+## Tema yöneticisi (U5)
+
+| Parça | İşi | Yer |
+|---|---|---|
+| `ThemeLibrary` | Tema klasörü: temaların adları (alt klasörler), bir temanın klasörü, sıradaki tema | `app/src/interface_theme.rs` |
+| `ScreenContract` | Bir ekranın adı + mantığının vazgeçemeyeceği kimlikler; her ekran `contract()` ile verir | aynı dosya; liste `game/screens/mod.rs` `screen_contracts()` |
+| `load_checked_screen_view` | Ekranı okur, sözleşmedeki bir kimlik yoksa temayı adıyla reddeder | aynı dosya |
+| `ThemeFilesStamp` | Temanın `.ui` / `.css` dosyalarının yazılma zamanı + boyu; değişimi dosyaları okumadan anlar | aynı dosya |
+| `InterfaceHost::set_theme_directory` / `reload_theme` | Açılmış bütün ekranları yeni temadan okur ve görünümlerini yerinde değiştirir | `app/src/interface_host.rs` |
+| `Desktop::replace_view` | Ekranın görünümünü değiştirir; tutamak, sıra, açık / kapalı ve sürüklenen konum kalır | `ui/src/desktop.rs` |
+| `ThemedScreen::refresh` | Ekran mantığı bildiği her şeyi (sayfa, yazı, eşya) yeni parçalara yeniden yazar | `game/screens/mod.rs` |
+
+* **Ya hep ya hiç:** yeni temanın bir ekranı okunamıyor ya da sözleşmeyi bozuyorsa hiçbir ekran değişmez, eski tema
+  kalır, neden ekranda (`Arayüz: ...` satırı) ve terminalde yazar.
+* **Değişimde kalanlar:** ekranın açık olup olmadığı, sırası, kullanıcının sürüklediği uzaklık (`offset`), mantığın
+  durumu. **Bırakılanlar:** farenin o ekranla yaptığı iş (basılı düğme, taşınan eşya) ve henüz işlenmemiş olayları;
+  eski görünüm için hazırlanmış çizim ve eski temanın resim uyarıları.
+* **Yeni ekran eklerken:** ekran `contract()` verir, `ThemedScreen` uygular, `screen_contracts()` listesine ve
+  `GameClient::theme_was_read` içine eklenir; durumunu görünümde değil kendinde tutar.
+* **Oyunda:** `F6` tema klasöründeki sıradaki temaya geçer (ada göre, sondan başa döner).
+* **Geliştirme modu:** `--watch-theme` ile açılan oyun kullanılan temanın dosyalarına yarım saniyede bir bakar;
+  değişince arayüzü yeniler. Yarım kalmış bir düzenleme (ayrıştırma hatası, eksik kimlik) bir kez bildirilir, eski
+  görünüm bir sonraki kayda kadar durur. İzleme dosya sistemi bildirimi değil, yazılma zamanı + boy yoklamasıdır
+  (bağımlılık yok; tema başına birkaç dosya).
+* **Başsız doğrulama:** `--theme <ad>` ile başlangıç teması, `--next-theme` ile bir kare çizdikten sonra sıradaki
+  temaya geçiş (`--screenshot` kipinde); çıktıdaki `arayüz: tema ...` satırı kullanılan temayı yazar.
+
+## Envanter mantığı (U6)
+
+| Halka | İşi | Yer |
+|---|---|---|
+| Paketler | `ITEM_SET` (21), `ITEM_DEL` (20, `ItemDelDeprecated`), `ITEM_UPDATE` (25) -> `ServerEvent::ItemPlaced` / `ItemRemoved` / `ItemChanged`; `ItemPlace` (pencere + hücre), `ItemProperties` (adet, taşlar, efsunlar) | `client/src/events.rs` |
+| Komutlar | `send_item_use`, `send_item_move` (adet 0 = bütün yığın) -> `NetworkCommand::UseItem` / `MoveItem` | `client/src/session.rs`, `app/src/game/network.rs` |
+| Durum | `WorldState::owned_items` + `owned_items_revision` (her değişimde artar, karakter değişse de geri gitmez) | `app/src/game/world_state.rs` |
+| Çözümleme | `GameScene::inventory_items`: ikon (`item_list.txt`), boy (`item_proto` `bSize`), ad; ikonu olmayan eşya gösterilmez, uyarı yazılır | `app/src/game/game_scene.rs` |
+| Ekran | `InventoryScreen::set_items`, `handle_event` -> `InventoryAction` (`UseItem` / `MoveItem`) | `app/src/game/screens/inventory_screen.rs` |
+| Bağlantı | `GameClient::show_owned_items` (yalnız `revision` değişince), `act_on_inventory` | `app/src/game/game_client.rs` |
+
+* **Hücreler:** envanter penceresinin (`INVENTORY` = 1) hücreleri. Çanta sayfası 45 hücre (5 x 9), 4 sayfa; giyilen
+  eşyalar taşınanların arkasında: `1080 + WEAR_*` (`c_Equipment_Start` = `INVENTORY_MAX_NUM`; sunucu da böyle adresler,
+  veritabanında ise `EQUIPMENT` penceresindedir). Giyim yeri -> kimlik tablosu `WORN_SLOTS`.
+* **Ekran hiçbir şeyi kendisi değiştirmez:** kullanıcının yaptığı sunucuya sorulur, sunucunun cevabı (eşya paketleri)
+  durumu, durum da ekranı değiştirir.
+* **Eylemler:** sağ tık = kullan (giy / çıkar / iç); çantadan giyim slotuna bırakma = kullan (yerini sunucu bilir;
+  `uiinventory.py` `__DropSrcItemToDestItemInInventory`); çanta içinde ya da giyimden çantaya bırakma = taşı;
+  giyimden giyime bırakma hiçbir şey yapmaz; ekranların dışına bırakma yere atma sorusunu açar (bkz. "Yere atma ve
+  soru pencereleri").
+* **Başsız doğrulama:** çıktıdaki `envanter: N eşya · pencere:hücre = vnum xadet` satırı; `--use-item <hücre>` sürenin
+  yarısında o hücredeki eşyayı kullanır.
+* **Yan değişiklik:** `ClientItemDetails::size` (`item_proto` içinden `bSize`).
+* **Dikkat (test):** db servisi çıkış yapan karakteri 10 dakika önbellekte tutar; veritabanına elle eklenen eşya
+  ancak karakter 10 dakika hiç girmezse görünür.
+
+## Eşya ipucu (U6b)
+
+**Biçim (`src/client/ui`).** İpucu artık satırlardan oluşur (`TooltipLine { text, class }`); `SlotItem::tooltip` satır
+listesidir, düz yazılı ipuçları satır sonlarından bölünür.
+
+* Mantık her satıra bir **sınıf** verir (başlık, bonus, karşılanmayan şart...), görünümünü tema verir: ipucu
+  parçasının o sınıftaki `text` alt parçası satıra yazı rengini ve harf boyunu ödünç verir
+  (`tooltip#item-tooltip { text.title text.positive }`, stilde `.item-tooltip .title { text-color: ...; }`). Sınıfsız
+  ya da temanın bilmediği sınıftaki satır ipucunun kendi stiliyle çizilir. İpucunun alt parçaları kendi başına
+  çizilmez, yer tutmaz.
+* İpucu özellikleri: `min-width` (en az genişlik), `line-height` (satır aralığı; yoksa harf yüksekliği), `gap`
+  (boş satırın yüksekliği; yoksa 5), `text-align` (satırların yatay yeri), `padding`.
+* Boş satır (`TooltipLine::gap()`) satır grupları arasındaki boşluktur (orijinalde `AppendSpace(5)`).
+* **Girdi** (`TooltipLine::entry`, `TooltipEntry`): resmi ve kendi alt satırları olan satır (soket: taşın resmi, adı,
+  verdikleri). Tek satır yüksekliği kaplayan bir bloktur; yerleşimini sınıfının stili verir: `image` (çerçeve resmi,
+  kendi boyunda, satırın köşesinden `left` / `top` kadar ötede), girdinin resmi çerçevenin ortasına (çerçeve yoksa
+  o yere) çizilir; yazılar `padding` içinde, `line-height` arayla alt alta, `text-align` ile; blok en az `height`
+  yüksekliğindedir. Alt satırlar rengini kendi sınıfından alır.
+
+**İçerik (`app/src/game/item_tooltip.rs`,** kaynak `uitooltip.py` `AddItemData`**).** Sırayla: ad (eklenmiş efsunu
+varsa `special-title`), açıklama ve özet (`itemdesc.txt`; 35 harfte ve `|` işaretinde bölünür), seviye şartı
+(karşılanmıyorsa `disabled`), silahta saldırı / büyülü saldırı değeri (yelpazede önce büyü), zırhta savunma / büyü
+savunması, eşyanın kendi bonusları, bu eşyaya eklenmiş efsunlar (6. ve 7. `rare-bonus`), giyebilen sınıflar ve
+cinsiyet.
+
+**Kalan satırlar (U6b-2).** Dosyalar: `item_tooltip.rs` (hangi tür neyi gösterir: `kind_lines`),
+`item_tooltip/values.rs` (saldırı / savunma, iksir, olta / kazma, taş, ejderha taşı), `item_tooltip/sockets.rs`
+(soketler), `item_tooltip/durations.rs` (kalan süre). İpucunun eşya dışında bildikleri: bakan karakter
+(`TooltipViewer`: seviye, ırk, şimdiki zaman) ve tablolar (`TooltipCatalog`: başka eşya, canavar adı).
+
+| Konu | Ne gösterir |
+|---|---|
+| Giyilemeyen eşya | Silah / zırhı karakter giyemiyorsa (sınıf, cinsiyet, seviye) bütün satırlar `disabled` (`CanEquip`); soket girdileri hariç |
+| Soketler (silah, zırh) | İlk 3 soket (`ITEM_STONES_MAX_NUM`): taşın resmi, adı, bonusları; boş soket "Boş"; hiç taş yoksa hiçbir şey. Kırık taş (28960) "Efekt yok." |
+| Takı / kemer mücevherleri | Bilezik, kolye, küpe, kemer: takılı mücevherler + boş yerler; her mücevherin eşyanın bonuslarına kattığı pay (%10 / %20 / %40), son mücevherin kalan süresi |
+| Görünüm değiştirme | `look` (eşya paketinden; `ItemProperties::look`): `[ Yansıtma ]` + o eşyanın adı (cinsiyetiyle) |
+| Kuşak | Emdiği eşyanın (soket 1) saldırı / savunma ve bonusları ile kendi efsunları, emme oranında (soket 0; `CalcAcceValue`) |
+| İksirler | HP / SP (sayı, yüzde), iyileştirme; hız iksirinde miktar + süre; karışım iksirinde soketlerdeki bonus + süre; otomatik iksirde etkin mi + kalan yüzde; sayılı kullanımda kalan hak |
+| Olta / kazma | Seviye, puan; puan dolduysa kime götürüleceği |
+| Taş (eşya olarak) | Bonusları + takılabildiği yerler (`wear_flags`) |
+| Balık, piyango, ejderha taşı | Uzunluk; numaralar; saflık + seviye (vnum'dan) |
+| Dönüşüm küresi | Başlıkta canavarın adı |
+| Kalan süre | Gerçek zamanlı eşya (`LIMIT_REAL_TIME`, soket 0), eşsiz eşya (son soket: dakika ya da bitiş anı), ilk kullanımda başlayan süre, giyiliyken işleyen süre ("Onu kullanamazsın." bittiğinde); gün / saat / dakika (`SecondToDHM`) |
+
+* Türlerin sırası ve boşlukları orijinaldeki gibidir (örn. seviye şartı silahta en üstte, taşta hiç yok).
+* Kalan süreler dakikada bir yeniden yazılır (`GameClient::show_owned_items`, `SECONDS_PER_TOOLTIP_REFRESH`).
+  **Zaman bu makinenin saatidir**; orijinal sunucu saatinden sayar (`app.GetGlobalTimeStamp`), client'a sunucu
+  saati henüz bildirilmiyor.
+* Yeni veriler: `ClientItemDetails::flags` / `wear_flags`, `ItemProperties::look`, `PlayerRace::is_male`,
+  `TextArgument::Decimal` + `%.2f` biçimi.
+* **Taşınmadı:** beceri kitapları (beceri adı gerekir), altın külçesinin (50026) başlıktaki değeri, arındırma
+  iksirlerinin ve buffi parşömeninin kendi metinleri, büyüyen evcil hayvan, ışınlanma parşömeninin hatırladığı yer,
+  saç önizleme resmi, GM satırları; başka sistemlerin ipuçları (yığın bölme tuşları, wiki, önizleme) o sistemlerle.
+
+| Sınıf | Anlamı | Klasik renk |
+|---|---|---|
+| `title` / `special-title` | ad / efsunlu eşyanın adı | `#f2e7c1` / `#ffc800` |
+| `description` / `condition` | açıklama / özet | `#c2c2c2` / `#beb47d` |
+| `normal` | şart, giyebilenler | `#c2c2c2` |
+| `positive` / `negative` | yararlı / zararlı değer | `#8ab98e` / `#e67976` |
+| `bonus` / `rare-bonus` | eklenmiş efsun / nadir efsun | `#b0dfb4` / `#e1fae1` |
+| `disabled` | karşılanmayan şart; giyilemeyen eşyanın her satırı | `#e67976` |
+| `look-title` / `look-name` | görünüm değiştirme başlığı / o eşyanın adı | `#a3b5d9` / `#c6d874` |
+| `socket` / `gold-socket` | soket girdisi (çerçeve resmi `metin_slot_silver.sub` / `metin_slot_gold.sub`) | `#c2c2c2` |
+
+* Bonus metinleri: `app/src/game/item_bonus_texts.rs` (orijinaldeki `AFFECT_DICT`, 111 satır: `APPLY_*` ->
+  `locale_game.txt` anahtarı). Biçim metinleri `InterfaceTexts::format` ile doldurulur (`%d`, `%s`, `%%`).
+* Yeni veriler: `ClientItemDetails::limits` / `applies` (`item_proto`), `ItemEntry::description` / `summary`.
+* Klasik görünüm üreticidedir (`item-tooltip` ortak kuralı + ad tablosundaki ek parçalar): ince tahta, en az 190
+  genişlik, ortalı satırlar, satır aralığı 17.
+* İpucu karakterin seviyesi değişince de yeniden yazılır. Başsız bakmak için `--pointer <x>,<y>`.
+
+## Yere atma ve soru pencereleri (U6c)
+
+**Genel pencere (`game/screens/dialog_screen.rs`).** Bir mesaj gösterip cevap bekleyen küçük pencerelerin hepsi tek
+ekran mantığıdır (`DialogScreen`); türü bir `DialogKind` belirler: tema dosyasının adı + hangi düğmenin hangi cevap
+olduğu (`DialogAnswer`: `Accept`, `Destroy`, `Cancel`). Şimdiki türler:
+
+| Tür | Tema ekranı | Kaynak betik | Düğmeler |
+|---|---|---|---|
+| `ITEM_QUESTION` | `item-question` | `questiondialogitem.py` | `accept` (yere at), `destroy` (yok et), `cancel` |
+| `POPUP` | `popup` | `popupdialog.py` | `accept` (tamam) |
+
+* Mesaj parçası her türde `message`. Sözleşme: `message` + türün düğmeleri (`DIALOG_KINDS` üzerinden
+  `screen_contracts()` içinde).
+* `ask` pencereyi mesajla açar, öne getirir ve temanın koyduğu yere (ekranın ortası) geri alır: orijinal de her
+  açılışta ortalar (`SetCenterPosition`), kullanıcı en son nereye sürüklemiş olursa olsun.
+* Cevap: düğmeye tıklama o düğmenin cevabıdır, `Esc` `Cancel` sayılır; pencere cevapla birlikte kapanır. Neyin
+  sorulduğunu pencere bilmez, soran taraf tutar.
+* Yeni bir soru türü (evet / hayır, sayı girişi...) eklemek: `DialogKind` sabiti + `DIALOG_KINDS` + ad tablosunda
+  ekran (`"centered": true`), sonra üretilen dosyaları canlı temaya kopyalamak.
+
+**Yere atma (`game/screens/item_drop_question.rs`,** kaynak `game.py` `__DropItem` / `RequestDropItem` /
+`RequestDestroyItem`**).**
+
+| Halka | İşi | Yer |
+|---|---|---|
+| İstek | `ItemDroppedOutside` -> `InventoryRequest::ConfirmDrop { cell }` (taşınan eşya) ya da `RefuseWornDrop` (giyili eşya); sunucuya hemen sorulabilenler `InventoryRequest::Act(InventoryAction)` | `inventory_screen.rs` |
+| Soru | `ItemDropQuestion::ask` (eşya + adı), `answer` / `handle_event` -> `InventoryAction::DropItem { cell, count }` / `DestroyItem { cell }` / hiçbir şey | `item_drop_question.rs` |
+| Bağlantı | `GameClient::ask_to_drop_item`, `answer_item_drop`, `show_popup`, `withdraw_outdated_item_question` | `game_client.rs` |
+| Komutlar | `send_item_drop` (`ITEM_DROP2`, 20; adet 0 = bütün yığın, altın 0), `send_item_destroy` (`ITEM_DESTROY`, 21) -> `NetworkCommand::DropItem` / `DestroyItem` | `client/core/src/session.rs`, `app/src/game/network.rs` |
+
+* Soru metni: tek eşyada `HOW_MANY_ITEM_DO_YOU_DROP1` (ad), yığında `HOW_MANY_ITEM_DO_YOU_DROP2` (ad, adet). Yığının
+  tamamı atılır (bölerek atma U6d ile gelir).
+* Giyili eşya atılamaz: `DROP_ITEM_FAILURE_EQUIP_ITEM` metniyle `popup` açılır.
+* Cevap verilene kadar sunucuya hiçbir şey gitmez. Soru açıkken o hücredeki eşya değişirse (kullanıldı, taşındı,
+  adedi değişti) soru geri çekilir: cevap o hücrede artık duran başka bir eşyaya gitmesin diye.
+* Yeni soru açık olanın yerini alır (orijinaldeki gibi tek soru vardır).
+* Atılamayan eşyayı (`ITEM_ANTIFLAG_DROP` / `GIVE`) sunucu reddeder ve sohbet satırıyla söyler.
+* **Başsız doğrulama:** `--drop-item <hücre>` sürenin yarısında soruyu açar (cevapsız bırakılırsa görüntüde durur),
+  `--drop-answer drop|destroy|cancel` dörtte üçünde cevaplar; çıktıda `yere atma:`, `eşya:` ve `envanter:` satırları.
+* **Bilinen sunucu davranışı:** oyuncunun attığı eşya yerde 5 saniye kalır (`PLAYER_DROP_LIFETIME_MS`,
+  `game/src/ground_items.rs`), sonra yok olur.
+* **Yapılmadı:** yang / won atma (para panelinden sürükleme yok), ejderha taşı envanteri, özel dükkân kurarken
+  atmanın engellenmesi (dükkân yok), ses (`money.wav` vb.).
+
+## Yığın bölme, eşyayı eşyaya kullanma, yeni eşya (U6d)
+
+| Halka | İşi | Yer |
+|---|---|---|
+| Adet penceresi | `CountDialog` (tema ekranı `item-count`, kaynak `picketcdialog.py`): imlecin üstünde açılır, kutusunda 1, klavye onda; Enter / Tamam -> `CountAnswer::Count` (en çok sınır), İptal / kapat / `Esc` / sayı değil -> `Cancel` | `game/screens/count_dialog.rs` |
+| Bölme sorusu | `ItemSplitQuestion`: sorulan yığın + tıklanan hücre; cevap -> `StackPart` (yığının tamamı seçilirse `count: None`) | `game/screens/item_split_question.rs` |
+| Onay sorusu | `ItemUseQuestion` (genel evet / hayır penceresi `QUESTION` = tema ekranı `question`, kaynak `questiondialog.py`): taş takma (`ATTACH_METIN_INFO`), taşları çıkarma (`REFINE_DO_YOU_SEPARATE_METIN`) | `game/screens/item_use_question.rs` |
+| Kurallar | `effect_on_items(eşya)` -> `EffectOnItems` (`None`, `Refines`, `SetsStone`, `RemovesStones`, `Applies`); kaynak `__DropSrcItemToDestItemInInventory` | `game/item_on_item.rs` |
+| Envanter | `request_of_move` / `request_of_split`, `InventoryRequest::ConfirmUseOnItem` / `AskStackPart`, `InventoryAction::MoveItem { count }` / `UseItemOnItem`; `mark_new_item`, `pointer_is_on_item` | `inventory_screen.rs` |
+| Komutlar | `send_item_move(adet)`, `send_item_use_to_item` (`ITEM_USE_TO_ITEM`, 60) -> `NetworkCommand::MoveItem { count }` / `UseItemOnItem` | `client/core/src/session.rs`, `app/src/game/network.rs` |
+| Yeni eşya | `ITEM_SET` paketinin `highlight` alanı -> `ServerEvent::ItemPlaced { is_new }` -> `WorldState::take_new_item_places` -> `GameClient::mark_new_items` | `events.rs`, `world_state.rs`, `game_client.rs` |
+
+* **Bölme:** Shift + sol tık, taşınan ve adedi 1'den çok olan yığında adet penceresini açar. Seçilen kadar imlece
+  gelir; boş hücreye bırakılınca o kadar taşınır, başka bir eşyanın üstüne bırakılınca yığının tamamı gider
+  (orijinal de öyle), pencerelerin dışına bırakılınca atma sorusu o adedi söyler ve atar.
+* **Eşyayı eşyanın üstüne bırakma:** bırakılan eşyaya göre: geliştirme kâğıdı (`USE_TUNING`) kullanılır, kendi
+  türünden kâğıdın üstüne ise yığılır; taş ve taş çıkarma kâğıdı önce sorar; anahtar, efsun / soket kâğıtları,
+  takı mücevheri, kostüm efsunları, `ITEM_FLAG_APPLICABLE` bayraklı eşyalar ve görünüm aktarma (72325) doğrudan
+  kullanılır; diğer her şey eskisi gibi taşınır. Hedef, eşyanın neresine bırakılırsa bırakılsın üst hücresiyle
+  adreslenir; giyili eşya da hedef olabilir.
+* **Sunucuya bırakılanlar:** orijinal client hedefin uygun olup olmadığına (geliştirilebilir mi, boş soket var mı...)
+  sormadan önce kendisi bakar; burada bakılmaz, sunucu reddeder.
+* **Yeni eşya:** işaret (`item-mark`; klasikte `slotactiveeffect/00.sub`, orijinaldeki animasyonun ilk karesi) imleç
+  eşyanın üstüne gelene kadar durur; eşya hücresinden ayrılınca işaret de gider. Açık otomatik iksir de işaretlidir.
+* Soru açıkken ilgili eşyalardan biri değişirse soru geri çekilir (`withdraw_outdated_item_questions`).
+* **Başsız doğrulama:** `--input "<adımlar>"` (`game/scripted_input.rs`): sürenin yarısında gerçek fare / klavye
+  adımları, `;` ile ayrılır: `move:x,y`, `click:x,y`, `right-click:x,y`, `shift-click:x,y`, `type:metin`,
+  `key:enter|escape|backspace`. Tema önizlemede `mark=kimlik:hücre`.
+* **Sunucu tarafı (2026-12-02, yayında):** `PlayerCharacter::move_item` artık adedi alır (`shift` ->
+  `split_stack` / `merge_stacks`, `game/src/player_character.rs`): yığının bir parçası boş hücreye yeni bir eşya
+  kimliğiyle ayrılır; aynı türden (vnum, soketler, efsunlar aynı) yığının üstüne bırakılan yığın, o yığında yer
+  olduğu kadar (`STACK_LIMIT` 200) eklenir, biten yığın silinir; yığılamayan eşya (`ITEM_ANTIFLAG_STACK`) bütün
+  taşınır. Karaktere yeni gelen eşyanın paketi `highlight` ile gider (`inventory::new_item_set_packet`,
+  `receive_item`: yerden alma, satın alma, görev / komutla verme). Doğrulama: `hyunasf-game-service` 223 test;
+  canlıda 20'lik iksir 7 + 13 bölündü, geri birleşti; yere atılıp alınan eşya işaretli geldi.
+* **Taş takma (sunucu, 2026-12-02, yayında):** `ITEM_USE_TO_ITEM` artık işleniyor
+  (`Connection::on_item_use_to_item` -> `PlayerCharacter::use_item_on_item` -> `set_stone`; kurallar
+  `game/src/stone_setting.rs`). Taşınan taş, taşınan silah / gövde zırhının ilk boş soketine (1 ya da 2) girer ve
+  harcanır: %30 tutar (`SUCCESS_PERCENT`), tutmazsa sokette kırık taş (28960) kalır. Reddedilenler sohbet
+  satırıyla söylenir, taş harcanmaz: aynı türden taş zaten takılı (`value5` aynı; 426), taş bu eşyaya göre değil
+  (427, 428), boş soket yok (431). Giyili eşyaya takılmaz (sessizce). İlk 3 soket taş soketidir
+  (`ITEM_STONES_MAX_NUM`). **Varsayım (onaylanmadı):** %30 ve kırık taş kuralı genel oyun bilgisinden; bu sunucunun
+  oranı farklıysa sabit değiştirilir. **Yok:** takılı taşların bonuslarının karakter puanlarına işlemesi.
+* **SUNUCUDA EKSİK:** taş dışındaki her şey: geliştirme kâğıdı, taş çıkarma, efsun ekleme / değiştirme, soket
+  ekleme, takı mücevheri, kostüm efsunları, anahtar. Client isteği gönderir, sunucu hiçbir şey yapmaz.
+* **Sunucunun numaralı mesajları:** sohbet satırlarındaki `[LS;429]` işaretleri artık metne çevriliyor
+  (`hyunasf_assets::formats::server_texts`, `locale/tr/locale_string.txt`; `GameScene::handle_server_event`).
+  **Veri sorunu:** paketteki Türkçe dosya bozuk (Türkçe harfler yanlış ASCII harflere dönmüş: "Zihin tabyny
+  babaryyla taktyn") ve birkaç yüz satırı eksik; orijinal client da aynı dosyayı gösterir.
+* **Özel envanter yok:** envanter penceresi yalnız 4 çanta sayfasını (hücre 0-179) gösterir. Orijinalin özel
+  envanterindeki (taş, kitap, yükseltme...; hücre 180-1079) eşyalar bu client'ta görünmez.
+* **Taşınmadı:** taş takma penceresinin kendisi (`attachstonedialog`: taşın ve eşyanın resmi; yerine düz soru),
+  kullanılabilir hedeflerin taşırken vurgulanması (`SetUseMode` / `SetUsableItem`), evcil hayvan eşyalarının
+  kendi soruları, kuşakta taş çıkarma uyarısı, işaretin animasyonu (animasyonlu resim yok), sesler.
+
+## Modern tema ve ayar dosyası (U7)
+
+**Modern tema** (`src/client/app/themes/modern/`, **elle yazılmış**, üretici dokunmaz). Kullanıcı kararı (2026-12-06):
+özgün bir tasarım şimdilik yok, tema yalnız sistemin çalıştığını gösterir; eski envanterin resimleri kullanılabilir,
+giyili eşyalar orijinal dizilimde kalır. Klasik temadan farkı: parçalar akışla (flex) yerleşir, pencere zeminleri
+resimsizdir (renk, yuvarlak köşe, gölge; ortak sınıflar `common.css` içinde: `.window`, `.chip`, `.tab`,
+`.button-row`), slot / kapatma / sırala / ejderha taşı / depo resimleri eski client'tandır. Ekran mantığında tek satır
+değişmedi; kimlikler klasikle aynıdır. Sözleşmenin istediği ama modern temanın göstermediği parça (`equipment-page-4`)
+`display: none` alır. Yeni bir ekran eklenince her iki temaya da dosyaları yazılmalıdır (tema x sözleşme testi eksik
+olanı yakalar).
+
+**Ayar dosyası** (`app/src/client_settings.rs`: `ClientSettings`, `SettingsFile`). `anahtar = değer` satırları, `#`
+yorum; anahtarlar `theme`, `interface-scale`. Yer: `HYUNASF_SETTINGS_FILE`, yoksa
+`$XDG_CONFIG_HOME/hyunasf/client.conf` (`~/.config/hyunasf/client.conf`). Tema (`F6`) ya da ölçek (`Ctrl +` / `-` /
+`0`) her değiştiğinde yazılır (yanına yazılıp üzerine taşınır). Okuma hoşgörülüdür: bilinmeyen anahtar ve okunamayan
+değer atlanır. Öncelik: komut satırı (`--theme`, `--interface-scale`) > ayar dosyası > varsayılan (`classic`, ekranın
+ölçeği); hatırlanan tema artık yoksa varsayılana dönülür. Ekran görüntüsü kipi ayar okumaz ve yazmaz (betikli
+çalıştırmalar oyuncunun seçimine bağlı olmasın, onu ezmesin); yalnız `--settings <dosya>` verilirse o dosyayı kullanır.
+
+## Karakter penceresi (U8a)
+
+Kaynak: `uicharacternew.py` + `uiscript/CharacterWindow.py` (client `ENABLE_CONQUEROR_UI` ile derlendiği için kullanılan
+pencere budur, `uicharacter.py` değil). Mantık `game/screens/character_screen.rs` (`CharacterScreen`), oyunda `C` tuşu,
+başsız `--character`; çıktıda `karakter: <ad> · seviye ...` satırı.
+
+* **Sayfalar:** durum, beceri, duygu, görev (`CharacterPage`). Düğmesine basılan sayfa açılır, diğerleri gizlenir
+  (`SetState`). Yalnız durum sayfasının mantığı var; diğer üçü temanın çizdiğini gösterir (U8b).
+* **Durum sayfası** (`RefreshStatus`, `RefreshCharacter`): ad, yüz, seviye, tecrübe ve kalan tecrübe (işaretsiz 32
+  bit okunur), dört statü, HP / SP, saldırı, savunma, büyü saldırısı / savunması, hareket / saldırı / büyü hızı,
+  kaçınma. Gösterilenler `CharacterSheet` içinde gelir (`GameScene::character_sheet`).
+* **Client'ın kendi hesapladıkları** (`game/character_status.rs`, saf; kaynak `PythonPlayer.cpp`
+  `__UpdateBattleStatus`): saldırı aralığı (seviye + statü + eldeki silahın değerleri, isabet oranıyla), büyü
+  saldırısı, kaçınma. Silahın gücü giyili silahın `alValues[1..5]` değerleridir (`__SetWeaponPower`). Bunlar yalnız
+  gösterim içindir; vuruşun sonucunu sunucu belirler. Yeni puan türleri `world_state.rs` `point_type` içinde.
+* **Statü puanı:** dağıtılmamış puan varken sayısı ve dört `+` düğmesi görünür; tıklama `CharacterRequest::RaiseStat`
+  olur ve sunucuya `/stat st|ht|dx|iq` sohbet komutu gider (orijinal de komutla ister). Sunucu yeni puanları yollar.
+* **Mantığın verdiği sınıflar** (yeni çekirdek özelliği, `ScreenView::set_class`): yüz parçası ırkın sınıfını alır
+  (`sura-male`...), isim kutusu lonca yokken `without-guild` alır. Resim ve konum temada kalır
+  (`#face.sura-male { image: ... }`). Klasik temada bu kurallar ad tablosunun yeni `state_rules` anahtarından üretilir.
+
+**Taşınmadı:** `-` düğmeleri (statü geri alma; puanı client'a gelmiyor, hep gizli), `Ctrl` + tık ile 10 puan
+(`/stat_val`, sunucuda yok), lonca adı (lonca paketleri client'ta yok; isim kutusu hep loncasız yerinde), derece
+(alignment) ve meslek ipuçları, seviye / tecrübe / statü ipuçları, ayrıntı penceresi (`ENABLE_DETAILS_UI`), eski /
+yeni seviye düğmesi (`change-base-button`, yalnız resim).
+
+## Beceri sayfası (U8b)
+
+Kaynak: `uicharacternew.py` (`RefreshSkill`, `__RefreshSkillPage`, `__RefreshSkillPlusButton`, `__SelectSkillGroup`),
+`playersettingmodule.py` (`SKILL_INDEX_DICT`), client `PythonSkill.cpp`. Mantık
+`game/screens/character_skill_page.rs`; karakter ekranı (`character_screen.rs`) onu sayfalarından biri olarak kullanır.
+
+* **Veri:** sunucu beceri seviyelerini (`SKILL_LEVEL`, 255 beceri, sıra = vnum) ve beceri grubunu (`MAIN_CHARACTER`
+  içinde, değişince `SKILL_GROUP`) yollar: `ServerEvent::SkillRanks` / `SkillGroupChanged`, `WorldState::skill_rank` /
+  `skill_group`. Yeni puanlar: `POINT_SKILL` (28), `POINT_SUB_SKILL` (27), `POINT_HORSE_SKILL` (113).
+* **Beceri kataloğu** (`hyunasf_assets::formats::skill_catalog`): `locale/<dil>/skilldesc.txt` (ad x 3 kademe, açıklama,
+  koşul satırları, tür, ikon adı, `CANNOT_LEVEL_UP`) ve `skilltable.txt` (yalnız en yüksek seviye; yoksa 20). İkon
+  yolu `d:/ymir work/ui/skill/<meslek klasörü>/<ad>_0N.sub` (aktif beceriler ve binicilik kademe başına bir resim,
+  diğerleri tek resim).
+* **Hangi beceri nerede** (`game/skill_book.rs`, saf): mesleğin her grubunun altı becerisi satır satır
+  (`job_skill_vnums`), gösterilen destek becerileri ve hücreleri (`SUPPORT_SKILL_CELLS`), sunucunun seviyesinden
+  gösterilen kademe + seviye (`ShownSkillRank`: 0-19 normal, 20-29 usta `m1..`, 30-39 büyük usta `g1..`, 40 kusursuz
+  `p1`), puan harcanabilir mi (`can_spend_point_on`: normal kademede, en yüksek seviyenin altında).
+* **Gösterim:** her beceri üç kademesinin ikonuyla yan yana durur; karakterin bulunduğu kademe geçerlidir ve seviyeyi
+  taşır, diğerleri soluktur. Beceri grubu seçilmemişken iki grup düğmeyle gezilebilir, hiçbir şey geçerli değildir
+  (hepsi soluk, düğme yok). Beceri puanı varken harcanabilecek her becerinin yanında `+` düğmesi çıkar; tıklama
+  `CharacterRequest::RaiseSkill` olur, sunucuya `/skillup <vnum>` gider.
+* **İpucu:** kademedeki ad, açıklama (25 karakterde kırılır), koşul satırları, `Güncel Seviye: x (Max. y)`.
+
+Bu iş için çekirdeğe gelenler: slot parçasında **soluk eşya** (`SlotItem::is_dimmed`, stil özelliği `item-dim`: rengi
+eşyanın üstüne serilir); **tıklama kuralı**: üst parçasının dışına taşan parça taştığı yerde fareyi tutmaz (orijinalde
+`CWindow::PickWindow` de böyledir; üretilen klasik temada durum sayfasının bir kutusu sekme düğmelerinin üstüne
+taşıyordu). Ekranın kökü bu kuralın dışındadır (yalnız yer belirler).
+
+**Taşınmadı:** at / buffi sayfaları (grubu olan karakterde orijinalin ikinci ve üçüncü grup düğmesi; burada yalnız
+grubun adı yazar), bekleme süresinin ikon üstünde gösterimi, açık beceri işareti, ipucunun formül satırları (hasar,
+SP, süre), seviye sınırı, destek becerilerinde puan düğmesi (orijinalde de gizli), grup bonusu düğmeleri (gizli), dil
+ve lonca becerileri, becerinin ön koşulları (client tablolarında hiç tanımlı değil).
+
+## Beceriyi kullanma (U8c-1)
+
+Kaynak: `PythonPlayerSkill.cpp` (`ClickSkillSlot`, `__UseSkill`, `__CheckSkillUsable`, `__RunCoolTime`,
+`__ProcessEnemySkillTargetRange`), `PythonSkill.cpp` (`RegisterSkillDesc` / `RegisterSkillTable`, `SSkillData`),
+`InstanceBaseBattle.cpp` (`NEW_UseSkill`), `PythonPlayerEventHandler.cpp` (`OnUseSkill`, `OnHit`). Orijinalde olduğu
+gibi kararı client verir, sunucu yeniden denetler; bedeli ve hasarı sunucu belirler.
+
+* **Nasıl kullanılır:** beceri sayfasında becerinin geçerli kademesindeki ikona **sağ tık**
+  (`CharacterRequest::UseSkill`; soluk kademeler ve grubu seçilmemiş karakter hiçbir şey yapmaz). Başsız:
+  `--use-skill <vnum>` (sürenin yarısında; seçili kimse yoksa en yakın canavarı seçer), çıktıda `beceri:` satırı.
+  Hızlı erişim çubuğu ve tuşlar henüz yok.
+* **Beceri tablosundan okunanlar** (`skill_catalog.rs`): nitelik kelimeleri (`SkillAttributes`), silah kelimeleri
+  (`SkillWeapons`), hareket numarası ve kaç kademenin kendi hareketi olduğu (`motion_index_at`: kademe x 25 eklenir),
+  `skilltable.txt` içinden bedel ve bekleme formülleri ile hedef menzili (`target_range`: yakın dövüş / hücum
+  becerisinde hep 170 cm).
+* **Kullanılabilir mi** (`game/skill_use.rs`, saf; `check_usable`, orijinalin sırasıyla): pasif beceri (sessizce
+  olmaz), öğrenilmemiş, yanlış silah, bekleme süresi, yetersiz HP (`USE_HP`), yetersiz SP. Formüller `hyunasf-poly`
+  ile hesaplanır; `k` / `SkillPoint` = becerinin gücü (`skill_power`: seviye -> yüzde tablosu, `Locale.cpp`). Ret
+  sebebi orijinalin cümlesiyle sohbete bilgi satırı olarak düşer (`CANNOT_SKILL_*`, `locale_game.txt`).
+* **Kime** (`choose_aim`): hedef istemeyen beceri kimseye; hedef isteyen beceri seçili canlıya (ceset isteyen ölüye);
+  yalnız dost içinse dost oyuncuya ya da (`CAN_USE_FOR_ME`) karakterin kendisine. Hedef menzil dışındaysa beceri
+  **ayrılır** (`ReservedSkill`): karakter hedefe yürür, menzile girince beceri kullanılır; başka bir emir (yürüme,
+  saldırı, başka canavara tık) ya da hedefin yok olması ayrılanı düşürür.
+* **Kullanım** (`game_scene.rs` `try_use_skill`, durum `game/player_skill.rs`): karakter hedefe döner, durur,
+  kademesinin beceri hareketini oynar (hareket hep kendi hızında, saldırı hızından bağımsız), sürmekte olan
+  savurma kesilir, hareket bitene kadar yürümez / saldırmaz (`MOVING_SKILL` hariç). Sunucuya sırayla: hareketin
+  duyurusu (`MOVE`, işlev `FUNC_SKILL | hareket numarası`), `USE_SKILL` (vnum, hedef). Bekleme süresi client'ta da
+  başlar (`SkillCooldowns`; büyü hızı kısaltır).
+* **Vuruş:** saldırı becerisinin etkisi hareket betiğindeki her vuruş anında bildirilir: vuruş pencereleri ve
+  olaylardaki ek vuruşlar (`SpecialAttacking`; beceri hareketlerinin çoğu vuruşunu böyle tanımlar), hiçbiri yoksa
+  hareketin %40'ında bir kez. Hedefli beceride karakterin önündeki yay (`swing_connects`), hedefsizde çevresindeki
+  herkes -> kurban başına `ATTACK` (tür = beceri numarası). Hareketi yalnız uçan nesne fırlatan (`Fly` olayı)
+  hedefli saldırı becerisi atıştır: o anda `FLY_TARGETING` + `SHOOT`.
+* **Başkalarının becerisi:** `MOVE` paketinde `FUNC_SKILL` bayrağı gelince o oyuncu beceri hareketini oynar
+  (`AttackMotion::Skill`). Beceri hareketleri oyuncu görünümüyle birlikte yüklenir (`ActorMotions::skills`).
+
+**Bilerek sadeleştirilen / taşınmayan:** silahın süpürdüğü yol yerine yay / çember (düz vuruşlardaki gibi); uçan
+nesnenin ve beceri efektlerinin çizimi yok (atış anında isabet eder); açık / kapalı beceride (`TOGGLE`) client açık
+olduğunu bilmiyor (etki paketleri client'ta yok), kapatırken de hareket oynar; binek, güvenli bölge, balık tutma,
+şişe / ok koşulları; hedefi kendisi arayan beceriler (`SEARCH_TARGET`); çok hedefli atışlar (`ADD_FLY_TARGETING`);
+döngülü hareketler (`MotionLoopCount`); bekleme süresinin ikon üstünde gösterimi; lonca ve parti becerileri.
+
+## Görev çubuğu ve hızlı erişim (U8e, 2026-12-06)
+
+Ekran `task-bar` (`game/screens/task_bar_screen.rs`; orijinali `uitaskbar.py` + `TaskBar.py`), `Fixture` rolünde, oyun
+boyunca açık. Klasik tema üretilmiş (ad tablosunda `taskbar` -> `task-bar`), modern tema elle yazılmış (alt ortada
+yüzen çubuk).
+
+* **Hızlı erişim slotları.** Sayfa başına 8 slot (4 + 4), 4 sayfa; slotun sunucu tablosundaki yeri
+  `sayfa * 8 + slot` (`game/quick_slots.rs`, saf). Slot yalnızca bir şeyi *gösterir*: envanter hücresini
+  (`QuickSlotContent::Item { cell }`) ya da karakterin beceri tablosundaki slotu (`Skill { skill_slot }`; grubun
+  becerileri 1..6, destek becerileri 101.., `skill_book::skill_vnum_in_slot` / `skill_slot_of`; orijinal client ile
+  aynı numaralar, yani Wine client'ta kurulan çubuk burada da doğru görünür). Client kendi başına hiçbir şeyi
+  değiştirmez: sunucuya sorar (`QUICKSLOT_ADD` / `DEL` / `SWAP`), slotlar sunucunun cevabıyla dolar
+  (`ServerEvent::QuickSlotSet` / `QuickSlotCleared` / `QuickSlotsSwapped` -> `WorldState::quick_slots`).
+* **Kullanıcı ne yapar.** Envanterden bir eşyayı ya da beceri sayfasından (geçerli kademedeki) bir beceriyi
+  slota taşır: slot onu gösterir. Slota sağ tık ya da tuşu: kullanır (eşya = envanterde sağ tık, beceri = beceri
+  sayfasında sağ tık). Slottan slota taşıma: ikisi yer değiştirir. Slottaki şeyi pencerelerin dışına bırakma:
+  slot boşalır. Sayfa düğmeleri ve `Shift` + `1`..`4`: sayfa değiştirir (uçlardan döner).
+* **Tuşlar** (`game_client.rs`, orijinalin varsayılanları): `1` `2` `3` `4` ilk grup, `F1` `F2` `F3` `F4` ikinci grup.
+* **Bekleme süresi.** Dinlenen becerinin ikonu kalan pay kadar üstten kararır (`item-rest`; orijinalde saat
+  yönünde açılan pasta dilimi, bizde dikey örtü: çizim katmanı yalnız dörtgen çizer). Görünüm her karede değil,
+  64 adımda yenilenir.
+* **Göstergeler.** Can ve enerji: mantık doluluk payını verir (`TaskBarGauges`, `set_filled_share`), tema neye
+  benzediğini (klasikte orijinal resimler kesilerek, modernde renkli çubuk).
+* **Pencere düğmeleri.** `character-button` ve `inventory-button` pencerelerini açıp kapatır.
+* **Başsız doğrulama.** `--input` içinde `key:1`..`key:4`, `key:f1`..`key:f4`, `press:shift`; çıktı satırı
+  `hızlı erişim: sayfa N · <slot>: ...`; `beceri:` satırı artık `--use-skill` olmadan da (bir beceri kullanıldıysa)
+  yazılır. 1600x1080 klasik temada slot merkezleri: ilk grup x = 730 + 32n, ikinci grup x = 872 + 32n, y = 1062.
+  Tema önizlemede `rest=kimlik:hücre:pay`.
+* **Çekirdeğe gelenler.** `SlotItem::rest_share` + `item-rest`; `ScreenView::set_filled_share` + `fill-axis`;
+  gösterilmeyen (`display: none`) parçanın resmi artık hiç sorulmaz (pakette olmayan resimli parça temadan
+  gizlenebilir: klasikte `antiexp-button`, resimleri paketlerde yok).
+* **Yok / bilinen farklar:** (tecrübe göstergesi U8f ile geldi, aşağıda) dayanıklılık göstergesi (hep dolu çizilir; client dayanıklılık puanını tutmuyor), can /
+  enerji yenilenme çubukları, fare düğmesi kipleri, sohbet / arkadaş / sistem / pet düğmeleri (çizilir, işi yok),
+  duygu slotları, slot ipucunda kısayol tuşu. **Sunucu eksiği:** envanterde yeri değişen ya da biten eşyanın
+  hızlı erişim slotu güncellenmiyor (orijinalde `SyncQuickslot`); slot eski hücreyi göstermeye devam eder (2026-12-06 akşamı düzeltildi ve yayına alındı, bkz. görev listesi).
+
+## Hedef tahtası ve tecrübe göstergesi (U8f, 2026-12-06)
+
+**Hedef tahtası.** Ekran `target` (`game/screens/target_screen.rs`; orijinali `root/uitarget.py`, `TargetBoard`),
+`Fixture` rolünde; yalnızca biri seçiliyken görünür. Orijinal client bu pencereyi uiscript dosyasından değil kodla
+kurduğu için klasik tema dosyaları (`themes/classic/target.*`) **elle yazılmıştır**, üretici dokunmaz; ölçüler
+`uitarget.py` ve `ui.py` (`BoardNew`, `GaugeNew`) içindeki sayılardır.
+
+* **Ad satırı** (`name`). Canavar / taş: `Lv.<seviye> (<kademe>) <ad>` (`monster_title`). Seviye ve kademe sunucudan
+  gelmez, client'ın kendi tablosundan okunur (`locale/<dil>/mob_proto`, `bLevel` / `bRank`;
+  `MonsterNameTable::standing`); kademe adları arayüz metinlerinden (`TARGET_LEVEL_PAWN` ... `TARGET_LEVEL_KING`).
+  Oyuncu: `Lv.<seviye> <ad>` (`player_title`). NPC: yalnız adı.
+* **Can** (`hp-gauge-board`, içinde `hp-gauge`, `hp-percent`, `hp-amount`). Sunucu seçili olanın canını ilk vuruştan
+  sonra bildirir (yalnız canavar ve taş için); o ana kadar gösterge gizlidir. Hedef paketi yüzdeyle birlikte kalan
+  ve toplam canı da taşır (`ServerEvent::TargetUpdated` -> `TargetHealth`), `hp-amount` bunu `HP: 1.250/4.000`
+  biçiminde yazar. Can bilinince kök parça `with-health` sınıfını alır: klasik temada ad ortadan sola geçer
+  (orijinaldeki gibi).
+* **Kapatma düğmesi** (`close-button`): hedefi bırakır (`TargetRequest::ClearTarget`; `Esc` ile aynı).
+* **Başsız doğrulama.** Çıktı satırı `hedef tahtası: <ad satırı> · can %N (kalan / toplam)`; `--attack` ile bir
+  canavar seçilir. Tema önizleme: `interface_viewer <tema> target out.png 520 90 1 "text=name:..."`.
+* **Yok / bilinen farklar:** seçili oyuncunun düğmeleri (fısıltı, ticaret, düello, grup, lonca...; o sistemlerin
+  hiçbiri yok), canavar bilgi penceresi ve düğmesi, element resmi, oyuncu adında imparatorluk (client gördüğü
+  oyuncuların imparatorluğunu tutmuyor), yazı dış çizgisi, klasik tahtanın ortalanmış zemin resmi (`Board_bg.tga`;
+  biçim resmi soldan kırpamıyor). Hata ayıklama yazısındaki `Hedef:` satırı ve canavarın başının üstündeki `%N`
+  yazısı kaldırıldı (yerlerini tahta aldı; ikincisi kullanıcı kararı, 2026-12-06).
+
+**Tecrübe göstergesi** (görev çubuğu, `exp-gauge-01` ... `exp-gauge-04`; temada bulunması isteğe bağlı). Orijinaldeki
+gibi bir sonraki seviyeye giden yol dört parçadır ve parçalar sırayla dolar (`task_bar_screen::experience_shares`,
+`TaskBar.SetExperience` ile aynı tam sayı hesabı). Klasikte dört top alttan dolar, modernde can / enerji
+çubuklarının altında dört parçalı ince çubuk soldan dolar.
+
+* **Çekirdeğe gelen:** `image-fit: tile-up` (resim kendi boyunda, parçanın sol alt köşesinden yukarı doğru döşenir;
+  `PaintContent::PictureTiledUpward`, çizimi `interface_view.rs` `TileOrigin`). `fill-axis: vertical` ile birlikte
+  alttan dolan resimli gösterge böyle yapılır: parça alt ucunu korur, resmin de alt ucu görünür. Klasik temadaki
+  kural üreticinin ad tablosundadır (`state_rules`).
+* **Yok:** topların ipucu (`Deneyim : %12.34`; mantığın bir parçanın ipucunu değiştirmesi gerekir, çekirdekte yok).
+
+## Mini harita (U8g, 2026-12-06)
+
+Ekran `mini-map` (`game/screens/mini_map_screen.rs`; orijinali `uiscript/minimap.py` + `root/uiminimap.py` +
+`UserInterface/PythonMiniMap.cpp`), `Fixture` rolünde. Klasik tema üretilmiş (ad tablosunda `minimap` ->
+`mini-map`), modern tema elle yazılmış (sağ üstte yuvarlak harita, altında konum satırı).
+
+* **Haritayı tema değil oyun çizer.** Tema, haritanın duracağı parçaya `content: mini-map` stil özelliğini verir
+  (kullanıcı kararı 2026-12-06); parçanın yeri, boyu ve yuvarlaklığı (`radius`; kenarın yarısı = daire) temadan
+  gelir, içini oyun her karede doldurur. Akış: `hyunasf-ui` boyama adımları arasına
+  `PaintContent::Embedded { name, corner_radius }` koyar (parçanın zemini ve resminden sonra) -> `interface_view.rs`
+  o adımda `InterfaceHost::set_embedded_content(name, parçalar)` ile verilmiş `EmbeddedPiece` listesini çizer.
+  Parçaların yeri, hostun parçasının sol üst köşesinden ve o parçanın kendi biriminde (arayüz ölçeği 1'de piksel)
+  söylenir: çizen taraf ne temanın parçayı nereye koyduğunu ne ölçeği bilir. Başka canlı görüntüler (büyük
+  harita, karakter önizlemesi) aynı yoldan başka adlarla gelebilir.
+* **Çizim katmanına gelenler** (`render`): `InterfaceQuad::rotation_radians` (ortası etrafında döndürme) ve
+  `InterfaceQuad::cut` (`InterfaceCut`: dörtgen kendi çerçevesi yerine verilen yuvarlak köşeli çerçeveyle
+  kesilir; gölgelendirici değişmedi, köşe hesabı zaten oradaydı). Yuvarlak pencere altında kayan harita böyle
+  kesilir.
+* **Hesap** (`game/mini_map.rs`, saf, orijinalin sayıları): ölçek 1'de 1 piksel = 200 cm (bir arazi hücresi),
+  blok resmi 128 x ölçek piksel; ölçek 0,5 - 4 arası ikiye katlanır, başlangıç 2; işaretler karakterden 64 m'ye
+  kadar (pencere yarıçapını aşmaz); canavar ve diğer oyuncu işaretleri yalnız ölçek >= 2 iken, NPC / taş / geçit
+  her ölçekte. İşaret renkleri orijinalin ad renkleridir (`colorinfo.py`). Kuzey yukarıda, harita dönmez.
+* **Resimler:** blok başına `<harita>/<xxxyyy>/minimap.dds` (256 x 256; olmayan blok bir kez sorulur), işaret
+  `ui/minimap/whitemark_circle.tga` (bu client `ENABLE_MINIMAP_WHITEMARK_CIRCLE` ile derli; karakterin işareti
+  beyaz, ortada).
+* **Klasik temada sıra:** orijinal haritayı pencerenin kendi `OnRender` çağrısında, çocuklardan önce çizer, yani
+  harita çerçeve resminin *altındadır* ve betikteki `mini-map-window` kutusundan 7 / 5 piksel kayıktır. Bu yüzden
+  üretici `open-window` içine en alta `map-picture` parçasını ekler (ad tablosu: `additional_parts` +
+  yeni anahtar `under_siblings: true`; kural `state_rules` içinde).
+* **Ekran mantığı:** büyüt / küçült, gizle / göster düğmeleri (durum ekranın kendisinde), konum yazısı
+  (`(x, y)` metre, haritanın köşesinden; kanal adı client'ta bilinmiyor) ve `FPS:` yazısı.
+* **Başsız doğrulama.** Çıktı satırı `mini harita: açık · ölçek N · K blok resmi · M işaret · (x, y)`. 1600x1080
+  modern temada: küçült düğmesi = 1402,90, gizle düğmesi = 1568,172.
+* **Yok / bilinen farklar:** U8g-3'ün kalanı (aşağıda); ayrıca sunucu adı satırı boş, seyirci sayısı ve battle
+  pass düğmesi gizli. Büyük harita düğmesi (`atlas-show-button`, tema isterse koyar) büyük haritayı açar / kapatır.
+
+## Büyük harita (U8g-3, 2026-12-06)
+
+Ekran `area-map` (`game/screens/area_map_screen.rs`; orijinali `uiscript/atlaswindow.py` + `root/uiminimap.py`
+`AtlasWindow` + `PythonMiniMap.cpp` atlas işlevleri), `Window` rolünde (taşınır, `Esc` ve kapatma düğmesi
+kapatır). `M` tuşu ve mini haritadaki düğme açar / kapatır. Klasik tema üretilmiş (ad tablosunda `atlaswindow` ->
+`area-map`), modern tema elle yazılmış, `neo` geçici.
+
+* **Resmi yine oyun çizer:** tema, resmin duracağı parçaya (`area-map-picture`) `content: area-map` verir.
+  Mini haritadan farkı: resim kaymaz, haritanın tamamını gösterir; haritadaki bir yer, resmin eninde ve boyunda
+  haritadaki payı kadar ileridedir (`game/area_map.rs`, saf).
+* **Pencere resim kadar büyür.** Resimlerin boyu haritadan haritaya değişir (c1: 171 x 214), orijinal tahtayı
+  resme göre yeniden boyutlar (`resim + 15 x 38`). Bunun için çekirdeğe `ScreenView::set_content_size(kimlik,
+  boy)` geldi: stil en / boy vermeyen parça, mantığın bildirdiği boyu alır (resimli parçanın resmin boyunu
+  alması gibi). Klasik temada kural ad tablosundadır: tahta akışa alınır (`position: relative`, iç boşluk
+  `30 8 8 7`), başlık çubuğu iki kenara bağlanır, böylece orijinalin ölçüleri her resimde tutar (test:
+  `the_classic_board_keeps_the_old_margins_around_the_picture`).
+* **Resim:** önce `<harita>/atlas.sub`, yoksa `d:/ymir work/ui/atlas/<harita>/atlas.sub`. Resmi olmayan
+  haritada pencere açılmaz (orijinaldeki `IsAtlas`).
+* **İşaretler:** `locale/tr/map/<harita>_point.txt` (`hyunasf_assets::formats::map_points`; bu client
+  `ENABLE_GF_ATLAS_MARK_INFO` ile derli: satır `sıra x y vnum`). Ad ve tür canavar tablosundan gelir
+  (`MonsterNameTable::actor_type` yeni): NPC yeşil, geçit mavi (adı ilk kelimesine kısaltılır), 20702-20706
+  taşları NPC sayılır, gerisi işaretlenmez. Karakterin işareti `playermark.sub`, yarım saniyede bir yanıp söner
+  ve baktığı yöne döner.
+* **İmlecin altındaki yer:** çekirdeğe `Desktop::pointer_inside(ekran, kimlik)` geldi (imlecin parça içindeki
+  yeri, parçanın kendi biriminde). Mantık oradaki yeri bulur (önce karakter, sonra NPC, sonra geçit; orijinalin
+  yamuk erişimiyle: solda / üstte 2,5, sağda / altta 5 piksel) ve `ad(x, y)` yazısını resim parçasının ipucuna
+  (`pointed-place`, tema isterse koyar) yazar.
+* **Başsız doğrulama.** `--input "key:m"` pencereyi açar; çıktı satırı
+  `büyük harita: açık · 51 işaretli yer · 52 parça çizildi · imleç: Satıcı(383, 693)`. 1600x1080'de `--pointer`
+  için: klasik temada resmin köşesi 1290,30; modern temada 1187,54 ve `M` düğmesi 1514,172.
+* **Yok / bilinen farklar:** ipucu yazısının işaret türüne göre rengi (hep beyaz), GM'in tıklayarak ışınlanması
+  (`ENABLE_MINIMAP_TELEPORT_CLICK`, `/goto`), sunucunun gönderdiği zindan / patron işaretleri ve yeniden doğma
+  süresi, grup üyeleri, yol noktaları, lonca arazileri; mini haritada işaretlerin fare altındaki adı, kameranın
+  görmediği yönün karartılması, yumuşak ölçek geçişi.
+
+## Görevler
+
+Sıra bağlayıcıdır; her görev bitince buraya işlenir.
+
+- [x] **U1 Çizim geçişi** (`render`, 2026-12-01): `render/src/interface_pass.rs` + `shaders/interface.wgsl`; eski yazı
+      geçişinin yerini aldı. `DrawList::draw_interface` ile gelen adımlar (dörtgen ya da yazı) verilen sırada çizilir;
+      resim / alt dikdörtgen, renk çarpanı, 9 parçalı çerçeve, yuvarlak köşe, yumuşak kenar (gölge), kırpma. Resimler
+      `Renderer::create_interface_image` ile hazırlanır. `DrawList::texts` (isimler, HUD) arayüzün altında kalır.
+      Doğrulama: birim testleri + offscreen piksel testi; `map_viewer` yazıları eskisi gibi.
+- [x] **U2 Arayüz resimleri** (`app`, 2026-12-02): `app/src/interface_pictures.rs`, `ResourceManager::interface_picture`
+      (düz resim ya da `.sub`; aynı sayfadan kesilen resimler tek yüklemeyi paylaşır, mip yok). Eşya ikonları aynı
+      yoldan (`ItemEntry::icon_path`). Başsız bakmak için `interface_picture_viewer <çıktı.png> <resim yolu>...`.
+      Yan düzeltme: sürüm 1.0 `.sub` dosyalarında resim adı `d:/ymir work/ui/` klasörüne göredir (`sub_image.rs`).
+      Doğrulama: envanter tabanı, iki eşya ikonu ve kapatma düğmesi paketlerden çizildi.
+- [x] **U3 `hyunasf-ui` çekirdeği** (2026-12-02): yeni crate `src/client/ui` (saf; GPU, pencere, dosya erişimi yok).
+      `structure.rs` (`.ui`), `stylesheet.rs` (`.css`), `style.rs` (hangi kural hangi parçaya; özgüllük + sıra, durumlar),
+      `layout.rs` (`taffy` 0.16 ile yerleşim, arayüz ölçeği, yazı ölçümü `TextMeasurer` ile). 10 test. Biçim aşağıda
+      kesinleşti.
+- [x] **U4 Parçalar + girdi** (2026-12-02). Boyama (`paint.rs`), ekran durumu (`view.rs`), fare yönlendirme
+      (`desktop.rs`), slotlar (`slots.rs`), tür adları (`kinds.rs`); oyun tarafında `interface_host.rs`,
+      `interface_view.rs`, `game/screens/inventory_screen.rs`. Yapılanlar: pencere taşıma / öne alma / kapatma
+      (düğme + `Esc`), düğme, slot hücreleri + eşya ikonları + adet, ipucu, al-taşı-bırak ve sürükle-bırak, klasik
+      pencere tahtası ve başlık çubuğu (`frame-*`), `frame` kenarlarının ölçekle büyümesi, `text-align`, `shadow`,
+      çeviri anahtarı kancası. Oyunda `I` envanteri açar / kapatır (şimdilik boş; sekmeler ve taşıma çalışır).
+      Araç: `interface_viewer <tema klasörü> <ekran> <çıktı.png> [en boy [ölçek [kelime ...]]]`; kelimeler
+      `selected=` `disabled=` `hover=` `pressed=` `pointer=x,y` `text=kimlik:metin`
+      `item=kimlik:hücre:yükseklik:ikon[:adet[:ipucu]]` `carry=kimlik:hücre`.
+      Doğrulama: 32 birim testi (`hyunasf-ui`), `interface_viewer` çıktıları (çerçeve, sekme, eşya, ipucu, taşınan
+      eşya, 1x ve 2x), başsız oyun görüntüsü (`--inventory`). **Doğrulanmadı:** gerçek pencerede fare (taşıma,
+      tıklamanın dünyaya geçmemesi `game_client.rs` içindeki bağlantıyla; mantığı `desktop.rs` testlerinde).
+      **Bilerek bırakılan:** metin kutusu + klavye odağı ve kaydırma (giriş / sohbet ekranları taşınırken, U8);
+      renkli çok satırlı eşya ipucu (şimdilik düz çok satırlı yazı; U6); çeviri tablosunu okuma (U6); pencerenin
+      ekran dışına sürüklenmesini sınırlama; kırpma (`clip`) özelliği.
+- [x] **U5 Tema yöneticisi** (2026-12-02): tema klasörü (`ThemeLibrary`), ekran sözleşmeleri + eksik kimlik
+      doğrulaması, oyun açıkken tema değiştirme (`F6`, `--theme`), dosya izleme (`--watch-theme`), oyun içi arayüz
+      ölçeği (`Ctrl +` / `-` / `0`). Ayrıntı: "Tema yöneticisi".
+      Doğrulama: `hyunasf-ui` 36 test, `hyunasf-app` 112 test (tema değişimi, reddedilen tema, izleme, depodaki her
+      tema x her ekran sözleşmesi); başsız oyunda geçici ikinci bir temayla: klasikten canlı geçiş (envanter açık
+      kaldı, sayfa durumu yeniden yazıldı), ikinci temayla açılış, izlenen dosyanın düzenlenmesi ve hatalı kayıt.
+      **Doğrulanmadı:** gerçek pencerede `F6` ve `Ctrl` tuşları. **Bilerek bırakılan:** tema ve ölçek seçiminin
+      kaydedilmesi (ayar dosyası yok); tema düğmesi / ayar penceresi (U7); depoda ikinci tema henüz yok (modern
+      tema U7'de), `F6` şimdilik "başka tema yok" der.
+- [ ] **U6 Klasik envanter**: ekran mantığı (eşya listesi, giyme / çıkarma / taşıma paketleri), çeviriciden gelen klasik
+      tema dosyaları.
+  - [x] **U6a Eşyalar ve eylemler** (2026-12-02). Ayrıntı: "Envanter mantığı (U6)".
+  - [x] **U6b Eşya ipucu** (2026-12-02): renkli, çok satırlı. Ayrıntı: "Eşya ipucu (U6b)". Doğrulama: `hyunasf-ui`
+        37, `hyunasf-app` 118, `hyunasf-assets` 214 test; başsız oyunda kılıç ve iksir üzerinde (`--pointer`).
+  - [x] **U6b-2 İpucunun kalan satırları** (2026-12-02): soketlerdeki taşlar (resimli girdi), kalan süre, iksir /
+        kostüm / özel türlerin kendi satırları, görünüm değiştirme (`look`), giyilemeyen eşyada bütün satırların
+        kırmızı olması. Ayrıntı: "Eşya ipucu (U6b)" altında "Kalan satırlar". Doğrulama: `hyunasf-ui` 38,
+        `hyunasf-app` 139, `hyunasf-assets` 214, `hyunasf-client` 11, üretici 56 test; başsız oyunda canlı: taşlı +
+        yansıtmalı kılıç, mücevherli bilezik (kalan süreyle), giyilemeyen zırh (hepsi kırmızı), taş. Test eşyaları
+        Cabbar'da duruyor (`srv1_player.item` 9000001, 9000004-9000006). **Doğrulanmadı:** gerçek pencerede;
+        kuşak, kostüm, süreli eşyalar yalnız birim testinde (canlı örnek eşya yok).
+  - [x] **U6c Yere atma / yok etme** (2026-12-02): soru penceresi + bilgi penceresi (`DialogScreen`), `ITEM_DROP2` /
+        `ITEM_DESTROY`. Ayrıntı: "Yere atma ve soru pencereleri (U6c)". Doğrulama: `hyunasf-app` 126 test, üretici
+        56 test; başsız oyunda canlı: soru görüntüsü, yere atma (eşya yerde göründü, envanterden çıktı), vazgeçme,
+        yok etme. **Doğrulanmadı:** gerçek pencerede sürükleyip dışarı bırakma ve düğmelere tıklama, `Esc`.
+  - [x] **U6d Yığın bölme, eşyayı eşyanın üstüne kullanma, yeni gelen eşyanın işareti** (2026-12-02, client
+        tarafı). Bunun için arayüz çekirdeğine metin kutusu + klavye odağı geldi (U8'den öne alındı; kullanıcı
+        kararı 2026-12-02). Ayrıntı: "Yığın bölme, eşyayı eşyaya kullanma, yeni eşya (U6d)" ve "Girdi ve
+        davranış". Doğrulama: `hyunasf-ui` 42, `hyunasf-app` 153, `hyunasf-client` 11, üretici 56 test; başsız
+        oyunda canlı (`--input`): Shift + tık adet penceresini imlecin üstünde açtı, yazılan sayı kutuya girdi,
+        Enter ile parça imlece geldi ve bırakıldı; tema önizlemede işaretli eşya ve evet / hayır sorusu.
+        Aynı gün sunucuya bölme / birleştirme ve yeni eşya bayrağı eklendi ve yayına alındı; canlıda ikisi de
+        çalıştı. Sunucuya taş takma da eklendi. **Çalışmayan:** taş dışındaki eşyaların eşyaya kullanılması (sunucuda yok). **Doğrulanmadı:** gerçek
+        pencerede.
+- [x] **U7 Modern tema + ayar dosyası** (2026-12-06): sistemin kanıtı olarak ikinci tema (`themes/modern`, altı ekranın
+      hepsi) ve seçilen tema ile ölçeğin hatırlanması. Ayrıntı: "Modern tema ve ayar dosyası (U7)". Doğrulama:
+      `hyunasf-app` 160 test (tema x sözleşme testi modern temayı da denetler); başsız oyunda canlı: `--next-theme`
+      ile klasikten moderne geçiş dosyaya yazıldı, sonraki çalıştırma `--theme` verilmeden modern temayla açıldı,
+      eşyalar ve ipucu yerinde, 0 uyarı. **Doğrulanmadı:** gerçek pencerede. **Bilerek bırakılan:** tema düğmesi
+      (kullanıcı kararı: `F6` yeter, ayarlar penceresi yapılınca oraya eklenir).
+- [ ] **U8 Diğer pencereler** (karakter, hızlı erişim çubuğu, mini harita...): sıra kullanıcıyla belirlenir.
+  - [x] **U8a Karakter penceresi, durum sayfası** (2026-12-06; kullanıcı "devam et" dedi, sırayı önerimle
+        başlattım). Ayrıntı: "Karakter penceresi (U8a)". Doğrulama: `hyunasf-ui` 43, `hyunasf-app` 173, üretici 57
+        test; başsız oyunda canlı (`--character`): iki temada da Cabbar'ın değerleri, 0 uyarı; statü puanı verilince `+` düğmeleri göründü,
+        güç düğmesine tıklama (`--input "click:123,562"`) gücü 5 -> 6, boş puanı 3 -> 2, saldırıyı 9 -> 10 yaptı.
+        Cabbar'da 2 boş puan duruyor. **Doğrulanmadı:**
+        gerçek pencerede `C` tuşu ve düğmeler.
+  - [x] **U8b Karakter penceresi, beceri sayfası (gösterim + puan harcama)** (2026-12-06). Ayrıntı: "Beceri sayfası
+        (U8b)". Doğrulama: `hyunasf-ui` 45, `hyunasf-app` 181, `hyunasf-assets` 220, `hyunasf-client` 12, üretici 57
+        test; başsız oyunda canlı: iki temada da sayfa, ikonlar, ipucu, 0 uyarı; Cabbar'a beceri grubu 1 ve
+        3 beceri puanı verilince `+` düğmelerine tıklama (`--input "click:118,730;click:47,423;..."`) 61. beceriyi 2,
+        62. beceriyi 1 yaptı, puan 0 oldu, seviyeler ikonlarda yazdı. Cabbar artık Silah grubunda. **Doğrulanmadı:**
+        gerçek pencerede.
+  - [x] **U8c-1 Beceriyi kullanma** (2026-12-06; kullanıcı "kaldığımız yerden devam" dedi, önerimle sürdürdüm).
+        Ayrıntı: "Beceriyi kullanma (U8c-1)". Doğrulama: `hyunasf-app` 204, `hyunasf-assets` 224,
+        `hyunasf-ui` 45, `hyunasf-client` 12 test; başsız oyunda canlı (Cabbar, `--use-skill`): 61 uzaktaki köpeğe
+        ayrıldı, karakter yanına yürüdü, beceri başladı (SP 243 -> 205, client'ın hesabıyla aynı 38), 2 vuruş
+        bildirildi, 2 hasar sayısı geldi; 62 hedefsiz başladı (SP -57, bekleme 15 sn), 7 kurban bildirildi.
+        **Sunucu bulgusu (karar bekliyor):** sıçrayan (`SPLASH`) beceride client birden çok kurban bildirince
+        sunucu her kurbanın çevresine yeniden sıçratıyor, aynı canavar bir kullanımda birden çok kez hasar alıyor
+        (62'de 7 kurbana 12 hasar sayısı, `max_hit` sınırına kadar); `hit_with_skill` içinde çevredekiler kurban
+        başına vuruş sayımından geçmiyor. **Doğrulanmadı:** gerçek pencerede sağ tık, hareketin görünümü
+        (başsız görüntü hareket bittikten sonra alınıyor), atış yolu (Cabbar'da uçan beceri yok), başka oyuncunun
+        becerisinin görünmesi. Cabbar şu an köpeklerin arasında (977236, 269054), ölü.
+  - [x] **Arayüz dışı, aynı gün (2026-12-06, kullanıcı isteği):** saldırırken yön tuşlarıyla yön değiştirme,
+        `Q` / `E` ile kamera, GM işareti (parçacık efektleri), kostümlerin giyilmesi (sunucu). Ayrıntı:
+        `docs/client/game.md` "Kontroller", "Dövüş", "Efektler ve GM işareti";
+        `docs/game/phase4-game-service.md` "F4.16". Envanterin kostüm sayfası değişmedi, çalışıyor.
+        Sunucu aynı gün yayına alındı (canlıda Cabbar ile kostüm çıkarma denendi, GM listesi 4 kayıt).
+        **Yok:** kuşağın çizimi.
+  - [x] **U8e Görev çubuğu: hızlı erişim slotları, can / enerji göstergeleri, pencere düğmeleri** (2026-12-06;
+        kullanıcı "devam edelim" dedi, önerdiğim sıradaki işle sürdürdüm). Ayrıntı: "Görev çubuğu ve hızlı erişim
+        (U8e)". Doğrulama: `hyunasf-app` 245 (+1 kırmızı: aşağıda), `hyunasf-ui` 46 (+2 kırmızı: aşağıda),
+        `hyunasf-client` 13, `hyunasf-assets` 224 test; başsız oyunda canlı (Cabbar): envanterden iksir 1. slota,
+        beceri sayfasından 61 ve 62 `F1` / `F2` slotlarına taşındı (sunucu kaydetti, sonraki girişte geri geldi);
+        `key:1` iksiri içti (5 -> 4, can arttı), `key:f1` hedefsiz reddedildi (`NeedsTarget`), `key:f2` 62'yi
+        kullandı (SP 110 -> 53) ve ikonda bekleme örtüsü göründü; iki temada da göstergeler değerlere göre
+        (can dolu, enerji 53 / 300), 0 uyarı. **Kırmızı testler benim işimden değil:** aynı anda çalışan Arayüz
+        Tasarımcısı'nın `neo` temasında `task-bar` dosyaları yok (tema x sözleşme testi) ve onun `paint_items`
+        değişikliği iki `paint` testini bozuyor; ikisi de ona devredildi. **Doğrulanmadı:** gerçek pencerede
+        (sürükleme, sağ tık, tuşlar, Shift + sayı).
+  - [x] **U8f Hedef tahtası + tecrübe göstergesi** (2026-12-06; kullanıcı "devam et" dedi, önerdiğim sıradaki işle
+        sürdürdüm). Ayrıntı: "Hedef tahtası ve tecrübe göstergesi (U8f)". Doğrulama: `hyunasf-app` 256,
+        `hyunasf-ui` 49, `hyunasf-assets` 226, `hyunasf-client` 13, üretici 57 test (hepsi yeşil); başsız oyunda
+        canlı (Cabbar, `--attack`): iki temada da tahta seçilen canavarı gösterdi
+        (`Lv.1 (1.Seviye) Yabani Köpek · can %100 (126 / 126)`), tecrübe topları / çubuğu karakterin tecrübesi
+        kadar dolu, 0 uyarı. `neo` temasının `target.*` dosyaları sözleşme tutsun diye geçici yazıldı (modern
+        temanın yapısıyla), görünümü Arayüz Tasarımcısı'na devredildi. **Doğrulanmadı:** gerçek pencerede
+        (kapatma düğmesine tıklama), yarı canlı canavarda göstergenin görünümü (başsız görüntü canavar ölünce
+        sıradakine geçtiği için hep %100 yakaladı; pay hesabı birim testinde).
+  - [x] **U8f sonrası, aynı gün (kullanıcı kararları 2026-12-06):** baş üstü `%N` yazısı kaldırıldı; NPC adları
+        client'ın kendi tablosundan (`world_state::translated_npc_name`; sunucu NPC'leri kendi dilinde, İngilizce
+        adlandırıyordu, çok dilli orijinal client de böyle yapar: `@NPCNAME@` yer tutucusu ya da adın tamamı);
+        sunucuda iki düzeltme yayına alındı: sıçrayan beceride çevredeki kurbanlar da kurban başına vuruş
+        sayımından geçiyor (`connection.rs` `hit_with_skill`), hızlı erişim slotu eşyasını izliyor
+        (`quickslots::sync_moved_item` / `forget_empty_item_cells`; eşya başka hücreye taşınınca slot onu gösterir,
+        eşya bitince / gidince slot boşalır). Doğrulama: `hyunasf-game-service` 233, `hyunasf-app` 257 test;
+        bütün çekirdekler yeni imajda. **Canlıda doğrulanmadı:** sıçrama düzeltmesi (başsız denemede beceri
+        canavarlara varmadan kullanıldı, kurban bildirilmedi), slotun eşyayı izlemesi, NPC adları (Cabbar NPC'lerin
+        yanında değil); üçü de yalnız birim testinde.
+  - [x] **U8g-1 / U8g-2 Mini harita** (2026-12-06; kullanıcı `content: mini-map` önerisini onayladı). Ayrıntı:
+        "Mini harita (U8g)". Doğrulama: `hyunasf-app` 270, `hyunasf-ui` 50, `hyunasf-render` 61, üretici 58 test
+        (hepsi yeşil); başsız oyunda canlı (Cabbar): iki temada da harita, işaretler ve konum yazısı
+        (`mini harita: açık · ölçek 2 · 2 blok resmi · 75 işaret · (567, 679)`), küçült düğmesi ölçeği 1 yaptı
+        (4 blok resmi, yalnız NPC / taş işaretleri kaldı), gizle düğmesi haritayı kapattı, 0 uyarı.
+        `neo` temasının `mini-map.*` dosyaları geçici (modern temanın yapısı), görünümü Arayüz Tasarımcısı'na
+        devredildi. **Doğrulanmadı:** gerçek pencerede; yürürken haritanın akışı (başsız görüntü tek kare).
+  - [x] **U8g-3a Büyük harita** (2026-12-06; kullanıcı "devam edelim" dedi, önerdiğim sıradaki işle sürdürdüm):
+        pencere + `M` tuşu + mini harita düğmesi, NPC / geçit işaretleri, yanıp sönen karakter işareti, imlecin
+        altındaki yerin adı. Ayrıntı: "Büyük harita (U8g-3)". Doğrulama: `hyunasf-app` 282, `hyunasf-ui` 53,
+        `hyunasf-assets` 230, üretici 58 test (hepsi yeşil); başsız oyunda canlı (Cabbar, c1): iki temada da pencere
+        resim kadar büyüdü, 51 işaret, karakter işareti köyün doğusunda, imleç altında `Satıcı(383, 693)` /
+        `Sarhoş(323, 617)`, moderndeki `M` düğmesine tıklama pencereyi açtı, 0 uyarı. `neo` temasının `area-map.*`
+        dosyaları geçici, görünümü Arayüz Tasarımcısı'na devredildi. **Doğrulanmadı:** gerçek pencerede (`M`,
+        sürükleme, kapatma, fareyle gezinirken adın değişmesi); klasik temadaki düğmeye tıklama (canlıda yalnız modernde denendi;
+        iki temada da birim testinde); c1 dışındaki haritalar.
+  - [ ] **U8g-3b Haritaların kalanı**: mini haritada işaretlerin fare altındaki adı, kameranın görmediği yönün
+        karartılması, yumuşak ölçek geçişi; büyük haritada ad rengi, GM tıkla-ışınlan, sunucudan gelen patron /
+        zindan işaretleri, grup üyeleri, yol noktaları, lonca arazileri.
+  - [ ] **U8c-2 Beceri sayfasının kalanı**: bekleme süresinin ikon üstünde gösterimi (hızlı erişim çubuğuyla
+        birlikte anlamlı), at ve buffi sayfaları, ipucundaki formül satırları, grup bonusu düğmeleri, dil / lonca
+        becerileri, açık beceri işareti (etki paketleri gerekir).
+  - [ ] **U8d Duygu ve görev sayfaları** (sayfalar açılıyor, mantıkları yok).
+
+Paralel (tool-developer-nu0s):
+
+- [x] **T1 `uiscript` dökümü** (2026-12-02): `tools/client-ui/dump-uiscript.py` -> `build/uiscript-dump/`
+      (165 betikten 164'ü; rapor `_report.md`). Biçim ve bulgular: `docs/progress/agent-notes/ui-uiscript-dump.md`.
+- [x] **T2 Klasik tema üretimi** (2026-12-02, tool-developer-nu0s). `tools/client-ui/generate-classic-theme.py` 136
+      ekranı + `common.css` dosyasını `build/classic-theme/` altına yazıyor (127 temiz, 9'unda eksik resim uyarısı);
+      ad tablosu `tools/client-ui/classic-theme-names.json`; not `docs/progress/agent-notes/ui-classic-theme.md`
+      (sayfa tabloları dahil), rapor `build/classic-theme/_report.md`. **Canlı temada üretilmiş dosyalar:**
+      `src/client/app/themes/classic/common.css`, `inventory.ui`, `inventory.css`, `task-bar.*`, `character.*`, `item-question.*`, `item-count.*`, `question.*`, `popup.*` (elle düzenlenmez; üretici yeniden
+      çalıştırılıp kopyalanır). Diğer ekranlar, ekran mantıkları yazıldıkça alınır.
+      **Karar (kullanıcı, 2026-12-02):** envanter, client'ın gerçekten açtığı genişletilmiş düzenden
+      (`InventoryWindowEx.py`) üretilir; ad tablosunda `inventorywindowex` -> `inventory`. Sade düzen
+      `inventorywindow` adıyla üretilmeye devam eder, kullanılmaz.
+      **Biçimin henüz karşılayamadıkları** (rapordan; ilgili ekran taşınırken yapılacak): ortalı metin kutusu
+      (`editline_centered`; düz `editline` artık `input`), animasyonlu resim (35), ölçer (17), sürgü (14), kaydırma çubuğu (14), liste kutusu (5), yazı dış çizgisi
+      (63), ipucunun parçaya göre konumu (orijinalde düğme ipucu kutusuz, düğmenin üstünde ortalı yazıdır; bizde
+      imleçte kutulu), yazı tipi ailesi, resmi soldan / üstten kırpma, aralıklı ızgarada hücre başına zemin.
+
+## Kimlik sözleşmesi
+
+Kimlikler ekran mantığı ile temalar arasındaki sözleşmedir; klasik ve modern tema aynı kimlikleri kullanır. Ekran
+mantığının kullandığı kimlikler anlamlı adlardır (`weapon`, `bag`), üretilen klasik temada betikteki ad bunlara
+üreticinin yeniden adlandırma tablosuyla çevrilir; mantığın kullanmadığı parçalar betikteki adın tireli hâliyle kalır.
+
+Envanter (`inventory`, kaynak `inventorywindowex`): `close`, `title`, `sort-button`; ekipman sayfası düğmeleri
+`equipment-page-1..4` ve gösterdikleri parçalar `equipment-panel`, `costume-panel`, `buffi-panel` (`pendants-panel`
+orijinalde de hiç gösterilmez, dördüncü düğmenin işi yoktur); `equipment` içinde `body` `head` `shoes` `wrist` `weapon`
+`neck` `ear` `unique-1` `unique-2` `arrow` `shield` `belt` `pendant` `glove`; `bag-page-1..4`, `bag`, `item-tooltip`,
+`money`, `cheque`, `dragon-soul-button`, `mall-button`; kostüm `costume-body` `costume-hair` `costume-mount`
+`costume-sash` `costume-weapon`; parıltı `shining-weapon-1..3` `shining-armor-1..2`; buffi `buffi-body` `buffi-head`
+`buffi-weapon` `buffi-sash` `buffi-ring-1..3`. Bütün eşya slotları sözleşmededir (eksik olan tema reddedilir).
+
+Mini harita (`mini-map`): `open-window`, `close-window`, `map-picture` (haritanın çizildiği parça,
+`content: mini-map`), `scale-up-button`, `scale-down-button`, `mini-map-hide-button`, `mini-map-show-button`
+zorunlu; `position-info`, `fps-info` isteğe bağlı.
+
+Hedef tahtası (`target`, elle yazılmış): kök `target-board` (can bilinince `with-health` sınıfı), `name`,
+`close-button` zorunlu; `hp-gauge-board`, `hp-gauge`, `hp-percent`, `hp-amount` isteğe bağlı. Görev çubuğunda
+isteğe bağlı tecrübe göstergeleri: `exp-gauge-01` ... `exp-gauge-04`.
+
+**Para paneli (kullanıcı tasarımı, 2026-12-02).** Yang ve won envanterin içinde değil, ekranın sağ altında ayrı bir
+panelde gösterilir (`money` ekranı: `src/client/app/themes/classic/money.ui` + `.css`, **elle yazılmış**, üretici dokunmaz;
+mantık `game/screens/money_screen.rs`). Won kendi ikonuyla (`game/windows/cheque_icon.sub`) solda, yang
+(`money_icon.sub`) sağında; kutular 999.999 won ve 999.999.999.999 yang sığacak genişlikte, sayılar üçer basamak
+noktayla ayrılır. Panel envanterle birlikte açılır ve kapanır, `Fixture` rolündedir. Envanter kendi para / çek
+kutularını gizler (`money-icon`, `money-slot`, `cheque-icon`, `cheque-slot`; orijinal de gizler,
+`uiinventory.py:398-405`). Orijinaldeki birleşik para çubuğu (`expandedmoneytaskbar`, mücevher dahil) kullanılmaz.
+Kimlikler: `money`, `cheque`. Won miktarı `POINT_CHEQUE` (145) ile gelir.
+
+Görev çubuğu (`task-bar`, kaynak `taskbar`, üretilmiş): slot parçaları `quick-slot-1` `quick-slot-2` (dörder hücre),
+`quick-page-up-button` `quick-page-down-button`, `quick-page-number` (yazısı sayfa numarası, sınıfı `page-1`..`page-4`),
+`character-button`, `inventory-button`; bunlar sözleşmededir. Temanın bırakabilecekleri: göstergeler `hp-gauge`
+`sp-gauge` (doluluk payını mantık verir), hep gizli tutulanlar `rampage-gauge` `rampage-gauge2`
+`hp-recovery-gauge-bar` `sp-recovery-gauge-bar` `exp-gauge-01..04`. İpucu parçası kökte `item-tooltip` (eşya ipucunun
+sınıfları). Klasik temada ad tablosunun `state_rules` girdileri: tuş resimleri `slot-1..8` fareyi tutmaz, sayfa
+numarasının resmi, `antiexp-button` gizli, göstergeler `image-fit: tile`.
+
+Karakter penceresi (`character`, kaynak `characterwindow`, üretilmiş): sayfa düğmeleri `page-button-1..4` ve sayfaları
+`status-page` `skill-page` `emotion-page` `quest-page`; yazılar `character-name` `level` `experience`
+`remaining-experience` `hit-points` `spell-points` `attack` `defence` `magic-attack` `magic-defence` `moving-speed`
+`attack-speed` `casting-speed` `evade-rate` `stat-points`; statüler `vitality` `intelligence` `strength` `dexterity` ve
+düğmeleri `…-plus`; `face`. Bunlar sözleşmededir. Temanın bırakabilecekleri: sayfa başına `page-tab-1..4` ve
+`status-title-bar` `skill-title-bar` `emotion-title-bar` `quest-title-bar` (sayfasıyla görünür), ek kapatma düğmeleri
+`skill-close` `emotion-close` `quest-close`, `guild-name` `guild-name-slot` `character-name-slot`, `stat-points-label`,
+`…-minus` düğmeleri. Sınıflar: `face` üzerinde ırk (`warrior-male` ... `wolfman-male`), `character-name-slot` üzerinde
+`without-guild`.
+
+Beceri sayfası (aynı ekranda, sözleşmede): satır başına üç kademe slotu `skill-1..6-normal` / `-master` /
+`-grand-master` ve puan düğmesi `skill-1..6-raise`; `support-skills` (6 x 2 hücre), `skill-points`, grup düğmeleri
+`skill-group-button-1..2` ve adları `skill-group-name-1..2`, seçilmiş grubun adı `skill-group-name`. Temanın
+bırakabilecekleri (hep gizli): `skill-group-button-3`, `buffi-skill-page`, `party-bonus-page`,
+`support-skill-point-value`. İpucu parçası sayfanın içinde bir `tooltip` (sınıflar `title` `description` `condition`
+`normal`). Klasik temada `+` düğmeleri ve ipucu ad tablosunun `additional_parts`, yerleri `state_rules` girdisidir.
+
+Adet penceresi (`item-count`, kaynak `picketcdialog`, üretilmiş): `count` (metin kutusu), `count-limit`, `accept`,
+`cancel`; başlık `title` (sözleşmede değil). Evet / hayır sorusu (`question`, kaynak `questiondialog`, üretilmiş,
+`"centered": true`): `message`, `accept`, `cancel`.
+
+Soru / bilgi pencereleri (`item-question`, kaynak `questiondialogitem`; `popup`, kaynak `popupdialog`; ikisi de
+üretilmiş, ad tablosunda `"centered": true`): `message`, `accept`, `destroy` (yalnız `item-question`), `cancel`
+(yalnız `item-question`). Kök kimlikleri betikteki gibi kaldı (`question-dialog`, `popup-dialog`); mantık kullanmaz.
+
+Sunucu sınırları panelin taşıyabildiğinden küçüktür: `GOLD_MAX` = 2.000.000.000, `CHEQUE_MAX` = 1.000
+(`shared/protocol/src/generated/constants.rs`). Sınırları büyütmek ayrı bir sunucu işidir (karar bekliyor).

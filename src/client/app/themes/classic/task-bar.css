@@ -1,0 +1,85 @@
+/* task-bar, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: locale/common/ui/taskbar.py (tools/client-ui/generate-classic-theme.py).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* --- task-bar --- */
+
+#task-bar { left: 0; bottom: 0; width: 100%; height: 37; }
+#base-board-01 { left: 263; top: 0; right: 0; width: auto; height: 37; image: "d:/ymir work/ui/pattern/TaskBar_Base.tga"; image-fit: tile; }
+#gauge-board { left: 0; top: -10; image: "d:/ymir work/ui/game/taskbar/gauge.sub"; }
+#rampage-gauge { left: 8; top: 4; image: "locale/common/ui/Mall/coin_0000.sub"; }
+#rampage-gauge2 { left: 8; top: 4; image: "locale/common/ui/Mall/coin_0000.sub"; }
+#hp-gauge-board { left: 59; top: 14; width: 95; height: 11; }
+#hp-recovery-gauge-bar { left: 0; top: 0; width: 95; height: 13; background: #ff000055; }
+#hp-gauge { left: 0; top: 0; image: "D:/Ymir Work/UI/Pattern/HPGauge/01.tga"; }
+#sp-gauge-board { left: 59; top: 24; width: 95; height: 11; }
+#sp-recovery-gauge-bar { left: 0; top: 0; width: 95; height: 13; background: #0000ff55; }
+#sp-gauge { left: 0; top: 0; image: "D:/Ymir Work/UI/Pattern/SPGauge/01.tga"; }
+#st-gauge-board { left: 59; top: 38; width: 95; height: 6; }
+#st-gauge { left: 0; top: 0; image: "D:/Ymir Work/UI/Pattern/STGauge/01.tga"; }
+#exp-gauge-board { left: 158; top: 0; image: "d:/ymir work/ui/game/taskbar/exp_gauge.sub"; }
+#exp-gauge-01 { left: 5; top: 9; image: "d:/ymir work/ui/game/TaskBar/EXP_Gauge_Point.sub"; }
+#exp-gauge-02 { left: 30; top: 9; image: "d:/ymir work/ui/game/TaskBar/EXP_Gauge_Point.sub"; }
+#exp-gauge-03 { left: 55; top: 9; image: "d:/ymir work/ui/game/TaskBar/EXP_Gauge_Point.sub"; }
+#exp-gauge-04 { left: 80; top: 9; image: "d:/ymir work/ui/game/TaskBar/EXP_Gauge_Point.sub"; }
+#antiexp-button { left: 265; top: 3; image: "d:/ymir work/ui/game/taskbar/anti_exp_01.png"; }
+#antiexp-button:hover { image: "d:/ymir work/ui/game/taskbar/anti_exp_02.png"; }
+#antiexp-button:pressed { image: "d:/ymir work/ui/game/taskbar/anti_exp_03.png"; }
+#left-mouse-button { left: 50%; top: 3; margin: 0 0 0 -128; }
+#right-mouse-button { left: 50%; top: 3; margin: 0 0 0 205; }
+#pet-gui-button { top: 3; right: 146; image: "d:/ymir work/ui/pet/taskbar_pet_button_01.tga"; }
+#pet-gui-button:hover { image: "d:/ymir work/ui/pet/taskbar_pet_button_02.tga"; }
+#pet-gui-button:pressed { image: "d:/ymir work/ui/pet/taskbar_pet_button_03.tga"; }
+#character-button { top: 3; right: 112; image: "d:/ymir work/ui/game/TaskBar/Character_Button_01.sub"; }
+#character-button:hover { image: "d:/ymir work/ui/game/TaskBar/Character_Button_02.sub"; }
+#character-button:pressed { image: "d:/ymir work/ui/game/TaskBar/Character_Button_03.sub"; }
+#inventory-button { top: 3; right: 78; image: "d:/ymir work/ui/game/TaskBar/Inventory_Button_01.sub"; }
+#inventory-button:hover { image: "d:/ymir work/ui/game/TaskBar/Inventory_Button_02.sub"; }
+#inventory-button:pressed { image: "d:/ymir work/ui/game/TaskBar/Inventory_Button_03.sub"; }
+#messenger-button { top: 3; right: 44; image: "d:/ymir work/ui/game/TaskBar/Community_Button_01.sub"; }
+#messenger-button:hover { image: "d:/ymir work/ui/game/TaskBar/Community_Button_02.sub"; }
+#messenger-button:pressed { image: "d:/ymir work/ui/game/TaskBar/Community_Button_03.sub"; }
+#system-button { top: 3; right: 10; image: "d:/ymir work/ui/game/TaskBar/System_Button_01.sub"; }
+#system-button:hover { image: "d:/ymir work/ui/game/TaskBar/System_Button_02.sub"; }
+#system-button:pressed { image: "d:/ymir work/ui/game/TaskBar/System_Button_03.sub"; }
+#quickslot-board { left: 50%; top: 0; margin: 0 0 0 -86; width: 283; height: 37; }
+#expand-button { left: 128; top: 1; image: "d:/ymir work/ui/game/TaskBar/Chat_Button_01.sub"; }
+#expand-button:hover { image: "d:/ymir work/ui/game/TaskBar/Chat_Button_02.sub"; }
+#expand-button:pressed { image: "d:/ymir work/ui/game/TaskBar/Chat_Button_03.sub"; }
+#quick-slot-1 { left: 0; top: 3; columns: 4; rows: 1; cell-size: 32; image: "d:/ymir work/ui/Public/Slot_Base.sub"; image-fit: tile; }
+#slot-1 { left: 3; top: 3; image: "d:/ymir work/ui/game/taskbar/1.sub"; }
+#slot-2 { left: 35; top: 3; image: "d:/ymir work/ui/game/taskbar/2.sub"; }
+#slot-3 { left: 67; top: 3; image: "d:/ymir work/ui/game/taskbar/3.sub"; }
+#slot-4 { left: 99; top: 3; image: "d:/ymir work/ui/game/taskbar/4.sub"; }
+#quick-slot-2 { left: 142; top: 3; columns: 4; rows: 1; cell-size: 32; image: "d:/ymir work/ui/Public/Slot_Base.sub"; image-fit: tile; }
+#slot-5 { left: 3; top: 3; image: "d:/ymir work/ui/game/taskbar/f1.sub"; }
+#slot-6 { left: 35; top: 3; image: "d:/ymir work/ui/game/taskbar/f2.sub"; }
+#slot-7 { left: 67; top: 3; image: "d:/ymir work/ui/game/taskbar/f3.sub"; }
+#slot-8 { left: 99; top: 3; image: "d:/ymir work/ui/game/taskbar/f4.sub"; }
+#quick-slot-board { left: 272; top: 0; width: 11; height: 37; }
+#quick-slot-number-box { left: 1; top: 15; image: "d:/ymir work/ui/game/taskbar/QuickSlot_Button_Board.sub"; }
+#quick-page-up-button { left: 1; top: 9; image: "d:/ymir work/ui/game/TaskBar/QuickSlot_UpButton_01.sub"; }
+#quick-page-up-button:hover { image: "d:/ymir work/ui/game/TaskBar/QuickSlot_UpButton_02.sub"; }
+#quick-page-up-button:pressed { image: "d:/ymir work/ui/game/TaskBar/QuickSlot_UpButton_03.sub"; }
+#quick-page-number { left: 3; top: 15; image: "d:/ymir work/ui/game/taskbar/1.sub"; }
+#quick-page-down-button { left: 1; top: 24; image: "d:/ymir work/ui/game/TaskBar/QuickSlot_DownButton_01.sub"; }
+#quick-page-down-button:hover { image: "d:/ymir work/ui/game/TaskBar/QuickSlot_DownButton_02.sub"; }
+#quick-page-down-button:pressed { image: "d:/ymir work/ui/game/TaskBar/QuickSlot_DownButton_03.sub"; }
+
+/* Ekran mantığının parçalara verdiği sınıflar (orijinalde Python başka resim yükler ya da parçayı taşır). */
+#slot-1 { pointer: none; }
+#slot-2 { pointer: none; }
+#slot-3 { pointer: none; }
+#slot-4 { pointer: none; }
+#slot-5 { pointer: none; }
+#slot-6 { pointer: none; }
+#slot-7 { pointer: none; }
+#slot-8 { pointer: none; }
+#quick-page-number.page-1 { image: "d:/ymir work/ui/game/taskbar/1.sub"; }
+#quick-page-number.page-2 { image: "d:/ymir work/ui/game/taskbar/2.sub"; }
+#quick-page-number.page-3 { image: "d:/ymir work/ui/game/taskbar/3.sub"; }
+#quick-page-number.page-4 { image: "d:/ymir work/ui/game/taskbar/4.sub"; }
+#antiexp-button { display: none; }
+#hp-gauge { image-fit: tile; }
+#sp-gauge { image-fit: tile; }
+#exp-gauge-01, #exp-gauge-02, #exp-gauge-03, #exp-gauge-04 { image-fit: tile-up; fill-axis: vertical; }

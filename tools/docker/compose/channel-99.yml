@@ -1,0 +1,14 @@
+# Channel 99: special war/event channel, started with `docker compose --profile channel-99 up -d`.
+services:
+  ch99-core99:
+    extends:
+      file: templates.yml
+      service: core99
+    profiles: ["channel-99"]
+    environment:
+      HYUNASF_HOSTNAME: srv1-ch99-core99
+      HYUNASF_CHANNEL: "99"
+      HYUNASF_PORT: "30009"
+      HYUNASF_P2P_PORT: "30010"
+    ports:
+      - "30009:30009"

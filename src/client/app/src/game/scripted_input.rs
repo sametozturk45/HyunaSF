@@ -1,0 +1,113 @@
+//! Mouse and keyboard input written as text, for runs without a window (`--input`): what a user would do with
+//! the interface, step by step, through the same doors the window's events come in by.
+//!
+//! Steps are separated by `;`:
+//!
+//! | Step | Meaning |
+//! |---|---|
+//! | `move:x,y` | the pointer goes to this pixel |
+//! | `click:x,y` `right-click:x,y` | a press and a release there |
+//! | `shift-click:x,y` | a click with the Shift key held (asks for a part of a stack) |
+//! | `type:text` | the keyboard produces these characters |
+//! | `key:enter` `key:escape` `key:backspace` | that key goes down and up |
+//! | `key:1` ... `key:4` `key:f1` ... `key:f4` | the key of a quick slot goes down and up |
+//! | `press:w` `release:w` | that key goes down, or up, and stays so (`w` `a` `s` `d` `q` `e` `space` `shift` and the keys above) |
+
+use anyhow::{Context, Result, bail};
+use glam::Vec2;
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
+
+use super::game_client::GameClient;
+
+/// The keys a `key:` step can name.
+const NAMED_KEYS: [(&str, KeyCode); 20] = [
+    ("m", KeyCode::KeyM),
+    ("enter", KeyCode::Enter),
+    ("escape", KeyCode::Escape),
+    ("backspace", KeyCode::Backspace),
+    ("w", KeyCode::KeyW),
+    ("a", KeyCode::KeyA),
+    ("s", KeyCode::KeyS),
+    ("d", KeyCode::KeyD),
+    ("q", KeyCode::KeyQ),
+    ("e", KeyCode::KeyE),
+    ("space", KeyCode::Space),
+    ("shift", KeyCode::ShiftLeft),
+    ("1", KeyCode::Digit1),
+    ("2", KeyCode::Digit2),
+    ("3", KeyCode::Digit3),
+    ("4", KeyCode::Digit4),
+    ("f1", KeyCode::F1),
+    ("f2", KeyCode::F2),
+    ("f3", KeyCode::F3),
+    ("f4", KeyCode::F4),
+];
+
+/// One thing the user does.
+#[derive(Debug, Clone, PartialEq)]
+pub enum InputStep {
+    Move(Vec2),
+    Click { position: Vec2, button: MouseButton, with_shift: bool },
+    Type(String),
+    Key(KeyCode),
+    /// The key goes down and stays down, or comes up.
+    Hold { key: KeyCode, pressed: bool },
+}
+
+impl InputStep {
+    fn parse(step: &str) -> Result<Self> {
+        let (action, argument) = step.split_once(':').with_context(|| format!("adım `eylem:değer` biçiminde olmalı: {step}"))?;
+        let position = || -> Result<Vec2> {
+            let parts: Vec<f32> = argument.split(',').map(|part| part.trim().parse()).collect::<Result<_, _>>().with_context(|| format!("{action} iki sayı bekliyor (x,y): {argument}"))?;
+            let [x, y] = parts[..] else { bail!("{action} iki sayı bekliyor (x,y): {argument}") };
+            Ok(Vec2::new(x, y))
+        };
+        let named_key = || NAMED_KEYS.iter().find(|(name, _)| *name == argument.trim()).map(|(_, key)| *key).with_context(|| format!("bilinmeyen tuş: {argument}"));
+        Ok(match action.trim() {
+            "move" => Self::Move(position()?),
+            "click" => Self::Click { position: position()?, button: MouseButton::Left, with_shift: false },
+            "right-click" => Self::Click { position: position()?, button: MouseButton::Right, with_shift: false },
+            "shift-click" => Self::Click { position: position()?, button: MouseButton::Left, with_shift: true },
+            "type" => Self::Type(argument.to_owned()),
+            "key" => Self::Key(named_key()?),
+            "press" => Self::Hold { key: named_key()?, pressed: true },
+            "release" => Self::Hold { key: named_key()?, pressed: false },
+            other => bail!("bilinmeyen girdi adımı: {other}"),
+        })
+    }
+
+    /// Does the step to `client`. A click needs the pointer to be where it is already (a frame drawn since the
+    /// screens last changed), as in a window.
+    pub fn apply(&self, client: &mut GameClient) {
+        match self {
+            Self::Move(position) => client.pointer_moved(Some(*position)),
+            Self::Click { position, button, with_shift } => {
+                client.pointer_moved(Some(*position));
+                if *with_shift {
+                    client.key_changed(KeyCode::ShiftLeft, true);
+                }
+                client.mouse_button_changed(*button, true);
+                client.mouse_button_changed(*button, false);
+                if *with_shift {
+                    client.key_changed(KeyCode::ShiftLeft, false);
+                }
+            }
+            Self::Type(text) => client.text_typed(text),
+            Self::Key(key) => {
+                client.key_changed(*key, true);
+                client.key_changed(*key, false);
+            }
+            Self::Hold { key, pressed } => client.key_changed(*key, *pressed),
+        }
+    }
+}
+
+/// Reads the steps of an input script.
+pub fn parse_input_script(script: &str) -> Result<Vec<InputStep>> {
+    script.split(';').map(str::trim).filter(|step| !step.is_empty()).map(InputStep::parse).collect()
+}
+
+#[cfg(test)]
+#[path = "../../../../../tests/unit/client/app/game/scripted_input.rs"]
+mod tests;

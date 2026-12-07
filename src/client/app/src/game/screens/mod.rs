@@ -1,0 +1,38 @@
+//! The logic of the game's themed screens. A screen here knows what it shows and what the user's actions mean; it
+//! names the parts it needs by id and leaves where they are and what they look like to the theme
+//! (`app/themes/<theme>/<screen>.ui` + `.css`).
+
+pub mod area_map_screen;
+pub mod character_screen;
+pub mod character_skill_page;
+pub mod count_dialog;
+pub mod dialog_screen;
+pub mod inventory_screen;
+pub mod item_drop_question;
+pub mod item_split_question;
+pub mod item_use_question;
+pub mod mini_map_screen;
+pub mod money_screen;
+pub mod target_screen;
+pub mod task_bar_screen;
+
+use crate::interface_host::InterfaceHost;
+use crate::interface_theme::ScreenContract;
+
+/// A screen whose look comes from a theme. The screen's state lives in its logic, never in the look: the look can
+/// be thrown away and built anew at any moment (another theme, edited theme files).
+pub trait ThemedScreen {
+    /// Writes everything the screen knows into its parts: after opening and after every change of theme.
+    fn refresh(&self, host: &mut InterfaceHost);
+}
+
+/// What every screen of the game needs of a theme. A theme has to keep all of these to be usable; the test below
+/// holds every theme of the repository to them.
+pub fn screen_contracts() -> Vec<ScreenContract> {
+    let dialogs = dialog_screen::DIALOG_KINDS.into_iter().map(dialog_screen::DialogScreen::contract);
+    [inventory_screen::InventoryScreen::contract(), money_screen::MoneyScreen::contract(), count_dialog::CountDialog::contract(), character_screen::CharacterScreen::contract(), task_bar_screen::TaskBarScreen::contract(), target_screen::TargetScreen::contract(), mini_map_screen::MiniMapScreen::contract(), area_map_screen::AreaMapScreen::contract()].into_iter().chain(dialogs).collect()
+}
+
+#[cfg(test)]
+#[path = "../../../../../../tests/unit/client/app/game/screens/mod.rs"]
+mod tests;

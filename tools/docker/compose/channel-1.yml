@@ -1,0 +1,40 @@
+# Channel 1: three cores, started with `docker compose --profile channel-1 up -d`.
+# Independent of every other channel: stop, restart or remove it without touching the rest.
+# Client ports: 30003 / 30005 / 30007 (core1 is the channel entry point listed in the client).
+services:
+  ch1-core1:
+    extends:
+      file: templates.yml
+      service: core1
+    profiles: ["channel-1"]
+    environment:
+      HYUNASF_HOSTNAME: srv1-ch1-core1
+      HYUNASF_CHANNEL: "1"
+      HYUNASF_PORT: "30003"
+      HYUNASF_P2P_PORT: "30004"
+    ports:
+      - "30003:30003"
+  ch1-core2:
+    extends:
+      file: templates.yml
+      service: core2
+    profiles: ["channel-1"]
+    environment:
+      HYUNASF_HOSTNAME: srv1-ch1-core2
+      HYUNASF_CHANNEL: "1"
+      HYUNASF_PORT: "30005"
+      HYUNASF_P2P_PORT: "30006"
+    ports:
+      - "30005:30005"
+  ch1-core3:
+    extends:
+      file: templates.yml
+      service: core3
+    profiles: ["channel-1"]
+    environment:
+      HYUNASF_HOSTNAME: srv1-ch1-core3
+      HYUNASF_CHANNEL: "1"
+      HYUNASF_PORT: "30007"
+      HYUNASF_P2P_PORT: "30008"
+    ports:
+      - "30007:30007"

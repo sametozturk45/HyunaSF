@@ -1,0 +1,4 @@
+# Everything cargo builds goes to build/debug and build/release (at the repository root).
+# The path is relative to the directory that holds `.cargo`, i.e. `src/`; run cargo from `src/`.
+[build]
+target-dir = "../build"

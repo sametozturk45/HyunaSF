@@ -1,0 +1,21 @@
+// mini-map, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/minimap.py (tools/client-ui/generate-classic-theme.py).
+window#mini-map {
+    panel#open-window {
+        panel#map-picture
+        image#open-window-bgi
+        panel#mini-map-window
+        button#scale-up-button
+        button#scale-down-button
+        button#mini-map-hide-button
+        button#atlas-show-button
+        text#server-info ""
+        text#position-info ""
+        text#fps-info ""
+        text#observer-count ""
+        button#battlepass { tooltip "@BATTLEPASS_TITLE" }
+    }
+    panel#close-window {
+        button#mini-map-show-button
+    }
+}

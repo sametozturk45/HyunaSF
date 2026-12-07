@@ -1,0 +1,250 @@
+/* character, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: uiscript/characterwindow.py (tools/client-ui/generate-classic-theme.py).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* --- Bu ekranda birden çok düğmenin paylaştığı görünümler --- */
+.btn-plus { image: "d:/ymir work/ui/game/windows/btn_plus_up.sub"; }
+.btn-plus:hover { image: "d:/ymir work/ui/game/windows/btn_plus_over.sub"; }
+.btn-plus:pressed { image: "d:/ymir work/ui/game/windows/btn_plus_down.sub"; }
+.btn-minus { image: "d:/ymir work/ui/game/windows/btn_minus_up.sub"; }
+.btn-minus:hover { image: "d:/ymir work/ui/game/windows/btn_minus_over.sub"; }
+.btn-minus:pressed { image: "d:/ymir work/ui/game/windows/btn_minus_down.sub"; }
+
+/* Basılıp sürüklenince pencereyi taşıyan parçalar (orijinalde `movable` + `attach`). */
+#character, #board, #skill-title-bar, #emotion-title-bar, #quest-title-bar, #status-page, #status-title-bar, #skill-page, #skill-active-title-bar, #skill-etc-title-bar, #party-bonus-page, #emotion-page, #action-bar, #reaction-bar, #special-action-bar, #quest-page, #quest-page-board-window, #quest-object-board-window { drag: window; }
+
+/* --- character --- */
+
+#character { left: 24; top: 50%; margin: -199 0 0 0; width: 253; height: 405; }
+#board { left: 0; top: 0; width: 253; height: 405; }
+#skill-title-bar { left: 8; top: 7; width: 238; }
+#title-name { left: 0; top: -1; width: 100%; height: 100%; text-align: center center; }
+#emotion-title-bar { left: 8; top: 7; width: 238; }
+#title-name-2 { left: 0; top: -1; width: 100%; height: 100%; text-align: center center; }
+#quest-title-bar { left: 8; top: 7; width: 238; }
+#title-name-3 { left: 0; top: -1; width: 100%; height: 100%; text-align: center center; }
+#tab-control { left: 0; top: 371; width: 250; height: 31; }
+#page-tab-1 { left: 0; top: 0; image: "d:/ymir work/ui/game/windows/char_tab_01.sub"; }
+#page-tab-2 { left: 0; top: 0; image: "d:/ymir work/ui/game/windows/char_tab_02.sub"; }
+#page-tab-3 { left: 0; top: 0; image: "d:/ymir work/ui/game/windows/char_tab_03.sub"; }
+#page-tab-4 { left: 0; top: 0; image: "d:/ymir work/ui/game/windows/char_tab_04.sub"; }
+#page-button-1 { left: 6; top: 5; width: 53; height: 27; }
+#page-button-2 { left: 61; top: 5; width: 67; height: 27; }
+#page-button-3 { left: 130; top: 5; width: 61; height: 27; }
+#page-button-4 { left: 192; top: 5; width: 55; height: 27; }
+#status-page { left: 0; top: 0; width: 253; height: 371; }
+#status-title-bar { left: 61; top: 7; width: 185; }
+#title-name-4 { left: 0; top: -1; width: 100%; height: 100%; text-align: center center; }
+#guild-name-slot { left: 63; top: 34; image: "d:/ymir work/ui/public/Parameter_Slot_03.sub"; }
+#guild-name { left: 0; top: 0; width: 100%; height: 100%; text-color: #ffffff; text-align: center center; }
+#character-name-slot { left: 153; top: 34; image: "d:/ymir work/ui/public/Parameter_Slot_03.sub"; }
+#character-name { left: 0; top: 0; width: 100%; height: 100%; text-color: #ffffff; text-align: center center; }
+#lv-exp-back-img { left: 9; top: 60; image: "d:/ymir work/ui/game/windows/level_exp_info.sub"; }
+#lv-tool-tip { left: 9; top: 60; width: 55; height: 25; }
+#exp-tool-tip { left: 61; top: 60; width: 180; height: 25; }
+#level { left: 35; top: 84; width: 0; text-color: #ffffff; font-size: 14; text-align: center; }
+#status-cur-exp { left: 61; top: 84; width: 87; height: 42; }
+#experience { left: 46; top: 0; width: 0; text-color: #ffffff; font-size: 14; text-align: center; }
+#slash { left: 152; top: 87; width: 0; text-align: center; }
+#status-rest-exp { left: 152; top: 84; width: 50; height: 20; }
+#remaining-experience { left: 46; top: 0; width: 0; text-color: #ffffff; font-size: 14; text-align: center; }
+#face { left: 11; top: 11; image: "d:/ymir work/ui/game/windows/face_warrior.sub"; }
+#face-slot { left: 7; top: 7; image: "d:/ymir work/ui/game/windows/box_face.sub"; }
+#change-base-button { left: 8; top: 107; image: "d:/ymir work/ui/game/windows/old_level_btn_03.sub"; }
+#status-standard { left: 3; top: 125; width: 250; height: 250; }
+#base-info-bar { left: 6; top: 5; image: "d:/ymir work/ui/game/windows/base_info_bar.sub"; }
+#char-info-status-img { left: 12; top: 7; image: "d:/ymir work/ui/game/windows/char_info_status_img.sub"; }
+#stat-points-label { left: 191; top: 8; image: "d:/ymir work/ui/game/windows/char_info_status_plus_img.sub"; }
+#status-plus-btn-img { left: 19; top: 0; image: "d:/ymir work/ui/game/windows/char_info_status_value_img.sub"; }
+#stat-points { left: 30; top: 0; width: 0; text-color: #ffffff; text-align: center; }
+#base-info { left: 0; top: 26; width: 150; height: 150; }
+#hth-slot { left: 50; top: 0; image: "d:/ymir work/ui/public/Parameter_Slot_00.sub"; }
+#vitality { left: 70; top: 3; width: 0; text-color: #ffffff; text-align: center; }
+#vitality-plus { left: 91; top: 3; }
+#int-slot { left: 50; top: 31; image: "d:/ymir work/ui/public/Parameter_Slot_00.sub"; }
+#intelligence { left: 70; top: 34; width: 0; text-color: #ffffff; text-align: center; }
+#intelligence-plus { left: 91; top: 34; }
+#str-slot { left: 50; top: 62; image: "d:/ymir work/ui/public/Parameter_Slot_00.sub"; }
+#strength { left: 70; top: 65; width: 0; text-color: #ffffff; text-align: center; }
+#strength-plus { left: 91; top: 65; }
+#dex-slot { left: 50; top: 93; image: "d:/ymir work/ui/public/Parameter_Slot_00.sub"; }
+#dexterity { left: 70; top: 96; width: 0; text-color: #ffffff; text-align: center; }
+#dexterity-plus { left: 91; top: 96; }
+#hth-img { left: 20; top: -2; image: "d:/ymir work/ui/game/windows/char_info_con.sub"; }
+#int-img { left: 20; top: 29; image: "d:/ymir work/ui/game/windows/char_info_int.sub"; }
+#str-img { left: 20; top: 60; image: "d:/ymir work/ui/game/windows/char_info_str.sub"; }
+#dex-img { left: 20; top: 91; image: "d:/ymir work/ui/game/windows/char_info_dex.sub"; }
+#vitality-minus { left: 7; top: 29; }
+#intelligence-minus { left: 7; top: 60; }
+#strength-minus { left: 7; top: 91; }
+#dexterity-minus { left: 7; top: 122; }
+#hel-img { left: 118; top: 24; image: "d:/ymir work/ui/game/windows/char_info_hp.sub"; }
+#sp-img { left: 118; top: 55; image: "d:/ymir work/ui/game/windows/char_info_sp.sub"; }
+#att-img { left: 118; top: 86; image: "d:/ymir work/ui/game/windows/char_info_att.sub"; }
+#def-img { left: 118; top: 117; image: "d:/ymir work/ui/game/windows/char_info_def.sub"; }
+#hel-label { left: 145; top: 26; width: 50; height: 20; }
+#hp-slot { left: 0; top: 0; image: "d:/ymir work/ui/public/Parameter_Slot_03.sub"; }
+#hit-points { left: 45; top: 3; width: 0; text-color: #ffffff; text-align: center; }
+#sp-label { left: 145; top: 57; width: 50; height: 20; }
+#sp-slot { left: 0; top: 0; image: "d:/ymir work/ui/public/Parameter_Slot_03.sub"; }
+#spell-points { left: 45; top: 3; width: 0; text-color: #ffffff; text-align: center; }
+#att-label { left: 145; top: 88; width: 50; height: 20; }
+#att-slot { left: 0; top: 0; image: "d:/ymir work/ui/public/Parameter_Slot_03.sub"; }
+#attack { left: 45; top: 3; width: 0; text-color: #ffffff; text-align: center; }
+#def-label { left: 145; top: 119; width: 50; height: 20; }
+#def-slot { left: 0; top: 0; image: "d:/ymir work/ui/public/Parameter_Slot_03.sub"; }
+#defence { left: 45; top: 3; width: 0; text-color: #ffffff; text-align: center; }
+#status-extent { left: 3; top: 270; width: 253; height: 125; }
+#status-extent-label { left: 13; top: 0; image: "d:/ymir work/ui/game/windows/status_extent_bar.sub"; }
+#mspd-img { left: 20; top: 6; image: "d:/ymir work/ui/game/windows/char_info_movespeed.sub"; }
+#aspd-img { left: 20; top: 37; image: "d:/ymir work/ui/game/windows/char_info_attspeed.sub"; }
+#cspd-img { left: 20; top: 68; image: "d:/ymir work/ui/game/windows/char_info_magspeed.sub"; }
+#matt-img { left: 118; top: 6; image: "d:/ymir work/ui/game/windows/char_info_magatt.sub"; }
+#mdef-img { left: 118; top: 37; image: "d:/ymir work/ui/game/windows/char_info_magdef.sub"; }
+#er-img { left: 118; top: 68; image: "d:/ymir work/ui/game/windows/char_info_hitpct.sub"; }
+#mov-label { left: 50; top: 8; width: 50; height: 20; }
+#mspd-slot { left: 0; top: 0; image: "d:/ymir work/ui/public/Parameter_Slot_01.sub"; }
+#moving-speed { left: 26; top: 3; width: 0; text-color: #ffffff; text-align: center; }
+#aspd-label { left: 50; top: 39; width: 50; height: 20; }
+#aspd-slot { left: 0; top: 0; image: "d:/ymir work/ui/public/Parameter_Slot_01.sub"; }
+#attack-speed { left: 26; top: 3; width: 0; text-color: #ffffff; text-align: center; }
+#cspd-label { left: 50; top: 70; width: 50; height: 20; }
+#cspd-slot { left: 0; top: 0; image: "d:/ymir work/ui/public/Parameter_Slot_01.sub"; }
+#casting-speed { left: 26; top: 3; width: 0; text-color: #ffffff; text-align: center; }
+#matt-label { left: 148; top: 8; width: 50; height: 20; }
+#matt-slot { left: 0; top: 0; image: "d:/ymir work/ui/public/Parameter_Slot_01.sub"; }
+#magic-attack { left: 26; top: 3; width: 0; text-color: #ffffff; text-align: center; }
+#mdef-label { left: 148; top: 39; width: 50; height: 20; }
+#mdef-slot { left: 0; top: 0; image: "d:/ymir work/ui/public/Parameter_Slot_01.sub"; }
+#magic-defence { left: 26; top: 3; width: 0; text-color: #ffffff; text-align: center; }
+#er-label { left: 148; top: 70; width: 50; height: 20; }
+#er-slot { left: 0; top: 0; image: "d:/ymir work/ui/public/Parameter_Slot_01.sub"; }
+#evade-rate { left: 26; top: 3; width: 0; text-color: #ffffff; text-align: center; }
+#skill-page { left: 0; top: 24; width: 250; height: 350; }
+#skill-active-title-bar { left: 15; top: 9; width: 223; }
+#active-skill-point-label { left: 180; top: 3; image: "d:/ymir work/ui/game/windows/char_info_status_plus_img.sub"; }
+#active-skill-plus-img { left: 13; top: 0; image: "d:/ymir work/ui/game/windows/char_info_status_value_img.sub"; }
+#skill-points { left: 25; top: 0; width: 0; text-color: #ffffff; text-align: center; }
+#skill-group-button-1 { left: 5; top: 2; }
+#skill-group-name-1 { text-color: #ffe3ad; }
+#skill-group-button-2 { left: 50; top: 2; }
+#skill-group-name-2 { text-color: #ffe3ad; }
+#skill-group-name { left: 7; top: 9; height: 0; text-color: #ffe3ad; text-align: start center; }
+#skill-group-button-3 { left: 95; top: 2; }
+#skill-group-button-3-label { text-color: #ffe3ad; }
+#skill-etc-title-bar { left: 15; top: 222; width: 223; }
+#support-skill-point-label { left: 180; top: 3; image: "d:/ymir work/ui/game/windows/char_info_status_plus_img.sub"; }
+#support-skill-plus-img { left: 13; top: 0; image: "d:/ymir work/ui/game/windows/char_info_status_value_img.sub"; }
+#support-skill-point-value { left: 25; top: 0; width: 0; text-color: #ffffff; text-align: center; }
+#support-skill-tool-tip { left: 3; top: 3; image: "d:/ymir work/ui/game/windows/support_skill_bar_icon.sub"; }
+#skill-board { left: 13; top: 30; image: "d:/ymir work/ui/game/windows/skill_board.sub"; }
+#skill-board-expanded { left: 13; top: 179; image: "d:/ymir work/ui/game/windows/skill_board_expanded.sub"; }
+#skill-1-normal { left: 17; top: 34; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-1-master { left: 54; top: 34; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-1-grand-master { left: 91; top: 34; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-3-normal { left: 17; top: 70; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-3-master { left: 54; top: 70; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-3-grand-master { left: 91; top: 70; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-5-normal { left: 17; top: 106; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-5-master { left: 54; top: 106; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-5-grand-master { left: 91; top: 106; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-7-normal { left: 17; top: 142; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-7-master { left: 54; top: 142; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-7-grand-master { left: 91; top: 142; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-2-normal { left: 129; top: 34; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-2-master { left: 166; top: 34; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-2-grand-master { left: 203; top: 34; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-4-normal { left: 129; top: 70; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-4-master { left: 166; top: 70; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-4-grand-master { left: 203; top: 70; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-6-normal { left: 129; top: 106; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-6-master { left: 166; top: 106; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-6-grand-master { left: 203; top: 106; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-8-normal { left: 129; top: 142; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-8-master { left: 166; top: 142; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#skill-8-grand-master { left: 203; top: 142; image: "d:/ymir work/ui/public/Slot_Base.sub"; }
+#buffi-skill-page { left: 17; top: 106; image: "d:/ymir work/ui/game/buffi/buffi_skill_bg.png"; }
+#buffi-info-1 { left: 0; top: 12; width: 100%; height: 100%; text-align: center center; }
+#buffi-info-2 { left: 0; top: 24; width: 100%; height: 100%; text-align: center center; }
+#buffi-info-3 { left: 0; top: 36; width: 100%; height: 100%; text-align: center center; }
+#buffi-icon { left: 93; top: 11; image: "icon/item/buffi_summon.png"; }
+#buffi-slot-hide-1 { left: 0; top: -36; image: "d:/ymir work/ui/pet/skill_button/skill_enable_button.sub"; }
+#buffi-slot-hide-2 { left: 37; top: -36; image: "d:/ymir work/ui/pet/skill_button/skill_enable_button.sub"; }
+#buffi-slot-hide-3 { left: 74; top: -36; image: "d:/ymir work/ui/pet/skill_button/skill_enable_button.sub"; }
+#buffi-slot-hide-4 { left: 112; top: -36; image: "d:/ymir work/ui/pet/skill_button/skill_enable_button.sub"; }
+#buffi-slot-hide-5 { left: 149; top: -36; image: "d:/ymir work/ui/pet/skill_button/skill_enable_button.sub"; }
+#buffi-slot-hide-6 { left: 186; top: -36; image: "d:/ymir work/ui/pet/skill_button/skill_enable_button.sub"; }
+#support-skills { left: 18; top: 243; columns: 6; rows: 2; cell-size: 32; gap: 4 5; image: "d:/ymir work/ui/public/Slot_Base.sub"; image-fit: tile; }
+#party-bonus-page { left: 7; top: 309; width: 250; height: 35; }
+#attacker-button { left: 13; top: 5; image: "d:/ymir work/ui/game/windows/party_state_attacker_01.sub"; }
+#attacker-button:hover { image: "d:/ymir work/ui/game/windows/party_state_attacker_02.sub"; }
+#attacker-button:pressed { image: "d:/ymir work/ui/game/windows/party_state_attacker_03.sub"; }
+#berserker-button { left: 51; top: 5; image: "d:/ymir work/ui/game/windows/party_state_berserker_01.sub"; }
+#berserker-button:hover { image: "d:/ymir work/ui/game/windows/party_state_berserker_02.sub"; }
+#berserker-button:pressed { image: "d:/ymir work/ui/game/windows/party_state_berserker_03.sub"; }
+#tanker-button { left: 89; top: 5; image: "d:/ymir work/ui/game/windows/party_state_tanker_01.sub"; }
+#tanker-button:hover { image: "d:/ymir work/ui/game/windows/party_state_tanker_02.sub"; }
+#tanker-button:pressed { image: "d:/ymir work/ui/game/windows/party_state_tanker_03.sub"; }
+#defender-button { left: 127; top: 5; image: "d:/ymir work/ui/game/windows/party_state_defender_01.sub"; }
+#defender-button:hover { image: "d:/ymir work/ui/game/windows/party_state_defender_02.sub"; }
+#defender-button:pressed { image: "d:/ymir work/ui/game/windows/party_state_defender_03.sub"; }
+#buffer-button { left: 165; top: 5; image: "d:/ymir work/ui/game/windows/party_state_buffer_01.sub"; }
+#buffer-button:hover { image: "d:/ymir work/ui/game/windows/party_state_buffer_02.sub"; }
+#buffer-button:pressed { image: "d:/ymir work/ui/game/windows/party_state_buffer_03.sub"; }
+#skill-master-button { left: 203; top: 5; image: "d:/ymir work/ui/game/windows/party_state_skill_master_01.sub"; }
+#skill-master-button:hover { image: "d:/ymir work/ui/game/windows/party_state_skill_master_02.sub"; }
+#skill-master-button:pressed { image: "d:/ymir work/ui/game/windows/party_state_skill_master_03.sub"; }
+#emotion-page { left: 0; top: 24; width: 250; height: 304; }
+#action-bar { left: 12; top: 18; width: 223; }
+#action-bar-img { left: 15; top: 19; image: "d:/ymir work/ui/game/windows/action_bar_img.sub"; }
+#solo-emotion-slot { left: 15; top: 40; columns: 6; rows: 3; cell-size: 32; gap: 10 5; image: "d:/ymir work/ui/public/Slot_Base.sub"; image-fit: tile; }
+#reaction-bar { left: 12; top: 164; width: 223; }
+#reaction-bar-img { left: 15; top: 165; image: "d:/ymir work/ui/game/windows/reaction_bar_img.sub"; }
+#dual-emotion-slot { left: 15; top: 185; columns: 6; rows: 1; cell-size: 32; gap: 10 5; image: "d:/ymir work/ui/public/Slot_Base.sub"; image-fit: tile; }
+#special-action-bar { left: 12; top: 223; width: 223; }
+#special-action-bar-img { left: 15; top: 224; image: "d:/ymir work/ui/game/windows/special_action_bar_img.sub"; }
+#special-emotion-slot { left: 15; top: 245; columns: 6; rows: 2; cell-size: 32; gap: 10 5; image: "d:/ymir work/ui/public/Slot_Base.sub"; image-fit: tile; }
+#quest-page { left: 0; top: 24; width: 250; height: 340; }
+#quest-page-board-window { left: 10; top: 7; width: 231; height: 340; }
+#left-top { left: 0; top: 0; image: "d:/ymir work/ui/pattern/border_A_left_top.tga"; }
+#right-top { left: 215; top: 0; image: "d:/ymir work/ui/pattern/border_A_right_top.tga"; }
+#left-bottom { left: 0; top: 324; image: "d:/ymir work/ui/pattern/border_A_left_bottom.tga"; }
+#right-bottom { left: 215; top: 324; image: "d:/ymir work/ui/pattern/border_A_right_bottom.tga"; }
+#top-center-img { left: 16; top: 0; width: 208; height: 16; image: "d:/ymir work/ui/pattern/border_A_top.tga"; image-fit: tile; }
+#left-center-img { left: 0; top: 16; width: 16; height: 320; image: "d:/ymir work/ui/pattern/border_A_left.tga"; image-fit: tile; }
+#right-center-img { left: 215; top: 16; width: 16; height: 320; image: "d:/ymir work/ui/pattern/border_A_right.tga"; image-fit: tile; }
+#bottom-center-img { left: 16; top: 324; width: 208; height: 16; image: "d:/ymir work/ui/pattern/border_A_bottom.tga"; image-fit: tile; }
+#center-img { left: 16; top: 16; width: 208; height: 320; image: "d:/ymir work/ui/pattern/border_A_center.tga"; image-fit: tile; }
+#quest-object-board-window { left: 3; top: 3; width: 228; height: 337; }
+#quest-scroll-bar { left: 225; top: 12; height: 330; }
+
+/* Ekran mantığının parçalara verdiği sınıflar (orijinalde Python başka resim yükler ya da parçayı taşır). */
+#face.warrior-male { image: "icon/face/warrior_m.tga"; }
+#face.warrior-female { image: "icon/face/warrior_w.tga"; }
+#face.assassin-male { image: "icon/face/assassin_m.tga"; }
+#face.assassin-female { image: "icon/face/assassin_w.tga"; }
+#face.sura-male { image: "icon/face/sura_m.tga"; }
+#face.sura-female { image: "icon/face/sura_w.tga"; }
+#face.shaman-male { image: "icon/face/shaman_m.tga"; }
+#face.shaman-female { image: "icon/face/shaman_w.tga"; }
+#face.wolfman-male { image: "icon/face/wolfman_m.tga"; }
+#character-name-slot.without-guild { left: 109; }
+#skill-1-raise { left: 18; top: 53; image: "d:/ymir work/ui/game/windows/btn_plus_up.sub"; }
+#skill-1-raise:hover { image: "d:/ymir work/ui/game/windows/btn_plus_over.sub"; }
+#skill-1-raise:pressed { image: "d:/ymir work/ui/game/windows/btn_plus_down.sub"; }
+#skill-2-raise { left: 130; top: 53; image: "d:/ymir work/ui/game/windows/btn_plus_up.sub"; }
+#skill-2-raise:hover { image: "d:/ymir work/ui/game/windows/btn_plus_over.sub"; }
+#skill-2-raise:pressed { image: "d:/ymir work/ui/game/windows/btn_plus_down.sub"; }
+#skill-3-raise { left: 18; top: 89; image: "d:/ymir work/ui/game/windows/btn_plus_up.sub"; }
+#skill-3-raise:hover { image: "d:/ymir work/ui/game/windows/btn_plus_over.sub"; }
+#skill-3-raise:pressed { image: "d:/ymir work/ui/game/windows/btn_plus_down.sub"; }
+#skill-4-raise { left: 130; top: 89; image: "d:/ymir work/ui/game/windows/btn_plus_up.sub"; }
+#skill-4-raise:hover { image: "d:/ymir work/ui/game/windows/btn_plus_over.sub"; }
+#skill-4-raise:pressed { image: "d:/ymir work/ui/game/windows/btn_plus_down.sub"; }
+#skill-5-raise { left: 18; top: 125; image: "d:/ymir work/ui/game/windows/btn_plus_up.sub"; }
+#skill-5-raise:hover { image: "d:/ymir work/ui/game/windows/btn_plus_over.sub"; }
+#skill-5-raise:pressed { image: "d:/ymir work/ui/game/windows/btn_plus_down.sub"; }
+#skill-6-raise { left: 130; top: 125; image: "d:/ymir work/ui/game/windows/btn_plus_up.sub"; }
+#skill-6-raise:hover { image: "d:/ymir work/ui/game/windows/btn_plus_over.sub"; }
+#skill-6-raise:pressed { image: "d:/ymir work/ui/game/windows/btn_plus_down.sub"; }
+#skill-page slot { item-dim: #000000a0; }

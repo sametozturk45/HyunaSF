@@ -1,0 +1,138 @@
+# Quest system (Lua) – analysis and plan
+
+## What the original does
+* `quest/*.quest` sources are compiled by `qc` (+ `pre_qc.py` defines) into **plain Lua text** files under
+  `quest/object/<npc vnum or name>/<event>/<quest>.<state>[.<n>.when|script|arg]` (210 folders, 2959 files; present in
+  `extern/legacy/server/main/srv1/share/locale/english/quest/object`). `object/state/<quest>` registers the states of a quest.
+* `questnpc.txt` maps NPC vnum -> script name (88 lines); `quest_list` lists the sources.
+* Boot (`questlua.cpp`): runs `settings`, `questlib.lua` (1834 lines), translate / `locale.lua`, `quest_functions` (1014 lines)
+  and every `object/state/*` file in one Lua state. Default dialect is **Lua 5.0** (`ENABLE_LUA_5_VERSION = 0`; scripts use
+  `tinsert`, `getn`, `strfind`...).
+* Events (`questmanager.cpp`): click, chat, kill, party_kill, login, logout, levelup, timer, server_timer, use, take, pick,
+  enter/leave state, letter, button, info, target, in/out (attr), unmount, sig_use, item_informer, die, boot, dnd.
+* Per player quest flags are stored in the `quest` table (`GD_QUEST_SAVE` already handled by the db service).
+* The Lua API is 18.8K lines of C++ (`questlua_*.cpp`): `pc.`, `npc.`, `item.`, `q.`, `party.`, `guild.`, `game.`, `target.`,
+  `dungeon.`, `say()`... `pc` (3960) and `global` (1967) are the biggest.
+* Dialogue wire: server sends `GC_SCRIPT` (text with the `[SELECT]`/`[INPUT]`... markup), client answers `CG_SCRIPT_ANSWER`,
+  `CG_SCRIPT_SELECT_ITEM`, `CG_QUEST_INPUT_STRING`, `CG_QUEST_CONFIRM`; quest list uses `GC_QUEST_INFO`.
+
+## Decision (user, 2026-11-29)
+Everything is Rust, **no C / C++ dependency**. So there is no `mlua`; the quest engine gets its own Lua interpreter.
+
+### Interpreter design (`src/shared/lua`, crate `hyunasf-lua`)
+* Lua 5.0/5.1 dialect of the original scripts: numbers are `f64` only, `arg` table for varargs, 5.0 global aliases
+  (`getn`, `tinsert`, `strfind`, `format`, `gsub`, `foreach`...), Lua patterns, metatables, closures, `coroutine.*`.
+* Lexer -> parser (locals/upvalues resolved to slots at parse time) -> tree walking evaluator written as **async** code that is
+  polled by hand. A Lua thread (coroutine) is a pinned boxed future; `yield` is a future that returns `Pending` once. This is the
+  same trick as the original `lua_yield` / `lua_resume`: the quest `wait()`, `select()`, `input()`, `confirm()` suspend the
+  script, the host stores the thread per player and resumes it when the client answers. No OS threads, no tokio inside the VM.
+* Host natives (`pc.getqf` ...) are plain Rust closures; a native may ask for a yield (`NativeResult::Yield`).
+* The VM is single threaded (`Rc`); the quest engine runs on one dedicated thread (like the original single Lua state) and gets
+  events from the connections through channels.
+
+## Plan (stages)
+| Stage | Content |
+|---|---|
+| Q1a | `hyunasf-lua`: lexer, parser, evaluator, values/tables/metatables, errors |
+| Q1b | stdlib: base, string (patterns, format), table, math, os, coroutine + 5.0 aliases |
+| Q1c | load the original `questlib.lua`, quest_functions list, `object/state/*` and the quest/NPC registry (host crate side) |
+| Q2 | Player quest state (flags `quest.flag`, current state per quest), load from / save to the db service |
+| Q3 | NPC click -> `chat`/`click` event -> dialogue: `say`, `select`, `wait`, `input`, `confirm`, `GC_SCRIPT` + answers, `setskin`, `title`, `GC_QUEST_INFO` |
+| Q4 | Lua API by need: `pc`, `npc`, `item`, `q`, `game`, `target`, `party`, later `guild`, `dungeon`, `horse`... |
+| Q5 | Events: kill, login, levelup, timers, item use/take/pick, enter/leave state |
+| Q6 | Run the village starter quests end to end (Wine client test) |
+
+Quest scripts: the existing compiled `object/` tree is used now; a Rust port of `qc` (quest compiler) is a later tool.
+
+## Status
+* **Q1a + Q1b done** (2026-11-29): `src/shared/lua` (`hyunasf-lua`, 39 unit tests + 1 integration test).
+  * Lexer/parser/evaluator, tables with metatables, closures, `arg` varargs, error messages with `chunk:line:` and variable names.
+  * Threads: `Lua::spawn` + `Lua::resume`; a native returns `NativeReturn::Yield` (or the script calls `coroutine.yield`) to suspend.
+  * Standard library: base, `string` (full Lua patterns, `format`), `table`, `math`, `os` (time/date, UTC), `coroutine`, and the
+    5.0 global aliases. No file, process or network access from scripts except `dofile`.
+  * Dialect extras of the original server's modified Lua: `begin` = `do`, `!` = `not`, `!=` = `~=`.
+  * Integration test `tests/original_scripts.rs` parses all 2.9K compiled quest chunks + `questlib.lua` + `libraries/` of the
+    original server (all pass). `.quest` sources (`systems/*.lua`, `dungeons/`) are `qc` input, not plain Lua.
+* **Q1c done** (2026-11-29): `src/game/src/quest/`.
+  * `engine.rs` (`QuestEngine::boot`): same order as the original `InitializeLua` – host functions, `settings.lua`,
+    `questlib.lua` (+ the 5 libraries it `dofile`s), `translate.lua`, quest `locale.lua`, then the state file of each quest.
+    The four first files are fatal on error, a bad state file only becomes a warning.
+  * `registry.rs`: quest name <-> number (from 1), state name <-> number (the hash in the state file).
+  * `script_index.rs`: reads `questnpc.txt` + `object/<npc>/<event>/...` into `NpcScripts` (plain scripts per
+    event/quest/state, labelled scripts with `when`/`arg`/`script` for chat and target). Item/runtime-registered NPCs
+    (numeric folders) are loaded later with `load_npc`.
+  * `events.rs`: the 26 events and their directory names. `world_settings.rs`: `/goto` destinations, map music, arena slots
+    declared by `settings.lua`.
+  * `api/`: host functions by namespace (`globals.rs` so far). Every name listed in `quest/quest_functions` that is not
+    written yet gets a stub that raises "quest function `x` is not implemented yet" (never silent).
+  * Test `tests/quest_boot.rs`: boots on the real tree – 68 quests, 89 NPCs, 1351 scripts, no warnings.
+* **Q2 done** (2026-11-29): `quest/player_quests.rs` (`PlayerQuests`, a field of `PlayerCharacter`).
+  * Flags `<quest>.<flag>` (0 = deleted), state per started quest (`<quest>.__status`), only changed flags are saved.
+  * `DG_QUEST_LOAD` fills it on login (`on_quests_loaded`), `save_character` (timer, logout, ...) sends the changed rows as
+    `GD_QUEST_SAVE`. Like the original, a quest in the start state (0) is not stored: after a relog it counts as not started.
+  * States are keyed by quest name, so the player data does not depend on the engine thread.
+* **Q3 done** (2026-11-29): NPC click -> chat menu / click event -> dialogue.
+  * `quest/runtime.rs` (`QuestRuntime`): click -> chat menu (entries whose `when` holds, labels evaluated like `ScriptToString`)
+    or the `click` event scripts (quests the player is in, plus start scripts of quests he could begin); `select`/`wait`/
+    `input`/`select_item` suspensions, `[DONE]`/`[NEXT]` rules of `SendScript`, `setstate` applied at the end of the script.
+  * `quest/host.rs` (`QuestHost`): the engine on its own thread (64 MiB stack) fed by `QuestCommand`s from the connections.
+  * `quest/player_link.rs` (`PlayerLink`): the quest thread reaches a player by shipping a closure to his connection
+    (`run` waits for the answer, `post` does not). The character is never locked; quest functions read/write the real data.
+  * Natives so far: `say`, `raw_script`, `set_skin`/`setskin`, `q.yield`, `q.setstate`, `q.no_send`, `q.getcurrentquestname/index`,
+    `pc.get_level/getmoney/get_job/getempire/getname/changemoney/countitem/getqf/setqf/getf/setf`.
+  * Wire: `CG_ON_CLICK`, `CG_SCRIPT_ANSWER` (answer > 250 means "next"), `CG_SCRIPT_SELECT_ITEM`, `CG_QUEST_INPUT_STRING`; `GC_SCRIPT`.
+  * Test `tests/quest_dialogue.rs`: the fisher NPC (9009) menu, the rod quest question and refusal, the closing entry.
+  * Script folders named after a vnum (e.g. `object/9009`) are loaded at boot for every vnum (original: on first spawn).
+  * Deviations from the original: a new click replaces an abandoned dialogue (the original refuses while one is "running");
+    `begin_condition` files are not read (the tree has none); no click distance check yet.
+  * **Host permission note:** the compose containers run as uid 10001, so `quest/object` must be world readable
+    (`chmod -R o+rX .../english/quest/object`; it was 750).
+* Next: **Q4** (more natives by need: `npc.*` incl. `open_shop`, `item.*`, `pc.give_item2`, `pc.remove_item`, `q.start/done/set_title`
+  quest list `GC_QUEST_INFO`, `chat/notice/cmdchat`, `game.*`, `target.*`), then Q5 events (kill, login, levelup, timers, use/take),
+  Q6 starter quests with the Wine client. Old line: **Q3** (NPC click ->
+  `chat` menu -> dialogue with `say`/`select`/`wait`, runs on a dedicated quest thread).
+
+* **Q3 follow-up** (2026-11-29): more natives (`pc.is_gm/get_gm_level/get_empire/give_item2/remove_item/...`, `npc.get_race/lock/unlock/open_shop`,
+  `game.get_event_flag`, `horse.*`, no-op `q.start/done/set_title`), `PlayerAccess` carries item changes and connection requests.
+  Confirmed in the Wine client: armor shop opens, buy/sell works (F4.15).
+* Next: Q4 quest list (`q.start/done/set_title`, `GC_QUEST_INFO`, `chat/notice/cmdchat`, `pc.warp`, `target.*`), then Q5 events.
+
+* **Q4a done** (2026-11-29): quest list + state events + login.
+  * `quest/quest_info.rs` (`QuestPresentation`): `q.start/done/set_title/set_clock_*/set_counter_*/set_icon`; `GC_QUEST_INFO` with only the
+    changed parts (category from `questcategory.txt`), sent when the script ends.
+  * State change at script end runs the `leave`, `enter` and `letter` events of the no-target scripts (original `PC::EndRunning`).
+  * `Login` command at enter-game: `login` event (pages suppressed, scripts must not wait) then `letter` event (rebuilds the quest list).
+    `CG_SCRIPT_BUTTON` runs the `button` event of the clicked quest.
+  * Natives: `chat/syschat/notice/big_notice/cmdchat`, `pc.get_map_index/getx/gety`, `get_time`, `q.set_state`/`set_state`.
+  * Seen in logs (to write next): `horse.set_level`, `find_npc_by_vnum`, `d.regen_file`, `guild.get_any_war`, `pc.warp`, `target.*`.
+* Next: Q5 events (kill, levelup, timers, use/take/pick, logout), then Q6 starter quests with the Wine client.
+
+* **Q5a done** (2026-11-29): events kill, levelup, logout, timers.
+  * `kill`: the top damage dealer's connection sends `QuestCommand::Kill{monster vnum}` after the loot (scripts of that race, then the
+    no-target `kill` scripts; races below 9 are players). `levelup` after a level up. `logout`: the connection keeps serving the
+    quest functions (up to 3 s) while the quest thread runs the logout scripts, then saves the character.
+  * Timers (`quest/timers.rs`, `TimerQueue`): `timer(seconds)`, `timer(name, seconds)`, `loop_timer`, `cleartimer`; the quest thread
+    sleeps until the next one (`recv_timeout`). A named timer runs the scripts of the folder of that name (`ss_exit`...: such
+    folders get a number at boot, like the original `LoadTimerScript`; they are not bugs of the data). A player in a dialogue
+    postpones a one-time timer by 0.5 s.
+  * New natives: `char_log`, `is_test_server`, `number`, `item_name`, `mob_name`, `pc.warp`, `pc.warp_local`, `pc.give_exp2`,
+    `npc.is_pc`, no-op `target.*`. `ConnectionRequest::{Warp, GiveExperience}` carry warps and experience to the connection.
+  * Not yet: `party_kill`, `server_timer`, item events (`use`/`take`/`pick`), `target.*` markers, PvP kills, `die` event.
+
+* **Q5b done** (2026-11-29): item events and `item.*`.
+  * `use`: double click on an `ITEM_QUEST` item without `QUEST_USE`/`QUEST_USE_MULTIPLE` runs the scripts of that item vnum;
+    `take`: `CG_ITEM_GIVE` (item handed to an NPC) runs the `take` scripts of the NPC; `pick`: picking an item up runs the scripts
+    of that item vnum. The item of the event is a snapshot in `QuestContext::item` (`QuestItem`).
+  * Natives: `item.get_vnum/get_count/get_type/get_sub_type/get_size/get_cell/get_name/get_socket/get_value`, `item.remove`,
+    `item.set_count`.
+  * Still missing (see `hyunasf-tools quest-inspect natives --missing`): skill group functions (`pc.set_skill_group`, `pc.clear_skill`,
+    `pc.get_skill_level`: with F4.12b), guild/marriage/horse/dungeon (`d.*`) functions, `server_timer`, `party_kill`.
+* Next: Q6 (starter quests end to end with the Wine client).
+
+* **Q5c done** (2026-11-29): quest targets (the arrow above an NPC / minimap mark).
+  * `quest/targets.rs` (`TargetBook`), natives `target.vid/npc/pc/pos/delete/clear`, `find_npc_by_vnum`; packets `GC_TARGET_CREATE/UPDATE/DELETE`.
+  * The runtime checks targets once a second: the arrow follows a moving character, arriving within 500 units fires the `arrive`
+    event, a vanished character fires `die` and deletes the target; clicking the targeted character fires the `click` target event
+    before the chat menu. Not yet: `target.id`.
+  * If NPCs that merely *offer* a quest should show an arrow too, that is a different mechanism (not in this source); to be checked
+    against the client during Q6.

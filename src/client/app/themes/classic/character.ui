@@ -1,0 +1,247 @@
+// character, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/characterwindow.py (tools/client-ui/generate-classic-theme.py).
+window#character {
+    panel#board.board {
+        panel#skill-title-bar.title-bar {
+            button#skill-close.close-button { tooltip "@UI_CLOSE" }
+            text#title-name "@CHARACTER_SKILL"
+        }
+        panel#emotion-title-bar.title-bar {
+            button#emotion-close.close-button { tooltip "@UI_CLOSE" }
+            text#title-name-2 "@CHARACTER_ACTION"
+        }
+        panel#quest-title-bar.title-bar {
+            button#quest-close.close-button { tooltip "@UI_CLOSE" }
+            text#title-name-3 "@CHARACTER_QUEST"
+        }
+        panel#tab-control {
+            image#page-tab-1
+            image#page-tab-2
+            image#page-tab-3
+            image#page-tab-4
+            button#page-button-1
+            button#page-button-2
+            button#page-button-3
+            button#page-button-4
+        }
+        panel#status-page {
+            panel#status-title-bar.title-bar {
+                button#close.close-button { tooltip "@UI_CLOSE" }
+                text#title-name-4 "@CHARACTER_MAIN"
+            }
+            image#guild-name-slot {
+                text#guild-name ""
+            }
+            image#character-name-slot {
+                text#character-name ""
+            }
+            image#lv-exp-back-img
+            button#lv-tool-tip
+            button#exp-tool-tip
+            text#level "999"
+            panel#status-cur-exp {
+                text#experience "2500000000"
+            }
+            text#slash "/"
+            panel#status-rest-exp {
+                text#remaining-experience "2500000000"
+            }
+            image#face
+            image#face-slot
+            image#change-base-button
+            panel#status-standard {
+                image#base-info-bar
+                image#char-info-status-img
+                image#stat-points-label {
+                    image#status-plus-btn-img
+                    text#stat-points "270"
+                }
+                panel#base-info {
+                    image#hth-slot
+                    text#vitality "999"
+                    button#vitality-plus.btn-plus
+                    image#int-slot
+                    text#intelligence "999"
+                    button#intelligence-plus.btn-plus
+                    image#str-slot
+                    text#strength "999"
+                    button#strength-plus.btn-plus
+                    image#dex-slot
+                    text#dexterity "999"
+                    button#dexterity-plus.btn-plus
+                    image#hth-img
+                    image#int-img
+                    image#str-img
+                    image#dex-img
+                }
+                button#vitality-minus.btn-minus
+                button#intelligence-minus.btn-minus
+                button#strength-minus.btn-minus
+                button#dexterity-minus.btn-minus
+                image#hel-img
+                image#sp-img
+                image#att-img
+                image#def-img
+                panel#hel-label {
+                    image#hp-slot
+                    text#hit-points "9999/9999"
+                }
+                panel#sp-label {
+                    image#sp-slot
+                    text#spell-points "9999/9999"
+                }
+                panel#att-label {
+                    image#att-slot
+                    text#attack "999"
+                }
+                panel#def-label {
+                    image#def-slot
+                    text#defence "999"
+                }
+            }
+            panel#status-extent {
+                image#status-extent-label
+                image#mspd-img
+                image#aspd-img
+                image#cspd-img
+                image#matt-img
+                image#mdef-img
+                image#er-img
+                panel#mov-label {
+                    image#mspd-slot
+                    text#moving-speed "999"
+                }
+                panel#aspd-label {
+                    image#aspd-slot
+                    text#attack-speed "999"
+                }
+                panel#cspd-label {
+                    image#cspd-slot
+                    text#casting-speed "999"
+                }
+                panel#matt-label {
+                    image#matt-slot
+                    text#magic-attack "999-999"
+                }
+                panel#mdef-label {
+                    image#mdef-slot
+                    text#magic-defence "999"
+                }
+                panel#er-label {
+                    image#er-slot
+                    text#evade-rate "999"
+                }
+            }
+        }
+        panel#skill-page {
+            panel#skill-active-title-bar.horizontal-bar {
+                image#active-skill-point-label {
+                    image#active-skill-plus-img
+                    text#skill-points "99"
+                }
+                button#skill-group-button-1.skill-tab-button-selectable {
+                    text#skill-group-name-1.button-label "Group1"
+                }
+                button#skill-group-button-2.skill-tab-button-selectable {
+                    text#skill-group-name-2.button-label "Group2"
+                }
+                text#skill-group-name "Active"
+                button#skill-group-button-3.skill-tab-button-selectable {
+                    text#skill-group-button-3-label.button-label "Buffi"
+                }
+            }
+            panel#skill-etc-title-bar.horizontal-bar {
+                image#support-skill-point-label {
+                    image#support-skill-plus-img
+                    text#support-skill-point-value "99"
+                }
+                image#support-skill-tool-tip
+            }
+            image#skill-board
+            image#skill-board-expanded
+            slot#skill-1-normal
+            slot#skill-1-master
+            slot#skill-1-grand-master
+            slot#skill-3-normal
+            slot#skill-3-master
+            slot#skill-3-grand-master
+            slot#skill-5-normal
+            slot#skill-5-master
+            slot#skill-5-grand-master
+            slot#skill-7-normal
+            slot#skill-7-master
+            slot#skill-7-grand-master
+            slot#skill-2-normal
+            slot#skill-2-master
+            slot#skill-2-grand-master
+            slot#skill-4-normal
+            slot#skill-4-master
+            slot#skill-4-grand-master
+            slot#skill-6-normal
+            slot#skill-6-master
+            slot#skill-6-grand-master
+            slot#skill-8-normal
+            slot#skill-8-master
+            slot#skill-8-grand-master
+            image#buffi-skill-page {
+                text#buffi-info-1 "@BUFFI_INFO_1"
+                text#buffi-info-2 "@BUFFI_INFO_2"
+                text#buffi-info-3 "@BUFFI_INFO_3"
+                image#buffi-icon
+                image#buffi-slot-hide-1
+                image#buffi-slot-hide-2
+                image#buffi-slot-hide-3
+                image#buffi-slot-hide-4
+                image#buffi-slot-hide-5
+                image#buffi-slot-hide-6
+            }
+            slots#support-skills
+            panel#party-bonus-page {
+                button#attacker-button { tooltip "@PARTY_SET_ATTACKER" }
+                button#berserker-button { tooltip "@PARTY_SET_BERSERKER" }
+                button#tanker-button { tooltip "@PARTY_SET_TANKER" }
+                button#defender-button { tooltip "@PARTY_SET_DEFENDER" }
+                button#buffer-button { tooltip "@PARTY_SET_BUFFER" }
+                button#skill-master-button { tooltip "@PARTY_SET_SKILL_MASTER" }
+            }
+            button#skill-1-raise
+            button#skill-2-raise
+            button#skill-3-raise
+            button#skill-4-raise
+            button#skill-5-raise
+            button#skill-6-raise
+            tooltip#skill-tooltip.item-tooltip.thin-board { text.title  text.description  text.condition  text.normal }
+        }
+        panel#emotion-page {
+            panel#action-bar.horizontal-bar
+            image#action-bar-img
+            slots#solo-emotion-slot
+            panel#reaction-bar.horizontal-bar
+            image#reaction-bar-img
+            slots#dual-emotion-slot
+            panel#special-action-bar.horizontal-bar
+            image#special-action-bar-img
+            slots#special-emotion-slot
+        }
+        panel#quest-page {
+            panel#quest-page-board-window {
+                image#left-top
+                image#right-top
+                image#left-bottom
+                image#right-bottom
+                image#top-center-img
+                image#left-center-img
+                image#right-center-img
+                image#bottom-center-img
+                image#center-img
+                panel#quest-object-board-window
+            }
+            scrollbar#quest-scroll-bar.scroll-bar {
+                panel.scroll-bar-track { line.edge-top  line.edge-right  line.edge-bottom  line.edge-left }
+                panel#quest-scroll-bar-handle.scroll-bar-handle
+                button#quest-scroll-bar-up.scroll-bar-up
+                button#quest-scroll-bar-down.scroll-bar-down
+            }
+        }
+    }
+}

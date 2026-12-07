@@ -1,0 +1,13 @@
+# Araç tarafının paylaşılan crate'lerden istekleri
+
+Araçlar (`tools/**`) paylaşılan crate'leri sadece okur. Değişiklik gerektiğinde istek buraya yazılır, sahibi karar verir.
+Biçim: `- [ ] <crate>: <istenen değişiklik> — <neden> — <hangi araç>`
+
+- [x] (yapıldı 2026-11-29: `hyunasf_lua::{tokenize, Spanned, Token}`) hyunasf-lua: lexer'ı dışarı aç (`pub mod lexer` ya da `pub fn tokenize(source) -> Result<Vec<Spanned>, LuaError>` ve `Token`) — araç şu an kendi Lua token'layıcısını taşıyor (`tools/hyunasf-tools/src/formats/lua_tokens.rs`), iki lexer zamanla ayrışabilir — `quest-inspect natives` (ileride `quest-compile check`)
+- [x] (yapıldı 2026-11-29: `hyunasf_game_service::quest::api::written_function_names()`) game (quest): yazılmış native adlarını tek bir yerden sun (ör. `pub const REGISTERED_NATIVE_NAMES` ya da `native_names::registered_names(&Lua)`) — `quest-inspect natives` şu an `src/game/src/quest/api/*.rs` içindeki metin sabitlerini tarıyor; çalışma zamanında birleştirilen adları göremiyor — `quest-inspect natives`
+- [ ] game: `special_item_group.txt` okuyucusu ve açma kuralları (grup türleri `pct` / `attr` / `quest` / `special`, satırdaki değerlerin anlamı) — ToolKit sandık içeriklerini oranlarıyla gösterebilsin; şu an sayılar "dosyadaki değer" olarak yorumsuz gösteriliyor — hyunasf-toolkit (`game_data`, `formats/special_item_group.rs`)
+- [ ] game: `cube.txt` okuyucusu ve üretim kuralları (`percent`, `gold`, `category`) — ToolKit üretim tariflerinin başarı oranını gösterebilsin — hyunasf-toolkit (`formats/cube_recipes.rs`)
+- [ ] game: `blend.txt` okuyucusu ve değer / süre seçme kuralı — ToolKit karışım eşyalarının olası değerlerini oranlarıyla gösterebilsin — hyunasf-toolkit (`formats/blend_table.rs`)
+- [ ] game: `fishing.txt` okuyucusu ve balık tutma kuralları (sütunların anlamı) — ToolKit "balık tutarak elde edilir" bilgisini oranlarıyla gösterebilsin — hyunasf-toolkit (`formats/fishing_table.rs`)
+- [ ] game: `drop_tables::DropTables` gruplarına salt okunur erişim (ör. `drops_of(mob_vnum)` + grup türü, `level_limit`, `kill_drop`) ve sabitleri (`DROP_RANDOM_RANGE`, `LEVEL_GROUP_RANDOM_RANGE`) `pub` — araç aynı dosyaları `text_blocks::blocks` ile ikinci kez okuyor ve sabitleri kopyalıyor (`game_data/drops.rs`; bir test sunucunun zarlarıyla tutarlılığı doğruluyor) — hyunasf-tools `game-data`, hyunasf-toolkit
+- [ ] game: yükseltme (`refine_proto.prob`) ve efsun (`item_attr.prob`, eşya -> efsun kümesi eşlemesi) kuralları — ToolKit başarı şansını ve "bu eşya hangi efsunları alabilir" bilgisini kesin gösterebilsin; şu an `prob` tablo değeri olarak, küme de giyim bayrağının adından (`WEAR_BODY` -> `body`) çıkarılarak gösteriliyor — hyunasf-toolkit (`game_data/database.rs`)

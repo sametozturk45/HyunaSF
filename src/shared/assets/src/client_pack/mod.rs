@@ -1,0 +1,16 @@
+//! Reading the game client's asset packs (`pack/*.nid` + `*.nidx`, the PackMakerLite flavour of the EterPack format).
+//!
+//! * [`archive`]: one pack (index + data file). Corresponds to `EterPack/EterPack.cpp`.
+//! * [`collection`]: every pack listed in `pack/Index`, with lookup of a path across them. Corresponds to
+//!   `EterPack/EterPackManager.cpp`.
+//! * `keys`: the format's fixed keys (private to the crate; the proto keys are used by `localization`).
+//!
+//! The byte level formats are pure modules in [`crate::formats`] (`eter_pack_index`, `compressed_object`, `lzo1x`,
+//! `tiny_encryption`, `crc32`); this module adds the file I/O.
+
+pub mod archive;
+pub mod collection;
+pub mod keys;
+
+pub use archive::PackArchive;
+pub use collection::{LocatedEntry, PackCollection};

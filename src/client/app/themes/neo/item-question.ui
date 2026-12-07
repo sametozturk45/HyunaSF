@@ -1,0 +1,9 @@
+window#question-dialog.window {
+    panel.notice-mark { text "EŞYA İŞLEMİ" }
+    text#message "@MESSAGE"
+    panel.button-row {
+        button#accept.chip { text "@YES" }
+        button#destroy.chip { text "@DESTROY" }
+        button#cancel.chip { text "@NO" }
+    }
+}

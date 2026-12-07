@@ -324,3 +324,50 @@ fn the_pointer_inside_a_part_is_known_only_on_the_screen_under_it() {
     desktop.pointer_moved(Some([board.left - 50.0, board.top - 40.0]));
     assert_eq!(desktop.pointer_inside(inventory, "board"), None);
 }
+
+#[test]
+fn a_button_is_clicked_with_the_carried_item_still_at_the_pointer() {
+    let (mut desktop, inventory) = desktop_with_inventory();
+    let sword = bag_cell(&desktop, inventory, 1);
+    let sort = desktop.view(inventory).unwrap().structure().find("sort").unwrap();
+    click(&mut desktop, PointerButton::Primary, cell_center(1));
+    assert_eq!(click(&mut desktop, PointerButton::Primary, ON_SORT), (true, true));
+    assert_eq!(desktop.take_events(), [InterfaceEvent::ButtonClicked { screen: inventory, button: sort }]);
+    assert_eq!(desktop.carried_item().map(|carried| carried.from), Some(sword), "the click was the button's, the item is still carried");
+    // A button that cannot be clicked is like the board around it: the user changed their mind.
+    desktop.pointer_moved(Some([306.0, 114.0]));
+    desktop.pointer_button_changed(PointerButton::Primary, true);
+    desktop.pointer_button_changed(PointerButton::Primary, false);
+    assert_eq!(desktop.carried_item(), None);
+    assert_eq!(desktop.take_events(), Vec::new());
+}
+
+#[test]
+fn a_carried_item_stays_the_same_item_when_the_page_is_turned_under_it() {
+    let (mut desktop, inventory) = desktop_with_inventory();
+    // The bag has two pages of ten cells; the second one holds a stone where the first one holds the potion.
+    let mut items = vec![SlotItem::new(3, "potion.tga"), SlotItem::new(13, "stone.tga")];
+    desktop.view_mut(inventory).unwrap().set_slot_items("bag", items.clone());
+    let potion = bag_cell(&desktop, inventory, 3);
+    click(&mut desktop, PointerButton::Primary, cell_center(3));
+    assert_eq!(desktop.carried_item().map(|carried| carried.from), Some(potion));
+    desktop.view_mut(inventory).unwrap().set_first_shown_cell("bag", 10);
+    desktop.layout(SURFACE, &FixedSizes);
+    // The cells under the pointer are the second page's now: where the potion lay is another cell, with the stone.
+    assert_eq!(desktop.carried_item(), Some(&CarriedItem { from: potion, icon: "potion.tga".to_owned(), count: None }));
+    click(&mut desktop, PointerButton::Primary, cell_center(3));
+    assert_eq!(desktop.take_events(), [InterfaceEvent::ItemMoved { from: potion, to: bag_cell(&desktop, inventory, 13), count: None }]);
+    click(&mut desktop, PointerButton::Primary, cell_center(3));
+    assert_eq!(desktop.carried_item().map(|carried| (carried.from, carried.icon.as_str())), Some((bag_cell(&desktop, inventory, 13), "stone.tga")), "the item of the open page is the one picked up");
+    assert!(desktop.escape_pressed());
+    // Only the open page is painted and can be pointed at.
+    items.push(SlotItem::new(0, "herb.tga"));
+    desktop.view_mut(inventory).unwrap().set_slot_items("bag", items);
+    let painted_icons = |desktop: &Desktop| -> Vec<String> {
+        desktop.view(inventory).unwrap().paint(&FixedSizes).into_iter().filter_map(|command| match command.content { PaintContent::Picture { path, .. } if path.ends_with(".tga") => Some(path), _ => None }).collect()
+    };
+    assert_eq!(painted_icons(&desktop), ["stone.tga"]);
+    desktop.view_mut(inventory).unwrap().set_first_shown_cell("bag", 0);
+    desktop.layout(SURFACE, &FixedSizes);
+    assert_eq!(painted_icons(&desktop), ["potion.tga", "herb.tga"]);
+}

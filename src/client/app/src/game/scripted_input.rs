@@ -11,6 +11,7 @@
 //! | `type:text` | the keyboard produces these characters |
 //! | `key:enter` `key:escape` `key:backspace` | that key goes down and up |
 //! | `key:1` ... `key:4` `key:f1` ... `key:f4` | the key of a quick slot goes down and up |
+//! | `key:i` `key:j` `key:m` | the key of the inventory, the special inventory, the area map goes down and up |
 //! | `press:w` `release:w` | that key goes down, or up, and stays so (`w` `a` `s` `d` `q` `e` `space` `shift` and the keys above) |
 
 use anyhow::{Context, Result, bail};
@@ -21,8 +22,10 @@ use winit::keyboard::KeyCode;
 use super::game_client::GameClient;
 
 /// The keys a `key:` step can name.
-const NAMED_KEYS: [(&str, KeyCode); 20] = [
+const NAMED_KEYS: [(&str, KeyCode); 22] = [
     ("m", KeyCode::KeyM),
+    ("i", KeyCode::KeyI),
+    ("j", KeyCode::KeyJ),
     ("enter", KeyCode::Enter),
     ("escape", KeyCode::Escape),
     ("backspace", KeyCode::Backspace),

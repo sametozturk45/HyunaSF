@@ -1,0 +1,44 @@
+/* special-inventory, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: uiscript/custominventorywindow.py (tools/client-ui/generate-classic-theme.py).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* Basılıp sürüklenince pencereyi taşıyan parçalar (orijinalde `movable` + `attach`). */
+#special-inventory, #board, #title-bar, #sort-button-bg, #board-category { drag: window; }
+
+/* --- special-inventory --- */
+
+#special-inventory { right: 185; bottom: 193; width: 185; height: 412; }
+#board { left: 0; top: 0; width: 185; height: 412; }
+#title-bar { left: 46; top: 7; width: 132; }
+#title { left: 0; top: -2; width: 100%; height: 100%; text-align: center center; }
+#sort-button-bg { left: 8; top: 7; }
+#sort-button { left: 11; top: 3; }
+#board-category { left: 8; top: 320; image: "d:/ymir work/ui/game/special_storage/frame.png"; }
+#board-slots { left: 8; top: 32; width: 170; height: 334; }
+#bag { left: 5; top: 5; columns: 5; rows: 9; cell-size: 32; image: "d:/ymir work/ui/public/Slot_Base.sub"; image-fit: tile; }
+
+/* Ekran mantığının parçalara verdiği sınıflar (orijinalde Python başka resim yükler ya da parçayı taşır). */
+#special-inventory { bottom: 159; height: 446; }
+#board { height: 446; }
+#sort-button-bg { display: none; }
+#board-category { left: 12; top: 357; }
+#page-1 { left: 13; top: 335; }
+#page-2 { left: 52; top: 335; }
+#page-3 { left: 91; top: 335; }
+#page-4 { left: 130; top: 335; }
+#category-books { left: 8; top: 6; width: 31; height: 32; image: "d:/ymir work/ui/game/special_storage/btn_book_1.png"; }
+#category-books:hover { image: "d:/ymir work/ui/game/special_storage/btn_book_2.png"; }
+#category-books:pressed, #category-books:selected { image: "d:/ymir work/ui/game/special_storage/btn_book_4.png"; }
+#category-stones { left: 45; top: 6; width: 31; height: 32; image: "d:/ymir work/ui/game/special_storage/btn_stone_1.png"; }
+#category-stones:hover { image: "d:/ymir work/ui/game/special_storage/btn_stone_2.png"; }
+#category-stones:pressed, #category-stones:selected { image: "d:/ymir work/ui/game/special_storage/btn_stone_4.png"; }
+#category-upgrade-items { left: 82; top: 6; width: 31; height: 32; image: "d:/ymir work/ui/game/special_storage/btn_upgrade_1.png"; }
+#category-upgrade-items:hover { image: "d:/ymir work/ui/game/special_storage/btn_upgrade_2.png"; }
+#category-upgrade-items:pressed, #category-upgrade-items:selected { image: "d:/ymir work/ui/game/special_storage/btn_upgrade_4.png"; }
+#category-chests { left: 119; top: 6; width: 31; height: 32; image: "d:/ymir work/ui/game/special_storage/btn_costume_1.png"; }
+#category-chests:hover { image: "d:/ymir work/ui/game/special_storage/btn_costume_2.png"; }
+#category-chests:pressed, #category-chests:selected { image: "d:/ymir work/ui/game/special_storage/btn_costume_4.png"; }
+#category-changers { left: 8; top: 42; width: 31; height: 32; image: "d:/ymir work/ui/game/special_storage/btn_bonus_1.png"; }
+#category-changers:hover { image: "d:/ymir work/ui/game/special_storage/btn_bonus_2.png"; }
+#category-changers:pressed, #category-changers:selected { image: "d:/ymir work/ui/game/special_storage/btn_bonus_4.png"; }
+#page-1 text, #page-2 text, #page-3 text, #page-4 text { left: 0; top: 0; width: 100%; height: 100%; text-align: center center; }

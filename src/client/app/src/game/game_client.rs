@@ -27,6 +27,8 @@ use super::quick_slots::QUICK_SLOTS_PER_PAGE;
 use super::screens::ThemedScreen;
 use super::screens::dialog_screen::{DialogAnswer, DialogScreen, POPUP};
 use super::screens::inventory_screen::{InventoryAction, InventoryRequest, InventoryScreen};
+use super::screens::item_cells::ItemWindows;
+use super::screens::special_inventory_screen::{SpecialInventoryCategory, SpecialInventoryScreen};
 use super::screens::item_drop_question::{ItemDropQuestion, QuestionedItem};
 use super::screens::item_split_question::ItemSplitQuestion;
 use super::screens::item_use_question::{ItemUseQuestion, ItemUseQuestionKind, QuestionedItemPair};
@@ -63,8 +65,6 @@ const CHAT_LINE_SECONDS: f64 = 30.0;
 /// Camera turn per pixel of mouse movement and zoom steps per wheel notch.
 const CAMERA_RADIANS_PER_PIXEL: f32 = 0.005;
 const CAMERA_ZOOM_STEPS_PER_NOTCH: f32 = 1.5;
-/// A left click that moved less than this many pixels between press and release is a click, not a drag.
-const CLICK_TOLERANCE_PIXELS: f32 = 5.0;
 /// The frame rate counter in the top right corner.
 const FRAME_RATE_COLOR: [f32; 4] = [0.55, 1.0, 0.6, 1.0];
 /// What a dead character's player can ask of the server: get up where it fell, or in the town.
@@ -89,6 +89,8 @@ const INVENTORY_KEY: KeyCode = KeyCode::KeyI;
 /// Pieces of the mini map wider than this (in the map window's units) are pictures of map blocks, the others
 /// marks: how a run without a window counts them apart.
 const MINI_MAP_LARGEST_MARK_SIDE: f32 = 16.0;
+/// Opens and closes the special inventory (the old client's default key).
+const SPECIAL_INVENTORY_KEY: KeyCode = KeyCode::KeyJ;
 /// Shows and hides the character window.
 const CHARACTER_KEY: KeyCode = KeyCode::KeyC;
 /// Shows and hides the area map (the large picture of the whole map).
@@ -194,11 +196,11 @@ pub struct GameClient {
     pointer_position: Option<Vec2>,
     /// The right mouse button is held: moving the mouse turns the camera.
     camera_dragging: bool,
-    /// Where the left button went down, while it is down.
-    left_press_position: Option<Vec2>,
+    /// The left button went down on the world and is still down.
+    is_left_button_held: bool,
     /// A left press whose actor or ground item still has to be looked up.
     pending_actor_press: Option<Vec2>,
-    /// The last left press chose an actor or a ground item, so its release is not a click on the ground.
+    /// The last left press chose an actor or a ground item, so it is not a press on the ground behind them.
     press_chose_actor: bool,
     /// The opponent the left button is held on: the character keeps attacking it.
     held_opponent: Option<u32>,
@@ -206,7 +208,7 @@ pub struct GameClient {
     automatic_attack: bool,
     /// Pick up whatever lies within reach (scripted runs).
     automatic_pickup: bool,
-    /// A left click whose ground point still has to be looked up.
+    /// A left press whose ground point still has to be looked up.
     pending_ground_click: Option<Vec2>,
     /// A destination set from outside (scripted runs).
     pending_destination: Option<Vec2>,
@@ -217,6 +219,8 @@ pub struct GameClient {
     interface: InterfaceHost,
     /// `None` when the theme's inventory screen could not be read (the reason is among the scene's problems).
     inventory: Option<InventoryScreen>,
+    /// The books, stones and other items kept apart from the bag; `None` like the inventory.
+    special_inventory: Option<SpecialInventoryScreen>,
     /// The won and yang panel, shown while the inventory is; `None` like the inventory.
     money: Option<MoneyScreen>,
     /// `None` when the theme's character screen could not be read (the reason is among the scene's problems).
@@ -273,6 +277,7 @@ impl GameClient {
             interface.watch_theme_files();
         }
         let inventory = InventoryScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let special_inventory = SpecialInventoryScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let money = MoneyScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let character = CharacterScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let task_bar = TaskBarScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
@@ -292,7 +297,7 @@ impl GameClient {
             held_keys: HashSet::new(),
             pointer_position: None,
             camera_dragging: false,
-            left_press_position: None,
+            is_left_button_held: false,
             pending_actor_press: None,
             press_chose_actor: false,
             held_opponent: None,
@@ -304,6 +309,7 @@ impl GameClient {
             frame_rate_counter: FrameRateCounter::default(),
             interface,
             inventory,
+            special_inventory,
             money,
             character,
             task_bar,
@@ -361,6 +367,19 @@ impl GameClient {
         if let Some(inventory) = &self.inventory {
             inventory.toggle(&mut self.interface);
         }
+    }
+
+    /// Shows the special inventory when it is hidden, hides it when it is shown (its key, and the storage button
+    /// of the inventory window).
+    pub fn toggle_special_inventory(&mut self) {
+        if let Some(special_inventory) = &self.special_inventory {
+            special_inventory.toggle(&mut self.interface);
+        }
+    }
+
+    /// The category and the page (from 0) the special inventory is open at, while it is shown.
+    pub fn shown_special_inventory_page(&self) -> Option<(SpecialInventoryCategory, usize)> {
+        self.special_inventory.as_ref().filter(|special_inventory| special_inventory.is_shown(&self.interface)).map(SpecialInventoryScreen::open_page)
     }
 
     /// Whether the inventory window is shown.
@@ -440,6 +459,9 @@ impl GameClient {
         if self.inventory.is_none() {
             self.inventory = InventoryScreen::open(&mut self.interface).ok();
         }
+        if self.special_inventory.is_none() {
+            self.special_inventory = SpecialInventoryScreen::open(&mut self.interface).ok();
+        }
         if self.money.is_none() {
             self.money = MoneyScreen::open(&mut self.interface).ok();
         }
@@ -472,7 +494,7 @@ impl GameClient {
         }
         // A screen opened only now knows no items yet.
         self.shown_items_revision = None;
-        let screens: [Option<&dyn ThemedScreen>; 11] = [
+        let screens: [Option<&dyn ThemedScreen>; 12] = [
             self.area_map.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.mini_map.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.task_bar.as_ref().map(|screen| screen as &dyn ThemedScreen),
@@ -481,6 +503,7 @@ impl GameClient {
             self.item_split_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.item_use_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.inventory.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.special_inventory.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.money.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.item_drop_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.popup.as_ref().map(|screen| screen as &dyn ThemedScreen),
@@ -554,7 +577,13 @@ impl GameClient {
     /// Hands what the user did on the interface to the screens' logic.
     fn handle_interface_events(&mut self) {
         for event in self.interface.desktop.take_events() {
-            let request = self.inventory.as_mut().and_then(|inventory| inventory.handle_event(&mut self.interface, &event));
+            // Each item window acts on its own buttons; what was done with an item is worked out over both, so
+            // that an item can be carried from one to the other.
+            let button_request = self.inventory.as_mut().and_then(|inventory| inventory.handle_own_event(&mut self.interface, &event));
+            if let Some(special_inventory) = &mut self.special_inventory {
+                special_inventory.handle_own_event(&mut self.interface, &event);
+            }
+            let request = button_request.or_else(|| self.item_windows().request_of(&self.interface, &event));
             match request {
                 Some(InventoryRequest::Act(action)) => self.act_on_inventory(action),
                 Some(InventoryRequest::ConfirmDrop { cell, count }) => self.ask_to_drop_item(cell, count),
@@ -565,6 +594,7 @@ impl GameClient {
                     }
                 }
                 Some(InventoryRequest::RefuseWornDrop) => self.show_popup(WORN_ITEM_DROP_REFUSAL_KEY),
+                Some(InventoryRequest::ToggleSpecialInventory) => self.toggle_special_inventory(),
                 None => {}
             }
             if let Some(request) = self.character.as_mut().and_then(|character| character.handle_event(&mut self.interface, &event)) {
@@ -593,6 +623,11 @@ impl GameClient {
                 popup.handle_event(&mut self.interface, &event);
             }
         }
+    }
+
+    /// The windows that show the character's items, as far as the theme could be read for them.
+    fn item_windows(&self) -> ItemWindows<'_> {
+        ItemWindows::of_screens(self.inventory.as_ref(), self.special_inventory.as_ref())
     }
 
     /// What a slot of the quick slot bar is to point at when the thing at `from` of another screen is put down on
@@ -847,11 +882,20 @@ impl GameClient {
     fn mark_new_items(&mut self) {
         let new_item_places = self.scene.state.take_new_item_places();
         let hovered_item = self.interface.desktop.hovered_item_cell();
-        let Some(inventory) = &mut self.inventory else { return };
-        for place in new_item_places.into_iter().filter(|place| u32::from(place.window) == INVENTORY) {
-            inventory.mark_new_item(&mut self.interface, place.cell);
+        // Each window takes the cells that are its own.
+        let new_item_cells: Vec<u16> = new_item_places.into_iter().filter(|place| u32::from(place.window) == INVENTORY).map(|place| place.cell).collect();
+        if let Some(inventory) = &mut self.inventory {
+            for cell in &new_item_cells {
+                inventory.mark_new_item(&mut self.interface, *cell);
+            }
+            inventory.pointer_is_on_item(&mut self.interface, hovered_item);
         }
-        inventory.pointer_is_on_item(&mut self.interface, hovered_item);
+        if let Some(special_inventory) = &mut self.special_inventory {
+            for cell in &new_item_cells {
+                special_inventory.mark_new_item(&mut self.interface, *cell);
+            }
+            special_inventory.pointer_is_on_item(&mut self.interface, hovered_item);
+        }
     }
 
     /// Tells the inventory window the played character's items when they are not the ones it shows.
@@ -862,9 +906,14 @@ impl GameClient {
         if self.shown_items_revision == Some(revision) {
             return;
         }
-        if let Some(inventory) = &mut self.inventory {
+        if self.inventory.is_some() || self.special_inventory.is_some() {
             let items = self.scene.inventory_items(self.interface.texts(), now_seconds);
-            inventory.set_items(&mut self.interface, items);
+            if let Some(inventory) = &mut self.inventory {
+                inventory.set_items(&mut self.interface, &items);
+            }
+            if let Some(special_inventory) = &mut self.special_inventory {
+                special_inventory.set_items(&mut self.interface, &items);
+            }
         }
         self.withdraw_outdated_item_questions();
         self.shown_items_revision = Some(revision);
@@ -967,7 +1016,7 @@ impl GameClient {
             self.press_chose_actor = chosen.is_some() || chosen_item.is_some();
             if let Some(vid) = chosen {
                 self.scene.choose_actor(vid);
-                self.held_opponent = self.left_press_position.is_some().then_some(vid);
+                self.held_opponent = self.is_left_button_held.then_some(vid);
             }
             if let Some(item_vid) = chosen_item {
                 self.scene.choose_ground_item(item_vid);
@@ -983,8 +1032,11 @@ impl GameClient {
             }
         }
         self.held_opponent = self.held_opponent.filter(|vid| self.scene.is_opponent(*vid));
-        // The release of a press that chose somebody is not a click on the ground behind them.
-        let clicked_destination = self.pending_ground_click.take().filter(|_| !self.press_chose_actor).and_then(|screen_position| self.scene.pick_ground(context, screen_position));
+        // A press on the ground sends the character there at once, and while the button stays down the character
+        // keeps walking to where the pointer is (the original client's way of walking with the mouse). A press
+        // that chose somebody is not a click on the ground behind them.
+        let held_ground_position = self.pointer_position.filter(|_| self.is_left_button_held);
+        let clicked_destination = self.pending_ground_click.take().or(held_ground_position).filter(|_| !self.press_chose_actor).and_then(|screen_position| self.scene.pick_ground(context, screen_position));
         let new_destination = self.pending_destination.take().or(clicked_destination);
         // While a chat line or an input of the interface is typed into, the letters are text, not movement.
         let is_typing = self.chat_input.is_some() || self.interface.desktop.holds_keyboard();
@@ -1080,6 +1132,7 @@ impl GameClient {
                     self.use_quick_slot_of_page(slot_of_page);
                 }
                 (None, INVENTORY_KEY) => self.toggle_inventory(),
+                (None, SPECIAL_INVENTORY_KEY) => self.toggle_special_inventory(),
                 (None, CHARACTER_KEY) => self.toggle_character(),
                 (None, AREA_MAP_KEY) => self.toggle_area_map(),
                 (None, NEXT_THEME_KEY) => self.switch_to_next_theme(),
@@ -1118,7 +1171,7 @@ impl GameClient {
         self.held_keys.clear();
         self.interface.desktop.set_split_key_held(false);
         self.camera_dragging = false;
-        self.left_press_position = None;
+        self.is_left_button_held = false;
         self.held_opponent = None;
     }
 
@@ -1155,17 +1208,15 @@ impl GameClient {
         match button {
             MouseButton::Right => self.camera_dragging = pressed,
             MouseButton::Left if pressed => {
-                self.left_press_position = self.pointer_position;
-                self.pending_actor_press = self.pointer_position.filter(|_| self.screen == Screen::Playing);
+                let pressed_at = self.pointer_position.filter(|_| self.screen == Screen::Playing);
+                self.is_left_button_held = pressed_at.is_some();
+                self.pending_actor_press = pressed_at;
+                // Kept apart from the held button so that a click shorter than a frame still counts.
+                self.pending_ground_click = pressed_at;
             }
             MouseButton::Left => {
+                self.is_left_button_held = false;
                 self.held_opponent = None;
-                if let (Some(pressed_at), Some(released_at)) = (self.left_press_position.take(), self.pointer_position)
-                    && pressed_at.distance(released_at) <= CLICK_TOLERANCE_PIXELS
-                    && self.screen == Screen::Playing
-                {
-                    self.pending_ground_click = Some(released_at);
-                }
             }
             _ => {}
         }

@@ -108,6 +108,8 @@ pub struct PaintInput<'screen> {
     pub hidden: &'screen [bool],
     pub texts: &'screen [Option<String>],
     pub slot_items: &'screen [Vec<SlotItem>],
+    /// The cell each slot part shows in its top left corner; a part shows the cells from there on.
+    pub first_shown_cells: &'screen [usize],
     /// The cell under the pointer.
     pub hovered_cell: Option<SlotCell>,
     /// The cell whose item the user carries at the pointer.
@@ -282,12 +284,15 @@ impl Painter<'_, '_> {
         let grid = grid_style.resolve(rectangle, self.input.scale);
         let items = self.input.slot_items.get(element.index()).map_or(&[][..], Vec::as_slice);
         let carried_cell = self.input.carried_cell.filter(|(slots, _)| *slots == element).map(|(_, cell)| cell);
+        // Where a cell is on the open page; `None` for the cells of the other pages.
+        let first_shown_cell = self.input.first_shown_cells.get(element.index()).copied().unwrap_or(0);
+        let item_rectangle_of = |cell: usize, height_cells: u32| grid.item_rectangle(cell.checked_sub(first_shown_cell)?, height_cells);
         for item in items {
-            let Some(cell_rectangle) = grid.cell_rectangle(item.cell) else { continue };
+            let Some(cell_rectangle) = item_rectangle_of(item.cell, 1) else { continue };
             // Keep the source icon's aspect ratio for every grid. In particular, cell-size must not
             // change legacy item artwork (the classic theme matches the original client pixel for pixel).
             let item_rectangle = if style.keyword("item-fit") == Some("cells") {
-                grid.item_rectangle(item.cell, item.height_cells).unwrap_or(cell_rectangle)
+                item_rectangle_of(item.cell, item.height_cells).unwrap_or(cell_rectangle)
             } else {
                 match self.content_measurer.picture_size(&item.icon) {
                     Some([picture_width, picture_height]) if picture_width > 0.0 => LayoutRectangle { height: cell_rectangle.width * picture_height / picture_width, ..cell_rectangle },
@@ -329,7 +334,7 @@ impl Painter<'_, '_> {
         }
         if let (Some(color), Some((_, cell))) = (style.color("cell-highlight"), self.input.hovered_cell.filter(|(slots, _)| *slots == element)) {
             // A high item is highlighted as a whole, as far as the slot part reaches.
-            let highlighted = grid_style.item_covering(items, cell).map_or_else(|| grid.cell_rectangle(cell), |item| grid.item_rectangle(item.cell, item.height_cells));
+            let highlighted = grid_style.item_covering(items, cell).map_or_else(|| item_rectangle_of(cell, 1), |item| item_rectangle_of(item.cell, item.height_cells));
             if let Some(highlighted) = highlighted.map(|highlighted| LayoutRectangle { height: highlighted.height.min(rectangle.top + rectangle.height - highlighted.top), ..highlighted }) {
                 self.push(element, highlighted, PaintContent::Fill { color: faded(color, opacity), corner_radius: 0.0, edge_softness: 0.0 });
             }

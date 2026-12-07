@@ -1,9 +1,11 @@
 //! Unit tests of `src/client/app/src/game/screens/inventory_screen.rs`; compiled into that module as its `tests` child.
 
 use hyunasf_assets::formats::interface_texts::InterfaceTexts;
-use hyunasf_ui::{ContentMeasurer, InterfaceSurface};
+use hyunasf_ui::{ContentMeasurer, InterfaceSurface, TooltipLine};
 
 use super::*;
+use crate::game::item_on_item::EffectOnItems;
+use crate::game::screens::item_use_question::ItemUseQuestionKind;
 use crate::interface_theme::ThemeLibrary;
 
 /// Sizes for texts and pictures without a renderer: enough for parts to get places.
@@ -37,11 +39,12 @@ fn address(host: &InterfaceHost, inventory: &InventoryScreen, id: &str, cell: us
     CellAddress { screen: inventory.handle, slots: host.desktop.view(inventory.handle).unwrap().structure().find(id).unwrap(), cell }
 }
 
-/// What lies on `cell` of the part `id`: (icon, count text).
+/// What lies on `cell` of the open page of the part `id`: (icon, count text).
 fn shown(host: &mut InterfaceHost, inventory: &InventoryScreen, id: &str, cell: usize) -> Option<(String, Option<String>)> {
     host.desktop.layout(SURFACE, &RoughSizes);
     let view = host.desktop.view(inventory.handle).unwrap();
-    view.item_at((view.structure().find(id).unwrap(), cell)).map(|slot_item| (slot_item.icon.clone(), slot_item.count_text.clone()))
+    let slots = view.structure().find(id).unwrap();
+    view.item_at((slots, view.first_shown_cell(slots) + cell)).map(|slot_item| (slot_item.icon.clone(), slot_item.count_text.clone()))
 }
 
 fn click(host: &mut InterfaceHost, inventory: &mut InventoryScreen, button_id: &str) {
@@ -53,7 +56,7 @@ fn click(host: &mut InterfaceHost, inventory: &mut InventoryScreen, button_id: &
 fn carried_items_lie_on_their_page_of_the_bag_and_worn_ones_in_their_slots() {
     let (mut host, mut inventory) = classic_inventory();
     let sword_cell = FIRST_WORN_CELL + WEAR_WEAPON as u16;
-    inventory.set_items(&mut host, vec![item(3, "potion", 20), item(BAG_PAGE_CELL_COUNT + 3, "stone", 1), item(sword_cell, "sword", 1)]);
+    inventory.set_items(&mut host, &[item(3, "potion", 20), item(BAG_PAGE_CELL_COUNT + 3, "stone", 1), item(sword_cell, "sword", 1)]);
     assert_eq!(shown(&mut host, &inventory, BAG_ID, 3), Some(("icon/potion.tga".to_owned(), Some("20".to_owned()))));
     assert_eq!(shown(&mut host, &inventory, "weapon", 0), Some(("icon/sword.tga".to_owned(), None)));
     assert_eq!(shown(&mut host, &inventory, "head", 0), None);
@@ -64,7 +67,7 @@ fn carried_items_lie_on_their_page_of_the_bag_and_worn_ones_in_their_slots() {
     host.reload_theme().unwrap();
     inventory.refresh(&mut host);
     assert_eq!(shown(&mut host, &inventory, BAG_ID, 3).map(|(icon, _)| icon).as_deref(), Some("icon/stone.tga"));
-    inventory.set_items(&mut host, Vec::new());
+    inventory.set_items(&mut host, &[]);
     assert_eq!(shown(&mut host, &inventory, "weapon", 0), None);
 }
 
@@ -73,9 +76,10 @@ fn what_the_user_does_with_an_item_names_cells_of_the_inventory_window() {
     let (mut host, mut inventory) = classic_inventory();
     let sword_cell = FIRST_WORN_CELL + WEAR_WEAPON as u16;
     click(&mut host, &mut inventory, BAG_PAGE_BUTTON_IDS[2]);
+    // The bag's cells keep their numbers whatever page is open: these two are the 8th and the last of the third.
     let page_start = 2 * BAG_PAGE_CELL_COUNT;
     let at = |id: &str, cell: usize| address(&host, &inventory, id, cell);
-    let (bag_item, other_bag_cell, weapon, head) = (at(BAG_ID, 7), at(BAG_ID, 44), at("weapon", 0), at("head", 0));
+    let (bag_item, other_bag_cell, weapon, head) = (at(BAG_ID, usize::from(page_start) + 7), at(BAG_ID, usize::from(page_start) + 44), at("weapon", 0), at("head", 0));
     let mut act = |event: InterfaceEvent| inventory.handle_event(&mut host, &event);
     let asked = |action: InventoryAction| Some(InventoryRequest::Act(action));
     assert_eq!(act(InterfaceEvent::ItemUsed(bag_item)), asked(InventoryAction::UseItem { cell: page_start + 7 }));
@@ -86,14 +90,33 @@ fn what_the_user_does_with_an_item_names_cells_of_the_inventory_window() {
     assert_eq!(act(InterfaceEvent::ItemMoved { from: weapon, to: head, count: None }), None);
     assert_eq!(act(InterfaceEvent::ItemDroppedOutside { from: bag_item, count: None }), Some(InventoryRequest::ConfirmDrop { cell: page_start + 7, count: None }), "nothing is thrown away before the user has confirmed it");
     assert_eq!(act(InterfaceEvent::ItemDroppedOutside { from: weapon, count: None }), Some(InventoryRequest::RefuseWornDrop));
-    assert_eq!(act(InterfaceEvent::ItemUsed(CellAddress { cell: 45, ..bag_item })), None, "the bag has no such cell");
+    assert_eq!(act(InterfaceEvent::ItemUsed(CellAddress { cell: usize::from(BAG_CELL_COUNT), ..bag_item })), None, "the bag has no such cell");
+}
+
+#[test]
+fn an_item_is_carried_from_one_page_of_the_bag_to_another() {
+    let (mut host, mut inventory) = classic_inventory();
+    inventory.set_items(&mut host, &[item(3, "potion", 20), item(BAG_PAGE_CELL_COUNT + 3, "stone", 1)]);
+    host.desktop.layout(SURFACE, &RoughSizes);
+    // The user picks the potion up and turns to the second page: the potion is still the one they carry.
+    let potion = address(&host, &inventory, BAG_ID, 3);
+    host.desktop.carry_item(potion, None);
+    click(&mut host, &mut inventory, BAG_PAGE_BUTTON_IDS[1]);
+    assert_eq!(host.desktop.carried_item().map(|carried| (carried.from, carried.icon.as_str())), Some((potion, "icon/potion.tga")));
+    assert_eq!(shown(&mut host, &inventory, BAG_ID, 3).map(|(icon, _)| icon).as_deref(), Some("icon/stone.tga"), "the second page is the open one");
+    // Put down on a cell of that page, it moves there; on the item that lies where it lay one page earlier too.
+    let second_page = usize::from(BAG_PAGE_CELL_COUNT);
+    let (empty, stone) = (address(&host, &inventory, BAG_ID, second_page + 10), address(&host, &inventory, BAG_ID, second_page + 3));
+    let moved = |to: u16| Some(InventoryRequest::Act(InventoryAction::MoveItem { from: 3, to, count: 0 }));
+    assert_eq!(inventory.handle_event(&mut host, &InterfaceEvent::ItemMoved { from: potion, to: empty, count: None }), moved(BAG_PAGE_CELL_COUNT + 10));
+    assert_eq!(inventory.handle_event(&mut host, &InterfaceEvent::ItemMoved { from: potion, to: stone, count: None }), moved(BAG_PAGE_CELL_COUNT + 3));
 }
 
 #[test]
 fn a_part_of_a_stack_is_asked_for_carried_and_put_down() {
     let (mut host, mut inventory) = classic_inventory();
     let sword_cell = FIRST_WORN_CELL + WEAR_WEAPON as u16;
-    inventory.set_items(&mut host, vec![item(3, "potion", 20), item(4, "stone", 1), item(9, "herb", 5), item(sword_cell, "sword", 1)]);
+    inventory.set_items(&mut host, &[item(3, "potion", 20), item(4, "stone", 1), item(9, "herb", 5), item(sword_cell, "sword", 1)]);
     host.desktop.layout(SURFACE, &RoughSizes);
     let at = |id: &str, cell: usize| address(&host, &inventory, id, cell);
     let (potions, stone, herbs, empty, weapon) = (at(BAG_ID, 3), at(BAG_ID, 4), at(BAG_ID, 9), at(BAG_ID, 20), at("weapon", 0));
@@ -118,7 +141,7 @@ fn an_item_that_works_on_items_is_used_on_the_one_it_is_put_down_on() {
     let armor = InventoryItem { height_cells: 2, ..item(10, "armor", 1) };
     inventory.set_items(
         &mut host,
-        vec![
+        &[
             with_effect(0, "scroll", 25040, EffectOnItems::Refines),
             with_effect(1, "scroll", 25040, EffectOnItems::Refines),
             with_effect(2, "stone", 28030, EffectOnItems::SetsStone),
@@ -155,7 +178,7 @@ fn new_items_and_switched_on_ones_stand_out_until_the_pointer_was_on_them() {
         view.item_at((view.structure().find(BAG_ID).unwrap(), cell)).map(|slot_item| slot_item.is_marked)
     };
     inventory.mark_new_item(&mut host, 3);
-    inventory.set_items(&mut host, vec![item(3, "potion", 20), InventoryItem { is_switched_on: true, ..item(4, "auto-potion", 1) }, item(5, "herb", 1)]);
+    inventory.set_items(&mut host, &[item(3, "potion", 20), InventoryItem { is_switched_on: true, ..item(4, "auto-potion", 1) }, item(5, "herb", 1)]);
     assert_eq!((marked(&mut host, &inventory, 3), marked(&mut host, &inventory, 4), marked(&mut host, &inventory, 5)), (Some(true), Some(true), Some(false)));
     // Looking at another item changes nothing; looking at the new one makes it an ordinary one.
     let herb = address(&host, &inventory, BAG_ID, 5);
@@ -167,7 +190,21 @@ fn new_items_and_switched_on_ones_stand_out_until_the_pointer_was_on_them() {
     assert_eq!((marked(&mut host, &inventory, 3), marked(&mut host, &inventory, 4)), (Some(false), Some(true)), "what is switched on stays marked");
     // A new item that left its cell does not hand its newness to the next one there.
     inventory.mark_new_item(&mut host, 5);
-    inventory.set_items(&mut host, vec![item(3, "potion", 20)]);
-    inventory.set_items(&mut host, vec![item(3, "potion", 20), item(5, "herb", 1)]);
+    inventory.set_items(&mut host, &[item(3, "potion", 20)]);
+    inventory.set_items(&mut host, &[item(3, "potion", 20), item(5, "herb", 1)]);
     assert_eq!(marked(&mut host, &inventory, 5), Some(false));
+}
+
+#[test]
+fn the_cells_behind_the_bag_are_not_this_windows_and_its_storage_button_asks_for_their_window() {
+    let (mut host, mut inventory) = classic_inventory();
+    // Cell 180 is the first of the special inventory: on no page of the bag, however the pages are turned.
+    inventory.set_items(&mut host, &[item(3, "potion", 20), item(BAG_CELL_COUNT, "book", 1)]);
+    inventory.mark_new_item(&mut host, BAG_CELL_COUNT);
+    for page_button_id in BAG_PAGE_BUTTON_IDS {
+        click(&mut host, &mut inventory, page_button_id);
+        assert_eq!(shown(&mut host, &inventory, BAG_ID, 0), None, "{page_button_id}");
+    }
+    let button = host.desktop.view(inventory.handle).unwrap().structure().find(SPECIAL_INVENTORY_BUTTON_ID).unwrap();
+    assert_eq!(inventory.handle_event(&mut host, &InterfaceEvent::ButtonClicked { screen: inventory.handle, button }), Some(InventoryRequest::ToggleSpecialInventory));
 }

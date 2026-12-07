@@ -789,3 +789,79 @@ fn wearing_an_item_with_strength_tells_the_client_the_new_strength() {
     let points = change.packets.iter().filter(|packet| packet[0] == game_to_client::CHARACTER_POINTS).find_map(|packet| Points::decode(&mut &packet[..]).ok()).expect("the points are sent again");
     assert_eq!(points.points[POINT_ST], 6 + 10);
 }
+
+#[test]
+fn a_special_page_takes_only_its_own_kind_of_item_however_the_item_gets_there() {
+    use hyunasf_protocol::generated::constants::{ITEM_ARMOR, ITEM_FLAG_STACKABLE, ITEM_METIN, ITEM_SKILLBOOK, METIN_NORMAL, WEARABLE_BODY};
+    use hyunasf_protocol::generated::tables::{ItemIDRangeTable, ItemTable, PlayerItem};
+    const BOOK: u32 = 50300;
+    const STONE: u32 = 28030;
+    const ARMOR: u32 = 11200;
+    let book = ItemTable { vnum: BOOK, kind: ITEM_SKILLBOOK as u8, size: 1, ..ItemTable::default() };
+    let stone = ItemTable { vnum: STONE, kind: ITEM_METIN as u8, sub_type: METIN_NORMAL as u8, size: 1, flags: ITEM_FLAG_STACKABLE, ..ItemTable::default() };
+    let armor = ItemTable { vnum: ARMOR, kind: ITEM_ARMOR as u8, wear_flags: WEARABLE_BODY, size: 1, ..ItemTable::default() };
+    let tables = BootTables { items: [(BOOK, book), (STONE, stone), (ARMOR, armor)].into(), ..BootTables::default() };
+    let mut character = warrior();
+    let carried = |id, pos, vnum, count| PlayerItem { id, window: WINDOW_INVENTORY, pos, vnum, count, ..PlayerItem::default() };
+    character.inventory.load(
+        vec![carried(1, 0, BOOK, 1), carried(2, 1, STONE, 5), carried(3, 2, ARMOR, 1), PlayerItem { id: 4, window: WINDOW_EQUIPMENT, pos: 0, vnum: ARMOR, count: 1, ..PlayerItem::default() }],
+        Some(&tables),
+    );
+    let cell = |cell| ItemPos { window_type: WINDOW_INVENTORY, cell };
+    let ids = ItemIdAllocator::default();
+    ids.set_range(&ItemIDRangeTable { min: 500, max: 501, usable_item_id_min: 500 });
+    const BOOK_CELL: u16 = 180;
+    const STONE_CELL: u16 = 360;
+    let is_refused = |change: ItemChange| change.saves.is_empty() && change.packets.is_empty();
+
+    // Onto a free cell: only the right kind.
+    assert!(is_refused(character.move_item(&cell(0), &cell(STONE_CELL), 0, &ids, Some(&tables))), "a book on the stones' pages");
+    assert!(is_refused(character.move_item(&cell(2), &cell(BOOK_CELL), 0, &ids, Some(&tables))), "an armor on the books' pages");
+    assert_eq!(character.move_item(&cell(0), &cell(BOOK_CELL), 0, &ids, Some(&tables)).saves[0].pos, BOOK_CELL);
+    // A part of a stack is held to the same rule as the whole of it.
+    assert!(is_refused(character.move_item(&cell(1), &cell(BOOK_CELL + 1), 2, &ids, Some(&tables))), "stones split onto the books' pages");
+    assert_eq!(character.move_item(&cell(1), &cell(STONE_CELL), 2, &ids, Some(&tables)).saves.len(), 2);
+    // A swap needs both items to be allowed where the other one was.
+    assert!(is_refused(character.move_item(&cell(2), &cell(BOOK_CELL), 0, &ids, Some(&tables))), "an armor swapped with a book on the books' pages");
+    assert!(is_refused(character.move_item(&cell(BOOK_CELL), &cell(STONE_CELL), 0, &ids, Some(&tables))), "a book swapped with stones on the stones' pages");
+    // A worn item does not come off straight onto a special page.
+    assert!(is_refused(character.move_item(&ItemPos { window_type: WINDOW_INVENTORY, cell: 1080 }, &cell(BOOK_CELL + 1), 0, &ids, Some(&tables))));
+    // Back onto the normal pages everything may go.
+    assert_eq!(character.move_item(&cell(BOOK_CELL), &cell(10), 0, &ids, Some(&tables)).saves[0].pos, 10);
+}
+
+#[test]
+fn an_item_that_arrives_goes_to_the_special_pages_of_its_kind() {
+    use hyunasf_protocol::generated::constants::{ITEM_FLAG_STACKABLE, ITEM_GIFTBOX, ITEM_METIN, ITEM_SKILLBOOK, METIN_NORMAL};
+    use hyunasf_protocol::generated::tables::{ItemIDRangeTable, ItemTable, PlayerItem};
+    const BOOK: u32 = 50300;
+    const STONE: u32 = 28030;
+    const CHEST: u32 = 50006;
+    const POTION: u32 = 27001;
+    let book = ItemTable { vnum: BOOK, kind: ITEM_SKILLBOOK as u8, size: 1, ..ItemTable::default() };
+    let stone = ItemTable { vnum: STONE, kind: ITEM_METIN as u8, sub_type: METIN_NORMAL as u8, size: 1, flags: ITEM_FLAG_STACKABLE, ..ItemTable::default() };
+    let chest = ItemTable { vnum: CHEST, kind: ITEM_GIFTBOX as u8, size: 1, ..ItemTable::default() };
+    let potion = ItemTable { vnum: POTION, size: 1, flags: ITEM_FLAG_STACKABLE, ..ItemTable::default() };
+    let tables = BootTables { items: [(BOOK, book), (STONE, stone), (CHEST, chest), (POTION, potion)].into(), ..BootTables::default() };
+    let ids = ItemIdAllocator::default();
+    ids.set_range(&ItemIDRangeTable { min: 500, max: 1500, usable_item_id_min: 500 });
+    let mut character = warrior();
+    // An old stack of stones still lies on the normal pages, where it was put before the pages were sorted.
+    character.inventory.load(vec![PlayerItem { id: 1, window: WINDOW_INVENTORY, pos: 4, vnum: STONE, count: 3, ..PlayerItem::default() }], Some(&tables));
+    let received_at = |character: &mut PlayerCharacter, vnum: u32, count: u32| character.give_new_item(vnum, count, &ids, Some(&tables)).map(|(_, saves)| (saves[0].pos, saves[0].count));
+
+    // Whatever brings it (a pickup, a purchase, a quest), the item lands on the first free cell of its kind.
+    assert_eq!(received_at(&mut character, BOOK, 1), Ok((180, 1)));
+    assert_eq!(received_at(&mut character, BOOK, 1), Ok((181, 1)));
+    assert_eq!(received_at(&mut character, CHEST, 1), Ok((720, 1)));
+    assert_eq!(received_at(&mut character, POTION, 5), Ok((0, 5)), "an item of no special kind takes the normal pages");
+    // A stack with room takes its like wherever it lies; a stack of its own starts on the stones' pages.
+    assert_eq!(received_at(&mut character, STONE, 2), Ok((4, 5)));
+    character.inventory.take((WINDOW_INVENTORY, 4));
+    assert_eq!(received_at(&mut character, STONE, 2), Ok((360, 2)));
+    // With the books' pages full a book has no room, however empty the normal pages are (like the original).
+    for _ in 182..360 {
+        received_at(&mut character, BOOK, 1).unwrap();
+    }
+    assert_eq!(received_at(&mut character, BOOK, 1), Err("Not enough inventory space."));
+}

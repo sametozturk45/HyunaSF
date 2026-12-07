@@ -489,10 +489,18 @@ impl Desktop {
         Capture::Inert
     }
 
+    /// Whether a primary press where the pointer is would press a button.
+    fn is_button_hovered(&self) -> bool {
+        let (Some((screen, target)), Some(pointer)) = (self.hovered, self.pointer) else { return false };
+        matches!(self.primary_press_capture(screen, target, pointer), Capture::Button { .. })
+    }
+
     fn pressed(&mut self, button: PointerButton) -> bool {
         self.refresh_hover();
-        // A carried item (picked up by a click) is put down by the next press, wherever that is.
-        if self.carried.is_some() {
+        // A carried item (picked up by a click) is put down by the next press, wherever that is. A button is the
+        // exception: it is clicked with the item still at the pointer, which is how the user turns to the page
+        // the item is to go to.
+        if self.carried.is_some() && !(button == PointerButton::Primary && self.is_button_hovered()) {
             match button {
                 PointerButton::Primary => self.put_down_carried(),
                 PointerButton::Secondary => self.set_carried(None),

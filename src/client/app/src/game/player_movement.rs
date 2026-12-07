@@ -75,6 +75,16 @@ impl PlayerMovement {
         self.is_moving = false;
     }
 
+    /// Moves the character by `step` without a report, when it may stand there (a swing carries it forward; the
+    /// packet of the next swing tells the server where it is). Returns whether it moved.
+    pub fn carry(&mut self, step: Vec2, may_stand_at: impl Fn(Vec2) -> bool) -> bool {
+        let is_allowed = step != Vec2::ZERO && may_stand_at(self.position + step);
+        if is_allowed {
+            self.position += step;
+        }
+        is_allowed
+    }
+
     /// Where the character is, in the units of move packets: whole centimetres and the rotation byte.
     pub fn packet_position(&self) -> (i32, i32, u8) {
         (self.position.x.round() as i32, self.position.y.round() as i32, self.rotation_byte())

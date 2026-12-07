@@ -145,11 +145,26 @@ kullanıcı kararı); hesap adları / şifreler `src/.env` içinde; sıkıştır
 kartına gidiyor (c1'de doku belleği 1213 MB -> 273 MB, `docs/client/render.md`); `README.md` Türkçe ve dışarıdan
 bakan biri için yeniden yazıldı.
 
-**2026-12-08 (U8c-2a, commit'lenmedi):** beceri ipucu seviyenin sayılarını gösteriyor (etki satırları, süre,
+**2026-12-08 (U8c-2a, `79ede5a`):** beceri ipucu seviyenin sayılarını gösteriyor (etki satırları, süre,
 bekleme, bedel; şimdiki ve sonraki seviye), dinlenen beceri sayfada da kararıyor. Ayrıntı `docs/client/ui.md`
 "İpucundaki sayılar ve bekleme örtüsü (U8c-2a)".
 
-**Sıradaki (öneri sırası):** özel envanter penceresi (180 ve sonrası hücreler görünmüyor), U8c-2b (at / buffi
+**2026-12-08 (U8h, commit'lenmedi):** özel envanter penceresi (`J`; kitap / taş / yükseltme / sandık / efsun
+kategorileri, hücre 180-1079), iki eşya penceresinin ortak mantığı `screens/item_cells.rs`. Ayrıntı
+`docs/client/ui.md` "Özel envanter (U8h)". Sunucu bulgusu: özel hücreler tür denetimi yapmıyor, yeni eşya oraya
+kendiliğinden düşmüyor (karar bekliyor).
+
+**2026-12-08 (U8h düzeltmeleri, commit'lenmedi):** (1) tıkla alınan eşya sayfa / kategori düğmesine basınca
+artık imleçte kalıyor ve başka sayfaya bırakılıyor (arayüz: taşırken düğme tıklanır, slot parçası sayfalı:
+`set_first_shown_cell`); (2) sunucu özel sayfalara yalnız kendi türünü alıyor (`game/src/special_inventory.rs`).
+(3) yeni gelen eşya (yerden alma, satın alma, görev, GM) kendi özel sayfasına düşüyor
+(`Inventory::first_free_cell_for`). Ayrıntı `docs/client/ui.md` "Özel envanter (U8h)". Daha önce yanlış kategoriye
+konmuş eşyalar yerinde kalır, oradan çıkarılabilir. **Doğrulanmadı:** canlı oyunda (yalnız testlerde). **Not:**
+kullanıcı `build/release/hyunasf-app` ve Docker yığınıyla dener; değişiklikten sonra ikisi de yeniden kurulmalı
+(`cargo build --release -p hyunasf-app`, `docker compose --profile channel-1 up -d --build`; profilsiz `up`
+kanal çekirdeklerini eski imajda bırakır).
+
+**Sıradaki (öneri sırası):** U8c-2b (at / buffi
 sayfaları, açık beceri işareti), U8d (duygu ve görev sayfaları), U8g-3b (haritaların kalanı), sunucuda eşya üstüne
 eşya (yükseltme, taş sökme, efsun).
 

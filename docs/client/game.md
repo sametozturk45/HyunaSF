@@ -39,13 +39,13 @@ yerdeki bir eşyanın ekrandaki yerine tıklamanın onu bulup bulmadığını ya
 | Girdi | Ne yapar |
 |---|---|
 | `W` `A` `S` `D` / ok tuşları | kameraya göre yürür |
-| Sol tık (zemine) | tıklanan yere yürür |
+| Sol tık (zemine) | basıldığı an tıklanan yere yürür; tuş basılı kaldıkça imlecin gösterdiği yere yürümeyi sürdürür |
 | Sol tık (canavara / metin taşına) | hedef seçer, yanına yürür, bir kez vurur; tuş basılı kaldıkça komboyu sürdürür |
 | Sol tık (NPC'ye / oyuncuya) | yalnızca hedef seçer |
 | Sol tık (yerdeki eşyaya ya da adına) | yanına (3 m) yürür ve alır |
 | `Z` | 9 m içindeki en yakın eşyayı alır |
 | `Boşluk` | durduğu yerde, baktığı yöne saldırır (basılı tutunca kombo) |
-| `Boşluk` + `W` `A` `S` `D` | saldırırken yön tuşu basılıysa bir sonraki savurma o yöne (kameraya göre) döner; karakter yürümez |
+| `Boşluk` + `W` `A` `S` `D` | saldırırken yön tuşu basılıysa bir sonraki savurma o yöne (kameraya göre) döner; karakter yürümez, savurmanın kendi adımıyla o yöne ilerler |
 | `Q` / `E` (basılı) | kamerayı karakterin çevresinde sola / sağa çevirir (saniyede 90°); yürürken ya da yön tuşuyla saldırırken karakter de kamerayla döner |
 | `Esc` | hedefi bırakır |
 | `1` `2` `3` `4`, `F1` `F2` `F3` `F4` | hızlı erişim çubuğunun o slotundaki eşyayı / beceriyi kullanır (slota sağ tık da aynısı) |
@@ -100,9 +100,16 @@ Orijinal client'taki gibi dövüşe client karar verir, sunucu hasarı hesaplar:
 **Saldırıyı yönlendirme** (2026-12-06): saldırı tuşu basılıyken yön tuşlarının (kameraya göre) gösterdiği yön
 savurmaya verilir (`CombatSituation::steered_facing_degrees`). Orijinaldeki gibi (`CPythonPlayer::NEW_Attack` yönü
 `CActorInstance::InputComboAttackCommand`'a verir, o da `__RunNextCombo`'da uygular) dönüş savurmanın ortasında değil,
-kombonun bir sonraki adımı başlarken olur. Tıklanıp yanına gidilen rakip erişimdeyse o kazanır. `Q` / `E` kamerayı
+kombonun bir sonraki adımı başlarken olur. Gövde yeni yöne atlamaz, 0,1 sn'de döner (`SwingTurn`; orijinalde `ComboAttack` → `BlendRotation(…, 0.1)`); vuruş hesabı ise ilk andan yeni yönle yapılır. Tıklanıp yanına gidilen rakip erişimdeyse o kazanır. `Q` / `E` kamerayı
 çevirdiği için yön tuşu basılıyken saldırı da kamerayla birlikte döner. Başsız denemek için `--input` adımları
 `press:<tuş>` / `release:<tuş>` (tuş basılı kalır); çıktıdaki `yön:` satırı karakterin ve kameranın açısını yazar.
+
+**Savurmanın adımı** (2026-12-08): her kombo adımı karakteri baktığı yöne, hareket betiğindeki `Accumulation` kadar
+(tek el kılıçta 85-145 cm) ileri taşır; yol hareketin süresine eşit dağılır, bir sonraki adım erken başlarsa kalanı
+gidilmez (`CombatStep::carry_distance`, orijinalde `CActorInstance::AccumulationMovement`). Engelli zemin ve
+başkasının gövdesi adımı durdurur (`GameScene::carry_player_forward`, orijinalde `CInstanceBase::CheckAdvancing`).
+Adım için ayrı konum bildirimi gitmez; sunucu yeni konumu bir sonraki savurmanın ya da yürüyüşün paketinden öğrenir.
+Başka oyuncuların ve canavarların savurmaları henüz onları taşımaz.
 
 Bilinçli sadeleştirmeler (orijinalden farklı):
 

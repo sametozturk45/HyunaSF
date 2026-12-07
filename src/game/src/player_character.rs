@@ -547,7 +547,7 @@ impl PlayerCharacter {
             Some(old) => {
                 let size = inventory::item_size(old, tables);
                 let ignoring = [moved.id];
-                match [carried.1].into_iter().find(|cell| self.inventory.fits(*cell, size, &ignoring, tables)).or_else(|| self.inventory.first_free_cell(size, &ignoring, tables)) {
+                match [carried.1].into_iter().find(|cell| Self::may_lie_at(old, *cell, tables) && self.inventory.fits(*cell, size, &ignoring, tables)).or_else(|| self.inventory.first_free_cell(size, &ignoring, tables)) {
                     Some(cell) => Some(cell),
                     None => return ItemChange::default(),
                 }
@@ -590,7 +590,8 @@ impl PlayerCharacter {
         let Some(mut item) = self.inventory.get(worn_slot).cloned() else { return ItemChange::default() };
         let size = inventory::item_size(&item, tables);
         let cell = match target {
-            Some(cell) => self.inventory.fits(cell, size, &[], tables).then_some(cell),
+            // A worn item never goes straight onto a special page (original `MoveItem`, `@fixme22`).
+            Some(cell) => (crate::special_inventory::SpecialInventoryKind::of_cell(cell).is_none() && self.inventory.fits(cell, size, &[], tables)).then_some(cell),
             None => self.inventory.first_free_cell(size, &[], tables),
         };
         let Some(cell) = cell else { return ItemChange::default() };
@@ -602,6 +603,12 @@ impl PlayerCharacter {
         self.inventory.put(item.clone());
         change.saves.push(item);
         self.finish_equipment_change(change, tables)
+    }
+
+    /// Whether `item` may lie in the carried cell `cell`: the special pages take only their own kind of item
+    /// ([`crate::special_inventory`]).
+    fn may_lie_at(item: &PlayerItem, cell: u16, tables: Option<&BootTables>) -> bool {
+        crate::special_inventory::cell_takes(cell, tables.and_then(|tables| tables.item(item.vnum)))
     }
 
     /// Whether items like `item` lie in stacks (the item table says so and does not forbid it).
@@ -642,7 +649,7 @@ impl PlayerCharacter {
     /// new item id. Nothing happens when the cell has no room or no id is left.
     fn split_stack(&mut self, mut moved: PlayerItem, to: u16, count: u32, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> ItemChange {
         let mut change = ItemChange::default();
-        if !self.inventory.fits(to, inventory::item_size(&moved, tables), &[], tables) {
+        if !Self::may_lie_at(&moved, to, tables) || !self.inventory.fits(to, inventory::item_size(&moved, tables), &[], tables) {
             return change;
         }
         let Some(id) = item_ids.allocate() else { return change };
@@ -673,6 +680,8 @@ impl PlayerCharacter {
         }
         let mut change = ItemChange::default();
         match in_the_way {
+            // A special page takes only its own kind of item (original `MoveItem`: `IsItemBook` and its like).
+            None if !Self::may_lie_at(&moved, to, tables) => return ItemChange::default(),
             None if self.inventory.fits(to, size, &[moved.id], tables) => {
                 self.inventory.take((WINDOW_INVENTORY, from));
                 let mut moved = moved;
@@ -685,6 +694,10 @@ impl PlayerCharacter {
             Some(other) => {
                 let ignoring = [moved.id, other.id];
                 let other_size = inventory::item_size(&other, tables);
+                // Each of the two must be allowed where the other one was.
+                if !(Self::may_lie_at(&moved, to, tables) && Self::may_lie_at(&other, from, tables)) {
+                    return ItemChange::default();
+                }
                 if !(self.inventory.fits(to, size, &ignoring, tables) && self.inventory.fits(from, other_size, &ignoring, tables)) {
                     return ItemChange::default();
                 }
@@ -1330,7 +1343,7 @@ impl PlayerCharacter {
             self.inventory.put(stack.clone());
             return Ok((vec![packet], vec![stack]));
         }
-        let cell = self.inventory.first_free_cell(proto.size.max(1), &[], tables).ok_or("Not enough inventory space.")?;
+        let cell = self.inventory.first_free_cell_for(proto, tables).ok_or("Not enough inventory space.")?;
         let id = item_ids.allocate().ok_or("No item ids left.")?;
         let item = PlayerItem { id, window: WINDOW_INVENTORY, pos: cell, count, owner: self.player_id(), ..template };
         let packet = inventory::new_item_set_packet(&item, tables).to_wire_bytes();

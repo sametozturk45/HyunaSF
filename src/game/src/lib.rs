@@ -44,6 +44,7 @@ pub mod skill_casting;
 pub mod stone_setting;
 pub mod skills;
 pub mod spawn_planner;
+pub mod special_inventory;
 pub mod text_blocks;
 pub mod service_context;
 pub mod spawn_rules;

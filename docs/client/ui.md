@@ -1,6 +1,6 @@
 # Arayüz (Rust client)
 
-Durum: **U1-U5 bitti (2026-12-02); envanter penceresi oyunda açılıyor (`I`), tema oyun açıkken değişiyor (`F6`), eşya ipucu renkli ve çok satırlı (soket taşları, kalan süre, türlerin kendi satırları dahil), eşya yere atılıyor / yok ediliyor (ilk soru penceresi), metin kutusu + klavye odağı var, yığın bölme ve yeni eşya işareti çalışıyor, taş takma çalışıyor (eşyayı eşyaya kullanmanın diğer türleri sunucuda yok, bkz. U6d); modern tema ve ayar dosyası var (U7, 2026-12-06), karakter penceresinin durum ve beceri sayfaları var (U8a, U8b, 2026-12-06), beceri sayfadan sağ tıkla kullanılıyor (U8c-1, 2026-12-06), görev çubuğu, hedef tahtası, mini harita ve büyük harita var (U8e-U8g, 2026-12-06), beceri ipucu seviyenin sayılarını gösteriyor ve dinlenen beceri sayfada da kararıyor (U8c-2a, 2026-12-08); sırada U8'in devamı.** Bu belge kararların ve görevlerin tek kaynağıdır; yeni sohbet
+Durum: **U1-U5 bitti (2026-12-02); envanter penceresi oyunda açılıyor (`I`), tema oyun açıkken değişiyor (`F6`), eşya ipucu renkli ve çok satırlı (soket taşları, kalan süre, türlerin kendi satırları dahil), eşya yere atılıyor / yok ediliyor (ilk soru penceresi), metin kutusu + klavye odağı var, yığın bölme ve yeni eşya işareti çalışıyor, taş takma çalışıyor (eşyayı eşyaya kullanmanın diğer türleri sunucuda yok, bkz. U6d); modern tema ve ayar dosyası var (U7, 2026-12-06), karakter penceresinin durum ve beceri sayfaları var (U8a, U8b, 2026-12-06), beceri sayfadan sağ tıkla kullanılıyor (U8c-1, 2026-12-06), görev çubuğu, hedef tahtası, mini harita ve büyük harita var (U8e-U8g, 2026-12-06), beceri ipucu seviyenin sayılarını gösteriyor ve dinlenen beceri sayfada da kararıyor (U8c-2a, 2026-12-08), özel envanter penceresi var (U8h, 2026-12-08); sırada U8'in devamı.** Bu belge kararların ve görevlerin tek kaynağıdır; yeni sohbet
 buradan devam eder.
 
 ## Kararlar (kullanıcı, 2026-12-01)
@@ -164,6 +164,14 @@ Fare özellikleri (`desktop.rs`):
   sonra) ve bırakıldığı yere konur. Hücreye bırakma `ItemMoved`, ekranların dışına bırakma `ItemDroppedOutside`,
   hücre olmayan bir yere bırakma / sağ tık / `Esc` vazgeçmedir. Sağ tık `ItemUsed`. Yüksek eşyalar üst hücreleriyle
   adreslenir.
+* Eşya taşınırken düğme: tıkla alınmış eşya imleçteyken bir düğmeye basmak eşyayı bırakmaz, düğmeyi tıklar
+  (`ButtonClicked`); eşya imleçte kalır. Sayfa düğmesi böyle çevrilir ve eşya başka sayfaya bırakılır. Tıklanamayan
+  (`:disabled`) düğme hücre olmayan yer gibidir (vazgeçme).
+* Sayfalı slot parçası: `ScreenView::set_first_shown_cell(id, hücre)` parçanın sol üst köşesinde hangi hücrenin
+  durduğunu söyler (`columns`'un katı). Parça bütün sayfaların eşyalarını tutar, yalnız açık sayfanınkileri çizer
+  ve gösterir; hücre numaraları (`SlotItem::cell`, `CellAddress::cell`) sayfadan bağımsızdır. Bu yüzden taşınan
+  eşya sayfa çevrilince aynı eşya kalır (`CarriedItem::from` değişmez) ve başka sayfada aynı yere bırakmak
+  "geri koydum" sayılmaz.
 * Yığın bölme: bölme tuşu (Shift) basılıyken eşyaya tıklamak eşyayı almaz, `ItemSplitRequested` verir. Ekran mantığı
   adedi sorup `Desktop::carry_item(hücre, adet)` ile o kadarını imlece verir; `ItemMoved` / `ItemDroppedOutside`
   taşınan adedi (`count`; yığının tamamı için `None`) taşır.
@@ -403,11 +411,62 @@ olduğu (`DialogAnswer`: `Accept`, `Destroy`, `Cancel`). Şimdiki türler:
   (`hyunasf_assets::formats::server_texts`, `locale/tr/locale_string.txt`; `GameScene::handle_server_event`).
   **Veri sorunu:** paketteki Türkçe dosya bozuk (Türkçe harfler yanlış ASCII harflere dönmüş: "Zihin tabyny
   babaryyla taktyn") ve birkaç yüz satırı eksik; orijinal client da aynı dosyayı gösterir.
-* **Özel envanter yok:** envanter penceresi yalnız 4 çanta sayfasını (hücre 0-179) gösterir. Orijinalin özel
-  envanterindeki (taş, kitap, yükseltme...; hücre 180-1079) eşyalar bu client'ta görünmez.
+* **Özel envanter:** envanter penceresi yalnız 4 çanta sayfasını (hücre 0-179) gösterir; arkasındaki hücreler
+  (180-1079) özel envanter penceresindedir (U8h, aşağıda "Özel envanter").
 * **Taşınmadı:** taş takma penceresinin kendisi (`attachstonedialog`: taşın ve eşyanın resmi; yerine düz soru),
   kullanılabilir hedeflerin taşırken vurgulanması (`SetUseMode` / `SetUsableItem`), evcil hayvan eşyalarının
   kendi soruları, kuşakta taş çıkarma uyarısı, işaretin animasyonu (animasyonlu resim yok), sesler.
+
+## Özel envanter (U8h, 2026-12-08)
+
+Kaynak: `uiextendinventory.py` (`CustomInventoryWindow`: `__LoadWindow`, `SelectCategory`, `SetInventoryPage`,
+`__InventoryLocalSlotPosToGlobalSlotPos`), `uiscript/custominventorywindow.py`. Ekran `special-inventory`
+(`game/screens/special_inventory_screen.rs`), `Window` rolünde.
+
+* **Ne gösterir:** çantanın arkasındaki taşınan hücreler, beş kategoride, kategori başına 4 sayfa x 45 hücre:
+  kitaplar 180, taşlar 360, yükseltme eşyaları 540, sandıklar 720, efsun nesneleri 900
+  (`SpecialInventoryCategory`, sınırlar `INVENTORY_BOOK_START` ...). Pencere bir kategorinin bir sayfasını gösterir;
+  her kategori bırakıldığı sayfayı hatırlar.
+* **Sayfalar arası taşıma (2026-12-08):** çantanın `bag` parçası 180 hücrenin, özel envanterinki 900 hücrenin
+  hepsini tutar (`ItemPart::first_shown_cell` açık sayfayı söyler); tıkla alınan eşya sayfa ya da kategori
+  düğmesine basınca imleçte kalır ve açılan sayfaya bırakılır ("Eşya taşınırken düğme", "Sayfalı slot parçası").
+* **Kategori yalnız kendi türünü alır (sunucu, 2026-12-08):** `game/src/special_inventory.rs`
+  (`SpecialInventoryKind::of_cell` / `takes`, `cell_takes`); kaynak `length.h` `IsBookInventory` ...,
+  `item.cpp` `IsItemBook` ..., `char_item.cpp` `MoveItem`. Kitap: `ITEM_SKILLBOOK` + 23 vnum; taş: `ITEM_METIN` /
+  `METIN_NORMAL`; yükseltme: `ITEM_MATERIAL` / `MATERIAL_LEATHER` + 8 vnum; sandık: `ITEM_GIFTBOX` + 2 vnum; efsun:
+  `ITEM_USE` / `USE_CHANGE_ATTRIBUTE`, `USE_ADD_ATTRIBUTE`, `USE_ADD_ATTRIBUTE2`, `USE_RESET_COSTUME_ATTR`,
+  `USE_CHANGE_COSTUME_ATTR`. `PlayerCharacter::move_item` yanlış türü sessizce reddeder (orijinal gibi): boş
+  hücreye taşıma, yığın bölme, yer değiştirme (iki eşya da karşı hücreye uygun olmalı), giyili eşyayı doğrudan özel
+  hücreye çıkarma (`@fixme22`). İstemci ayrıca denetlemez; reddedilen eşya yerinde kalır.
+* **Yeni eşya kendi kategorisine düşer (sunucu, 2026-12-08):** `Inventory::first_free_cell_for` (orijinal
+  `GetEmptyInventory(LPITEM)`); `PlayerCharacter::receive_item` bunu kullanır, yani yerden alma, dükkândan satın
+  alma, görev ödülü ve GM komutu aynı kurala uyar. Aynı türden yeri olan yığın nerede olursa olsun önce o dolar.
+  Kategorinin 4 sayfası doluysa eşya alınmaz ("Not enough inventory space."), normal sayfalar boş olsa bile:
+  orijinal `ENABLE_CAN_RECEIVE_INVITEM_` olmadan derlenmiş. Takas sunucuda henüz yok; taşındığında
+  `receive_item` üzerinden gelirse kural kendiliğinden geçerli olur.
+* **Nasıl açılır:** `J` tuşu (orijinalin varsayılanı) ya da envanter penceresindeki `mall-button` (orijinalde
+  `ClickMallButton`). Başsız: `--input "key:j"`; çıktıda `özel envanter açık (kategori, sayfa N)`.
+* **Eşyalar çantadakilerle aynıdır:** kullanma, taşıma, bölme, yere atma, eşyayı eşyaya kullanma, yeni eşya
+  işareti. İki pencere arasında eşya taşınır (çantadan özel envantere ve geri; özel envanterdeki taş çantadaki
+  kılıca takılır).
+* **Ortak mantık `game/screens/item_cells.rs`:** `InventoryItem` / `InventoryAction` / `InventoryRequest`
+  (envanter ekranından buraya taşındı, eski yoldan da erişilir), `ItemPart` (bir slot parçası + ilk hücresi),
+  `ShownItems` (bir pencerenin eşyaları + yeni eşya işaretleri), `ItemWindow` (eşya gösteren pencere) ve
+  `ItemWindows` (pencereler birlikte: bir hücre adresinin sunucudaki hücresi, eşyayla yapılan işin anlamı).
+  Her pencere yalnız kendi düğmelerine bakar (`handle_own_event`); eşya olaylarını `GameClient`
+  `ItemWindows::request_of` ile iki pencere üzerinden çözer. Her pencere eşya listesinden kendi hücrelerini alır
+  (`set_items(&[InventoryItem])`).
+* **Temalar:** klasik üretilmiş (ad tablosunda `custominventorywindow` -> `special-inventory`; sayfa ve kategori
+  düğmeleri orijinalde Python'da kurulduğu için `additional_parts`, yerleri ve resimleri `state_rules`; pencere
+  orijinaldeki gibi 34 piksel uzatılır), modern elle yazılmış (envanterin solunda), `neo` geçici (modern temanın
+  yapısı; görünümü Arayüz Tasarımcısı'nda).
+* **Yok:** depo ve nesne market deposu (orijinalde aynı pencerenin iki kategorisi daha), sıralama / yığma
+  düğmeleri (klasikte gizli), fare tekerleğiyle sayfa çevirme, hızlı erişim çubuğuna özel envanterden eşya
+  (slot hücreyi tek baytla tutar; orijinalde de böyle).
+* **Sunucu bulgusu (karar bekliyor):** sunucu özel hücrelere her eşyayı kabul ediyor (canlıda kırmızı iksir
+  180. hücreye taşındı) ve yerden alınan / verilen eşyayı kendiliğinden özel envantere koymuyor
+  (`game/src/inventory.rs`, `NORMAL_CELL_COUNT` notu). Orijinalde her kategori yalnız kendi türünü alır ve yeni eşya
+  türüne göre oraya düşer.
 
 ## Modern tema ve ayar dosyası (U7)
 
@@ -867,6 +926,13 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
         gösterdi (`Süre: 55 sn. · SP: 3 / Sn.`); `F2` ile kullanılan 62'nin ikonu sayfada karardı, 0 uyarı.
         **Doğrulanmadı:** gerçek pencerede; modern ve `neo` temada ipucunun görünümü (yalnız testlerde);
         usta kademesindeki kademe satırı (Cabbar'da usta beceri yok; birim testinde).
+  - [x] **U8h Özel envanter penceresi** (2026-12-08; kullanıcı önerdiğim sırayı onayladı). Ayrıntı: "Özel
+        envanter (U8h)". Doğrulama: `hyunasf-app` 295, `hyunasf-ui` 53 test, üretici 58 test; başsız oyunda canlı
+        (Cabbar): klasik ve modern temada pencere `J` ile açıldı, kategori düğmesi kategoriyi değiştirdi
+        (`Stones, sayfa 1`), çantadaki 26 kırmızı iksir özel envanterin ilk hücresine taşındı (sunucuda hücre
+        12 -> 180), pencerede adediyle ve ipucuyla göründü, geri taşındı (180 -> 12), 0 uyarı. **Doğrulanmadı:**
+        gerçek pencerede; `mall-button` tıklaması ve `neo` tema (yalnız testlerde); özel hücrelerinde gerçekten
+        eşyası olan karakter (iKaze başka hesapta, o hesabın bilgisi `src/.env` içinde yok).
   - [ ] **U8c-2b Beceri sayfasının kalanı**: at ve buffi sayfaları, grup bonusu düğmeleri, dil / lonca
         becerileri, açık beceri işareti (etki paketleri gerekir), liderlik / at çağırma / lonca ipuçları.
   - [ ] **U8d Duygu ve görev sayfaları** (sayfalar açılıyor, mantıkları yok).
@@ -902,6 +968,11 @@ orijinalde de hiç gösterilmez, dördüncü düğmenin işi yoktur); `equipment
 `money`, `cheque`, `dragon-soul-button`, `mall-button`; kostüm `costume-body` `costume-hair` `costume-mount`
 `costume-sash` `costume-weapon`; parıltı `shining-weapon-1..3` `shining-armor-1..2`; buffi `buffi-body` `buffi-head`
 `buffi-weapon` `buffi-sash` `buffi-ring-1..3`. Bütün eşya slotları sözleşmededir (eksik olan tema reddedilir).
+
+Özel envanter (`special-inventory`, kaynak `custominventorywindow`, klasikte üretilmiş): `bag` (5 x 9 hücre), sayfa
+düğmeleri `page-1..4`, kategori düğmeleri `category-books` `category-stones` `category-upgrade-items`
+`category-chests` `category-changers`; bunlar sözleşmededir. Seçili sayfa ve kategori `:selected` olur. İpucu parçası
+`item-tooltip` (eşya ipucunun sınıfları). Envanterdeki `mall-button` (isteğe bağlı) bu pencereyi açıp kapatır.
 
 Mini harita (`mini-map`): `open-window`, `close-window`, `map-picture` (haritanın çizildiği parça,
 `content: mini-map`), `scale-up-button`, `scale-down-button`, `mini-map-hide-button`, `mini-map-show-button`

@@ -35,7 +35,7 @@ use super::item_on_item::effect_on_items;
 use super::item_tooltip::{TooltipCatalog, TooltipViewer, is_switched_on, item_tooltip_lines};
 use super::mini_map::{MarkKind, MiniMapView, player_mark_rotation_radians, position_text};
 use super::network::NetworkCommand;
-use super::player_combat::{CombatSituation, ComboStep, MELEE_HIT_REACH, Opponent, PlayerCombat, swing_connects};
+use super::player_combat::{CombatSituation, ComboStep, MELEE_HIT_REACH, Opponent, PlayerCombat, SwingTurn, swing_connects};
 use super::player_movement::{MovementIntent, MovementReport, PlayerMovement, run_speed};
 use super::particle_effect::EffectInstance;
 use super::player_skill::{PlayerSkill, ReservedSkill, ReservedTarget, SkillCast, SkillSituation};
@@ -395,6 +395,8 @@ pub struct GameScene {
     pub last_skill_refusal: Option<SkillRefusal>,
     /// The character was walking up to an opponent last frame.
     was_approaching_opponent: bool,
+    /// The body is still turning into the swing that just started.
+    swing_turn: Option<SwingTurn>,
     pub combat_statistics: CombatStatistics,
     /// What the server still has to be told about the played character's fight, in order.
     outgoing_commands: Vec<NetworkCommand>,
@@ -485,6 +487,7 @@ impl GameScene {
             skill_statistics: SkillStatistics::default(),
             last_skill_refusal: None,
             was_approaching_opponent: false,
+            swing_turn: None,
             combat_statistics: CombatStatistics::default(),
             outgoing_commands: Vec::new(),
             actor_visuals: HashMap::new(),
@@ -559,6 +562,7 @@ impl GameScene {
         self.running_skill = None;
         self.skill_cooldowns = SkillCooldowns::default();
         self.was_approaching_opponent = false;
+        self.swing_turn = None;
         self.outgoing_commands.clear();
         self.state.begin(character);
         self.actor_visuals.clear();
@@ -1061,6 +1065,7 @@ impl GameScene {
                 duration_seconds: attack.clip.duration_seconds,
                 hit_time_seconds: attack.clip.first_hit_time_seconds(),
                 next_step_time_seconds: attack.clip.next_combo_time_seconds,
+                carry_distance: attack.clip.distance_per_cycle,
             })
             .collect()
     }
@@ -1124,8 +1129,15 @@ impl GameScene {
         if step.connects {
             self.report_hits(position, facing_degrees);
         }
+        if step.carry_distance > 0.0 {
+            self.carry_player_forward(step.carry_distance);
+        }
         if let (Some(started), Some(movement)) = (step.started, &mut self.movement) {
             movement.halt();
+            // The body turns into the swing from where it is drawn now, which is in the middle of the last turn
+            // when the steps follow each other that quickly.
+            let drawn_facing_degrees = self.swing_turn.map_or(movement.facing_degrees, |turn| turn.facing_degrees());
+            self.swing_turn = Some(SwingTurn::new(drawn_facing_degrees, started.facing_degrees));
             movement.facing_degrees = started.facing_degrees;
             let (x, y, rotation) = movement.packet_position();
             self.state.begin_player_attack(AttackMotion::Combo(started.motion_name));
@@ -1150,6 +1162,23 @@ impl GameScene {
         } else {
             intent.movement
         }
+    }
+
+    /// Carries the played character `distance` centimetres the way its swing goes. Blocked ground stops it, and
+    /// so does the body of anybody it would walk into (`CInstanceBase::CheckAdvancing`): a swing brings the
+    /// character up to its opponent, not through it.
+    fn carry_player_forward(&mut self, distance: f32) {
+        let Some(player_vid) = self.state.player_vid() else { return };
+        let own_radius = self.body_radius(player_vid);
+        let bodies: Vec<(Vec2, f32)> = self.state.actors().filter(|actor| actor.vid != player_vid && !actor.is_dead).map(|actor| (actor.position, own_radius + self.body_radius(actor.vid))).collect();
+        let (Some(map), Some(movement)) = (&self.map, &mut self.movement) else { return };
+        let from = movement.position;
+        let step = direction_of_facing(movement.facing_degrees) * distance;
+        movement.carry(step, |position| {
+            // A body the character already stands in does not hold it: it may still step away from it.
+            let walks_into_a_body = bodies.iter().any(|(body_position, reach)| position.distance(*body_position) < *reach && position.distance(*body_position) < from.distance(*body_position));
+            !walks_into_a_body && map.world.is_walkable(map.entry.to_map_position(position))
+        });
     }
 
     /// Sub type of the weapon in the played character's hand; `None` for the empty hand.
@@ -1378,7 +1407,13 @@ impl GameScene {
         };
         let speed = run_speed(if self.state.status.moving_speed > 0 { self.state.status.moving_speed as f32 } else { super::player_movement::NORMAL_MOVING_SPEED });
         let report = movement.advance(elapsed_seconds, intent, speed, now, |position| map.world.is_walkable(map.entry.to_map_position(position)));
-        self.state.place_player_actor(movement.position, movement.facing_degrees, movement.is_moving());
+        // A step turns the character at once; only a swing that stands still is turned into.
+        if let Some(turn) = &mut self.swing_turn {
+            turn.advance(elapsed_seconds);
+        }
+        self.swing_turn = self.swing_turn.filter(|turn| !turn.is_finished() && !movement.is_moving());
+        let drawn_facing_degrees = self.swing_turn.map_or(movement.facing_degrees, |turn| turn.facing_degrees());
+        self.state.place_player_actor(movement.position, drawn_facing_degrees, movement.is_moving());
         self.state.advance(now);
         map.world.focus_on(context, &self.renderer, &self.resources, map.entry.to_map_position(movement.position));
         let player_position = movement.position;

@@ -1,0 +1,23 @@
+/* Özel envanter: envanterin solunda; kategori ikonları, sayfa sekmeleri ve çantayla aynı ızgara. */
+#special-inventory { right: 222; bottom: 42; width: 192; gap: 9; padding: 12; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 24; padding: 0 1 4 1; }
+#category-tabs { direction: row; justify: between; padding: 2 4; background: #111722; radius: 9; border-color: #303a49; }
+#category-tabs button { width: 32; height: 32; }
+#page-tabs { direction: row; gap: 4; }
+#bag { columns: 5; rows: 9; cell-size: 32; gap: 0; align-self: center; padding: 4; background: #111722; radius: 9; border-color: #303a49; }
+.item-tooltip { position: absolute; }
+#category-books { image: "d:/ymir work/ui/game/special_storage/btn_book_1.png"; }
+#category-books:hover { image: "d:/ymir work/ui/game/special_storage/btn_book_2.png"; }
+#category-books:pressed, #category-books:selected { image: "d:/ymir work/ui/game/special_storage/btn_book_4.png"; }
+#category-stones { image: "d:/ymir work/ui/game/special_storage/btn_stone_1.png"; }
+#category-stones:hover { image: "d:/ymir work/ui/game/special_storage/btn_stone_2.png"; }
+#category-stones:pressed, #category-stones:selected { image: "d:/ymir work/ui/game/special_storage/btn_stone_4.png"; }
+#category-upgrade-items { image: "d:/ymir work/ui/game/special_storage/btn_upgrade_1.png"; }
+#category-upgrade-items:hover { image: "d:/ymir work/ui/game/special_storage/btn_upgrade_2.png"; }
+#category-upgrade-items:pressed, #category-upgrade-items:selected { image: "d:/ymir work/ui/game/special_storage/btn_upgrade_4.png"; }
+#category-chests { image: "d:/ymir work/ui/game/special_storage/btn_costume_1.png"; }
+#category-chests:hover { image: "d:/ymir work/ui/game/special_storage/btn_costume_2.png"; }
+#category-chests:pressed, #category-chests:selected { image: "d:/ymir work/ui/game/special_storage/btn_costume_4.png"; }
+#category-changers { image: "d:/ymir work/ui/game/special_storage/btn_bonus_1.png"; }
+#category-changers:hover { image: "d:/ymir work/ui/game/special_storage/btn_bonus_2.png"; }
+#category-changers:pressed, #category-changers:selected { image: "d:/ymir work/ui/game/special_storage/btn_bonus_4.png"; }

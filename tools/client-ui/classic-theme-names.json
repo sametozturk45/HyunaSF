@@ -838,6 +838,376 @@
           }
         }
       ]
+    },
+    "custominventorywindow": {
+      "screen": "special-inventory",
+      "identifiers": {
+        "expanded-inventory-window": "special-inventory",
+        "title-name": "title",
+        "item-slot": "bag"
+      },
+      "additional_parts": [
+        {
+          "parent": "special-inventory",
+          "kind": "button",
+          "identifier": "page-1",
+          "classes": [
+            "tab-button-large-half-selectable"
+          ]
+        },
+        {
+          "parent": "page-1",
+          "kind": "text",
+          "text": "1"
+        },
+        {
+          "parent": "special-inventory",
+          "kind": "button",
+          "identifier": "page-2",
+          "classes": [
+            "tab-button-large-half-selectable"
+          ]
+        },
+        {
+          "parent": "page-2",
+          "kind": "text",
+          "text": "2"
+        },
+        {
+          "parent": "special-inventory",
+          "kind": "button",
+          "identifier": "page-3",
+          "classes": [
+            "tab-button-large-half-selectable"
+          ]
+        },
+        {
+          "parent": "page-3",
+          "kind": "text",
+          "text": "3"
+        },
+        {
+          "parent": "special-inventory",
+          "kind": "button",
+          "identifier": "page-4",
+          "classes": [
+            "tab-button-large-half-selectable"
+          ]
+        },
+        {
+          "parent": "page-4",
+          "kind": "text",
+          "text": "4"
+        },
+        {
+          "parent": "board-category",
+          "kind": "button",
+          "identifier": "category-books"
+        },
+        {
+          "parent": "board-category",
+          "kind": "button",
+          "identifier": "category-stones"
+        },
+        {
+          "parent": "board-category",
+          "kind": "button",
+          "identifier": "category-upgrade-items"
+        },
+        {
+          "parent": "board-category",
+          "kind": "button",
+          "identifier": "category-chests"
+        },
+        {
+          "parent": "board-category",
+          "kind": "button",
+          "identifier": "category-changers"
+        },
+        {
+          "parent": "board",
+          "kind": "tooltip",
+          "identifier": "item-tooltip",
+          "classes": [
+            "item-tooltip",
+            "thin-board"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "special-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "description"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "condition"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "normal"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "positive"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "rare-bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "negative"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "disabled"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-name"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "socket"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "gold-socket"
+          ]
+        }
+      ],
+      "state_rules": [
+        {
+          "selector": "#special-inventory",
+          "declarations": {
+            "height": "446",
+            "bottom": "159"
+          }
+        },
+        {
+          "selector": "#board",
+          "declarations": {
+            "height": "446"
+          }
+        },
+        {
+          "selector": "#sort-button-bg",
+          "declarations": {
+            "display": "none"
+          }
+        },
+        {
+          "selector": "#board-category",
+          "declarations": {
+            "left": "12",
+            "top": "357"
+          }
+        },
+        {
+          "selector": "#page-1",
+          "declarations": {
+            "left": "13",
+            "top": "335"
+          }
+        },
+        {
+          "selector": "#page-2",
+          "declarations": {
+            "left": "52",
+            "top": "335"
+          }
+        },
+        {
+          "selector": "#page-3",
+          "declarations": {
+            "left": "91",
+            "top": "335"
+          }
+        },
+        {
+          "selector": "#page-4",
+          "declarations": {
+            "left": "130",
+            "top": "335"
+          }
+        },
+        {
+          "selector": "#category-books",
+          "declarations": {
+            "left": "8",
+            "top": "6",
+            "width": "31",
+            "height": "32",
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_book_1.png\""
+          }
+        },
+        {
+          "selector": "#category-books:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_book_2.png\""
+          }
+        },
+        {
+          "selector": "#category-books:pressed, #category-books:selected",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_book_4.png\""
+          }
+        },
+        {
+          "selector": "#category-stones",
+          "declarations": {
+            "left": "45",
+            "top": "6",
+            "width": "31",
+            "height": "32",
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_stone_1.png\""
+          }
+        },
+        {
+          "selector": "#category-stones:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_stone_2.png\""
+          }
+        },
+        {
+          "selector": "#category-stones:pressed, #category-stones:selected",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_stone_4.png\""
+          }
+        },
+        {
+          "selector": "#category-upgrade-items",
+          "declarations": {
+            "left": "82",
+            "top": "6",
+            "width": "31",
+            "height": "32",
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_upgrade_1.png\""
+          }
+        },
+        {
+          "selector": "#category-upgrade-items:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_upgrade_2.png\""
+          }
+        },
+        {
+          "selector": "#category-upgrade-items:pressed, #category-upgrade-items:selected",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_upgrade_4.png\""
+          }
+        },
+        {
+          "selector": "#category-chests",
+          "declarations": {
+            "left": "119",
+            "top": "6",
+            "width": "31",
+            "height": "32",
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_costume_1.png\""
+          }
+        },
+        {
+          "selector": "#category-chests:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_costume_2.png\""
+          }
+        },
+        {
+          "selector": "#category-chests:pressed, #category-chests:selected",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_costume_4.png\""
+          }
+        },
+        {
+          "selector": "#category-changers",
+          "declarations": {
+            "left": "8",
+            "top": "42",
+            "width": "31",
+            "height": "32",
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_bonus_1.png\""
+          }
+        },
+        {
+          "selector": "#category-changers:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_bonus_2.png\""
+          }
+        },
+        {
+          "selector": "#category-changers:pressed, #category-changers:selected",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/special_storage/btn_bonus_4.png\""
+          }
+        },
+        {
+          "selector": "#page-1 text, #page-2 text, #page-3 text, #page-4 text",
+          "declarations": {
+            "left": "0",
+            "top": "0",
+            "width": "100%",
+            "height": "100%",
+            "text-align": "center center"
+          }
+        }
+      ]
     }
   }
 }

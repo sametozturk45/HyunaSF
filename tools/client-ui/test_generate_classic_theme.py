@@ -662,8 +662,8 @@ class RealDumpTests(unittest.TestCase):
         tools_binary = os.path.join(REPOSITORY_ROOT, "build", "release", "hyunasf-tools")
         if not os.path.isdir(dump_folder) or not os.path.isfile(tools_binary):
             return
-        dump_files = tool.collect_dump_files(dump_folder, ["inventorywindow", "inventorywindowex", "taskbar", "systemdialog", "questiondialogitem", "popupdialog", "picketcdialog", "questiondialog", "characterwindow", "minimap", "atlaswindow"])
-        if len(dump_files) != 11:
+        dump_files = tool.collect_dump_files(dump_folder, ["inventorywindow", "inventorywindowex", "taskbar", "systemdialog", "questiondialogitem", "popupdialog", "picketcdialog", "questiondialog", "characterwindow", "minimap", "atlaswindow", "custominventorywindow"])
+        if len(dump_files) != 12:
             return
         self.assertTrue(dump_files["inventorywindow"].endswith(os.path.join("locale", "common", "ui", "inventorywindow.json")))
         name_table = tool.NameTable.load(os.path.join(TOOL_FOLDER, "classic-theme-names.json"))
@@ -672,8 +672,8 @@ class RealDumpTests(unittest.TestCase):
             report = tool.GenerationReport()
             screens = tool.generate(dump_files, pictures, output_folder, report, name_table)
             os.remove(os.path.join(output_folder, "sizes.json"))
-            self.assertEqual(sorted(screens), ["area-map", "character", "inventory", "inventorywindow", "item-count", "item-question", "mini-map", "popup", "question", "systemdialog", "task-bar"])
-            self.assertEqual(len(os.listdir(output_folder)), 23)
+            self.assertEqual(sorted(screens), ["area-map", "character", "inventory", "inventorywindow", "item-count", "item-question", "mini-map", "popup", "question", "special-inventory", "systemdialog", "task-bar"])
+            self.assertEqual(len(os.listdir(output_folder)), 25)
             contents = {}
             for file_name in ("inventory.css", "inventory.ui", "common.css", "systemdialog.ui", "item-question.css"):
                 with open(os.path.join(output_folder, file_name), "r", encoding="utf-8") as theme_file:
@@ -698,7 +698,7 @@ class RealDumpTests(unittest.TestCase):
         self.assertIn(".thin-board { frame-fill: #00000082; }", common)
         self.assertNotIn("thin-board-fill", contents["systemdialog.ui"])
         self.assertEqual(report.failed_screens, [])
-        self.assertEqual(report.renamed_screens, [("atlaswindow", "area-map"), ("characterwindow", "character"), ("inventorywindowex", "inventory"), ("minimap", "mini-map"), ("picketcdialog", "item-count"), ("popupdialog", "popup"), ("questiondialog", "question"), ("questiondialogitem", "item-question"), ("taskbar", "task-bar")])
+        self.assertEqual(report.renamed_screens, [("atlaswindow", "area-map"), ("characterwindow", "character"), ("custominventorywindow", "special-inventory"), ("inventorywindowex", "inventory"), ("minimap", "mini-map"), ("picketcdialog", "item-count"), ("popupdialog", "popup"), ("questiondialog", "question"), ("questiondialogitem", "item-question"), ("taskbar", "task-bar")])
 
 
 if __name__ == "__main__":

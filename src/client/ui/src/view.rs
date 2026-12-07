@@ -70,6 +70,8 @@ pub struct ScreenView {
     states: Vec<ElementState>,
     texts: Vec<Option<String>>,
     slot_items: Vec<Vec<SlotItem>>,
+    /// The cell each slot part shows in its top left corner ([`Self::set_first_shown_cell`]).
+    first_shown_cells: Vec<usize>,
     input_rules: Vec<InputRule>,
     /// The `input` part that has the keyboard.
     focused_input: Option<ElementId>,
@@ -104,6 +106,7 @@ impl ScreenView {
             states: vec![ElementState::default(); count],
             texts: structure.texts(),
             slot_items: vec![Vec::new(); count],
+            first_shown_cells: vec![0; count],
             input_rules: vec![InputRule::default(); count],
             focused_input: None,
             caret: 0,
@@ -353,6 +356,11 @@ impl ScreenView {
         self.states[element.index()].disabled
     }
 
+    /// Whether the part is marked as the chosen one of its group (`:selected`).
+    pub fn is_selected(&self, element: ElementId) -> bool {
+        self.states[element.index()].selected
+    }
+
     /// Puts `items` into the slot part `id`, replacing what was there.
     pub fn set_slot_items(&mut self, id: &str, items: Vec<SlotItem>) {
         let Some(element) = self.structure.find(id) else { return };
@@ -362,7 +370,24 @@ impl ScreenView {
         }
     }
 
-    /// The item covering `cell` of the slot part `slots`.
+    /// Makes the slot part `id` show its cells from `cell` on: the part is one page of more cells than it has
+    /// room for, and `cell` is the first one of the open page (a multiple of the part's `columns`). The items
+    /// and the cells keep their numbers whatever page is open, so an item the user carries stays the same item
+    /// when the page is turned under it.
+    pub fn set_first_shown_cell(&mut self, id: &str, cell: usize) {
+        let Some(element) = self.structure.find(id) else { return };
+        if self.first_shown_cells[element.index()] != cell {
+            self.first_shown_cells[element.index()] = cell;
+            self.touch();
+        }
+    }
+
+    /// The cell the slot part `slots` shows in its top left corner ([`Self::set_first_shown_cell`]).
+    pub fn first_shown_cell(&self, slots: ElementId) -> usize {
+        self.first_shown_cells[slots.index()]
+    }
+
+    /// The item covering `cell` of the slot part `slots`, whether its page is the open one or not.
     pub fn item_at(&self, (slots, cell): SlotCell) -> Option<&SlotItem> {
         SlotGridStyle::from_style(self.styles.get(slots.index())?).item_covering(&self.slot_items[slots.index()], cell)
     }
@@ -457,7 +482,7 @@ impl ScreenView {
             let kind = &self.structure.elements()[*index].kind;
             !self.hidden[*index] && kind != kinds::TOOLTIP && contains(&self.rectangles[*index]) && self.styles.get(*index).is_some_and(|style| style.keyword("pointer") != Some("none")) && is_inside_ancestors(*index)
         })?;
-        let cell = if kinds::holds_items(&self.structure.elements()[index].kind) { SlotGridStyle::from_style(&self.styles[index]).resolve(self.rectangles[index], self.surface?.scale).cell_at(point) } else { None };
+        let cell = if kinds::holds_items(&self.structure.elements()[index].kind) { SlotGridStyle::from_style(&self.styles[index]).resolve(self.rectangles[index], self.surface?.scale).cell_at(point).map(|cell| cell + self.first_shown_cells[index]) } else { None };
         Some(HitTarget { element: ElementId(index), cell })
     }
 
@@ -492,7 +517,7 @@ impl ScreenView {
 
     fn paint_input(&self) -> Option<PaintInput<'_>> {
         let hovered_cell = self.hovered.and_then(|target| Some((target.element, target.cell?)));
-        Some(PaintInput { structure: &self.structure, styles: &self.styles, rectangles: &self.rectangles, hidden: &self.hidden, texts: &self.texts, slot_items: &self.slot_items, hovered_cell, carried_cell: self.carried_cell, caret: self.focused_input.filter(|_| self.is_caret_shown).map(|input| (input, self.caret)), scale: self.surface?.scale })
+        Some(PaintInput { structure: &self.structure, styles: &self.styles, rectangles: &self.rectangles, hidden: &self.hidden, texts: &self.texts, slot_items: &self.slot_items, first_shown_cells: &self.first_shown_cells, hovered_cell, carried_cell: self.carried_cell, caret: self.focused_input.filter(|_| self.is_caret_shown).map(|input| (input, self.caret)), scale: self.surface?.scale })
     }
 
     /// The screen's drawing steps, back to front, as of the last [`Self::layout`].

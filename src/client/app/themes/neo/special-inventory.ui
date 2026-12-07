@@ -1,0 +1,22 @@
+// NEO özel envanter: envanter çerçevesi ve kimlik sözleşmesiyle uyumlu.
+window#special-inventory.window {
+    panel#header {
+        text#title.window-title "ÖZEL ENVANTER"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel#category-tabs {
+        button#category-books { tooltip "Beceri kitapları" }
+        button#category-stones { tooltip "Taşlar" }
+        button#category-upgrade-items { tooltip "Yükseltme eşyaları" }
+        button#category-chests { tooltip "Sandıklar" }
+        button#category-changers { tooltip "Efsun nesneleri" }
+    }
+    panel#page-tabs {
+        button#page-1.tab { text "I" tooltip "Sayfa I" }
+        button#page-2.tab { text "II" tooltip "Sayfa II" }
+        button#page-3.tab { text "III" tooltip "Sayfa III" }
+        button#page-4.tab { text "IV" tooltip "Sayfa IV" }
+    }
+    slots#bag
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+}

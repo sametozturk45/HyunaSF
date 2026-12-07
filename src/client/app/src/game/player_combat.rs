@@ -34,6 +34,8 @@ pub struct ComboStep {
     pub hit_time_seconds: Option<f32>,
     /// Seconds into the motion from which the next step may follow.
     pub next_step_time_seconds: Option<f32>,
+    /// Centimetres the whole motion carries the character forward (the script's `Accumulation`).
+    pub carry_distance: f32,
 }
 
 impl ComboStep {
@@ -95,6 +97,9 @@ pub struct CombatStep {
     pub started: Option<StartedSwing>,
     /// The running swing connects now.
     pub connects: bool,
+    /// Centimetres the swing carries the character forward this frame, the way it looks: a swing is a step
+    /// toward the opponent, spread evenly over its motion (`CActorInstance::AccumulationMovement`).
+    pub carry_distance: f32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -169,7 +174,13 @@ impl PlayerCombat {
                 self.swing = None;
                 return step;
             };
-            swing.motion_seconds += elapsed_seconds.max(0.0) * situation.attack_pace.max(0.0);
+            let played_seconds = elapsed_seconds.max(0.0) * situation.attack_pace.max(0.0);
+            if combo_step.duration_seconds > 0.0 {
+                // Only the part of the frame the motion still had to play carries the character.
+                let carrying_seconds = played_seconds.min((combo_step.duration_seconds - swing.motion_seconds).max(0.0));
+                step.carry_distance = combo_step.carry_distance * carrying_seconds / combo_step.duration_seconds;
+            }
+            swing.motion_seconds += played_seconds;
             if !swing.has_connected && swing.motion_seconds >= combo_step.hit_time() {
                 swing.has_connected = true;
                 step.connects = true;
@@ -195,6 +206,41 @@ impl PlayerCombat {
             step.walk_to = pursued.filter(|opponent| !is_in_reach(opponent)).map(|opponent| opponent.position);
         }
         step
+    }
+}
+
+/// Seconds a starting swing takes to turn the character to where it goes (`CActorInstance::ComboAttack` calls
+/// `BlendRotation` with 0.1 seconds).
+pub const SWING_TURN_SECONDS: f32 = 0.1;
+
+/// The turn of the character's body into a swing that just started. The swing itself counts as going its new way
+/// from the first moment (the hit is worked out with that facing); only what is drawn turns over a short time
+/// instead of jumping.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SwingTurn {
+    from_degrees: f32,
+    /// How far to turn, along the shorter way round: between -180 and 180 degrees.
+    arc_degrees: f32,
+    elapsed_seconds: f32,
+}
+
+impl SwingTurn {
+    pub fn new(from_degrees: f32, to_degrees: f32) -> Self {
+        Self { from_degrees, arc_degrees: (to_degrees - from_degrees + 180.0).rem_euclid(360.0) - 180.0, elapsed_seconds: 0.0 }
+    }
+
+    pub fn advance(&mut self, elapsed_seconds: f32) {
+        self.elapsed_seconds += elapsed_seconds.max(0.0);
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.elapsed_seconds >= SWING_TURN_SECONDS
+    }
+
+    /// Where the body looks now, between 0 and 360 degrees.
+    pub fn facing_degrees(&self) -> f32 {
+        let progress = (self.elapsed_seconds / SWING_TURN_SECONDS).clamp(0.0, 1.0);
+        (self.from_degrees + self.arc_degrees * progress).rem_euclid(360.0)
     }
 }
 

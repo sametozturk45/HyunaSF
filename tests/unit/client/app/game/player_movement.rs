@@ -65,3 +65,13 @@ fn blocked_ground_is_slid_along_or_stops_the_character() {
     assert!(matches!(movement.advance(0.1, east, SPEED, 0.5, wall), Some(MovementReport::Stopped { .. })));
     assert!(!movement.is_moving());
 }
+
+#[test]
+fn a_carried_character_moves_without_a_report_unless_the_place_is_refused() {
+    let mut movement = PlayerMovement::new(Vec2::ZERO, 0.0);
+    assert!(movement.carry(Vec2::new(0.0, 40.0), open_ground));
+    assert_eq!(movement.position, Vec2::new(0.0, 40.0));
+    assert!(!movement.is_moving(), "being carried is not walking");
+    assert!(!movement.carry(Vec2::new(0.0, 40.0), |_| false));
+    assert_eq!(movement.position, Vec2::new(0.0, 40.0));
+}

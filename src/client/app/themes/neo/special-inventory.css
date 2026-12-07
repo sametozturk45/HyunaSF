@@ -1,0 +1,26 @@
+/* Sol tarafta çanta paneline yaslanan, aynı ince altın çerçeveli küçük panel. */
+#special-inventory { right: 364; top: 14; width: 214; gap: 8; padding: 9; }
+window#special-inventory.window { background: #00000000; frame-fill: "theme:neo/assets/board-content-seamless.png"; shadow: none; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 30; padding: 1 3 5 3; border-color: #56412d; border-width: 0 0 1 0; }
+#title { font-size: 14; text-color: #f0d7ac; }
+#category-tabs { direction: row; justify: between; padding: 3; background: $surface-inset; radius: 3; border-color: $stroke; }
+#category-tabs button { width: 32; height: 32; }
+#page-tabs { direction: row; gap: 5; }
+#page-tabs .tab { height: 24; }
+#bag { columns: 5; rows: 9; cell-size: 36; gap: 2; align-self: center; padding: 8; item-filter: nearest; item-fit: cells; frame-fill: "theme:neo/assets/board-content-seamless.png"; frame-corners: "d:/ymir work/ui/pattern/thinboardgold/thinboard_corner_lefttop_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_corner_righttop_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_corner_rightbottom_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_corner_leftbottom_gold.tga"; frame-edges: "d:/ymir work/ui/pattern/thinboardgold/thinboard_line_top_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_line_right_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_line_bottom_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_line_left_gold.tga"; cell-background: #38291e; cell-border-color: #9a7042; cell-radius: 2; }
+.item-tooltip { position: absolute; }
+#category-books { image: "d:/ymir work/ui/game/special_storage/btn_book_1.png"; }
+#category-books:hover { image: "d:/ymir work/ui/game/special_storage/btn_book_2.png"; }
+#category-books:pressed, #category-books:selected { image: "d:/ymir work/ui/game/special_storage/btn_book_4.png"; }
+#category-stones { image: "d:/ymir work/ui/game/special_storage/btn_stone_1.png"; }
+#category-stones:hover { image: "d:/ymir work/ui/game/special_storage/btn_stone_2.png"; }
+#category-stones:pressed, #category-stones:selected { image: "d:/ymir work/ui/game/special_storage/btn_stone_4.png"; }
+#category-upgrade-items { image: "d:/ymir work/ui/game/special_storage/btn_upgrade_1.png"; }
+#category-upgrade-items:hover { image: "d:/ymir work/ui/game/special_storage/btn_upgrade_2.png"; }
+#category-upgrade-items:pressed, #category-upgrade-items:selected { image: "d:/ymir work/ui/game/special_storage/btn_upgrade_4.png"; }
+#category-chests { image: "d:/ymir work/ui/game/special_storage/btn_costume_1.png"; }
+#category-chests:hover { image: "d:/ymir work/ui/game/special_storage/btn_costume_2.png"; }
+#category-chests:pressed, #category-chests:selected { image: "d:/ymir work/ui/game/special_storage/btn_costume_4.png"; }
+#category-changers { image: "d:/ymir work/ui/game/special_storage/btn_bonus_1.png"; }
+#category-changers:hover { image: "d:/ymir work/ui/game/special_storage/btn_bonus_2.png"; }
+#category-changers:pressed, #category-changers:selected { image: "d:/ymir work/ui/game/special_storage/btn_bonus_4.png"; }

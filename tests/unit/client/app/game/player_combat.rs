@@ -2,7 +2,7 @@
 
 use super::*;
 
-const COMBO: [ComboStep; 2] = [ComboStep { motion_name: 14, duration_seconds: 1.0, hit_time_seconds: Some(0.3), next_step_time_seconds: Some(0.6) }, ComboStep { motion_name: 15, duration_seconds: 1.0, hit_time_seconds: None, next_step_time_seconds: None }];
+const COMBO: [ComboStep; 2] = [ComboStep { motion_name: 14, duration_seconds: 1.0, hit_time_seconds: Some(0.3), next_step_time_seconds: Some(0.6), carry_distance: 120.0 }, ComboStep { motion_name: 15, duration_seconds: 1.0, hit_time_seconds: None, next_step_time_seconds: None, carry_distance: 0.0 }];
 
 fn wolf(x: f32) -> Opponent {
     Opponent { vid: 7, position: Vec2::new(x, 0.0), body_radius: 50.0, is_attackable: true }
@@ -119,4 +119,39 @@ fn a_pursued_opponent_in_reach_wins_over_the_direction_keys() {
     let steered = CombatSituation { steered_facing_degrees: Some(270.0), ..situation(Some(wolf(100.0)), false) };
     let started = combat.advance(0.0, &steered).started.expect("the opponent is in reach");
     assert_ne!(started.facing_degrees, 270.0);
+}
+
+#[test]
+fn a_swing_turn_takes_the_shorter_way_round_and_ends_on_the_swing_direction() {
+    let mut turn = SwingTurn::new(350.0, 30.0);
+    assert_eq!(turn.facing_degrees(), 350.0);
+    turn.advance(SWING_TURN_SECONDS * 0.5);
+    // Half of the 40 degrees through 0, not half of the 320 degrees the other way.
+    assert!((turn.facing_degrees() - 10.0).abs() < 0.001 && !turn.is_finished());
+    turn.advance(SWING_TURN_SECONDS);
+    assert!((turn.facing_degrees() - 30.0).abs() < 0.001 && turn.is_finished());
+}
+
+#[test]
+fn a_swing_carries_the_character_forward_evenly_over_its_motion() {
+    let mut combat = PlayerCombat::default();
+    combat.pursue(7);
+    // One swing at an opponent in reach, with no attack held: the motion plays to its end.
+    assert!(combat.advance(0.0, &situation(Some(wolf(100.0)), false)).started.is_some());
+    let quarter = combat.advance(0.25, &situation(None, false));
+    assert!((quarter.carry_distance - 30.0).abs() < 0.001, "a quarter of the motion, a quarter of its 120 cm");
+    // The frame that ends the motion carries only as far as the motion had left to go.
+    let rest = combat.advance(5.0, &situation(None, false));
+    assert!((rest.carry_distance - 90.0).abs() < 0.001 && !rest.is_swinging);
+    assert_eq!(combat.advance(0.1, &situation(None, false)).carry_distance, 0.0, "nothing is swung any more");
+}
+
+#[test]
+fn a_faster_attack_carries_the_character_sooner_but_no_further() {
+    let mut combat = PlayerCombat::default();
+    combat.pursue(7);
+    let fast = |pursued| CombatSituation { attack_pace: 2.0, ..situation(pursued, false) };
+    assert!(combat.advance(0.0, &fast(Some(wolf(100.0)))).started.is_some());
+    let carried: f32 = (0..100).map(|_| combat.advance(0.01, &fast(None)).carry_distance).sum();
+    assert!((carried - 120.0).abs() < 0.01);
 }

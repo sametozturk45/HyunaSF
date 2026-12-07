@@ -1,0 +1,28 @@
+// special-inventory, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/custominventorywindow.py (tools/client-ui/generate-classic-theme.py).
+window#special-inventory {
+    panel#board.board {
+        panel#title-bar.title-bar {
+            button#close.close-button { tooltip "@UI_CLOSE" }
+            text#title "@INVENTORY_PAGE_BUTTON_TOOLTIP_2"
+        }
+        image#sort-button-bg {
+            button#sort-button
+        }
+        image#board-category {
+            button#category-books
+            button#category-stones
+            button#category-upgrade-items
+            button#category-chests
+            button#category-changers
+        }
+        panel#board-slots {
+            slots#bag
+        }
+        tooltip#item-tooltip.item-tooltip.thin-board { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+    }
+    button#page-1.tab-button-large-half-selectable { text "1" }
+    button#page-2.tab-button-large-half-selectable { text "2" }
+    button#page-3.tab-button-large-half-selectable { text "3" }
+    button#page-4.tab-button-large-half-selectable { text "4" }
+}

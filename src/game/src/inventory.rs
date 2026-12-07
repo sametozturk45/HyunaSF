@@ -6,11 +6,12 @@ use std::collections::{BTreeMap, HashSet};
 use bytes::Buf;
 use hyunasf_protocol::generated::game_to_client::{ItemDelDeprecated, ItemSet};
 use hyunasf_protocol::generated::headers::game_to_client;
-use hyunasf_protocol::generated::tables::{ItemPos, PlayerItem};
+use hyunasf_protocol::generated::tables::{ItemPos, ItemTable, PlayerItem};
 use hyunasf_protocol::wire::{WireCodec, WireError};
 use tracing::warn;
 
 use crate::boot_tables::BootTables;
+use crate::special_inventory::SpecialInventoryKind;
 
 /// Window numbers of the item windows (original `EWindows`).
 pub const WINDOW_INVENTORY: u8 = 1;
@@ -23,8 +24,8 @@ pub const INVENTORY_CELL_COUNT: u16 = 1080;
 /// two cells tall also takes the cell under its own, and never reaches into the next page.
 pub const INVENTORY_COLUMNS: u16 = 5;
 pub const INVENTORY_PAGE_SIZE: u16 = 45;
-/// The pages every item may go to; the pages after them are the special pages (books, stones, ...) that this
-/// service does not fill by itself yet (original `INVENTORY_NORMAL_MAX_NUM`).
+/// The pages every item may go to; the pages after them are the special pages (books, stones, ...), each kind
+/// of which takes only its own items ([`crate::special_inventory`]; original `INVENTORY_NORMAL_MAX_NUM`).
 pub const NORMAL_CELL_COUNT: u16 = 180;
 
 /// Where an item lies: a window and a cell in it.
@@ -74,7 +75,12 @@ impl Inventory {
             }
         }
         for mut item in displaced {
-            match self.first_free_cell(item_size(&item, tables), &[], tables) {
+            // Like a new arrival, it goes to the pages of its kind.
+            let free_cell = match tables.and_then(|tables| tables.item(item.vnum)) {
+                Some(proto) => self.first_free_cell_for(proto, tables),
+                None => self.first_free_cell(item_size(&item, tables), &[], tables),
+            };
+            match free_cell {
                 Some(cell) => {
                     (item.window, item.pos) = (WINDOW_INVENTORY, cell);
                     self.put(item);
@@ -101,9 +107,22 @@ impl Inventory {
         })
     }
 
-    /// The first top cell of the normal pages where an item of `size` rows fits (original `GetEmptyInventory`).
+    /// The first top cell of the normal pages where an item of `size` rows fits (original `GetEmptyInventory`
+    /// for an item that is of no special kind).
     pub fn first_free_cell(&self, size: u8, ignoring: &[u32], tables: Option<&BootTables>) -> Option<u16> {
         (0..NORMAL_CELL_COUNT).find(|cell| self.fits(*cell, size, ignoring, tables))
+    }
+
+    /// The first top cell where a newly arrived item like `proto` goes (original `GetEmptyInventory`): a book,
+    /// a stone, an upgrade item, a chest or a bonus changer onto the special pages of its kind, and nowhere else
+    /// when those are full (the original is built without `ENABLE_CAN_RECEIVE_INVITEM_`); everything else onto
+    /// the normal pages.
+    pub fn first_free_cell_for(&self, proto: &ItemTable, tables: Option<&BootTables>) -> Option<u16> {
+        let size = proto.size.max(1);
+        match SpecialInventoryKind::of_item(proto) {
+            Some(kind) => kind.cells().find(|cell| self.fits(*cell, size, &[], tables)),
+            None => self.first_free_cell(size, &[], tables),
+        }
     }
 
     /// Where the item with this id is (carried or worn).

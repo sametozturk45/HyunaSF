@@ -311,7 +311,8 @@ fn run_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
     let described: Vec<String> = owned_items.iter().map(|item| format!("{}:{} = {} x{}", item.place.window, item.place.cell, item.vnum, item.properties.count)).collect();
     println!("envanter: {} eşya{}{}", described.len(), if described.is_empty() { "" } else { " · pencere:hücre = vnum xadet · " }, described.join(", "));
     let shown = |is_shown: bool| if is_shown { "açık" } else { "kapalı" };
-    println!("arayüz: tema {} · envanter {} · karakter penceresi {} · {} uyarı", client.theme_name(), shown(client.is_inventory_shown()), shown(client.is_character_shown()), client.interface_problems().len());
+    let special_inventory = client.shown_special_inventory_page().map_or("kapalı".to_owned(), |(category, page)| format!("açık ({category:?}, sayfa {})", page + 1));
+    println!("arayüz: tema {} · envanter {} · özel envanter {special_inventory} · karakter penceresi {} · {} uyarı", client.theme_name(), shown(client.is_inventory_shown()), shown(client.is_character_shown()), client.interface_problems().len());
     println!("karakter: {}", client.scene().character_summary());
     for problem in scene.problems.iter().chain(client.interface_problems()) {
         println!("uyarı: {problem}");

@@ -519,6 +519,20 @@
           "classes": [
             "normal"
           ]
+        },
+        {
+          "parent": "skill-tooltip",
+          "kind": "text",
+          "classes": [
+            "positive"
+          ]
+        },
+        {
+          "parent": "skill-tooltip",
+          "kind": "text",
+          "classes": [
+            "disabled"
+          ]
         }
       ]
     },

@@ -5,7 +5,7 @@ use hyunasf_assets::formats::skill_catalog::SkillKind;
 use super::*;
 
 fn skill(maximum_level: u8, cannot_level_up: bool) -> SkillEntry {
-    SkillEntry { vnum: 61, kind: SkillKind::Active, grade_names: ["Finger strike".into(), "Finger blow".into(), "Finger storm".into()], description: "Strikes with one finger held out.".into(), conditions: vec!["Melee".into()], grade_icon_paths: None, maximum_level, cannot_level_up, attributes: Default::default(), weapons: Default::default(), motion_index: Some(1), motion_grade_count: 4, cost_formula: String::new(), cooldown_formula: String::new(), table_target_range: 0 }
+    SkillEntry { vnum: 61, kind: SkillKind::Active, grade_names: ["Finger strike".into(), "Finger blow".into(), "Finger storm".into()], description: "Strikes with one finger held out.".into(), conditions: vec!["Melee".into()], grade_icon_paths: None, maximum_level, cannot_level_up, attributes: Default::default(), weapons: Default::default(), motion_index: Some(1), motion_grade_count: 4, cost_formula: String::new(), cooldown_formula: String::new(), duration_formula: String::new(), continuation_cost_formula: String::new(), effect_lines: Vec::new(), table_target_range: 0 }
 }
 
 fn shown(master_type: u8, level: u8) -> ShownSkillRank {
@@ -39,17 +39,6 @@ fn a_point_can_be_spent_below_the_highest_level_of_the_normal_grade() {
     assert!(!can_spend_point_on(&skill(20, false), shown(0, 20)), "at the highest level");
     assert!(!can_spend_point_on(&skill(40, false), shown(1, 20)), "masters learn from books");
     assert!(!can_spend_point_on(&skill(20, true), shown(0, 3)));
-}
-
-#[test]
-fn the_tooltip_names_the_grade_and_says_what_the_skill_is() {
-    let mut texts = InterfaceTexts::default();
-    texts.add_file(b"TOOLTIP_SKILL_LEVEL_WITH_MAX\tLevel: %d (Max. %d)\n", hyunasf_assets::formats::code_page::CodePage::Windows1254);
-    let lines: Vec<(String, Option<&str>)> = skill_tooltip_lines(&skill(20, false), shown(1, 22), &texts).into_iter().map(|line| (line.text, line.class)).collect();
-    let texts_of_class = |class: &str| lines.iter().filter(|(_, line_class)| *line_class == Some(class)).map(|(text, _)| text.as_str()).collect::<Vec<_>>();
-    assert_eq!(texts_of_class(line_class::TITLE), ["Finger blow"], "the name at the master grade");
-    assert_eq!(texts_of_class(line_class::DESCRIPTION), ["Strikes with one finger", "held out."], "broken into short lines");
-    assert_eq!((texts_of_class(line_class::CONDITION), texts_of_class(line_class::NORMAL)), (vec!["Melee"], vec!["Level: 22 (Max. 20)"]));
 }
 
 #[test]

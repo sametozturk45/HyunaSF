@@ -16,6 +16,7 @@
 //! * [`frame_rate_counter`] (pure): frames per second for the counter on screen.
 //! * [`game_scene`]: the map around the played character, the actors on it and the camera behind the character.
 //! * [`skill_book`] (pure): which skills the skill page lists and how their training is shown.
+//! * [`skill_tooltip`] (pure): what the pointer on a skill says, with the numbers of the skill at its level.
 //! * [`quick_slots`] (pure): what the slots of the quick slot bar point at, and the bar's pages.
 //! * [`screens`]: the logic of the themed screens (inventory...); their look is in the theme files.
 //! * [`game_client`]: the screens (login, character selection, game) and the input that drives them.
@@ -42,6 +43,7 @@ pub mod player_skill;
 pub mod quick_slots;
 pub mod screens;
 pub mod skill_book;
+pub mod skill_tooltip;
 pub mod skill_use;
 pub mod scripted_input;
 pub mod world_state;

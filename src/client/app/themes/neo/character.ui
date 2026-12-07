@@ -67,7 +67,7 @@ window#character.window {
             panel.skill-row { slot#skill-6-normal slot#skill-6-master slot#skill-6-grand-master button#skill-6-raise.raise-button }
         }
         slots#support-skills
-        tooltip#skill-tooltip.item-tooltip { text.title text.description text.condition text.normal }
+        tooltip#skill-tooltip.item-tooltip { text.title text.description text.condition text.normal text.positive text.disabled }
     }
     panel#emotion-page.page {
         panel#emotion-feature.feature-card {

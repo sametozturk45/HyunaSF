@@ -210,7 +210,7 @@ window#character {
             button#skill-4-raise
             button#skill-5-raise
             button#skill-6-raise
-            tooltip#skill-tooltip.item-tooltip.thin-board { text.title  text.description  text.condition  text.normal }
+            tooltip#skill-tooltip.item-tooltip.thin-board { text.title  text.description  text.condition  text.normal  text.positive  text.disabled }
         }
         panel#emotion-page {
             panel#action-bar.horizontal-bar

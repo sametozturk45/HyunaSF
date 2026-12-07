@@ -29,7 +29,7 @@ use super::actor_animation::{ActorAnimator, ActorSignals, MotionRequest};
 use super::area_map::{AreaMapView, AreaMark, PLAYER_MARK_PICTURE_PATH as AREA_MAP_PLAYER_MARK_PICTURE_PATH, area_mark, area_picture_paths, is_player_mark_shown};
 use super::actor_catalog::{ActorAssets, ActorCatalog, ActorMotions, CLIENT_LANGUAGE, MotionClip, PlayerLook};
 use super::atlas::{ATLAS_FILE, AtlasEntry, MapAtlas};
-use super::character_status::{BattleValues, WeaponPower};
+use super::character_status::{BattleValues, WeaponPower, skill_formula_values};
 use super::ground_item_pose::{GroundItemPose, REST_HEIGHT_ABOVE_GROUND};
 use super::item_on_item::effect_on_items;
 use super::item_tooltip::{TooltipCatalog, TooltipViewer, is_switched_on, item_tooltip_lines};
@@ -39,11 +39,12 @@ use super::player_combat::{CombatSituation, ComboStep, MELEE_HIT_REACH, Opponent
 use super::player_movement::{MovementIntent, MovementReport, PlayerMovement, run_speed};
 use super::particle_effect::EffectInstance;
 use super::player_skill::{PlayerSkill, ReservedSkill, ReservedTarget, SkillCast, SkillSituation};
-use super::skill_use::{SelectedActor, SkillAim, SkillCooldowns, SkillRefusal, SkillUser, check_usable, choose_aim};
+use super::skill_use::{SelectedActor, SkillAim, SkillCooldowns, SkillFormulaValues, SkillRefusal, SkillUser, check_usable, choose_aim};
 use super::screens::character_screen::CharacterSheet;
 use super::screens::character_skill_page::{ShownSkill, ShownSkillGroup, SkillSheet};
 use super::quick_slots::position_of;
-use super::skill_book::{SKILL_GROUP_COUNT, SUPPORT_SKILL_CELLS, ShownSkillRank, can_spend_point_on, job_skill_vnums, skill_group_name_key, skill_slot_of, skill_tooltip_lines, skill_vnum_in_slot};
+use super::skill_book::{SKILL_GROUP_COUNT, SUPPORT_SKILL_CELLS, ShownSkillRank, can_spend_point_on, job_skill_vnums, skill_group_name_key, skill_slot_of, skill_vnum_in_slot};
+use super::skill_tooltip::skill_tooltip_lines;
 use super::screens::inventory_screen::InventoryItem;
 use super::screens::target_screen::{ShownTarget, monster_title, player_title};
 use super::screens::task_bar_screen::{QuickSlotSheet, ShownQuickSlot};
@@ -63,7 +64,7 @@ use crate::resource_manager::{ResourceBudgets, ResourceManager};
 /// The sphere maps polished equipment mirrors: armor, weapons.
 const ARMOR_SPHERE_MAP_FILE: &str = "d:/ymir work/special/spheremap.jpg";
 const WEAPON_SPHERE_MAP_FILE: &str = "d:/ymir work/special/spheremap01.jpg";
-/// In how many steps the cover of a resting skill's icon shrinks: the bar's look is written anew at every step,
+/// In how many steps the cover of a resting skill's icon shrinks: the look of the bar and of the skill page is written anew at every step,
 /// not at every frame.
 const QUICK_SLOT_REST_STEPS: f64 = 64.0;
 const MENU_CLEAR_COLOR: [f32; 4] = [0.05, 0.06, 0.09, 1.0];
@@ -695,8 +696,7 @@ impl GameScene {
                 let vnum = self.skill_in_slot(skill_slot)?;
                 let skill = self.skill_catalog.get(vnum)?;
                 let rank = ShownSkillRank::of(self.state.skill_rank(vnum));
-                let rest_share = (self.skill_cooldowns.remaining_share(vnum, self.now()) * QUICK_SLOT_REST_STEPS).ceil() / QUICK_SLOT_REST_STEPS;
-                Some(ShownQuickSlot { icon_path: skill.grade_icon_paths.as_ref()?[rank.grade_column()].clone(), count_text: rank.level_text(), tooltip: skill_tooltip_lines(skill, rank, texts), is_marked: false, rest_share: rest_share as f32 })
+                Some(ShownQuickSlot { icon_path: skill.grade_icon_paths.as_ref()?[rank.grade_column()].clone(), count_text: rank.level_text(), tooltip: skill_tooltip_lines(skill, rank, &self.skill_formula_values(), texts), is_marked: false, rest_share: self.skill_rest_share(vnum) })
             }
             // Emotions are not in the client yet.
             QuickSlotContent::Emotion { .. } => None,
@@ -836,13 +836,32 @@ impl GameScene {
         std::array::from_fn(|slot_of_page| position_of(page, slot_of_page).and_then(|position| self.shown_quick_slot(position, viewer, texts)))
     }
 
+    /// The race of the played character, once the client knows its look.
+    fn player_race(&self) -> Option<PlayerRace> {
+        self.state.player_actor().and_then(|actor| PlayerRace::from_vnum(actor.race))
+    }
+
+    /// What the weapon in the played character's hand adds to its attack; nothing with empty hands.
+    fn held_weapon_power(&self) -> WeaponPower {
+        let weapon_place = ItemPlace { window: INVENTORY as u8, cell: (INVENTORY_MAX_NUM + WEAR_WEAPON) as u16 };
+        self.state.owned_item(weapon_place).and_then(|owned| self.actor_catalog.item(owned.vnum)).map(|entry| WeaponPower::of_item(&entry.details)).unwrap_or_default()
+    }
+
+    /// The points of the played character the formulas of the skill tables work with (a skill's tooltip).
+    fn skill_formula_values(&self) -> SkillFormulaValues {
+        skill_formula_values(&self.state.status, self.player_race(), self.held_weapon_power())
+    }
+
+    /// How much of its rest the skill `vnum` still has, for the cover over its icon: 1 right after its use, 0
+    /// when it can be used again, in [`QUICK_SLOT_REST_STEPS`] steps.
+    fn skill_rest_share(&self, vnum: u32) -> f32 {
+        ((self.skill_cooldowns.remaining_share(vnum, self.now()) * QUICK_SLOT_REST_STEPS).ceil() / QUICK_SLOT_REST_STEPS) as f32
+    }
+
     /// What the character window shows about the played character. The fighting numbers come from its points and
     /// the weapon in its hand ([`BattleValues`]). The guild's name is not known to the client yet.
     pub fn character_sheet(&self, texts: &InterfaceTexts) -> CharacterSheet {
-        let race = self.state.player_actor().and_then(|actor| PlayerRace::from_vnum(actor.race));
-        let weapon_place = ItemPlace { window: INVENTORY as u8, cell: (INVENTORY_MAX_NUM + WEAR_WEAPON) as u16 };
-        let weapon = self.state.owned_item(weapon_place).and_then(|owned| self.actor_catalog.item(owned.vnum)).map(|entry| WeaponPower::of_item(&entry.details)).unwrap_or_default();
-        let status = self.state.status;
+        let (race, weapon, status) = (self.player_race(), self.held_weapon_power(), self.state.status);
         CharacterSheet { name: self.state.player().map(|player| player.name.clone()).unwrap_or_default(), guild_name: String::new(), race, status, battle: BattleValues::of(&status, race, weapon), skills: self.skill_sheet(race, texts) }
     }
 
@@ -850,10 +869,11 @@ impl GameScene {
     /// has taken none) and the support skills, each as far as the server says it is trained.
     fn skill_sheet(&self, race: Option<PlayerRace>, texts: &InterfaceTexts) -> SkillSheet {
         let (chosen_group, skill_points) = (self.state.skill_group(), self.state.status.skill_points);
+        let formula_values = self.skill_formula_values();
         let shown_skill = |vnum: u32, can_be_raised_with: i64| {
             let skill = self.skill_catalog.get(vnum)?;
             let rank = ShownSkillRank::of(self.state.skill_rank(vnum));
-            Some(ShownSkill { vnum, grade_icon_paths: skill.grade_icon_paths.clone()?, rank, tooltip: skill_tooltip_lines(skill, rank, texts), can_be_raised: can_be_raised_with > 0 && can_spend_point_on(skill, rank) })
+            Some(ShownSkill { vnum, grade_icon_paths: skill.grade_icon_paths.clone()?, rank, tooltip: skill_tooltip_lines(skill, rank, &formula_values, texts), can_be_raised: can_be_raised_with > 0 && can_spend_point_on(skill, rank), rest_share: self.skill_rest_share(vnum) })
         };
         let job = race.map(PlayerRace::job);
         let shown_group_numbers = if chosen_group == 0 { 1..=SKILL_GROUP_COUNT } else { chosen_group..=chosen_group };

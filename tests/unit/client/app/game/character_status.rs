@@ -48,6 +48,18 @@ fn the_weapon_and_its_refinement_widen_the_attack_and_bonuses_shift_it() {
 }
 
 #[test]
+fn the_skill_formulas_get_the_attack_of_the_character_alone() {
+    let weapon = WeaponPower { minimum: 10, maximum: 20, minimum_magic: 3, maximum_magic: 8, refine_bonus: 2 };
+    let fighter = PlayerStatus { attack_grade_bonus: 4, party_attack_grade: 1, magic_attack_grade: 30, defence_grade: 55, maximum_hit_points: 900, attack_speed: 110, ..status(60, 90, 60, 5) };
+    let values = skill_formula_values(&fighter, Some(PlayerRace::WarriorMale), weapon);
+    // The same attack as the character window shows, without what items and the party add (303 and 321).
+    assert_eq!((values.minimum_attack, values.maximum_attack, values.hit_rate), (303, 321, 90));
+    // The weapon's powers with its refinement.
+    assert_eq!((values.minimum_weapon_power, values.maximum_weapon_power, values.minimum_magic_weapon_power, values.maximum_magic_weapon_power), (12, 22, 5, 10));
+    assert_eq!((values.level, values.strength, values.dexterity, values.intelligence, values.magic_attack_grade, values.defence_grade, values.maximum_hit_points, values.attack_speed), (60, 90, 60, 5, 30, 55, 900, 110));
+}
+
+#[test]
 fn each_job_fights_with_its_own_second_stat() {
     let points = status(10, 10, 40, 70);
     let attack_of = |race: Option<PlayerRace>| BattleValues::of(&points, race, WeaponPower::default()).attack.minimum;

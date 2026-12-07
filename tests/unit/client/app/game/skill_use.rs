@@ -22,6 +22,9 @@ fn skill(attribute_words: &str, weapon_words: &str) -> SkillEntry {
         motion_grade_count: 4,
         cost_formula: "30+140*k".into(),
         cooldown_formula: "10".into(),
+        duration_formula: String::new(),
+        continuation_cost_formula: String::new(),
+        effect_lines: Vec::new(),
         table_target_range: 0,
     }
 }
@@ -44,6 +47,18 @@ fn formulas_take_the_power_by_either_name() {
     assert_eq!(evaluate_formula("1 + 9*SkillPoint", 0.5), 5.5);
     // Nothing written, or nothing readable, is nothing.
     assert_eq!((evaluate_formula("", 0.5), evaluate_formula("   ", 0.5)), (0.0, 0.0));
+}
+
+#[test]
+fn formulas_take_the_points_of_the_character_by_the_names_of_the_tables() {
+    let values = SkillFormulaValues { level: 10, strength: 20, intelligence: 30, hit_rate: 80, minimum_attack: 100, maximum_attack: 150, minimum_magic_weapon_power: 7, defence_grade: 40, ..Default::default() };
+    let value_of = |formula: &str| evaluate_formula_for(formula, 0.5, Some(&values));
+    // The finger strike's damage at both ends of the attack.
+    assert_eq!((value_of("minatk + 2*lv + iq*2 + (2*minatk + str*4 + iq*14) * k"), value_of("maxatk + 2*lv + iq*2 + (2*maxatk + str*4 + iq*14) * k")), (530.0, 630.0));
+    // The same point under its other names; the hit rate as a percentage and as a fraction.
+    assert_eq!((value_of("MinATK + AtkMin + AttackPower"), value_of("STR + INT + LV"), value_of("HR"), value_of("ar"), value_of("minmwep + odef")), (300.0, 60.0, 80.0, 0.8, 47.0));
+    // A name the points do not have counts as 0, and so does every point when nothing is known about the character.
+    assert_eq!((value_of("horselv + 3"), evaluate_formula_for("minatk + 3*k", 0.5, None)), (3.0, 1.5));
 }
 
 #[test]

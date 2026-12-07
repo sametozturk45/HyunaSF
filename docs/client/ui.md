@@ -1,6 +1,6 @@
 # Arayüz (Rust client)
 
-Durum: **U1-U5 bitti (2026-12-02); envanter penceresi oyunda açılıyor (`I`), tema oyun açıkken değişiyor (`F6`), eşya ipucu renkli ve çok satırlı (soket taşları, kalan süre, türlerin kendi satırları dahil), eşya yere atılıyor / yok ediliyor (ilk soru penceresi), metin kutusu + klavye odağı var, yığın bölme ve yeni eşya işareti çalışıyor, taş takma çalışıyor (eşyayı eşyaya kullanmanın diğer türleri sunucuda yok, bkz. U6d); modern tema ve ayar dosyası var (U7, 2026-12-06), karakter penceresinin durum ve beceri sayfaları var (U8a, U8b, 2026-12-06), beceri sayfadan sağ tıkla kullanılıyor (U8c-1, 2026-12-06), görev çubuğu, hedef tahtası, mini harita ve büyük harita var (U8e-U8g, 2026-12-06); sırada U8'in devamı.** Bu belge kararların ve görevlerin tek kaynağıdır; yeni sohbet
+Durum: **U1-U5 bitti (2026-12-02); envanter penceresi oyunda açılıyor (`I`), tema oyun açıkken değişiyor (`F6`), eşya ipucu renkli ve çok satırlı (soket taşları, kalan süre, türlerin kendi satırları dahil), eşya yere atılıyor / yok ediliyor (ilk soru penceresi), metin kutusu + klavye odağı var, yığın bölme ve yeni eşya işareti çalışıyor, taş takma çalışıyor (eşyayı eşyaya kullanmanın diğer türleri sunucuda yok, bkz. U6d); modern tema ve ayar dosyası var (U7, 2026-12-06), karakter penceresinin durum ve beceri sayfaları var (U8a, U8b, 2026-12-06), beceri sayfadan sağ tıkla kullanılıyor (U8c-1, 2026-12-06), görev çubuğu, hedef tahtası, mini harita ve büyük harita var (U8e-U8g, 2026-12-06), beceri ipucu seviyenin sayılarını gösteriyor ve dinlenen beceri sayfada da kararıyor (U8c-2a, 2026-12-08); sırada U8'in devamı.** Bu belge kararların ve görevlerin tek kaynağıdır; yeni sohbet
 buradan devam eder.
 
 ## Kararlar (kullanıcı, 2026-12-01)
@@ -475,7 +475,9 @@ Kaynak: `uicharacternew.py` (`RefreshSkill`, `__RefreshSkillPage`, `__RefreshSki
   taşır, diğerleri soluktur. Beceri grubu seçilmemişken iki grup düğmeyle gezilebilir, hiçbir şey geçerli değildir
   (hepsi soluk, düğme yok). Beceri puanı varken harcanabilecek her becerinin yanında `+` düğmesi çıkar; tıklama
   `CharacterRequest::RaiseSkill` olur, sunucuya `/skillup <vnum>` gider.
-* **İpucu:** kademedeki ad, açıklama (25 karakterde kırılır), koşul satırları, `Güncel Seviye: x (Max. y)`.
+* **İpucu:** kademedeki ad, açıklama (25 karakterde kırılır), koşul satırları, ardından seviyenin sayıları
+  (U8c-2a, aşağıda); seviyeye göre söyleyecek bir şeyi olmayan beceride (destek becerileri) yalnız
+  `Güncel Seviye: x (Max. y)`.
 
 Bu iş için çekirdeğe gelenler: slot parçasında **soluk eşya** (`SlotItem::is_dimmed`, stil özelliği `item-dim`: rengi
 eşyanın üstüne serilir); **tıklama kuralı**: üst parçasının dışına taşan parça taştığı yerde fareyi tutmaz (orijinalde
@@ -483,9 +485,41 @@ eşyanın üstüne serilir); **tıklama kuralı**: üst parçasının dışına 
 taşıyordu). Ekranın kökü bu kuralın dışındadır (yalnız yer belirler).
 
 **Taşınmadı:** at / buffi sayfaları (grubu olan karakterde orijinalin ikinci ve üçüncü grup düğmesi; burada yalnız
-grubun adı yazar), bekleme süresinin ikon üstünde gösterimi, açık beceri işareti, ipucunun formül satırları (hasar,
-SP, süre), seviye sınırı, destek becerilerinde puan düğmesi (orijinalde de gizli), grup bonusu düğmeleri (gizli), dil
-ve lonca becerileri, becerinin ön koşulları (client tablolarında hiç tanımlı değil).
+grubun adı yazar), açık beceri işareti, seviye sınırı (bu client'ın tablolarında hiçbir beceride yok), destek
+becerilerinde puan düğmesi (orijinalde de gizli), grup bonusu düğmeleri (gizli), dil ve lonca becerileri, becerinin
+ön koşulları (client tablolarında hiç tanımlı değil).
+
+### İpucundaki sayılar ve bekleme örtüsü (U8c-2a, 2026-12-08)
+
+Kaynak: `uitooltip.py` `SkillToolTip` (`SetSkillNew`, `AppendSkillDataNew`, `AppendSkillLevelDescriptionNew`),
+`PythonSkill.cpp` (`RegisterSkillDesc` etki sütunları, `RegisterSkillTable` içindeki `OVERWRITE_SKILLPROTO_POLY`,
+`GetAffectDescription`, `ProcessFormula`, `GetDuration`, `GetNeedSP`, `GetContinuationSP`, `ms_StatusNameMap`).
+Mantık `game/skill_tooltip.rs` (saf); beceri sayfası ve hızlı erişim çubuğu aynı ipucunu kullanır.
+
+* **Ne gösterir:** usta kademelerinde adın altında kademe satırı (`%s Master`); sonra iki blok: karakterin
+  seviyesi (`Güncel Seviye: n`, kademenin son seviyesinde `(Master)`; kusursuz ustada başlık yok) ve sonraki seviye
+  (`Sonraki Seviye: n (Max. 20 / 10)`, henüz olmayanın renginde). Her blokta: etki satırları, `Süre`,
+  `Yükleme Süresi`, `Gereken SP` / `Gereken HP` (bedeli -1 olan beceride `Gereken SP: Max.`) ve açık kalan beceride
+  saniye başına bedel. Seviye kademe içinde sayılır (usta 1-10), güç ise sunucunun saydığı toplam seviyeden gelir.
+* **Etki satırları** (`SkillEntry::effect_lines`, `skill_catalog.rs`): `skilldesc.txt` içinde beceri başına en çok
+  dört satır, her biri bir metin (`%.0f`, `%.1f`, `%.2f`) ve iki formül. İlk satırın formüllerini `skilltable.txt`
+  içindeki etki formülü ezer (ipucu sunucunun yaptığını göstersin diye): `atk` / `mwep` / `number(a,b)` geçen
+  formül alt ve üst uç için iki kez yazılır (`minatk` / `maxatk`, `minmwep` / `maxmwep`, `min` / `max`), diğerleri
+  tek sayıdır. İstisnalar orijinaldeki gibi: 34 ve 151-157 kendi formüllerini korur, 1 numaralı beceri üç vuruşu
+  için 3 ile çarpılır. Sayılar işaretsiz yazılır; `%.0f` olan satırda küsurat atılır (yuvarlanmaz).
+* **Formüllerin değişkenleri** (`skill_use::SkillFormulaValues`, `evaluate_formula_for`): karakterin puanları
+  orijinaldeki adlarıyla (`lv`, `str`, `iq`, `minatk`, `maxatk`, `minmwep`, `ar`, `odef`, ...); saldırı ve silah
+  değerleri client'ın kendi hesabıdır (`character_status::skill_formula_values`; eşya / grup eklemeleri hariç, orijinaldeki
+  `POINT_MIN_ATK` gibi). Puanların tanımadığı ad 0 sayılır (`horselv`, `skilllv`, `chain`).
+* **Tema:** ipucu satır sınıflarına `positive` (kademe satırı) ve `disabled` (sonraki seviye) eklendi; üç temanın
+  `character.ui` dosyasındaki `skill-tooltip` parçası bu iki satırı da tanımlar (klasikte ad tablosundan üretilir).
+* **Bekleme örtüsü:** dinlenen becerinin ikonu sayfada da kalan pay kadar kararır (`ShownSkill::rest_share`; yalnız
+  karakterin bulunduğu kademede ve destek becerilerinde), hızlı erişim çubuğuyla aynı pay ve aynı 64 adım
+  (`GameScene::skill_rest_share`).
+* **Bilinen farklar:** kademe satırının rengi orijinalde `0xff8EC292`, burada temanın `positive` rengi (klasikte
+  `#8ab98e`); liderlik (parti bonusu tablosu), at çağırma ve lonca becerilerinin kendilerine özel ipuçları yok
+  (seviyelerini söylerler); kullanım denetimindeki bedel formülü (`check_usable`) hâlâ yalnız beceri gücünü bilir
+  (bugünkü tablolarda bedel formülleri başka değişken kullanmıyor).
 
 ## Beceriyi kullanma (U8c-1)
 
@@ -527,7 +561,7 @@ gibi kararı client verir, sunucu yeniden denetler; bedeli ve hasarı sunucu bel
 nesnenin ve beceri efektlerinin çizimi yok (atış anında isabet eder); açık / kapalı beceride (`TOGGLE`) client açık
 olduğunu bilmiyor (etki paketleri client'ta yok), kapatırken de hareket oynar; binek, güvenli bölge, balık tutma,
 şişe / ok koşulları; hedefi kendisi arayan beceriler (`SEARCH_TARGET`); çok hedefli atışlar (`ADD_FLY_TARGETING`);
-döngülü hareketler (`MotionLoopCount`); bekleme süresinin ikon üstünde gösterimi; lonca ve parti becerileri.
+döngülü hareketler (`MotionLoopCount`); lonca ve parti becerileri.
 
 ## Görev çubuğu ve hızlı erişim (U8e, 2026-12-06)
 
@@ -824,9 +858,17 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
   - [ ] **U8g-3b Haritaların kalanı**: mini haritada işaretlerin fare altındaki adı, kameranın görmediği yönün
         karartılması, yumuşak ölçek geçişi; büyük haritada ad rengi, GM tıkla-ışınlan, sunucudan gelen patron /
         zindan işaretleri, grup üyeleri, yol noktaları, lonca arazileri.
-  - [ ] **U8c-2 Beceri sayfasının kalanı**: bekleme süresinin ikon üstünde gösterimi (hızlı erişim çubuğuyla
-        birlikte anlamlı), at ve buffi sayfaları, ipucundaki formül satırları, grup bonusu düğmeleri, dil / lonca
-        becerileri, açık beceri işareti (etki paketleri gerekir).
+  - [x] **U8c-2a İpucundaki sayılar + sayfada bekleme örtüsü** (2026-12-08; kullanıcı "kaldığımız yerden devam"
+        dedi, 7 Aralık'ta önerdiğim sıradaki işle sürdürdüm). Ayrıntı: "İpucundaki sayılar ve bekleme örtüsü
+        (U8c-2a)". Doğrulama: `hyunasf-app` 290, `hyunasf-ui` 53, `hyunasf-assets` 239 test, üretici çıktısı
+        klasik temadaki dosyayla aynı; başsız oyunda canlı (Cabbar, klasik tema): 62'nin ipucu
+        `Güncel Seviye: 1 · Saldırı değeri 187-191 · Yükleme Süresi: 15 · Gereken SP: 57` ve kırmızı sonraki seviye
+        bloğunu gösterdi, sunucu aynı kullanımda 57 SP düştü (360 -> 303); eğitilmemiş 63 yalnız sonraki seviyeyi
+        gösterdi (`Süre: 55 sn. · SP: 3 / Sn.`); `F2` ile kullanılan 62'nin ikonu sayfada karardı, 0 uyarı.
+        **Doğrulanmadı:** gerçek pencerede; modern ve `neo` temada ipucunun görünümü (yalnız testlerde);
+        usta kademesindeki kademe satırı (Cabbar'da usta beceri yok; birim testinde).
+  - [ ] **U8c-2b Beceri sayfasının kalanı**: at ve buffi sayfaları, grup bonusu düğmeleri, dil / lonca
+        becerileri, açık beceri işareti (etki paketleri gerekir), liderlik / at çağırma / lonca ipuçları.
   - [ ] **U8d Duygu ve görev sayfaları** (sayfalar açılıyor, mantıkları yok).
 
 Paralel (tool-developer-nu0s):
@@ -901,7 +943,7 @@ Beceri sayfası (aynı ekranda, sözleşmede): satır başına üç kademe slotu
 `skill-group-button-1..2` ve adları `skill-group-name-1..2`, seçilmiş grubun adı `skill-group-name`. Temanın
 bırakabilecekleri (hep gizli): `skill-group-button-3`, `buffi-skill-page`, `party-bonus-page`,
 `support-skill-point-value`. İpucu parçası sayfanın içinde bir `tooltip` (sınıflar `title` `description` `condition`
-`normal`). Klasik temada `+` düğmeleri ve ipucu ad tablosunun `additional_parts`, yerleri `state_rules` girdisidir.
+`normal` `positive` `disabled`). Klasik temada `+` düğmeleri ve ipucu ad tablosunun `additional_parts`, yerleri `state_rules` girdisidir.
 
 Adet penceresi (`item-count`, kaynak `picketcdialog`, üretilmiş): `count` (metin kutusu), `count-limit`, `accept`,
 `cancel`; başlık `title` (sözleşmede değil). Evet / hayır sorusu (`question`, kaynak `questiondialog`, üretilmiş,

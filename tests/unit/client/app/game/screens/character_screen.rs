@@ -165,7 +165,7 @@ fn every_button_of_a_page_is_what_the_pointer_meets_on_it() {
 }
 
 fn shown_skill(vnum: u32, master_type: u8, level: u8, can_be_raised: bool) -> ShownSkill {
-    ShownSkill { vnum, grade_icon_paths: [1, 2, 3].map(|grade| format!("skill/{vnum}_{grade}.sub")), rank: ShownSkillRank::of(SkillRank { master_type, level }), tooltip: TooltipLine::lines_of(&format!("skill {vnum}")), can_be_raised }
+    ShownSkill { vnum, grade_icon_paths: [1, 2, 3].map(|grade| format!("skill/{vnum}_{grade}.sub")), rank: ShownSkillRank::of(SkillRank { master_type, level }), tooltip: TooltipLine::lines_of(&format!("skill {vnum}")), can_be_raised, rest_share: 0.0 }
 }
 
 /// The skill page of a sura: with `chosen_group` 0 both groups to look at, otherwise the taken one, whose first
@@ -208,6 +208,24 @@ fn a_taken_skill_group_shows_its_skills_with_the_grade_that_counts() {
         assert_eq!((click(&mut host, &mut character, "skill-2-raise"), click(&mut host, &mut character, "skill-1-raise")), (Some(CharacterRequest::RaiseSkill(62)), None), "{theme_name}");
         character.set_sheet(&mut host, CharacterSheet { skills: skill_sheet(1, 0), ..sheet(0) });
         assert!(!is_visible(&mut host, &character, "skill-2-raise"), "{theme_name}: no points, no buttons");
+    }
+}
+
+#[test]
+fn a_resting_skill_is_covered_on_the_grade_that_counts() {
+    for theme_name in THEME_NAMES {
+        let (mut host, mut character) = character_window(theme_name);
+        let mut skills = skill_sheet(1, 0);
+        // The first skill (a master) and a support skill rest.
+        skills.groups[0].skills[0].as_mut().unwrap().rest_share = 0.5;
+        skills.support_skills[0].1.rest_share = 0.25;
+        character.set_sheet(&mut host, CharacterSheet { skills, ..sheet(0) });
+        click(&mut host, &mut character, "page-button-2");
+        host.desktop.layout(SURFACE, &RoughSizes);
+        let view = host.desktop.view(character.handle).unwrap();
+        let rest_share_on = |id: &str, cell: usize| view.item_at((view.structure().find(id).unwrap(), cell)).map(|item| item.rest_share);
+        assert_eq!([rest_share_on("skill-1-normal", 0), rest_share_on("skill-1-master", 0), rest_share_on("skill-1-grand-master", 0)], [Some(0.0), Some(0.5), Some(0.0)], "{theme_name}: only the grade the character is at");
+        assert_eq!((rest_share_on("skill-2-normal", 0), rest_share_on("support-skills", 2), rest_share_on("support-skills", 9)), (Some(0.0), Some(0.25), Some(0.0)), "{theme_name}");
     }
 }
 

@@ -1,6 +1,6 @@
 # İlerleme ve kararlar
 
-Son güncelleme: 2026-11-28 (S3 tamam).
+Son güncelleme: 2026-12-08 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
 
 ## Faz durumu
 
@@ -136,7 +136,27 @@ Birim testi 61, gerçek-DB entegrasyon testi 45'in üzerinde (boot, login, item,
 * ProtoReader tablo uyuşmazlıkları: (a) olduğu gibi bırak (şu an) veya (b) header değerlerine düzelt (docs/architecture/proto-tables.md).
 * Ertelenenler: Ikarus offline mağaza silme denetimi, Ranking temizliği (S7).
 
-## SON DURUM — 2026-12-01 gece yarısı (Rust client: gökyüzü kutusu; en güncel not, yeni sohbete buradan devam)
+## SON DURUM — 2026-12-08 (en güncel not, yeni sohbete buradan devam)
+
+Arayüz işlerinin tek kaynağı `docs/client/ui.md` ("Görevler" listesi); 2 Aralık'tan sonraki her şey orada.
+
+**2026-12-07:** depo git'e alındı ve GitHub'a gönderildi (`main`, tek commit; commit'lerde Claude satırı yok,
+kullanıcı kararı); hesap adları / şifreler `src/.env` içinde; sıkıştırılmış doku (DXT1/3/5) çözülmeden ekran
+kartına gidiyor (c1'de doku belleği 1213 MB -> 273 MB, `docs/client/render.md`); `README.md` Türkçe ve dışarıdan
+bakan biri için yeniden yazıldı.
+
+**2026-12-08 (U8c-2a, commit'lenmedi):** beceri ipucu seviyenin sayılarını gösteriyor (etki satırları, süre,
+bekleme, bedel; şimdiki ve sonraki seviye), dinlenen beceri sayfada da kararıyor. Ayrıntı `docs/client/ui.md`
+"İpucundaki sayılar ve bekleme örtüsü (U8c-2a)".
+
+**Sıradaki (öneri sırası):** özel envanter penceresi (180 ve sonrası hücreler görünmüyor), U8c-2b (at / buffi
+sayfaları, açık beceri işareti), U8d (duygu ve görev sayfaları), U8g-3b (haritaların kalanı), sunucuda eşya üstüne
+eşya (yükseltme, taş sökme, efsun).
+
+**Kullanıcıdan bekleyenler:** 6-8 Aralık işlerinin gerçek pencerede denenmesi; F4.17a hasar testi; eşyadan gelen
+max HP / SP yüzdesinde 3500 sınırı kararı (F4.17b); mip zinciri eksik 39 dokunun yeniden sıkıştırılması kararı.
+
+## SON DURUM — 2026-12-01 gece yarısı (Rust client: gökyüzü kutusu)
 
 **Biten (dilim 4):** gökyüzü kutusu orijinaldeki iki moduyla çiziliyor: renk geçişi bantları (tam; önceki iki renkli
 yaklaşım kaldırıldı) ve yüz resimleri; kutu oranı (`Scale`) ve "dosyası olmayan yüz köşe renklerini gösterir" kuralı

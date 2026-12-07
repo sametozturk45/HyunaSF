@@ -17,6 +17,9 @@ use hyunasf_poly::Poly;
 const SKILL_POWER_PERCENT_BY_LEVEL: [u8; 42] = [0, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 50, 52, 54, 56, 58, 60, 63, 66, 69, 72, 82, 85, 88, 91, 94, 98, 102, 106, 110, 115, 125, 125];
 /// The names the formulas know the skill's power by.
 const POWER_VARIABLE_NAMES: [&str; 2] = ["k", "SkillPoint"];
+/// The name a formula knows the hit rate by as a fraction, and the hit rate of a character whose whole attack lands.
+const HIT_RATE_FRACTION_NAME: &str = "ar";
+const HIT_RATE_PERCENT: f64 = 100.0;
 /// The casting speed that leaves a cool down as the table says it.
 const NORMAL_CASTING_SPEED: i64 = 100;
 
@@ -26,15 +29,77 @@ pub fn skill_power(level: u8) -> f64 {
     SKILL_POWER_PERCENT_BY_LEVEL.get(usize::from(level)).map_or(0.0, |percent| f64::from(*percent) / 100.0)
 }
 
-/// What a formula of the skill table gives for a skill of this `power` (`SSkillData::ProcessFormula`). An empty or
-/// unreadable formula gives 0; variables other than the power count as 0.
+/// The points of the played character the formulas of the skill tables can ask for (`ms_StatusNameMap`). The
+/// attack and weapon values are the client's own reckoning ([`super::character_status`]), as in the old client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SkillFormulaValues {
+    pub level: i64,
+    pub strength: i64,
+    pub dexterity: i64,
+    pub vitality: i64,
+    pub intelligence: i64,
+    pub maximum_hit_points: i64,
+    pub maximum_spell_points: i64,
+    /// How much of the character's attack lands, in percent.
+    pub hit_rate: i64,
+    pub minimum_attack: i64,
+    pub maximum_attack: i64,
+    pub minimum_weapon_power: i64,
+    pub maximum_weapon_power: i64,
+    pub minimum_magic_weapon_power: i64,
+    pub maximum_magic_weapon_power: i64,
+    pub magic_attack_grade: i64,
+    pub defence_grade: i64,
+    pub attack_speed: i64,
+}
+
+impl SkillFormulaValues {
+    /// Every name a formula can call a point by, with the point's value. The hit rate is a fraction under the
+    /// name `ar` and a percentage under `HR`, as in the old client.
+    fn named(&self) -> impl Iterator<Item = (&'static str, f64)> {
+        let points: [(&'static [&'static str], i64); 17] = [
+            (&["LV", "Level", "lv"], self.level),
+            (&["STR", "str"], self.strength),
+            (&["DEX", "dex"], self.dexterity),
+            (&["CON", "con"], self.vitality),
+            (&["INT", "iq"], self.intelligence),
+            (&["MaxHP", "maxhp"], self.maximum_hit_points),
+            (&["MaxSP", "maxsp"], self.maximum_spell_points),
+            (&["HR"], self.hit_rate),
+            (&["MinATK", "AttackPower", "AtkMin", "minatk"], self.minimum_attack),
+            (&["MaxATK", "AtkMax", "maxatk"], self.maximum_attack),
+            (&["MinMWEP", "MinWEP", "minmtk", "minwep"], self.minimum_weapon_power),
+            (&["MaxMWEP", "MaxWEP", "maxmtk", "maxwep"], self.maximum_weapon_power),
+            (&["minmwep"], self.minimum_magic_weapon_power),
+            (&["maxmwep"], self.maximum_magic_weapon_power),
+            (&["MWEP", "MagicAttackPower"], self.magic_attack_grade),
+            (&["DefencePower", "DEF", "odef"], self.defence_grade),
+            (&["ATKSPD"], self.attack_speed),
+        ];
+        let hit_rate_fraction = (HIT_RATE_FRACTION_NAME, self.hit_rate as f64 / HIT_RATE_PERCENT);
+        points.into_iter().flat_map(|(names, value)| names.iter().map(move |name| (*name, value as f64))).chain([hit_rate_fraction])
+    }
+}
+
+/// What a formula of the skill table gives for a skill of this `power` used by a character whose points nothing
+/// is known about: every variable other than the power counts as 0.
 pub fn evaluate_formula(formula: &str, power: f64) -> f64 {
+    evaluate_formula_for(formula, power, None)
+}
+
+/// What a formula of the skill tables gives for a skill of this `power` used by the character with the points
+/// `values` (`SSkillData::ProcessFormula`). An empty or unreadable formula gives 0; so does a name the points do
+/// not have.
+pub fn evaluate_formula_for(formula: &str, power: f64, values: Option<&SkillFormulaValues>) -> f64 {
     let mut poly = Poly::new();
     if formula.trim().is_empty() || !poly.analyze(formula) {
         return 0.0;
     }
+    // A formula that does not use a name is not an error.
+    for (name, value) in values.into_iter().flat_map(SkillFormulaValues::named) {
+        poly.set_var(name, value);
+    }
     for name in POWER_VARIABLE_NAMES {
-        // A formula that does not use the name is not an error.
         poly.set_var(name, power);
     }
     poly.eval()

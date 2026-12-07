@@ -7,11 +7,14 @@
 //!   name.
 //!   For using a skill the attribute words (what kind of skill it is), the weapon words (what has to be in the
 //!   hand) and the motion number are read too.
-//! * `locale/<language>/skilltable.txt`: the server's skill table; the highest level, the formulas of the cost
-//!   and the cool down and the target range are taken from it.
+//!   For a skill's tooltip the effect lines are read: up to four texts, each with the formulas of the one or two
+//!   numbers it shows.
+//! * `locale/<language>/skilltable.txt`: the server's skill table; the highest level, the formulas of the cost,
+//!   the duration and the cool down and the target range are taken from it. Its formula of the skill's effect
+//!   takes the place of the first effect line's formulas, so that the tooltip shows what the server does.
 //!
-//! What the tables say beyond that (the formulas of a skill's tooltip, the target count, the loop count of a
-//! channelled motion) is not read yet.
+//! What the tables say beyond that (the target count, the loop count of a channelled motion, the level a
+//! character needs) is not read yet.
 
 use std::collections::HashMap;
 
@@ -33,10 +36,18 @@ const DESCRIPTION_WEAPON_COLUMN: usize = 11;
 const DESCRIPTION_ICON_NAME_COLUMN: usize = 12;
 const DESCRIPTION_MOTION_INDEX_COLUMN: usize = 13;
 const DESCRIPTION_MOTION_GRADE_COUNT_COLUMN: usize = 14;
+/// The effect lines: for each one its text, then the formulas of the first and the second number in the text
+/// (`DESC_TOKEN_TYPE_AFFECT_DESCRIPTION_1` and on, with the fourth line: `ENABLE_4TH_AFF_SKILL_DESC`).
+const DESCRIPTION_FIRST_EFFECT_COLUMN: usize = 17;
+const DESCRIPTION_EFFECT_COUNT: usize = 4;
+const DESCRIPTION_COLUMNS_PER_EFFECT: usize = 3;
 /// Columns of `skilltable.txt` (`TABLE_TOKEN_TYPE_*`) and how many a line has to have to count.
 const TABLE_VNUM_COLUMN: usize = 0;
 const TABLE_MAXIMUM_LEVEL_COLUMN: usize = 4;
+const TABLE_EFFECT_FORMULA_COLUMN: usize = 7;
 const TABLE_COST_FORMULA_COLUMN: usize = 8;
+const TABLE_DURATION_FORMULA_COLUMN: usize = 9;
+const TABLE_CONTINUATION_COST_FORMULA_COLUMN: usize = 10;
 const TABLE_COOLDOWN_FORMULA_COLUMN: usize = 11;
 const TABLE_TARGET_RANGE_COLUMN: usize = 25;
 const TABLE_COLUMN_COUNT: usize = 27;
@@ -57,6 +68,16 @@ const WORD_SEPARATOR: char = '|';
 const MELEE_SKILL_TARGET_RANGE: u32 = 170;
 /// Grades with a motion of their own (`SKILL_EFFECT_COUNT`); a line that names more is not trusted.
 const MOTION_GRADE_LIMIT: u8 = 4;
+/// Skills whose first effect line keeps the formulas of the description file: the skill table's formula says
+/// something else than the line shows (`USE_SKILL_PROTO = false`: one sura skill and the guild skills).
+const SKILLS_KEEPING_THEIR_EFFECT_FORMULAS: [u32; 8] = [34, 151, 152, 153, 154, 155, 156, 157];
+/// The skill whose table formula is the damage of one of its hits, and how many hits the tooltip shows it for.
+const THREE_HIT_SKILL_VNUM: u32 = 1;
+const THREE_HIT_FORMULA_SUFFIX: &str = "* 3";
+/// What the skill table's effect formula calls a value that lies between two ends, and what it is called at the
+/// lower and at the upper end (`OVERWRITE_SKILLPROTO_POLY`). The order matters: each is replaced in the result of
+/// the one before.
+const SPAN_WORDS_OF_EFFECT_FORMULA: [(&str, &str, &str); 3] = [("number", "min", "max"), ("atk", "minatk", "maxatk"), ("mwep", "minmwep", "maxmwep")];
 /// Where the skill icons are; the job's folder and the icon's name follow.
 const ICON_DIRECTORY: &str = "d:/ymir work/ui/skill/";
 const ICON_EXTENSION: &str = ".sub";
@@ -224,6 +245,18 @@ fn job_word_meaning(job_word: &str) -> Option<(SkillKind, Option<&'static str>)>
     })
 }
 
+/// A line of a skill's tooltip that says what the skill does at a level: a text with one or two numbers in it
+/// (`TAffectData`).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SkillEffectLine {
+    /// The text, with a `%.0f` (or `%.1f`, `%.2f`) where each number goes.
+    pub text: String,
+    /// Formula of the first number over the skill's power and the character's points; empty: 0.
+    pub minimum_formula: String,
+    /// Formula of the second number; empty: 0.
+    pub maximum_formula: String,
+}
+
 /// One skill as the client describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkillEntry {
@@ -251,6 +284,12 @@ pub struct SkillEntry {
     pub cost_formula: String,
     /// Formula of the seconds until the skill can be used again, over `k`; empty: at once.
     pub cooldown_formula: String,
+    /// Formula of the seconds the skill's effect lasts, over `k`; empty: it does not last.
+    pub duration_formula: String,
+    /// Formula of what a skill that stays on costs per second, over `k`; empty: nothing.
+    pub continuation_cost_formula: String,
+    /// What the skill does at a level, a line each, for its tooltip.
+    pub effect_lines: Vec<SkillEffectLine>,
     /// How far the target may be, in centimetres, as the skill table says; 0 for no limit.
     pub table_target_range: u32,
 }
@@ -308,6 +347,11 @@ impl SkillCatalog {
         let has_grade_icons = kind == SkillKind::Active || vnum == RIDING_SKILL_VNUM;
         let grade_icon_paths = icon_folder.zip(icon_name).map(|(folder, name)| std::array::from_fn(|grade| if has_grade_icons { format!("{ICON_DIRECTORY}{folder}/{name}_{:02}{ICON_EXTENSION}", grade + 1) } else { format!("{ICON_DIRECTORY}{folder}/{name}{ICON_EXTENSION}") }));
         let attributes = SkillAttributes::of_words(column(DESCRIPTION_ATTRIBUTE_COLUMN));
+        let effect_line = |index: usize| {
+            let first_column = DESCRIPTION_FIRST_EFFECT_COLUMN + index * DESCRIPTION_COLUMNS_PER_EFFECT;
+            SkillEffectLine { text: column(first_column).to_owned(), minimum_formula: column(first_column + 1).to_owned(), maximum_formula: column(first_column + 2).to_owned() }
+        };
+        let effect_lines = (0..DESCRIPTION_EFFECT_COUNT).map(effect_line).filter(|line| !line.text.is_empty()).collect();
         // A line that ends before the motion column says nothing about a motion; the original then plays motion 0.
         let motion_index = if columns.len() > DESCRIPTION_MOTION_INDEX_COLUMN { column(DESCRIPTION_MOTION_INDEX_COLUMN).parse::<u16>().ok() } else { Some(0) };
         let motion_grade_count = column(DESCRIPTION_MOTION_GRADE_COUNT_COLUMN).parse::<u8>().ok().filter(|count| *count <= MOTION_GRADE_LIMIT).unwrap_or(0);
@@ -326,13 +370,16 @@ impl SkillCatalog {
             motion_grade_count,
             cost_formula: String::new(),
             cooldown_formula: String::new(),
+            duration_formula: String::new(),
+            continuation_cost_formula: String::new(),
+            effect_lines,
             table_target_range: 0,
         })
     }
 
     /// Takes what `skilltable.txt` says about the skills already known: the highest level (1 or less says
-    /// nothing), the formulas of the cost and the cool down, the target range. Lines of another column count are
-    /// left out.
+    /// nothing), the formulas of the cost, the duration and the cool down, the target range, and the formula of
+    /// the skill's effect for the first effect line. Lines of another column count are left out.
     pub fn with_skill_table(mut self, table_file: &[u8]) -> Self {
         // Only numbers and formulas are read, and those are the same in every code page.
         for line in String::from_utf8_lossy(table_file).lines() {
@@ -346,10 +393,17 @@ impl SkillCatalog {
                 skill.maximum_level = maximum_level;
             }
             // An empty column leaves what was there (nothing).
-            for (formula, column) in [(&mut skill.cost_formula, TABLE_COST_FORMULA_COLUMN), (&mut skill.cooldown_formula, TABLE_COOLDOWN_FORMULA_COLUMN)] {
+            for (formula, column) in [(&mut skill.cost_formula, TABLE_COST_FORMULA_COLUMN), (&mut skill.cooldown_formula, TABLE_COOLDOWN_FORMULA_COLUMN), (&mut skill.continuation_cost_formula, TABLE_CONTINUATION_COST_FORMULA_COLUMN)] {
                 if !columns[column].trim().is_empty() {
                     *formula = columns[column].trim().to_owned();
                 }
+            }
+            // The duration is taken as it stands, empty too.
+            skill.duration_formula = columns[TABLE_DURATION_FORMULA_COLUMN].trim().to_owned();
+            if !SKILLS_KEEPING_THEIR_EFFECT_FORMULAS.contains(&skill.vnum)
+                && let Some(first_effect_line) = skill.effect_lines.first_mut()
+            {
+                (first_effect_line.minimum_formula, first_effect_line.maximum_formula) = span_formulas_of(columns[TABLE_EFFECT_FORMULA_COLUMN].trim(), skill.vnum);
             }
             if let Some(target_range) = number(TABLE_TARGET_RANGE_COLUMN) {
                 skill.table_target_range = target_range;
@@ -380,6 +434,21 @@ impl SkillCatalog {
     pub fn is_empty(&self) -> bool {
         self.skills.is_empty()
     }
+}
+
+/// The formulas of the two numbers of a skill's first effect line, made from the skill table's formula of the
+/// effect (`OVERWRITE_SKILLPROTO_POLY`). A formula over a value between two ends (the character's attack, a
+/// random number) gives the result at the lower and at the upper end; any other formula gives one number, and
+/// the second is left without a formula.
+fn span_formulas_of(effect_formula: &str, vnum: u32) -> (String, String) {
+    if !SPAN_WORDS_OF_EFFECT_FORMULA.iter().any(|(word, _, _)| effect_formula.contains(word)) {
+        return (effect_formula.to_owned(), String::new());
+    }
+    let at_end = |end_word_of: fn(&(&'static str, &'static str, &'static str)) -> &'static str| {
+        let formula = SPAN_WORDS_OF_EFFECT_FORMULA.iter().fold(effect_formula.to_owned(), |formula, words| formula.replace(words.0, end_word_of(words)));
+        if vnum == THREE_HIT_SKILL_VNUM { formula + THREE_HIT_FORMULA_SUFFIX } else { formula }
+    };
+    (at_end(|words| words.1), at_end(|words| words.2))
 }
 
 #[cfg(test)]

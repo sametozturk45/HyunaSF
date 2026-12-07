@@ -5,13 +5,9 @@
 //! (`SKILL_INDEX_DICT`, with the sixth skills on: `NEW_678TH_SKILL_ENABLE`) and `uicharacternew.py`
 //! (`SHOW_LIMIT_SUPPORT_SKILL_LIST`, the support skills that are shown at all).
 
-use hyunasf_assets::formats::interface_texts::{InterfaceTexts, TextArgument};
 use hyunasf_assets::formats::motion::player_motion_table::PlayerJob;
 use hyunasf_assets::formats::skill_catalog::{SKILL_GRADE_COUNT, SkillEntry};
 use hyunasf_client::events::SkillRank;
-use hyunasf_ui::TooltipLine;
-
-use super::item_tooltip::{line_class, split_description};
 
 /// How many skills a skill group of a job has; each stands in a row of its own.
 pub const JOB_SKILL_COUNT: usize = 6;
@@ -50,10 +46,6 @@ pub fn skill_slot_of(job: PlayerJob, skill_group: u8, vnum: u32) -> Option<u8> {
 /// Levels a skill goes through before the next master type: 20 normal levels, 10 master levels, 10 grand master
 /// levels, then perfect (`CPythonPlayer::SetSkillLevel_`).
 const FIRST_LEVEL_OF_MASTER_TYPE: [u8; 4] = [0, 20, 30, 40];
-/// The longest line of a skill's description in characters (`AppendDescription(description, 25)`).
-const DESCRIPTION_LINE_LENGTH: usize = 25;
-/// The interface text for a skill's level out of its highest: `%d (Max. %d)`.
-const LEVEL_WITH_MAXIMUM_TEXT_KEY: &str = "TOOLTIP_SKILL_LEVEL_WITH_MAX";
 
 /// The skills of `job`'s skill group `skill_group` (1 or 2), first row first. `None` for a group the job does not
 /// have (the wolfman has one only).
@@ -131,25 +123,6 @@ impl ShownSkillRank {
 /// `skill.CanLevelUpSkill`): only at the normal grade, below the skill's highest level.
 pub fn can_spend_point_on(skill: &SkillEntry, rank: ShownSkillRank) -> bool {
     rank.grade == 0 && rank.level < skill.maximum_level && !skill.cannot_level_up
-}
-
-/// What the pointer on `skill` trained to `rank` says: the name at that grade, what the skill is, its conditions
-/// and how far it is trained.
-pub fn skill_tooltip_lines(skill: &SkillEntry, rank: ShownSkillRank, texts: &InterfaceTexts) -> Vec<TooltipLine> {
-    let mut lines = vec![TooltipLine::classed(skill.grade_names[rank.grade_column()].clone(), line_class::TITLE)];
-    if !skill.description.is_empty() {
-        lines.push(TooltipLine::gap());
-        lines.extend(split_description(&skill.description, DESCRIPTION_LINE_LENGTH).into_iter().map(|line| TooltipLine::classed(line, line_class::DESCRIPTION)));
-    }
-    if !skill.conditions.is_empty() {
-        lines.push(TooltipLine::gap());
-        lines.extend(skill.conditions.iter().map(|condition| TooltipLine::classed(condition.clone(), line_class::CONDITION)));
-    }
-    if let Some(level_text) = texts.format(LEVEL_WITH_MAXIMUM_TEXT_KEY, &[TextArgument::Integer(i64::from(rank.overall_level)), TextArgument::Integer(i64::from(skill.maximum_level))]) {
-        lines.push(TooltipLine::gap());
-        lines.push(TooltipLine::classed(level_text, line_class::NORMAL));
-    }
-    lines
 }
 
 #[cfg(test)]

@@ -9,6 +9,7 @@ use hyunasf_assets::formats::client_proto::ClientItemDetails;
 use hyunasf_assets::formats::motion::player_motion_table::{PlayerJob, PlayerRace};
 use hyunasf_protocol::generated::constants::ITEM_WEAPON;
 
+use super::skill_use::SkillFormulaValues;
 use super::world_state::PlayerStatus;
 
 /// Which of a weapon's values (`alValues`) hold its powers.
@@ -78,6 +79,31 @@ impl BattleValues {
             defence: status.defence_grade,
             evade_rate: evade_rate(status),
         }
+    }
+}
+
+/// The points the formulas of the skill tables work with, for a character of `race` with the points `status` and
+/// `weapon` in its hand (`__UpdateBattleStatus`): the attack here is the character's own, without what items,
+/// effects and the party add to it.
+pub fn skill_formula_values(status: &PlayerStatus, race: Option<PlayerRace>, weapon: WeaponPower) -> SkillFormulaValues {
+    SkillFormulaValues {
+        level: status.level,
+        strength: status.strength,
+        dexterity: status.dexterity,
+        vitality: status.vitality,
+        intelligence: status.intelligence,
+        maximum_hit_points: status.maximum_hit_points,
+        maximum_spell_points: status.maximum_spell_points,
+        hit_rate: hit_rate(status),
+        minimum_attack: total_attack(status, race, weapon.minimum, weapon.refine_bonus),
+        maximum_attack: total_attack(status, race, weapon.maximum, weapon.refine_bonus),
+        minimum_weapon_power: weapon.minimum + weapon.refine_bonus,
+        maximum_weapon_power: weapon.maximum + weapon.refine_bonus,
+        minimum_magic_weapon_power: weapon.minimum_magic + weapon.refine_bonus,
+        maximum_magic_weapon_power: weapon.maximum_magic + weapon.refine_bonus,
+        magic_attack_grade: status.magic_attack_grade,
+        defence_grade: status.defence_grade,
+        attack_speed: status.attack_speed,
     }
 }
 

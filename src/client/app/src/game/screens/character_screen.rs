@@ -167,7 +167,7 @@ fn unsigned_experience(points: i64) -> i64 {
 }
 
 /// Everything the window shows about the played character.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct CharacterSheet {
     pub name: String,
     /// Empty when the character is in no guild.

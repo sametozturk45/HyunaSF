@@ -147,7 +147,7 @@ window#character.window {
             }
         }
         slots#support-skills
-        tooltip#skill-tooltip.item-tooltip { text.title  text.description  text.condition  text.normal }
+        tooltip#skill-tooltip.item-tooltip { text.title  text.description  text.condition  text.normal  text.positive  text.disabled }
     }
     panel#emotion-page.page
     panel#quest-page.page

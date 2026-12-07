@@ -61,6 +61,60 @@ fn the_skill_table_gives_the_highest_level_when_it_says_one() {
     assert_eq!(catalog.len(), 3, "the table adds no skills");
 }
 
+/// A line of `skilldesc.txt` with effect lines: (text, formula of the first number, formula of the second), from
+/// the first effect column on.
+fn described_skill_line(vnum: &str, effect_columns: &[&str]) -> String {
+    let mut columns = vec![""; 17];
+    (columns[0], columns[1], columns[2]) = (vnum, "SURA", "Strike");
+    columns.extend(effect_columns);
+    columns.join("\t")
+}
+
+/// A line of `skilltable.txt` with the formulas the tooltip shows.
+fn formula_table_line(vnum: &str, effect: &str, duration: &str, continuation_cost: &str) -> String {
+    let mut columns = vec![""; 27];
+    (columns[0], columns[7], columns[9], columns[10]) = (vnum, effect, duration, continuation_cost);
+    columns.join("\t")
+}
+
+#[test]
+fn effect_lines_are_read_with_the_formulas_of_their_numbers() {
+    let file = [described_skill_line("61", &["Attack %.0f-%.0f", "minatk*k", "maxatk*k", "", "", "", "Pierces %.0f%%", "1+9*k"]), described_skill_line("62", &[])].join("\n");
+    let catalog = SkillCatalog::parse(file.as_bytes(), CodePage::Windows1254);
+    // A line without a text is no line; a formula the line ends before is empty.
+    let line = |text: &str, minimum_formula: &str, maximum_formula: &str| SkillEffectLine { text: text.into(), minimum_formula: minimum_formula.into(), maximum_formula: maximum_formula.into() };
+    assert_eq!(catalog.get(61).unwrap().effect_lines, [line("Attack %.0f-%.0f", "minatk*k", "maxatk*k"), line("Pierces %.0f%%", "1+9*k", "")]);
+    assert!(catalog.get(62).unwrap().effect_lines.is_empty());
+}
+
+#[test]
+fn the_skill_table_says_what_the_first_effect_line_shows() {
+    let file = ["1", "34", "61", "63", "109", "121"].map(|vnum| if vnum == "121" { described_skill_line(vnum, &[]) } else { described_skill_line(vnum, &["Attack %.0f-%.0f", "old minimum", "old maximum", "Pierces %.0f%%", "1+9*k"]) }).join("\n");
+    let table = [
+        formula_table_line("1", "-(1.1*atk+1.5*str*k)", "", ""),
+        formula_table_line("34", "50*k", "", ""),
+        formula_table_line("61", "-(atk+2*lv+(2*atk+iq*14)*k)", "", ""),
+        formula_table_line("63", "(3*iq+2*lv)*k", "50+100*k", "2+23*k"),
+        formula_table_line("109", "150+(6*mwep+number(600,800))*k", "", ""),
+        formula_table_line("121", "atk*k", "", ""),
+    ]
+    .join("\n");
+    let catalog = SkillCatalog::parse(file.as_bytes(), CodePage::Windows1254).with_skill_table(table.as_bytes());
+    let formulas_of = |vnum: u32, line: usize| catalog.get(vnum).unwrap().effect_lines.get(line).map(|line| (line.minimum_formula.as_str(), line.maximum_formula.as_str()));
+    // A formula over the attack is written once for each end of the attack.
+    assert_eq!(formulas_of(61, 0), Some(("-(minatk+2*lv+(2*minatk+iq*14)*k)", "-(maxatk+2*lv+(2*maxatk+iq*14)*k)")));
+    // A random number is its lower and its upper end, the magic weapon power likewise.
+    assert_eq!(formulas_of(109, 0), Some(("150+(6*minmwep+min(600,800))*k", "150+(6*maxmwep+max(600,800))*k")));
+    // Anything else is one number.
+    assert_eq!(formulas_of(63, 0), Some(("(3*iq+2*lv)*k", "")));
+    // The three way cut is shown for its three hits.
+    assert_eq!(formulas_of(1, 0), Some(("-(1.1*minatk+1.5*str*k)* 3", "-(1.1*maxatk+1.5*str*k)* 3")));
+    // Only the first line is the table's; one skill keeps its own; a skill without lines gets none.
+    assert_eq!((formulas_of(61, 1), formulas_of(34, 0), formulas_of(121, 0)), (Some(("1+9*k", "")), Some(("old minimum", "old maximum")), None));
+    let lasting = catalog.get(63).unwrap();
+    assert_eq!((lasting.duration_formula.as_str(), lasting.continuation_cost_formula.as_str(), catalog.get(61).unwrap().duration_formula.as_str()), ("50+100*k", "2+23*k", ""));
+}
+
 /// The real Turkish tables: silent when the packs are not in the repository.
 #[test]
 fn the_real_tables_describe_the_job_skills() {

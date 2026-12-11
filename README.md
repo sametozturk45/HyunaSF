@@ -10,9 +10,9 @@ Wine'a gerek kalmadan, kendi client'ımızla oynanır hale getirmek.
 - **Araçlar:** veriyi inceleyen ve doğrulayan komut satırı programı `hyunasf-tools` ile masaüstü uygulaması
   **HyunaSF ToolKit**.
 
-> **Önemli:** Bu depoda yalnızca bizim yazdığımız kod bulunur. Özgün sunucu dosyaları (proto tabloları, haritalar,
-> görevler) ve client paketleri (modeller, dokular, sesler) depoda **yoktur**; bunları kendiniz `extern/` klasörüne
-> koymanız gerekir. Ayrıntı: [Kurulum](#kurulum).
+> **Önemli:** Sunucunun oyun verisi (proto tabloları, haritalar, görevler, hareketler) depodadır: `data/server`.
+> Client paketleri (modeller, dokular, sesler; 5 GB) de depodadır: `data/client/pack` (büyük dosyalar parçalara bölünmüş).
+> Özgün kaynakların durduğu `extern/` klasörü oyunu çalıştırmak için **gerekmez**. Ayrıntı: [Kurulum](#kurulum).
 
 ## İçindekiler
 
@@ -80,15 +80,17 @@ git clone https://github.com/sametozturk45/HyunaSF.git
 cd HyunaSF
 ```
 
-### 2. `extern/` klasörünü doldurun
+### 2. Oyun verisi
 
-Sunucu ve client, oyun verisini şu yollardan okur. Klasör git'e girmez; içeriğini kendiniz sağlarsınız.
+Sunucu ve client, oyun verisini şu yollardan okur.
 
-| Yol | İçerik | Kullanan |
-|---|---|---|
-| `extern/legacy/server/main/srv1/share` | `conf/` (item / mob proto dosyaları), `locale/` (haritalar, görevler), `data/` | Sunucu (bunlar olmadan başlamaz) |
-| `extern/Source/Gelismis_Nidavelir2/Client/Client/pack` | Client paketleri (`*.nid`, `*.nidx`) | Client, ToolKit |
-| `extern/legacy/server/src/Server` | Özgün sunucu başlıkları | Yalnızca üretici araçlar (isteğe bağlı) |
+| Yol | İçerik | Depoda mı | Kullanan |
+|---|---|---|---|
+| `data/server/proto` | item / mob proto dosyaları ve ad dosyaları | Evet | db servisi (bunlar olmadan başlamaz) |
+| `data/server/locale` | haritalar (`map/`), görevler (`quest/`), düşürme ve grup tabloları | Evet | Oyun çekirdekleri |
+| `data/server/game` | canavar ve karakter hareketleri | Evet | Oyun çekirdekleri |
+| `data/client/pack` | Client paketleri (`*.nid`, `*.nidx` ya da parçaları `*.nidx.partNNN`; 5 GB) | Evet | Client, ToolKit |
+| `extern/` | Özgün sunucu ve client kaynakları | Hayır | Yalnızca üretici araçlar ve Wine client (isteğe bağlı) |
 
 Paket klasörü başka bir yerdeyse `HYUNASF_PACK_DIR` ortam değişkeniyle gösterebilirsiniz. Ayrıntı:
 [docs/setup/extern.md](docs/setup/extern.md).
@@ -265,7 +267,7 @@ Categories=Development;
 
 ToolKit'in iki veri kaynağı vardır; ikisi de hazır olduğunda bütün sayfalar dolar.
 
-1. **Dosyalar (`extern/`).** Proto tabloları, görevler ve client paketleri buradan okunur. ToolKit depo kökünü,
+1. **Dosyalar (`data/`).** Proto tabloları, görevler ve client paketleri buradan okunur. ToolKit depo kökünü,
    çalıştırıldığı klasörden yukarı doğru arayarak kendisi bulur. Bulamazsa sol alttaki **Ayarlar > Depo kökü**
    alanına `HyunaSF` klasörünün yolunu yazın; veriler yeniden yüklenir.
 2. **Veritabanı.** Yükseltme zincirleri, efsunlar ve NPC dükkânları çalışan MariaDB'den gelir.
@@ -324,7 +326,8 @@ Ayrıntı: [docs/client/roadmap.md](docs/client/roadmap.md), [docs/client/ui.md]
 | `tests/` | Bütün testler (kaynak klasörlerinde test kodu bulunmaz) |
 | `tools/` | `hyunasf-tools`, HyunaSF ToolKit, Docker dosyaları, üreticiler ve yardımcı betikler |
 | `docs/` | Belgeler (Türkçe), konu klasörlerine ayrılmış |
-| `extern/`, `build/` | Dış dosyalar ve derleme çıktısı; git'e girmez |
+| `data/` | Oyun verisi: `server/` (sunucu), `client/pack` (client paketleri) |
+| `extern/`, `build/` | Özgün kaynaklar (referans) ve derleme çıktısı; git'e girmez |
 
 Belgelere [docs/README.md](docs/README.md) üzerinden ulaşabilirsiniz: mimari, protokol, şifreleme, DB servisi,
 game servisi, client (çizim, oyun, arayüz), kurulum ve test rehberleri.

@@ -1,0 +1,9 @@
+if pc . getqf ( "ss_initialized" ) == 1 then local s = SufferingSoulsLIB . Settings ( ) 
+if pc . getqf ( "ss_boss_phase" ) == 1 and pc . getqf ( "ss_boss_stone_up" ) == 0 then 
+if get_time ( ) > pc . getqf ( "ss_boss_window_end" ) then 
+pc . setqf ( "ss_boss_stone_up" , 1 ) 
+d . regen_file ( s [ "regen_big_stone" ] ) 
+d . notice ( "[Suffering Souls] Boss is protected! Destroy the stone!" ) 
+end 
+end 
+ return end 

@@ -398,7 +398,7 @@ impl ToolkitApp {
         let language_before = self.settings.preferred_language();
         let status = SettingsStatus {
             resolved_repository: &self.resolved_repository.0,
-            legacy_data_found: self.resolved_repository.1,
+            server_data_found: self.resolved_repository.1,
             settings_file: self.settings_file.as_deref(),
             save_error: self.save_error.as_deref(),
         };

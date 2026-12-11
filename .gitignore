@@ -3,7 +3,11 @@
 # Cargo's default output folder, wherever a crate was built without the workspace's build directory
 target/
 
-# External references: the original server and client sources and their data (several GB). Never committed.
+# A quest's compiled tree has a folder called "target"; it is data, not build output.
+!/data/server/locale/quest/object/**/target/
+
+# External references: the original server and client sources (several GB). Never committed. Nothing here is
+# needed to run the game: the server's data is in data/server, the client's packs in data/client/pack.
 /extern
 
 # Local environment files: passwords, account names and other values of one machine. Only the *.example files are committed.

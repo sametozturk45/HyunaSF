@@ -1,4 +1,4 @@
-//! `proto` tools against the original proto files (`extern/legacy/.../share/conf`). Every test returns early when the
+//! `proto` tools against the proto files (`data/server/proto`). Every test returns early when the
 //! data is not present.
 
 use std::path::PathBuf;

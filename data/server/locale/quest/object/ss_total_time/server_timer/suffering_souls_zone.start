@@ -1,0 +1,4 @@
+if d . select ( get_server_timer_arg ( ) ) then 
+d . notice ( "[Suffering Souls] Time's up! Dungeon over!" ) 
+d . exit_all ( ) 
+end 

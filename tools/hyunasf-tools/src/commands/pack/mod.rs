@@ -3,12 +3,14 @@
 //! * `list` – the files of one pack or of all packs, optionally filtered with a glob;
 //! * `extract` – one file's decoded content written to disk;
 //! * `model` – what the Granny reader finds in a `.gr2` file;
-//! * `strip-missing-objects` – the maps' area files without the placed objects whose model exists in no pack.
+//! * `strip-missing-objects` – the maps' area files without the placed objects whose model exists in no pack;
+//! * `split` – the packs in the form the repository keeps them (large data files cut into parts).
 
 mod extract;
 mod info;
 mod list;
 mod model;
+mod split;
 mod strip_missing_objects;
 
 use std::path::PathBuf;
@@ -26,7 +28,7 @@ const PACK_DIRECTORY_ARGUMENT: &str = "pack-dir";
 pub struct PackCommand;
 
 fn sub_commands() -> Vec<Box<dyn ToolCommand>> {
-    vec![Box::new(info::InfoCommand), Box::new(list::ListCommand), Box::new(extract::ExtractCommand), Box::new(model::ModelCommand), Box::new(strip_missing_objects::StripMissingObjectsCommand)]
+    vec![Box::new(info::InfoCommand), Box::new(list::ListCommand), Box::new(extract::ExtractCommand), Box::new(model::ModelCommand), Box::new(strip_missing_objects::StripMissingObjectsCommand), Box::new(split::SplitCommand)]
 }
 
 impl ToolCommand for PackCommand {
@@ -44,7 +46,7 @@ impl ToolCommand for PackCommand {
                     .long(PACK_DIRECTORY_ARGUMENT)
                     .global(true)
                     .value_name("KLASÖR")
-                    .help("Paket klasörü (varsayılan: extern/Source/Gelismis_Nidavelir2/Client/Client/pack)"),
+                    .help("Paket klasörü (varsayılan: data/client/pack)"),
             )
             .after_help(
                 "Örnekler:\n  hyunasf-tools pack info\n  hyunasf-tools pack list icon --filter \"*.tga\" --limit 20\n  hyunasf-tools pack extract locale/tr/item_list.txt -o ../build/item_list.txt",

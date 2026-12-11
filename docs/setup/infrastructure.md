@@ -63,7 +63,7 @@ Game servisi birden çok dosya alabilir (`hyunasf-game-service a.conf b.conf`, s
 ## Proto dosyaları
 
 db servisi `item_proto.txt`, `mob_proto.txt` ve `*_names.txt` dosyalarını `PROTO_DIR` (`tools/docker/config/db.conf`: `/data/proto`) dizininden okur.
-Compose bunu `extern/legacy/server/main/srv1/share/conf` dizininden salt-okunur bağlar. Dosyalar yoksa ya da bozuksa db **başlamaz**
+Compose bunu `data/server/proto` dizininden salt-okunur bağlar. Dosyalar yoksa ya da bozuksa db **başlamaz**
 (orijinal gibi). Proto değişikliği sonrası yeniden başlatma gerekmez: `GD_RELOAD_PROTO` tabloları yeniden yükler.
 
 ## MariaDB tohum verisi (`tools/docker/mariadb/init/`)

@@ -44,7 +44,7 @@ services:
     volumes:
       - ../tools/docker/config:/config:ro
       # item_proto.txt, mob_proto.txt and the *_names.txt files served to the cores at boot.
-      - ../extern/legacy/server/main/srv1/share/conf:/data/proto:ro
+      - ../data/server/proto:/data/proto:ro
     depends_on:
       mariadb:
         condition: service_healthy

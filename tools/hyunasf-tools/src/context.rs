@@ -1,6 +1,6 @@
-//! Shared state every command receives: where the repository and the legacy data live, and how results are printed.
+//! Shared state every command receives: where the repository and the game data live, and how results are printed.
 //!
-//! The repository root is found by walking up from the current directory until `extern/legacy/server` exists, so the
+//! The repository root is found by walking up from the current directory until `data/server` exists, so the
 //! program works both from the repository root and from `src/` (where `cargo run` is used). `--repository` overrides it.
 
 use std::path::{Path, PathBuf};
@@ -37,15 +37,19 @@ impl OutputFormat {
     }
 }
 
-/// Paths of the repository and of the legacy server data inside it.
+/// Paths of the repository and of the game data inside it.
 #[derive(Debug, Clone)]
 pub struct DataPaths {
     repository_root: PathBuf,
 }
 
 impl DataPaths {
-    /// Relative path of the original server (sources and data) inside the repository.
-    const LEGACY_SERVER_DIRECTORY: &'static str = "extern/legacy/server";
+    /// Relative path of the server's runtime data (proto tables, locale, motions) inside the repository. It is
+    /// committed, so a fresh clone has it.
+    const SERVER_DATA_DIRECTORY: &'static str = "data/server";
+
+    /// Relative path of the client's asset packs inside the repository.
+    const CLIENT_PACK_DIRECTORY: &'static str = "data/client/pack";
 
     /// Uses `repository_root` as is.
     pub fn new(repository_root: impl Into<PathBuf>) -> Self {
@@ -56,7 +60,7 @@ impl DataPaths {
     pub fn discover(start: &Path) -> Option<Self> {
         start
             .ancestors()
-            .find(|candidate| candidate.join(Self::LEGACY_SERVER_DIRECTORY).is_dir())
+            .find(|candidate| candidate.join(Self::SERVER_DATA_DIRECTORY).is_dir())
             .map(Self::new)
     }
 
@@ -69,29 +73,19 @@ impl DataPaths {
         &self.repository_root
     }
 
-    /// `extern/legacy/server`.
-    pub fn legacy_server_directory(&self) -> PathBuf {
-        self.repository_root.join(Self::LEGACY_SERVER_DIRECTORY)
+    /// The server's runtime data: `data/server`.
+    pub fn server_data_directory(&self) -> PathBuf {
+        self.repository_root.join(Self::SERVER_DATA_DIRECTORY)
     }
 
-    /// Original C++ sources: `extern/legacy/server/src/Server`.
-    pub fn legacy_source_directory(&self) -> PathBuf {
-        self.legacy_server_directory().join("src/Server")
-    }
-
-    /// Shared server data: `extern/legacy/server/main/srv1/share`.
-    pub fn share_directory(&self) -> PathBuf {
-        self.legacy_server_directory().join("main/srv1/share")
-    }
-
-    /// Proto files: `share/conf`.
+    /// Proto files (`item_proto.txt`, `mob_proto.txt` and their name files): `data/server/proto`.
     pub fn conf_directory(&self) -> PathBuf {
-        self.share_directory().join("conf")
+        self.server_data_directory().join("proto")
     }
 
-    /// Locale data: `share/locale/english`.
+    /// Locale data (maps, quests, drop and group tables): `data/server/locale`.
     pub fn locale_directory(&self) -> PathBuf {
-        self.share_directory().join("locale/english")
+        self.server_data_directory().join("locale")
     }
 
     /// Everything that is read only reference material: `extern`.
@@ -99,14 +93,15 @@ impl DataPaths {
         self.repository_root.join("extern")
     }
 
-    /// The game client installation: `extern/Source/Gelismis_Nidavelir2/Client/Client`.
+    /// The original Windows client installation (only for running it under Wine):
+    /// `extern/Source/Gelismis_Nidavelir2/Client/Client`.
     pub fn client_directory(&self) -> PathBuf {
         self.external_directory().join("Source/Gelismis_Nidavelir2/Client/Client")
     }
 
-    /// The client's asset packs: `<client>/pack`.
+    /// The client's asset packs (`*.nid` / `*.nidx`): `data/client/pack`.
     pub fn client_pack_directory(&self) -> PathBuf {
-        self.client_directory().join("pack")
+        self.repository_root.join(Self::CLIENT_PACK_DIRECTORY)
     }
 
     /// Derived files that can be rebuilt at any time: `build/cache/<owner>`.
@@ -119,7 +114,7 @@ impl DataPaths {
         self.repository_root.join("tools/docker/config/db.conf")
     }
 
-    /// Quest sources and the compiled tree: `share/locale/english/quest`.
+    /// Quest sources and the compiled tree: `data/server/locale/quest`.
     pub fn quest_directory(&self) -> PathBuf {
         self.locale_directory().join("quest")
     }
@@ -147,8 +142,8 @@ impl ToolContext {
         let paths = match repository {
             Some(directory) => {
                 let paths = DataPaths::new(directory);
-                if !paths.legacy_server_directory().is_dir() {
-                    bail!("'{}' altında extern/legacy/server bulunamadı", paths.repository_root().display());
+                if !paths.server_data_directory().is_dir() {
+                    bail!("'{}' altında data/server bulunamadı", paths.repository_root().display());
                 }
                 paths
             }
@@ -197,7 +192,7 @@ mod tests {
     #[test]
     fn data_paths_are_relative_to_the_root() {
         let paths = DataPaths::new("/repository");
-        assert_eq!(paths.quest_directory(), Path::new("/repository/extern/legacy/server/main/srv1/share/locale/english/quest"));
-        assert_eq!(paths.conf_directory(), Path::new("/repository/extern/legacy/server/main/srv1/share/conf"));
+        assert_eq!(paths.quest_directory(), Path::new("/repository/data/server/locale/quest"));
+        assert_eq!(paths.conf_directory(), Path::new("/repository/data/server/proto"));
     }
 }

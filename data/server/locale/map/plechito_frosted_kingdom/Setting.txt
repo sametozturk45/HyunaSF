@@ -1,0 +1,12 @@
+ScriptType	MapSetting
+
+CellScale	200
+HeightScale	0.500000
+
+ViewRadius	128
+
+MapSize	3	3
+BasePosition	1024000	2508800
+TextureSet	textureset\plechito_frosted_kingdom.txt
+Environment	plechito_frosted_kingdom.msenv
+

@@ -1,0 +1,16 @@
+if pc . getqf ( "ss_initialized" ) == 1 then local s = SufferingSoulsLIB . Settings ( ) 
+local elapsed = get_time ( ) - pc . getqf ( "ss_start_time" ) 
+clear_server_timer ( "ss_total_time" , d . get_map_index ( ) ) 
+local chest_vnum = s [ "chest_low" ] 
+if elapsed < s [ "chest_high_time" ] then 
+chest_vnum = s [ "chest_high" ] 
+d . notice ( "[Suffering Souls] Incredible time! High Reward Chest!" ) 
+elseif elapsed < s [ "chest_mid_time" ] then 
+chest_vnum = s [ "chest_mid" ] 
+d . notice ( "[Suffering Souls] Great time! Middle Reward Chest!" ) 
+else 
+d . notice ( "[Suffering Souls] Low Reward Chest spawned." ) 
+end 
+d . spawn_mob ( chest_vnum , s [ "floor2_pos" ] [ 1 ] , s [ "floor2_pos" ] [ 2 ] ) 
+server_timer ( "ss_exit" , 120 , d . get_map_index ( ) ) 
+ return end 

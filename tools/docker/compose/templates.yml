@@ -18,11 +18,11 @@ services:
     volumes:
       - ../config:/config:ro
       # Shipped map settings (index, Setting.txt, Town.txt): the cores derive map regions from them.
-      - ../../../extern/legacy/server/main/srv1/share/locale/english/map:/data/maps:ro
+      - ../../../data/server/locale/map:/data/maps:ro
       # group.txt / group_group.txt: which monsters spawn together.
-      - ../../../extern/legacy/server/main/srv1/share/locale/english:/data/locale:ro
+      - ../../../data/server/locale:/data/locale:ro
       # Monster motions (run speed, attack time).
-      - ../../../extern/legacy/server/main/srv1/share/data:/data/game:ro
+      - ../../../data/server/game:/data/game:ro
     environment:
       # Address announced to other cores and clients. Set PUBLIC_HOST in .env for remote players.
       HYUNASF_PROXY_IP: ${PUBLIC_HOST:-127.0.0.1}

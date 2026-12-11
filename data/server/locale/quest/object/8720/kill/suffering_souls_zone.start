@@ -1,0 +1,5 @@
+if pc . getqf ( "ss_initialized" ) == 1 then local s = SufferingSoulsLIB . Settings ( ) 
+pc . setqf ( "ss_boss_stone_up" , 0 ) 
+pc . setqf ( "ss_boss_window_end" , get_time ( ) + s [ "boss_damage_time" ] ) 
+d . notice ( "[Suffering Souls] Stone destroyed! " .. s [ "boss_damage_time" ] .. " seconds to damage boss!" ) 
+ return end 

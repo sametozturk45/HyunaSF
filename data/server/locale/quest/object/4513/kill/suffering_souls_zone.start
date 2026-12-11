@@ -1,0 +1,42 @@
+if pc . getqf ( "ss_initialized" ) == 1 and pc . getqf ( "ss_f1_mobs_done" ) == 0 then local s = SufferingSoulsLIB . Settings ( ) 
+if pc . getqf ( "ss_stage" ) == 0 then 
+pc . setqf ( "ss_stage" , 1 ) 
+pc . setqf ( "ss_start_time" , get_time ( ) ) 
+pc . setqf ( "ss_floor" , 1 ) 
+d . notice ( "[Suffering Souls] Floor 1 started! Kill all monsters to proceed." ) 
+server_timer ( "ss_total_time" , s [ "total_time" ] , d . get_map_index ( ) ) 
+end 
+if pc . getqf ( "ss_floor" ) ~= 1 then return end 
+if d . count_monster ( s [ "mob_leader_w1" ] ) == 0 then 
+pc . setqf ( "ss_f1_mobs_done" , 1 ) 
+pc . setqf ( "ss_floor1_stone_deadline" , get_time ( ) + s [ "floor1_stone_time" ] ) 
+d . regen_file ( s [ "regen_stones" ] ) 
+d . notice ( "[Suffering Souls] All monsters defeated! Destroy the 4 stones within " .. math . floor ( s [ "floor1_stone_time" ] / 60 ) .. " minutes!" ) 
+end 
+ return end if pc . getqf ( "ss_initialized" ) == 1 and pc . getqf ( "ss_floor" ) == 2 then local s = SufferingSoulsLIB . Settings ( ) 
+local wave = pc . getqf ( "ss_wave" ) 
+if wave == 99 then 
+if d . count_monster ( s [ "boss_mid" ] ) == 0 then 
+pc . setqf ( "ss_wave" , 1 ) 
+SufferingSoulsLIB . spawnW1 ( ) 
+d . notice ( "[Suffering Souls] Punishment bosses defeated! Wave 1 begins!" ) 
+end 
+return 
+end 
+if wave == 1 and pc . getqf ( "ss_wave1_done" ) == 0 then 
+if d . is_unique_dead ( "ss_w1_leader" ) then 
+pc . setqf ( "ss_wave1_done" , 1 ) 
+pc . setqf ( "ss_wave" , 2 ) 
+SufferingSoulsLIB . spawnW2 ( ) 
+d . notice ( "[Suffering Souls] Wave 1 complete! Wave 2 incoming!" ) 
+end 
+elseif wave == 2 and pc . getqf ( "ss_wave2_done" ) == 0 then 
+if d . is_unique_dead ( "ss_w2_leader" ) then 
+pc . setqf ( "ss_wave2_done" , 1 ) 
+d . regen_file ( s [ "regen_big_boss" ] ) 
+pc . setqf ( "ss_boss_phase" , 1 ) 
+pc . setqf ( "ss_boss_window_end" , get_time ( ) + s [ "boss_damage_time" ] ) 
+d . notice ( "[Suffering Souls] Wave 2 complete! Final boss appears! You have " .. s [ "boss_damage_time" ] .. " seconds!" ) 
+end 
+end 
+ return end 

@@ -69,4 +69,4 @@ tools/crypto-oracle/interop.sh                       # canlı C++ <-> Rust şifr
 - Tek modülün iç mantığı → `tests/unit/<crate>/<modül>.rs`; kaynak dosyasının sonuna yalnızca `#[cfg(test)] #[path = "…"] mod tests;`
   eklenir. Kaynak dosyasının içine test yazılmaz.
 - Zamana bağlı davranış (geri sayım, kayıt zamanlayıcısı) → `#[tokio::test(start_paused = true)]`: gerçek saniyeler beklenmez.
-- Gerçek veri (`extern/`) gerektiren testler `extern/` yoksa uyarıyla atlanır.
+- Sunucu verisi (`data/server`) depodadır; onu okuyan testler her klonda çalışır. Client paketleri de (`data/client/pack`) depodadır; onları okuyan testler klasör yoksa sessizce atlanır.

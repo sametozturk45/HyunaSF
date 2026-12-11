@@ -17,14 +17,14 @@ struct VersionReport {
     program: &'static str,
     version: &'static str,
     repository_root: String,
-    legacy_data_found: bool,
+    server_data_found: bool,
 }
 
 impl Report for VersionReport {
     fn write_text(&self, output: &mut dyn Write) -> io::Result<()> {
         writeln!(output, "{} {}", self.program, self.version)?;
-        let data_state = if self.legacy_data_found { "bulundu" } else { "BULUNAMADI" };
-        writeln!(output, "depo kökü: {} (orijinal veri {data_state})", self.repository_root)
+        let data_state = if self.server_data_found { "bulundu" } else { "BULUNAMADI" };
+        writeln!(output, "depo kökü: {} (oyun verisi {data_state})", self.repository_root)
     }
 }
 
@@ -44,7 +44,7 @@ impl ToolCommand for VersionCommand {
             program: env!("CARGO_PKG_NAME"),
             version: env!("CARGO_PKG_VERSION"),
             repository_root: context.paths.repository_root().display().to_string(),
-            legacy_data_found: context.paths.legacy_server_directory().is_dir(),
+            server_data_found: context.paths.server_data_directory().is_dir(),
         })?;
         Ok(CommandOutcome::Success)
     }

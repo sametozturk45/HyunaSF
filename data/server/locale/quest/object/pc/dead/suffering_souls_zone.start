@@ -1,0 +1,6 @@
+if pc . getqf ( "ss_initialized" ) == 1 and pc . getqf ( "ss_floor" ) == 2 then d . notice ( "[Suffering Souls] A player died! Dungeon over!" ) 
+clear_server_timer ( "ss_total_time" , d . get_map_index ( ) ) 
+d . clear_regen ( ) 
+d . kill_all ( ) 
+d . exit_all ( ) 
+ return end 

@@ -1,5 +1,5 @@
 //! The terrain readers against the maps in the client packs. Every test returns silently when the client is not in
-//! the repository (`extern/Source/Gelismis_Nidavelir2/Client/Client/pack`, not committed).
+//! the repository (`data/client/pack`).
 //!
 //! The full scan of every map is slow in a debug build; run it with
 //! `cargo test --release -p hyunasf-assets every_map_in_the_packs -- --ignored --nocapture`.

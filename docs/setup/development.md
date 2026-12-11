@@ -21,7 +21,8 @@ HyunaSF/
 ├── tests/    entegrasyon testleri: modules, database, in-game, player, inventory, gamemaster (testing.md)
 ├── docs/     belgeler: setup, configuration, architecture, database, game, client, progress, reference, presentation
 ├── tools/    kendi araçlarımız: docker/ (compose, config, mariadb), protocol-gen, crypto-oracle, betikler
-├── extern/   dış referanslar (git'e girmez): legacy/ (orijinal sunucu), Source/ (client ve kaynağı)
+├── data/     oyun verisi: server/ (proto, locale, game; depoda), client/pack (client paketleri, parçalı)
+├── extern/   dış referanslar (git'e girmez, çalıştırmak için gerekmez): legacy/ (orijinal sunucu), Source/ (client ve kaynağı)
 ├── build/    derleme çıktısı: build/debug, build/release (git'e girmez)
 └── README.md, .gitignore
 ```

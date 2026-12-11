@@ -1,4 +1,4 @@
-//! `quest-inspect` against the original quest folder (`extern/legacy/.../quest`). Every test returns early when the
+//! `quest-inspect` against the quest folder (`data/server/locale/quest`). Every test returns early when the
 //! data is not present, so the suite stays green on machines without the legacy files.
 
 use std::path::PathBuf;

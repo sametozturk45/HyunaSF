@@ -1,6 +1,6 @@
 # İlerleme ve kararlar
 
-Son güncelleme: 2026-12-08 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
+Son güncelleme: 2026-12-11 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
 
 ## Faz durumu
 
@@ -164,9 +164,32 @@ kullanıcı `build/release/hyunasf-app` ve Docker yığınıyla dener; değişik
 (`cargo build --release -p hyunasf-app`, `docker compose --profile channel-1 up -d --build`; profilsiz `up`
 kanal çekirdeklerini eski imajda bırakır).
 
-**Sıradaki (öneri sırası):** U8c-2b (at / buffi
-sayfaları, açık beceri işareti), U8d (duygu ve görev sayfaları), U8g-3b (haritaların kalanı), sunucuda eşya üstüne
-eşya (yükseltme, taş sökme, efsun).
+**2026-12-11 (U8c-2b-1, commit'lenmedi):** açık beceri işareti: aç / kapa becerisi (63, 78, 79, 174) açıkken
+ikonu beceri sayfasında ve hızlı erişim çubuğunda işaretli; yeniden kullanınca hareketsiz ve bedelsiz kapanır.
+Veri karakterin görünür etki bitlerinden gelir (yeni paket yok). Başsız girdi betiğine `wait:saniye` adımı geldi.
+Ayrıntı `docs/client/ui.md` "Açık beceri işareti (U8c-2b-1)". Canlıda Cabbar ile doğrulandı (63); gerçek pencerede
+doğrulanmadı. Yalnız client değişti (`build/release/hyunasf-app` yeniden kuruldu; Docker yığınına dokunulmadı).
+8 Aralık'taki U8h işleri `d7b0775` ile commit'lendi.
+
+**2026-12-11 (U8d-1, commit'lenmedi):** duygu sayfası: 21 duygu iki ızgarada, sağ tıkla ya da hızlı erişim
+slotundan istenir, hareket karakterde oynar (başkalarınınki de). Sunucuya duygu komutları eklendi (`/clap`,
+`/dance1`..., `/kiss <ad>`, `/emotion_allow <vid>`; F4.19). Ayrıntı `docs/client/ui.md` "Duygu sayfası (U8d-1)",
+`docs/game/phase4-game-service.md` "F4.19". Canlıda HyunaShaman ile doğrulandı (alkış, dans, hızlı erişim);
+gerçek pencerede ve iki oyuncuyla doğrulanmadı. İkili duygular (öpücük, tokat) istenir ve sunucu yayar ama bu
+client henüz oynatmaz. Release client ve Docker yığını (channel-1) yeniden kuruldu.
+
+**2026-12-11 (`extern/` olmadan çalıştırma, commit'lenmedi):** sunucunun çalışma zamanı verisi depoya alındı
+(`data/server/{proto,locale,game}`, 75 MB, 12 923 dosya); compose, testler ve araçlar oradan okuyor. Client
+paketleri de depoda: `data/client/pack` (5 GB; 48 MiB'ı aşan veri dosyaları `*.nidx.partNNN` parçalarına bölündü,
+okuyucu parçaları doğrudan okuyor: `client_pack/data_file.rs`, komut `hyunasf-tools pack split`). `extern/` artık yalnız üretici araçlar ve Wine client için gerekli. Doğrulama: `extern/` içermeyen
+kopyada compose bağlamaları çözülüyor; yığın yeni yollarla kalktı (db: 2945 mob, 11 627 eşya; çekirdekler haritaları
+ve hareketleri yükledi); testler yeşil. Ayrıntı `docs/setup/extern.md` "Oyun verisi (`data/`)".
+Kullanıcı kararları: depo herkese açık kalır (topluluk projesi); paketler düz git'e girer (LFS / Release yok).
+
+**Sıradaki (öneri sırası):** U8d-2 (görev sayfası: client `QUEST_INFO` paketini okumalı, kaydırma çubuğu ve görev
+penceresi gerekiyor; büyük iş, önce kapsam konuşulmalı), U8d-1b (ikili duyguların oynatılması + hedef tahtasında
+izin düğmesi), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2
+(at / buffi sayfaları; önce karar: binek ve yardımcı client'ta / sunucuda yokken bu sayfalar yalnız gösterim olur).
 
 **Kullanıcıdan bekleyenler:** 6-8 Aralık işlerinin gerçek pencerede denenmesi; F4.17a hasar testi; eşyadan gelen
 max HP / SP yüzdesinde 3500 sınırı kararı (F4.17b); mip zinciri eksik 39 dokunun yeniden sıkıştırılması kararı.
@@ -291,6 +314,14 @@ aynı; testler ve clippy yeşil. **Karar bekliyor:** depoya `max_width = 1000` i
 
 **Testler:** assets 208 (+6 atlanan), render 39, app 92, client 13 yeşil; clippy 0 uyarı (assets, render, app, client, tools).
 
+**2026-12-11 (`extern/` olmadan çalıştırma, commit'lenmedi):** sunucunun çalışma zamanı verisi depoya alındı
+(`data/server/{proto,locale,game}`, 75 MB, 12 923 dosya); compose, testler ve araçlar oradan okuyor. Client
+paketleri de depoda: `data/client/pack` (5 GB; 48 MiB'ı aşan veri dosyaları `*.nidx.partNNN` parçalarına bölündü,
+okuyucu parçaları doğrudan okuyor: `client_pack/data_file.rs`, komut `hyunasf-tools pack split`). `extern/` artık yalnız üretici araçlar ve Wine client için gerekli. Doğrulama: `extern/` içermeyen
+kopyada compose bağlamaları çözülüyor; yığın yeni yollarla kalktı (db: 2945 mob, 11 627 eşya; çekirdekler haritaları
+ve hareketleri yükledi); testler yeşil. Ayrıntı `docs/setup/extern.md` "Oyun verisi (`data/`)".
+Kullanıcı kararları: depo herkese açık kalır (topluluk projesi); paketler düz git'e girer (LFS / Release yok).
+
 **Sıradaki (öneri sırası):** (1) R7 arayüzün ilk parçası: envanter (alınan eşyayı
 görmek için `GC_ITEM_SET` paketleri + pencere), hedef çubuğu, ölüm penceresi; (2) R5b ağaçlar; (3) beceriler.
 
@@ -311,6 +342,14 @@ tıklama ışınının doğru varlığı bulduğunu gösterdi. Testler: assets 1
 gerçek pencerede fare ile tıklama (ışın hesabı doğrulandı, basılı tutma akışı doğrulanmadı), başka bir oyuncunun
 savurmasını izlemek, metin taşına saldırı.
 
+**2026-12-11 (`extern/` olmadan çalıştırma, commit'lenmedi):** sunucunun çalışma zamanı verisi depoya alındı
+(`data/server/{proto,locale,game}`, 75 MB, 12 923 dosya); compose, testler ve araçlar oradan okuyor. Client
+paketleri de depoda: `data/client/pack` (5 GB; 48 MiB'ı aşan veri dosyaları `*.nidx.partNNN` parçalarına bölündü,
+okuyucu parçaları doğrudan okuyor: `client_pack/data_file.rs`, komut `hyunasf-tools pack split`). `extern/` artık yalnız üretici araçlar ve Wine client için gerekli. Doğrulama: `extern/` içermeyen
+kopyada compose bağlamaları çözülüyor; yığın yeni yollarla kalktı (db: 2945 mob, 11 627 eşya; çekirdekler haritaları
+ve hareketleri yükledi); testler yeşil. Ayrıntı `docs/setup/extern.md` "Oyun verisi (`data/`)".
+Kullanıcı kararları: depo herkese açık kalır (topluluk projesi); paketler düz git'e girer (LFS / Release yok).
+
 **Sıradaki (öneri sırası):** (1) canavar adları (client tarafı ad tablosu) + yerdeki eşyalar ve toplama; (2) R5b
 ağaçlar; (3) R7 gerçek arayüz (envanter, ölüm penceresi, hedef çubuğu); (4) beceriler.
 
@@ -328,6 +367,14 @@ ağaçlar; (3) R7 gerçek arayüz (envanter, ölüm penceresi, hedef çubuğu); 
 
 **Doğrulanmayanlar:** gerçek pencerede fare/klavye (yalnız başsız bileşimcide 12 sn duman testi), giriş ve karakter seçim
 ekranları (denemeler `--login/--slot` ile atladı), ışınlanma (`$HYUNASF_PLAYER_LOGIN` GM değil), başka bir oyuncunun görünümü.
+
+**2026-12-11 (`extern/` olmadan çalıştırma, commit'lenmedi):** sunucunun çalışma zamanı verisi depoya alındı
+(`data/server/{proto,locale,game}`, 75 MB, 12 923 dosya); compose, testler ve araçlar oradan okuyor. Client
+paketleri de depoda: `data/client/pack` (5 GB; 48 MiB'ı aşan veri dosyaları `*.nidx.partNNN` parçalarına bölündü,
+okuyucu parçaları doğrudan okuyor: `client_pack/data_file.rs`, komut `hyunasf-tools pack split`). `extern/` artık yalnız üretici araçlar ve Wine client için gerekli. Doğrulama: `extern/` içermeyen
+kopyada compose bağlamaları çözülüyor; yığın yeni yollarla kalktı (db: 2945 mob, 11 627 eşya; çekirdekler haritaları
+ve hareketleri yükledi); testler yeşil. Ayrıntı `docs/setup/extern.md` "Oyun verisi (`data/`)".
+Kullanıcı kararları: depo herkese açık kalır (topluluk projesi); paketler düz git'e girer (LFS / Release yok).
 
 **Sıradaki (öneri sırası):** (1) dövüş: hedef seçme, saldırı paketi, saldırı/hasar/ölüm hareketleri, hareket geçişleri;
 (2) R5b ağaçlar (geometri hazır: `formats/object/speed_tree_geometry`, çizimde yaprak geçişi gerekiyor) ve efekt nesneleri;

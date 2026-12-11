@@ -56,7 +56,7 @@ pub fn resolve_repository(repository_override: Option<&str>) -> (std::path::Path
         Some(root) => DataPaths::new(root),
         None => std::env::current_dir().ok().and_then(|directory| DataPaths::discover(&directory)).unwrap_or_else(DataPaths::built_in),
     };
-    let found = paths.legacy_server_directory().is_dir();
+    let found = paths.server_data_directory().is_dir();
     (paths.repository_root().to_path_buf(), found)
 }
 

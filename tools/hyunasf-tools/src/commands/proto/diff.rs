@@ -91,7 +91,7 @@ impl ToolCommand for DiffCommand {
                     .default_value("50")
                     .help("Metin çıktısında en fazla bu kadar değişen vnum göster"),
             )
-            .after_help("Örnek:\n  hyunasf-tools proto diff ../extern/legacy/server/main/srv1/share/conf/item_proto.txt ../build/item_proto.txt")
+            .after_help("Örnek:\n  hyunasf-tools proto diff ../data/server/proto/item_proto.txt ../build/item_proto.txt")
     }
 
     fn run(&self, arguments: &ArgMatches, context: &ToolContext) -> Result<CommandOutcome> {

@@ -1,0 +1,1030 @@
+{
+	"window_title_color": "0xFFCDAC8A",
+	"banner_title_color": "",
+	"banner_sub_title_color": "0xFF686868",
+	"completed_date_color": "0xFFF8BE5D",
+	"in_progress_color": "0xFF4B83E1",
+	"title_unlocked_color": "",
+	"title_locked_color": "",
+	"shop_item_price_color": "0xFFFFFF00",
+	"change_title_cooldown": 15,
+	"homepage_show_mission_count": 5,
+	"rank_max_count": 30,
+	"left_category": {
+		"all_category": {
+			"name": "ACHIEVEMENT_CATEGORY_ALL_TITLE",
+			"color": "0xFFCDAC8A",
+			"index": [],
+			"list_index": 0,
+			"sub_category": {}
+		},
+		"mob_category": {
+			"name": "ACHIEVEMENT_CATEGORY_MOB_TITLE",
+			"color": "0xFFCDAC8A",
+			"index": [],
+			"list_index": 1,
+			"sub_category": {
+				"mob_sub": {
+					"name": "ACHIEVEMENT_CATEGORY_MOB_TEXT",
+					"color": "0xFFCDAC8A",
+					"index": ["ACHIEVEMENT_MISSION_MOB"],
+					"list_index": 0
+				},
+				"stone_sub": {
+					"name": "ACHIEVEMENT_CATEGORY_STONE_TEXT",
+					"color": "0xFFCDAC8A",
+					"index": ["ACHIEVEMENT_MISSION_STONE"],
+					"list_index": 1
+				},
+				"boss_sub": {
+					"name": "ACHIEVEMENT_CATEGORY_BOSS_TEXT",
+					"color": "0xFFCDAC8A",
+					"index": ["ACHIEVEMENT_MISSION_BOSS"],
+					"list_index": 2
+				}
+			}
+		},
+		"player_category": {
+			"name": "ACHIEVEMENT_CATEGORY_PLAYER_TITLE",
+			"color": "0xFFCDAC8A",
+			"index": ["ACHIEVEMENT_MISSION_REACH_LEVEL", "ACHIEVEMENT_MISSION_REACH_MOVESPEED", "ACHIEVEMENT_MISSION_PLAYTIME", "ACHIEVEMENT_MISSION_COLLECT_ALIGNMENT", "ACHIEVEMENT_MISSION_FRIENDLIST", "ACHIEVEMENT_MISSION_PARTY", "ACHIEVEMENT_MISSION_TRADE_EXCHANGE"],
+			"list_index": 2,
+			"sub_category": {}
+		},
+		"mount_category": {
+			"name": "ACHIEVEMENT_CATEGORY_MOUNT_TITLE",
+			"color": "0xFFCDAC8A",
+			"index": ["ACHIEVEMENT_MISSION_RIDE_MOUNT"],
+			"list_index": 3,
+			"sub_category": {}
+		},
+		"pet_category": {
+			"name": "ACHIEVEMENT_CATEGORY_PET_TITLE",
+			"color": "0xFFCDAC8A",
+			"index": ["ACHIEVEMENT_MISSION_PET_TIME", "ACHIEVEMENT_MISSION_SUMMON_PET"],
+			"list_index": 4,
+			"sub_category": {}
+		},
+		"fish_category": {
+			"name": "ACHIEVEMENT_CATEGORY_FISH_TITLE",
+			"color": "0xFFCDAC8A",
+			"index": [],
+			"list_index": 5,
+			"sub_category": {
+				"fishing_sub": {
+					"name": "ACHIEVEMENT_CATEGORY_FISH_FISHING_TITLE",
+					"color": "0xFFCDAC8A",
+					"index": ["ACHIEVEMENT_MISSION_FISHING"],
+					"list_index": 0
+				},
+				"fish_use_sub": {
+					"name": "ACHIEVEMENT_CATEGORY_FISH_USE_TITLE",
+					"color": "0xFFCDAC8A",
+					"index": ["ACHIEVEMENT_MISSION_FISHING_USE"],
+					"list_index": 1
+				}
+			}
+		},
+		"pvp_category": {
+			"name": "ACHIEVEMENT_CATEGORY_PVP_TITLE",
+			"color": "0xFFCDAC8A",
+			"index": [],
+			"list_index": 6,
+			"sub_category": {
+				"pvp_player_sub": {
+					"name": "ACHIEVEMENT_CATEGORY_PVP_PLAYER_TITLE",
+					"color": "0xFFCDAC8A",
+					"index": ["ACHIEVEMENT_MISSION_PLAYER"],
+					"list_index": 0
+				},
+				"pvp_damage_sub": {
+					"name": "ACHIEVEMENT_CATEGORY_PVP_DAMAGE_TITLE",
+					"color": "0xFFCDAC8A",
+					"index": ["ACHIEVEMENT_MISSION_PLAYER_DAMAGE", "ACHIEVEMENT_MISSION_PLAYER_GET_DAMAGE"],
+					"list_index": 1
+				},
+				"pvp_die_sub": {
+					"name": "ACHIEVEMENT_CATEGORY_PVP_DIE_TITLE",
+					"color": "0xFFCDAC8A",
+					"index": ["ACHIEVEMENT_MISSION_PLAYER_DIE"],
+					"list_index": 2
+				},
+				"pvp_duel_sub": {
+					"name": "ACHIEVEMENT_CATEGORY_PVP_DUEL_TITLE",
+					"color": "0xFFCDAC8A",
+					"index": ["ACHIEVEMENT_MISSION_WIN_DUEL"],
+					"list_index": 3
+				}
+			}
+		},
+		"guild_category": {
+			"name": "ACHIEVEMENT_CATEGORY_GUILD_TITLE",
+			"color": "0xFFCDAC8A",
+			"index": ["ACHIEVEMENT_MISSION_WIN_GUILDWAR", "ACHIEVEMENT_MISSION_JOIN_GUILD"],
+			"list_index": 7,
+			"sub_category": {}
+		},
+		"refine_category": {
+			"name": "ACHIEVEMENT_CATEGORY_REFINE_TITLE",
+			"color": "0xFFCDAC8A",
+			"index": ["ACHIEVEMENT_MISSION_UPGRADE_9"],
+			"list_index": 8,
+			"sub_category": {}
+		},
+		"item_category": {
+			"name": "ACHIEVEMENT_CATEGORY_ITEM_TITLE",
+			"color": "0xFFCDAC8A",
+			"index": ["ACHIEVEMENT_MISSION_COLLECT_ITEM"],
+			"list_index": 9,
+			"sub_category": {}
+		},
+		"yang_category": {
+			"name": "ACHIEVEMENT_CATEGORY_YANG_TITLE",
+			"color": "0xFFCDAC8A",
+			"index": [],
+			"list_index": 10,
+			"sub_category": {
+				"yang_player_sub": {
+					"name": "ACHIEVEMENT_CATEGORY_YANG_PLAYER_TITLE",
+					"color": "0xFFCDAC8A",
+					"index": ["ACHIEVEMENT_MISSION_COLLECT_YANG"],
+					"list_index": 0
+				},
+				"yang_shop_sub": {
+					"name": "ACHIEVEMENT_CATEGORY_YANG_SHOP_TITLE",
+					"color": "0xFFCDAC8A",
+					"index": ["ACHIEVEMENT_MISSION_SPEND_SEARCH_SHOP", "ACHIEVEMENT_MISSION_SPEND_SHOP", "ACHIEVEMENT_MISSION_SPEND_REFINE", "ACHIEVEMENT_MISSION_WITHDRAW_SHOP_YANG"],
+					"list_index": 1
+				}
+			}
+		},
+		"chat_category": {
+			"name": "ACHIEVEMENT_CATEGORY_CHAT_TITLE",
+			"color": "0xFFCDAC8A",
+			"index": ["ACHIEVEMENT_MISSION_WHISPER_CHAT", "ACHIEVEMENT_MISSION_SHOUT_CHAT"],
+			"list_index": 10,
+			"sub_category": {}
+		},
+		"skill_category": {
+			"name": "ACHIEVEMENT_CATEGORY_SKILL_TITLE",
+			"color": "0xFFCDAC8A",
+			"index": ["ACHIEVEMENT_MISSION_SKILL_REACH_M", "ACHIEVEMENT_MISSION_SKILL_REACH_G", "ACHIEVEMENT_MISSION_SKILL_REACH_P", "ACHIEVEMENT_MISSION_SKILL_REACH_L"],
+			"list_index": 11,
+			"sub_category": {}
+		},
+		"dungeon_category": {
+			"name": "ACHIEVEMENT_CATEGORY_DUNGEON_TITLE",
+			"color": "0xFFCDAC8A",
+			"index": ["ACHIEVEMENT_MISSION_DUNGEON", "ACHIEVEMENT_MISSION_DUNGEON_TIME"],
+			"list_index": 12,
+			"sub_category": {}
+		}
+	},
+	"progress":{
+		"1":{
+			"name": "ACHIEVEMENT_PROGRESS_ALL_CATEGORY",
+			"bar_size": "big",
+			"index_list": []
+		},
+		"2":{
+			"name": "ACHIEVEMENT_CATEGORY_MOB_TITLE",
+			"bar_size": "small",
+			"index_list": ["ACHIEVEMENT_MISSION_MOB", "ACHIEVEMENT_MISSION_STONE", "ACHIEVEMENT_MISSION_BOSS"]
+		},
+		"3":{
+			"name": "ACHIEVEMENT_CATEGORY_PLAYER_TITLE",
+			"bar_size": "small",
+			"index_list": ["ACHIEVEMENT_MISSION_REACH_LEVEL", "ACHIEVEMENT_MISSION_REACH_MOVESPEED", "ACHIEVEMENT_MISSION_PLAYTIME", "ACHIEVEMENT_MISSION_COLLECT_ALIGNMENT", "ACHIEVEMENT_MISSION_FRIENDLIST", "ACHIEVEMENT_MISSION_PARTY", "ACHIEVEMENT_MISSION_TRADE_EXCHANGE"]
+		},
+		"4":{
+			"name": "ACHIEVEMENT_CATEGORY_MOUNT_TITLE",
+			"bar_size": "small",
+			"index_list": ["ACHIEVEMENT_MISSION_RIDE_MOUNT"]
+		},
+		"5":{
+			"name": "ACHIEVEMENT_CATEGORY_PET_TITLE",
+			"bar_size": "small",
+			"index_list": ["ACHIEVEMENT_MISSION_PET_TIME", "ACHIEVEMENT_MISSION_SUMMON_PET"]
+		},
+		"6":{
+			"name": "ACHIEVEMENT_CATEGORY_FISH_TITLE",
+			"bar_size": "small",
+			"index_list": ["ACHIEVEMENT_MISSION_FISHING", "ACHIEVEMENT_MISSION_FISHING_USE"]
+		},
+		"7":{
+			"name": "ACHIEVEMENT_CATEGORY_PVP_TITLE",
+			"bar_size": "small",
+			"index_list": ["ACHIEVEMENT_MISSION_PLAYER", "ACHIEVEMENT_MISSION_PLAYER_DAMAGE", "ACHIEVEMENT_MISSION_PLAYER_GET_DAMAGE", "ACHIEVEMENT_MISSION_PLAYER_DIE", "ACHIEVEMENT_MISSION_WIN_DUEL"]
+		},
+		"8":{
+			"name": "ACHIEVEMENT_CATEGORY_GUILD_TITLE",
+			"bar_size": "small",
+			"index_list": ["ACHIEVEMENT_MISSION_WIN_GUILDWAR", "ACHIEVEMENT_MISSION_JOIN_GUILD"]
+		},
+		"9":{
+			"name": "ACHIEVEMENT_CATEGORY_REFINE_TITLE",
+			"bar_size": "small",
+			"index_list": ["ACHIEVEMENT_MISSION_UPGRADE_9"]
+		},
+		"10":{
+			"name": "ACHIEVEMENT_CATEGORY_ITEM_TITLE",
+			"bar_size": "small",
+			"index_list": ["ACHIEVEMENT_MISSION_COLLECT_ITEM"]
+		},
+		"11":{
+			"name": "ACHIEVEMENT_CATEGORY_YANG_TITLE",
+			"bar_size": "small",
+			"index_list": ["ACHIEVEMENT_MISSION_COLLECT_YANG", "ACHIEVEMENT_MISSION_SPEND_SEARCH_SHOP", "ACHIEVEMENT_MISSION_SPEND_SHOP", "ACHIEVEMENT_MISSION_SPEND_REFINE", "ACHIEVEMENT_MISSION_WITHDRAW_SHOP_YANG"]
+		},
+		"12":{
+			"name": "ACHIEVEMENT_CATEGORY_CHAT_TITLE",
+			"bar_size": "small",
+			"index_list": ["ACHIEVEMENT_MISSION_WHISPER_CHAT", "ACHIEVEMENT_MISSION_SHOUT_CHAT"]
+		},
+		"13":{
+			"name": "ACHIEVEMENT_CATEGORY_SKILL_TITLE",
+			"bar_size": "small",
+			"index_list": ["ACHIEVEMENT_MISSION_SKILL_REACH_M", "ACHIEVEMENT_MISSION_SKILL_REACH_G", "ACHIEVEMENT_MISSION_SKILL_REACH_P", "ACHIEVEMENT_MISSION_SKILL_REACH_L"]
+		},
+		"14":{
+			"name": "ACHIEVEMENT_CATEGORY_DUNGEON_TITLE",
+			"bar_size": "small",
+			"index_list": ["ACHIEVEMENT_MISSION_DUNGEON", "ACHIEVEMENT_MISSION_DUNGEON_TIME"]
+		}
+	},
+	"top_buttons": {
+		"1": {
+			"name" : "ACHIEVEMENT_TOP_BUTTON_1",
+			"color": "0xFFCDAC8A"
+		},
+		"2": {
+			"name" : "ACHIEVEMENT_TOP_BUTTON_2",
+			"color": "0xFFCDAC8A"
+		},
+		"3": {
+			"name" : "ACHIEVEMENT_TOP_BUTTON_3",
+			"color": "0xFFCDAC8A"
+		},
+		"4": {
+			"name" : "ACHIEVEMENT_TOP_BUTTON_4",
+			"color": "0xFFCDAC8A"
+		}
+	},
+	"grid_config":{
+		"x_count": 18,
+		"y_count": 15
+	},
+	"shop_items":{
+		"1": [50255, 70, 70],
+		"2": [50256, 55, 80],
+		"3": [50257, 35, 105],
+		"4": [50258, 40, 250],
+		"5": [100300, 40, 60],
+		"6": [100400, 20, 95],
+		"7": [100500, 10, 140]
+	},
+	"titles":{
+		"1": {
+			"name": "ACHIEVEMENT_NO_TITLE",
+			"color": "0xFFCDAC8A",
+			"required_mission_id": 2,
+			"passive_bonusses":{
+				"0": ["APPLY_ANTI_CRITICAL_PCT", 5],
+				"1": ["APPLY_EXP_DOUBLE_BONUS", 5]
+			},
+			"active_bonusses":{}
+		},
+		"2": {
+			"name": "ACHIEVEMENT_TITLE_1",
+			"color": "0xFFCDAC8A",
+			"required_mission_id": 45,
+			"passive_bonusses":{
+				"0": ["APPLY_GOLD_DOUBLE_BONUS", 5],
+				"1": ["APPLY_ITEM_DROP_BONUS", 5]
+			},
+			"active_bonusses":{}
+		},
+		"3": {
+			"name": "ACHIEVEMENT_TITLE_2",
+			"color": "0xFFCDAC8A",
+			"required_mission_id": 5,
+			"passive_bonusses":{
+				"0": ["APPLY_ATT_GRADE_BONUS", 60],
+				"1": ["APPLY_MAGIC_ATT_GRADE", 60]
+			},
+			"active_bonusses":{}
+		},
+		"4": {
+			"name": "ACHIEVEMENT_TITLE_3",
+			"color": "0xFFCDAC8A",
+			"required_mission_id": 35,
+			"passive_bonusses":{
+				"0": ["APPLY_MAX_HP", 2000],
+				"1": ["APPLY_BLOCK", 5]
+			},
+			"active_bonusses":{}
+		},
+		"5": {
+			"name": "ACHIEVEMENT_TITLE_4",
+			"color": "0xFFCDAC8A",
+			"required_mission_id": 59,
+			"passive_bonusses":{
+				"0": ["APPLY_ATTBONUS_MONSTER", 10],
+				"1": ["APPLY_CAST_SPEED", 15]
+			},
+			"active_bonusses":{}
+		},
+		"6": {
+			"name": "ACHIEVEMENT_TITLE_5",
+			"color": "0xFFCDAC8A",
+			"required_mission_id": 21,
+			"passive_bonusses":{
+				"0": ["APPLY_IMMUNE_STUN", 1]
+			},
+			"active_bonusses":{}
+		},
+		"7": {
+			"name": "ACHIEVEMENT_TITLE_6",
+			"color": "0xFFCDAC8A",
+			"required_mission_id": 4,
+			"passive_bonusses":{
+				"0": ["APPLY_ENCHANT_DARK", 100]
+			},
+			"active_bonusses":{}
+		},
+		"8": {
+			"name": "ACHIEVEMENT_TITLE_7",
+			"color": "0xFFCDAC8A",
+			"required_mission_id": 61,
+			"passive_bonusses":{
+				"0": ["APPLY_ENCHANT_EARTH", 100]
+			},
+			"active_bonusses":{}
+		},
+		"9": {
+			"name": "ACHIEVEMENT_TITLE_8",
+			"color": "0xFFCDAC8A",
+			"required_mission_id": 62,
+			"passive_bonusses":{
+				"0": ["APPLY_ENCHANT_ICE", 100]
+			},
+			"active_bonusses":{}
+		},
+		"10": {
+			"name": "ACHIEVEMENT_TITLE_9",
+			"color": "0xFFCDAC8A",
+			"required_mission_id": 63,
+			"passive_bonusses":{
+				"0": ["APPLY_ENCHANT_FIRE", 100]
+			},
+			"active_bonusses":{}
+		}
+	},
+	"map_indexes": {
+		"1" : [1, 21, 41],
+		"2" : [61, 62, 65],
+		"3" : [64],
+		"4" : [217],
+		"5" : [103],
+		"6" : [352],
+		"7" : [351],
+		"8" : [216]
+	},
+	"item_indexes": {
+		"1" : [27802, 27803, 27804],
+		"2" : [27807, 27810],
+		"3" : [15089, 13149, 16189]
+	},
+	"mission": {
+		"1":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_MOB",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 300,
+			"point_value": 5
+		},
+		"2":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_MOB",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_RACE",
+			"sub_index_2": 534,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 20,
+			"point_value": 5
+		},
+		"3":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_MOB",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_MAP_INDEX",
+			"sub_index_2": 2,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 1000,
+			"point_value": 70
+		},
+		"4":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_MOB",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_TYPE",
+			"sub_index_2": 4,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 30000,
+			"point_value": 200
+		},
+		"5":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_STONE",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 2000,
+			"point_value": 50
+		},
+		"6":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_STONE",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_RACE",
+			"sub_index_2": 8014,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 70,
+			"point_value": 15
+		},
+		"7":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_STONE",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_MAP_INDEX",
+			"sub_index_2": 3,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 40,
+			"point_value": 10
+		},
+		"8":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_STONE",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_RACE",
+			"sub_index_2": 8026,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 150,
+			"point_value": 30
+		},
+		"9":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_BOSS",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 50,
+			"point_value": 25
+		},
+		"10":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_BOSS",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_RACE",
+			"sub_index_2": 1093,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 20,
+			"point_value": 5
+		},
+		"11":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_BOSS",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_MAP_INDEX",
+			"sub_index_2": 65,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 5,
+			"point_value": 15
+		},
+		"12":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_BOSS",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_TYPE",
+			"sub_index_2": 2,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 10,
+			"point_value": 15
+		},
+		"13":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_BOSS",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_RACE",
+			"sub_index_2": 4584,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 15,
+			"point_value": 30
+		},
+		"14":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_BOSS",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_RACE",
+			"sub_index_2": 4517,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 15,
+			"point_value": 30
+		},
+		"15":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_BOSS",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_RACE",
+			"sub_index_2": 4722,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 5,
+			"point_value": 40
+		},
+		"16":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_REACH_LEVEL",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 50,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 1,
+			"point_value": 15
+		},
+		"17":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_REACH_LEVEL",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 90,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 1,
+			"point_value": 25
+		},
+		"18":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_REACH_MOVESPEED",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 30,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 1,
+			"point_value": 3
+		},
+		"19":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_REACH_MOVESPEED",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 60,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 1,
+			"point_value": 5
+		},
+		"20":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_PLAYTIME",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 259200,
+			"point_value": 100
+		},
+		"21":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_PLAYTIME",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 1728000,
+			"point_value": 300
+		},
+		"22":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_RIDE_MOUNT",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 172800,
+			"point_value": 30
+		},
+		"23":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_RIDE_MOUNT",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_RACE",
+			"sub_index_2": 32004,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 86400,
+			"point_value": 50
+		},
+		"24":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_RIDE_MOUNT",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_MAP_INDEX",
+			"sub_index_2": 4,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 18000,
+			"point_value": 10
+		},
+		"25":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_PET_TIME",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 10800,
+			"point_value": 15
+		},
+		"26":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_PET_TIME",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_RACE",
+			"sub_index_2": 9537,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 68400,
+			"point_value": 35
+		},
+		"27":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_PET_TIME",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_MAP_INDEX",
+			"sub_index_2": 5,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 3600,
+			"point_value": 30
+		},
+		"28":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_SUMMON_PET",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 5,
+			"point_value": 5
+		},
+		"29":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_SUMMON_PET",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_MAP_INDEX",
+			"sub_index_2": 1,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 3,
+			"point_value": 3
+		},
+		"30":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_FISHING",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 5,
+			"point_value": 5
+		},
+		"31":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_FISHING",
+			"sub_index_1": "ACHIEVEMENT_SUB_ITEM",
+			"sub_index_2": 1,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 30,
+			"point_value": 50
+		},
+		"32":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_FISHING_USE",
+			"sub_index_1": "ACHIEVEMENT_SUB_ITEM",
+			"sub_index_2": 2,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 20,
+			"point_value": 70
+		},
+		"33":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_PLAYER",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 50,
+			"point_value": 5
+		},
+		"34":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_PLAYER",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_JOB",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 25,
+			"point_value": 15
+		},
+		"35":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_PLAYER",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_MAP_INDEX",
+			"sub_index_2": 6,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 10,
+			"point_value": 50
+		},
+		"36":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_PLAYER",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_EMPIRE",
+			"sub_index_2": 1,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 20,
+			"point_value": 15
+		},
+		"37":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_PLAYER_DIE",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 10,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 5,
+			"point_value": 5
+		},
+		"38":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_WIN_DUEL",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 6,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 5,
+			"point_value": 10
+		},
+		"39":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_WIN_GUILDWAR",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 2,
+			"point_value": 25
+		},
+		"40":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_COLLECT_ITEM",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 100,
+			"point_value": 1
+		},
+		"41":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_COLLECT_ITEM",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 200,
+			"point_value": 2
+		},
+		"42":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_COLLECT_YANG",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 100000000,
+			"point_value": 5
+		},
+		"43":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_COLLECT_ALIGNMENT",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 12000,
+			"point_value": 5
+		},
+		"44":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_VISIT_MAP",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_MAP_INDEX",
+			"sub_index_2": 1,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 1,
+			"point_value": 10
+		},
+		"45":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_SPEND_REFINE",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 1500000000,
+			"point_value": 10
+		},
+		"46":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_UPGRADE_9",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 15,
+			"point_value": 40
+		},
+		"47":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_UPGRADE_9",
+			"sub_index_1": "ACHIEVEMENT_SUB_ITEM",
+			"sub_index_2": 3,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 3,
+			"point_value": 60
+		},
+		"48":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_TRADE_EXCHANGE",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 5,
+			"point_value": 10
+		},
+		"49":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_JOIN_GUILD",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 1,
+			"point_value": 10
+		},
+		"50":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_FRIENDLIST",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 10,
+			"point_value": 20
+		},
+		"51":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_WHISPER_CHAT",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 3,
+			"point_value": 5
+		},
+		"52":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_SHOUT_CHAT",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 5,
+			"point_value": 5
+		},
+		"53":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_PARTY",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 5,
+			"point_value": 5
+		},
+		"54":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_SKILL_REACH_M",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 1,
+			"point_value": 25
+		},
+		"55":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_SKILL_REACH_G",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 1,
+			"point_value": 40
+		},
+		"56":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_SKILL_REACH_P",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 1,
+			"point_value": 80
+		},
+		"57":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_DUNGEON",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 15,
+			"point_value": 70
+		},
+		"58":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_DUNGEON",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_MAP_INDEX",
+			"sub_index_2": 7,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 5,
+			"point_value": 35
+		},
+		"59":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_DUNGEON_TIME",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_MAP_INDEX",
+			"sub_index_2": 8,
+			"sub_index_3": 30,
+			"sub_index_4": 0,
+			"value": 1,
+			"point_value": 70
+		},
+		"60":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_DUNGEON_TIME",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_NONE",
+			"sub_index_2": 0,
+			"sub_index_3": 20,
+			"sub_index_4": 0,
+			"value": 1,
+			"point_value": 30
+		},
+		"61":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_MOB",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_TYPE",
+			"sub_index_2": 32,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 30000,
+			"point_value": 200
+		},
+		"62":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_MOB",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_TYPE",
+			"sub_index_2": 256,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 30000,
+			"point_value": 200
+		},
+		"63":{
+			"slot_image": "slot_example.png",
+			"index": "ACHIEVEMENT_MISSION_MOB",
+			"sub_index_1": "ACHIEVEMENT_SUB_BY_TYPE",
+			"sub_index_2": 128,
+			"sub_index_3": 0,
+			"sub_index_4": 0,
+			"value": 30000,
+			"point_value": 200
+		}
+	}
+}

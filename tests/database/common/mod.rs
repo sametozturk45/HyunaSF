@@ -112,7 +112,7 @@ async fn start_server_with_database_and_listeners(listeners: Vec<Arc<dyn PeerLif
     // Simple, readable rating formulas for the reserved war tests.
     config.poly_power = "lvp + rkp + alv + mc".into();
     config.poly_handicap = "(pA - pB) / 2".into();
-    config.proto_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extern/legacy/server/main/srv1/share/conf");
+    config.proto_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/server/proto");
     for (endpoint, database) in [
         (&mut config.account_database, "srv1_account"),
         (&mut config.common_database, "srv1_common"),

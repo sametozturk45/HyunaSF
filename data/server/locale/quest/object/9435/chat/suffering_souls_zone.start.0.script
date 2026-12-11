@@ -1,0 +1,14 @@
+local s = SufferingSoulsLIB . Settings ( ) 
+if s [ "ticket_floor2" ] > 0 and pc . count_item ( s [ "ticket_floor2" ] ) < 1 then 
+say ( "You need a ticket to proceed to Floor 2!" ) 
+return 
+end 
+if s [ "ticket_floor2" ] > 0 then 
+pc . remove_item ( s [ "ticket_floor2" ] , 1 ) 
+end 
+pc . setqf ( "ss_floor" , 2 ) 
+pc . setqf ( "ss_floor2_stone_deadline" , get_time ( ) + s [ "floor2_stone_time" ] ) 
+d . regen_file ( s [ "regen_f2_stone" ] ) 
+d . notice ( "[Suffering Souls] Floor 2! WARNING: If you die, the dungeon is OVER!" ) 
+d . notice ( "[Suffering Souls] Destroy the stone within " .. math . floor ( s [ "floor2_stone_time" ] / 60 ) .. " minutes!" ) 
+d . new_jump ( s [ "map_index" ] , s [ "floor2_pos" ] [ 1 ] * 100 , s [ "floor2_pos" ] [ 2 ] * 100 ) 

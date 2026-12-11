@@ -1,0 +1,11 @@
+if pc . getqf ( "ss_initialized" ) == 1 and pc . getqf ( "ss_floor" ) == 2 then local s = SufferingSoulsLIB . Settings ( ) 
+if get_time ( ) > pc . getqf ( "ss_floor2_stone_deadline" ) then 
+d . notice ( "[Suffering Souls] Time's up! Both bosses appear as punishment!" ) 
+d . regen_file ( s [ "regen_f2_fail" ] ) 
+pc . setqf ( "ss_wave" , 99 ) 
+return 
+end 
+pc . setqf ( "ss_wave" , 1 ) 
+SufferingSoulsLIB . spawnW1 ( ) 
+d . notice ( "[Suffering Souls] Stone destroyed! Wave 1 begins!" ) 
+ return end 

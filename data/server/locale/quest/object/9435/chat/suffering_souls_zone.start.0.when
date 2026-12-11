@@ -1,0 +1,1 @@
+return pc . getqf ( "ss_initialized" ) == 1 and pc . getqf ( "ss_mid_boss_dead" ) == 1

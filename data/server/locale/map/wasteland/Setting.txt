@@ -1,0 +1,12 @@
+ScriptType	MapSetting
+
+CellScale	200
+HeightScale	0.500000
+
+ViewRadius	128
+
+MapSize	5	4
+BasePosition	402400	307200
+TextureSet	textureset\wasteland.txt
+Environment	environment_07.msenv
+

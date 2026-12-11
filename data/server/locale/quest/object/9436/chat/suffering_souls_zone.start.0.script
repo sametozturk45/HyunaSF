@@ -1,0 +1,22 @@
+local s = SufferingSoulsLIB . Settings ( ) 
+if pc . getqf ( "ss_seal_found" ) == 1 then 
+say ( "The correct seal has already been found." ) 
+return 
+end 
+if pc . getqf ( "ss_boss_alive" ) == 1 then 
+say ( "Defeat the Gibbering Souls first!" ) 
+return 
+end 
+local clicked = pc . getqf ( "ss_seals_clicked" ) + 1 
+pc . setqf ( "ss_seals_clicked" , clicked ) 
+if clicked == pc . getqf ( "ss_correct_seal" ) then 
+pc . setqf ( "ss_seal_found" , 1 ) 
+npc . purge ( ) 
+d . regen_file ( s [ "regen_mid_boss" ] ) 
+d . notice ( "[Suffering Souls] Correct seal found! Prepare for the second boss!" ) 
+else 
+pc . setqf ( "ss_boss_alive" , 1 ) 
+npc . purge ( ) 
+d . regen_file ( s [ "regen_seal_fail" ] ) 
+d . notice ( "[Suffering Souls] Wrong seal! Gibbering Souls appears!" ) 
+end 

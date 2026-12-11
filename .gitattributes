@@ -1,0 +1,3 @@
+# The client's asset packs are compressed and encrypted already: git gains nothing by looking for deltas or
+# compressing them again, and must never treat them as text.
+/data/client/pack/** binary -delta

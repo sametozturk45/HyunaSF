@@ -14,7 +14,7 @@ use hyunasf_tools::localization::LanguageCode;
 pub struct SettingsStatus<'a> {
     /// The repository root the commands will use right now.
     pub resolved_repository: &'a Path,
-    pub legacy_data_found: bool,
+    pub server_data_found: bool,
     pub settings_file: Option<&'a Path>,
     /// The error of the last attempt to write the settings file.
     pub save_error: Option<&'a str>,
@@ -68,10 +68,10 @@ pub fn show(ctx: &egui::Context, open: &mut bool, settings: &mut Settings, statu
             ui.horizontal_wrapped(|ui| {
                 note(ui, "Kullanılan:");
                 ui.label(RichText::new(status.resolved_repository.display().to_string()).monospace());
-                if status.legacy_data_found {
+                if status.server_data_found {
                     widgets::badge(ui, "Oyun verisi bulundu", Tone::Success);
                 } else {
-                    widgets::badge(ui, "Oyun verisi bulunamadı", Tone::Danger).on_hover_text("Bu klasörde extern/legacy/server yok.");
+                    widgets::badge(ui, "Oyun verisi bulunamadı", Tone::Danger).on_hover_text("Bu klasörde data/server yok.");
                 }
             });
             note(ui, "Boş bırakılırsa depo, programın çalıştığı klasörden yukarı doğru aranır.");

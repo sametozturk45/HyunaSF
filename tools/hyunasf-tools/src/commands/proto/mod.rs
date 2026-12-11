@@ -55,7 +55,7 @@ impl ToolCommand for ProtoCommand {
                     .long(CONF_DIRECTORY_ARGUMENT)
                     .global(true)
                     .value_name("KLASÖR")
-                    .help("Proto dosyalarının klasörü (varsayılan: extern/legacy/server/main/srv1/share/conf)"),
+                    .help("Proto dosyalarının klasörü (varsayılan: data/server/proto)"),
             )
             .after_help(
                 "Örnekler:\n  hyunasf-tools proto search item sword\n  hyunasf-tools proto show mob 101\n  hyunasf-tools proto validate\n  hyunasf-tools proto export item --as csv --output ../build/item_proto.csv",

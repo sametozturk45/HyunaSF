@@ -1,0 +1,5 @@
+if pc . getqf ( "ss_initialized" ) == 1 then local s = SufferingSoulsLIB . Settings ( ) 
+if not pc . is_gm ( ) then 
+game . set_event_flag ( "ss_cooldown_" .. pc . get_player_id ( ) , get_time ( ) + s [ "cooldown" ] ) 
+end 
+ return end 

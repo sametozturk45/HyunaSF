@@ -14,7 +14,7 @@ cd src
 cargo run -p hyunasf-app --bin model_viewer -- "d:/ymir work/zone/b/obj/general_obj_watermill_01.gr2"
 ```
 
-- Pack klasörü: `HYUNASF_PACK_DIR`; yoksa depo kökündeki `extern/Source/Gelismis_Nidavelir2/Client/Client/pack` (çalışma dizininden yukarı aranır).
+- Pack klasörü: `HYUNASF_PACK_DIR`; yoksa depo kökündeki `data/client/pack` (çalışma dizininden yukarı aranır).
 - Yazı tipi: `HYUNASF_FONT` (bir `.ttf`); yoksa `font_discovery::FONT_CANDIDATES` sırası.
 - **Pencere açmadan PNG:** `--screenshot <dosya.png> [--size 1000x800] [--camera <yaw>,<pitch>[,<uzaklık çarpanı>]] [--alpha-cutout]`.
   Olay döngüsü hiç kurulmaz, ekran dışı hedefe tek kare çizilir. Ajanlar/otomasyon doğrulamayı **yalnızca bu yolla** yapar; emin olmak için

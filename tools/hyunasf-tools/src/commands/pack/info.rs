@@ -74,7 +74,7 @@ impl ToolCommand for InfoCommand {
             match archive {
                 Ok(archive) => {
                     summary.files = archive.entries().len();
-                    summary.data_file_bytes = std::fs::metadata(archive.data_path()).map(|metadata| metadata.len()).unwrap_or(0);
+                    summary.data_file_bytes = archive.data_size().unwrap_or(0);
                     for entry in archive.entries() {
                         *summary.storage_types.entry(entry.storage_type.label().to_string()).or_default() += 1;
                     }

@@ -1,0 +1,12 @@
+ScriptType	MapSetting
+
+CellScale	200
+HeightScale	0.500000
+
+ViewRadius	128
+
+MapSize	3	3
+BasePosition	1024100	4072500
+TextureSet	textureset\rampage2_biolog_dungeon.txt
+Environment	02.msenv
+

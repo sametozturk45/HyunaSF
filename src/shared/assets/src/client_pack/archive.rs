@@ -1,17 +1,17 @@
-//! One client pack: an index file (`<name>.nid`) and a data file (`<name>.nidx`).
+//! One client pack: an index file (`<name>.nid`) and a data file (`<name>.nidx`, whole or cut into parts, see
+//! [`super::data_file`]).
 //! Corresponds to `EterPack/EterPack.cpp` (`CEterPack::Create`, `__BuildIndex`, `Get`, `Get2`), reading side only.
 //!
 //! Opening a pack reads and decodes only its index; the data file is opened on the first read and entries are read
 //! with positioned reads, so several threads can read from one pack.
 
 use std::collections::HashMap;
-use std::fs::File;
-use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use anyhow::{Context, Result, anyhow, bail};
 
+use super::data_file::PackDataFile;
 use super::keys::{PACK_DATA_KEY, PACK_INDEX_KEY};
 use crate::formats::compressed_object;
 use crate::formats::crc32::crc32;
@@ -52,7 +52,7 @@ pub struct PackArchive {
     data_path: PathBuf,
     entries: Vec<PackEntry>,
     entry_by_filename: HashMap<String, usize>,
-    data_file: OnceLock<std::result::Result<File, String>>,
+    data_file: OnceLock<std::result::Result<PackDataFile, String>>,
 }
 
 impl PackArchive {
@@ -83,9 +83,19 @@ impl PackArchive {
         self.entry_by_filename.get(&normalize_pack_path(path)).map(|position| &self.entries[*position])
     }
 
+    /// The data file, opened on first use.
+    fn data_file(&self) -> Result<&PackDataFile> {
+        self.data_file.get_or_init(|| PackDataFile::open(&self.data_path).map_err(|error| format!("{error:#}"))).as_ref().map_err(|error| anyhow!("{} açılamadı: {error}", self.data_path.display()))
+    }
+
+    /// Size of the data file in bytes (the sum of its parts when it is cut).
+    pub fn data_size(&self) -> Result<u64> {
+        Ok(self.data_file()?.length())
+    }
+
     /// The decoded content of `entry` (which must come from this pack).
     pub fn read(&self, entry: &PackEntry) -> Result<Vec<u8>> {
-        let file = self.data_file.get_or_init(|| File::open(&self.data_path).map_err(|error| error.to_string())).as_ref().map_err(|error| anyhow!("{} açılamadı: {error}", self.data_path.display()))?;
+        let file = self.data_file()?;
         let size = usize::try_from(entry.stored_size)?;
         let mut stored = vec![0u8; size];
         file.read_exact_at(&mut stored, entry.data_position).with_context(|| format!("{} içinden '{}' okunamadı", self.data_path.display(), entry.filename))?;

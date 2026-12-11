@@ -1,0 +1,3 @@
+if pc . getqf ( "ss_initialized" ) == 1 then pc . setqf ( "ss_boss_alive" , 0 ) 
+d . notice ( "[Suffering Souls] Gibbering Souls defeated! Try another seal." ) 
+ return end 

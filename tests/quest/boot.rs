@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use hyunasf_game_service::quest::engine::{QuestEngine, QuestPaths};
 
 fn locale_directory() -> Option<PathBuf> {
-    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extern/legacy/server/main/srv1/share/locale/english");
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/server/locale");
     directory.join("quest/questlib.lua").exists().then_some(directory)
 }
 

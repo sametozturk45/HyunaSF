@@ -7,15 +7,15 @@ use anyhow::{Result, bail};
 /// Environment variable that names the pack folder.
 pub const PACK_DIRECTORY_VARIABLE: &str = "HYUNASF_PACK_DIR";
 
-/// The pack folder of the reference client, relative to the repository root.
-pub const REPOSITORY_PACK_DIRECTORY: &str = "extern/Source/Gelismis_Nidavelir2/Client/Client/pack";
+/// The pack folder of the repository, relative to its root.
+pub const REPOSITORY_PACK_DIRECTORY: &str = "data/client/pack";
 
 /// The first folder at or above `start` that contains [`REPOSITORY_PACK_DIRECTORY`], joined with it.
 pub fn pack_directory_above(start: &Path) -> Option<PathBuf> {
     start.ancestors().map(|ancestor| ancestor.join(REPOSITORY_PACK_DIRECTORY)).find(|candidate| candidate.is_dir())
 }
 
-/// The pack folder to use: `HYUNASF_PACK_DIR` when set, otherwise the reference client's folder found by walking
+/// The pack folder to use: `HYUNASF_PACK_DIR` when set, otherwise the repository's folder found by walking
 /// up from the working directory and from the program's own location.
 pub fn pack_directory() -> Result<PathBuf> {
     if let Some(configured) = std::env::var_os(PACK_DIRECTORY_VARIABLE).filter(|value| !value.is_empty()) {

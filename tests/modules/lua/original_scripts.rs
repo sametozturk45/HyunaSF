@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use hyunasf_lua::Lua;
 
 fn quest_directory() -> Option<PathBuf> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extern/legacy/server/main/srv1/share/locale/english/quest");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/server/locale/quest");
     path.is_dir().then_some(path)
 }
 

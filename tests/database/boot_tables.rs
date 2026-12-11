@@ -154,7 +154,7 @@ async fn object_protos_parse_materials_and_place_the_npc() {
 #[ignore = "needs MariaDB: run tools/test-db.sh"]
 async fn boot_data_loads_everything_including_the_proto_files() {
     let server = start_server_with_database().await;
-    let proto_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extern/legacy/server/main/srv1/share/conf");
+    let proto_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/server/proto");
     let data = BootData::load(&server.state.boot_tables, &proto_dir).await.expect("the seeded database and shipped protos load");
 
     assert_eq!((data.items.len(), data.mobs.len()), (11_627, 2_945));

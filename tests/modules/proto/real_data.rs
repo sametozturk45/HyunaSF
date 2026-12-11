@@ -1,7 +1,7 @@
 //! The loaders against the real proto files of the server, and the name tables against the
 //! constants generated from the C++ headers (the numbers the game protocol really uses).
 //!
-//! Real-data tests are skipped (with a notice) when `extern/legacy/` is not checked out.
+//! Real-data tests are skipped (with a notice) when `data/server/` is missing.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -24,7 +24,7 @@ fn summarize(warnings: &[String]) -> Vec<(usize, String)> {
 }
 
 fn conf_file(name: &str) -> Option<Vec<u8>> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../extern/legacy/server/main/srv1/share/conf").join(name);
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/server/proto").join(name);
     match std::fs::read(&path) {
         Ok(bytes) => Some(bytes),
         Err(_) => {

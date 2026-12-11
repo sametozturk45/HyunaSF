@@ -1,0 +1,11 @@
+if pc . get_skill_level ( 166 ) >= 30 and pc . get_skill_level ( 166 ) < 40 then 
+if pc . learn_grand_master_skill ( 166 ) then 
+say ( "Buffi Speed of Wind skill improved!" ) 
+item . set_count ( item . get_count ( ) - 1 ) 
+else 
+say ( "Training failed!" ) 
+item . set_count ( item . get_count ( ) - 1 ) 
+end 
+else 
+say ( "You cannot train this skill." ) 
+end 

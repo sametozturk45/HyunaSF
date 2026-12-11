@@ -1,0 +1,588 @@
+
+section		
+npc	9475
+item	30016	5
+item	30086	5
+item	30018	1
+reward	30930	1
+gold	500000	
+category	ETC
+percent	70	
+end
+
+
+section		
+npc	9535
+item	50050	5
+item	30053	3
+item	30071	3
+reward	71304	1
+gold	5000000	
+category	ETC
+percent	40	
+end
+
+
+section		
+npc	9535
+item	50050	5
+item	30052	3
+item	30032	3
+reward	71305	1
+gold	5000000	
+category	ETC
+percent	40	
+end
+
+	
+section		
+npc	9535
+item	50050	5
+item	30046	3
+item	30020	3
+reward	71306	1
+gold	5000000	
+category	ETC
+percent	40	
+end
+
+
+section		
+npc	9535
+item	50050	10
+item	30199	6
+item	30198	6
+reward	71307	1
+gold	5000000	
+category	ETC
+percent	20	
+end
+
+
+section		
+npc	9535
+item	50050	10
+item	30019	6
+item	30042	6
+reward	71308	1
+gold	5000000	
+category	ETC
+percent	20	
+end
+
+
+section		
+npc	9535
+item	50050	10
+item	30048	6
+item	30049	6
+reward	71309	1
+gold	5000000	
+category	ETC
+percent	20	
+end
+
+
+section		
+npc	9535
+item	50050	10
+item	30005	6
+item	30021	6
+reward	71310	1
+gold	5000000	
+category	ETC
+percent	20	
+end
+
+
+section		
+npc	9535
+item	50050	10
+item	30194	6
+item	30195	6
+reward	71311	1
+gold	5000000	
+category	ETC
+percent	20	
+end
+
+	
+section		
+npc	9535
+item	50050	10
+item	30197	6
+item	30196	6
+reward	71312	1
+gold	5000000	
+percent	20	
+category	ETC
+end
+
+
+section		
+npc	9543
+item	27990	250
+item	30041	10
+reward	27104	1
+gold	100000	
+percent	60	
+category	ETC
+end
+
+
+section		
+npc	9543
+item	27990	250
+item	30041	10
+item	30197	10
+reward	27105	1
+gold	100000	
+percent	30	
+category	ETC
+end
+
+
+section		
+npc	9543
+item	27990	250
+item	30077	10
+reward	27101	1
+gold	100000	
+percent	60	
+category	ETC
+end
+
+
+section		
+npc	9543
+item	27990	250
+item	30077	10
+item	30060	10
+reward	27102	1
+gold	100000	
+percent	30	
+category	ETC
+end
+
+
+section		
+npc	9543
+item	27990	250
+item	27802	1
+item	27803	1
+reward	71027	1
+gold	100000	
+percent	30	
+category	ETC
+end
+
+
+section		
+npc	9543
+item	27990	250
+item	27804	1
+item	27805	1
+reward	71028	1
+gold	100000	
+percent	30	
+category	ETC
+end
+
+
+section		
+npc	9543
+item	27990	250
+item	27802	1
+item	27803	1
+item	27804	1
+item	27805	1
+reward	71030	1
+gold	100000	
+percent	30	
+category	ETC
+end
+
+section		
+npc	9817
+item	47034	250
+item	47035	250
+item	47036	250
+reward	53366	1
+gold	100000	
+percent	60
+category	ETC
+end
+
+section		
+npc	9817
+item	47034	50
+item	47035	50
+item	47036	50
+item	47037	5
+item	47038	5
+reward	71324	1
+gold	100000	
+percent	45	
+category	ETC
+end
+
+section		
+npc	9817
+item	47034	150
+item	47035	150
+item	47036	150
+item	47037	5
+item	47038	5
+reward	49044	1
+gold	1000000	
+percent	60	
+category	ETC
+end
+
+section		
+npc	9817
+item	47034	150
+item	47035	150
+item	47036	150
+item	47037	5
+item	47038	5
+reward	49045	1
+gold	1000000	
+percent	60	
+category	ETC
+end
+
+section		
+npc	9817
+item	47034	100
+item	47035	100
+item	47036	100
+item	47037	2
+item	47038	2
+reward	49046	1
+gold	1000000	
+percent	60	
+category	ETC
+end
+
+section		
+npc	9817
+item	47034	100
+item	47035	100
+item	47036	100
+item	47037	2
+item	47038	2
+reward	49047	1
+gold	1000000	
+percent	60	
+category	ETC
+end
+
+section		
+npc	9805
+item	47043	100
+item	47044	100
+item	47046	5
+reward	71136	1
+gold	1000000	
+percent	15	
+category	ETC
+end
+
+section		
+npc	9805
+item	47043	100
+item	47044	100
+reward	53367	1
+gold	10000000	
+percent	60	
+category	ETC
+end
+
+section		
+npc	9805
+item	47047	50
+item	47048	50
+reward	47046	1
+gold	1000000	
+percent	10	
+category	ETC
+end
+
+section		
+npc	9805
+item	47040	5
+item	47041	5
+item	47042	5
+reward	86073	1
+gold	10000000	
+percent	65	
+category	ETC
+end
+
+section		
+npc	9805
+item	47045	100
+reward	86074	1
+gold	20000000	
+percent	60	
+category	ETC
+end
+
+section		
+npc	9813
+item	47054	100
+item	47055	100
+item	47056	3
+item	47057	3
+reward	86078	1
+gold	150000000	
+percent	60	
+category	ETC
+end
+
+section		
+npc	9813
+item	47054	120
+item	47055	120
+item	47049	2
+item	47050	2
+reward	86079	1
+gold	200000000	
+percent	55	
+category	ETC
+end
+
+section		
+npc	9813
+item	47054	100
+item	47055	100
+item	47056	3
+item	47057	3
+reward	86076	1
+gold	150000000	
+percent	60	
+category	ETC
+end
+
+section		
+npc	9813
+item	47054	120
+item	47055	120
+item	47049	2
+item	47050	2
+reward	86077	1
+gold	200000000	
+percent	55	
+category	ETC
+end
+
+section		
+npc	9813
+item	47051	250
+item	47052	250
+item	47053	250
+reward	71326	1
+gold	100000000	
+percent	65	
+category	ETC
+end
+
+section		
+npc	9813
+item	47059	250
+item	47060	250
+item	47061	250
+reward	71327	1
+gold	100000000	
+percent	65	
+category	ETC
+end
+
+section		
+npc	9813
+item	47054	100
+item	47055	100
+item	47056	2
+reward	49060	1
+gold	100000000	
+percent	50	
+category	ETC
+end
+
+section		
+npc	9813
+item	47054	100
+item	47055	100
+item	47057	2
+reward	49061	1
+gold	100000000	
+percent	50	
+category	ETC
+end
+
+section		
+npc	9813
+item	47054	100
+item	47055	100
+item	47049	2
+item	47050	2
+reward	40282	1
+gold	100000000	
+percent	50	
+category	ETC
+end
+
+section		
+npc	9813
+item	47054	100
+item	47055	100
+item	47049	2
+item	47050	2
+reward	40283	1
+gold	100000000	
+percent	50	
+category	ETC
+end
+
+section		
+npc	9813
+item	47054	100
+item	47055	100
+item	47049	2
+item	47050	2
+reward	40284	1
+gold	100000000	
+percent	50	
+category	ETC
+end
+
+section		
+npc	9813
+item	47054	100
+item	47055	100
+item	47049	2
+item	47050	2
+reward	40285	1
+gold	100000000	
+percent	50	
+category	ETC
+end
+
+section		
+npc	9813
+item	47054	100
+item	47055	100
+item	47049	2
+item	47050	2
+reward	40286	1
+gold	100000000	
+percent	50	
+category	ETC
+end
+
+section		
+npc	9813
+item	47054	100
+item	47055	100
+item	47049	2
+item	47050	2
+reward	40287	1
+gold	100000000	
+percent	50	
+category	ETC
+end
+
+section		
+npc	9813
+item	47059	50
+item	47060	50
+item	47061	50
+reward	65112	1
+gold	3000000	
+percent	35	
+category	ETC
+end
+
+section		
+npc	9813
+item	47054	100
+item	47055	100
+item	47056	2
+item	47057	2
+reward	86075	1
+gold	150000000	
+percent	55	
+category	ETC
+end
+
+section		
+npc	9813
+item	47051	20
+item	47052	20
+item	47053	20
+item	47059	50
+reward	47056	1
+gold	1000000	
+percent	20	
+category	ETC
+end
+
+section		
+npc	9813
+item	47059	20
+item	47060	20
+item	47061	20
+item	47058	50
+reward	47057	1
+gold	1000000	
+percent	20	
+category	ETC
+end
+
+section		
+npc	9818
+item	47081	12
+item	47082	35
+item	47083	35
+reward	47080	1
+gold	1000000	
+percent	60	
+category	ETC
+end
+
+section		
+npc	9821
+item	50010	500
+reward	71136	1
+gold	100000000	
+percent	90	
+category	ETC
+end
+
+section		
+npc	9821
+item	50010	25
+reward	50035	1
+gold	10000000	
+percent	65	
+category	ETC
+end
+
+section		
+npc	9821
+item	50010	25
+reward	50036	1
+gold	10000000	
+percent	65	
+category	ETC
+end
+
+section		
+npc	9821
+item	50010	100
+reward	71329	1
+gold	40000000	
+percent	100	
+category	ETC
+end

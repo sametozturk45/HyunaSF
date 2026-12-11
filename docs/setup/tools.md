@@ -16,7 +16,7 @@ cargo run -q -p hyunasf-tools -- quest-inspect natives --missing --limit 30
 | Seçenek | Anlamı |
 |---|---|
 | `--format text\|json` | `text` insanlar için tablo (varsayılan), `json` betikler için tek JSON belgesi |
-| `--repository <KLASÖR>` | Depo kökü. Verilmezse bulunulan klasörden yukarı doğru `extern/legacy/server` aranır |
+| `--repository <KLASÖR>` | Depo kökü. Verilmezse bulunulan klasörden yukarı doğru `data/server` aranır |
 
 Çıkış kodları: `0` başarılı, `1` komut veride sorun buldu (`quest-inspect check`, `proto validate`, fark bulan
 `proto diff` / `proto db-diff`, yükleyicinin reddettiği `proto import`), `2` hata (dosya yok, hatalı argüman).
@@ -61,7 +61,7 @@ depo kökü: /home/.../HyunaSF (orijinal veri bulundu)
 
 ## `quest-inspect`
 
-Derlenmiş quest ağacını (`extern/legacy/server/main/srv1/share/locale/english/quest/object/`) çalıştırmadan inceler.
+Derlenmiş quest ağacını (`data/server/locale/quest/object/`) çalıştırmadan inceler.
 Başka bir quest klasörü için `--quest-dir <KLASÖR>`.
 
 Ağacın düzeni (orijinal `qc.cc` yazar, `questnpc.cpp` okur):
@@ -181,7 +181,7 @@ ayrıca `totals` ve okunamayan dosyalar (`scan_failures`).
 ## `proto`
 
 `item_proto.txt` / `mob_proto.txt` ve isim dosyaları (`item_names.txt`, `mob_names.txt`) için araçlar. Varsayılan klasör
-`extern/legacy/server/main/srv1/share/conf`; başkası için `--conf-dir <KLASÖR>`.
+`data/server/proto`; başkası için `--conf-dir <KLASÖR>`.
 
 Dosyalar sunucunun kendi okuyucusuyla (`hyunasf_proto::csv::CsvTable`, orijinal `cCsvFile` portu) okunur, yani araç
 satırları ve alanları sunucunun gördüğü gibi görür. Sütun anlamları (bayrak adları, tipler) `hyunasf-proto`
@@ -240,7 +240,7 @@ Mevcut veride (orijinalde de var): `item_proto.txt` içinde **51998, 51999, 5200
 hyunasf-tools proto export item --as csv -o ../build/item_proto.csv
 # ... hesap tablosunda düzenle ...
 hyunasf-tools proto import ../build/item_proto.csv -o ../build/item_proto.txt
-hyunasf-tools proto diff ../extern/legacy/server/main/srv1/share/conf/item_proto.txt ../build/item_proto.txt
+hyunasf-tools proto diff ../data/server/proto/item_proto.txt ../build/item_proto.txt
 ```
 
 ### `proto db-diff [item|mob]`
@@ -275,7 +275,7 @@ farklı satır: 615; sütunlar: dam_multiply (436), gold_max (286), gold_min (26
 
 ## `pack` (istemci paketleri)
 
-Oyun istemcisinin varlık paketlerini okur: `extern/Source/Gelismis_Nidavelir2/Client/Client/pack/*.nid` (dizin) +
+Oyun istemcisinin varlık paketlerini okur: `data/client/pack/*.nid` (dizin) +
 `*.nidx` (veri). Başka klasör için `--pack-dir <KLASÖR>`. Okuyucu istemci kaynağından (`EterPack/EterPack.cpp`,
 `EterPackManager.cpp`, `EterBase/lzo.cpp`, `tea.cpp`) saf Rust'a taşındı; C kütüphanesi kullanılmaz.
 
@@ -286,6 +286,7 @@ Oyun istemcisinin varlık paketlerini okur: `extern/Source/Gelismis_Nidavelir2/C
 | `extract <YOL> -o <DOSYA> [--pack PAKET]` | Bir dosyayı çözüp diske yazar (`extern/` altına yazmayı reddeder) |
 | `model <YOL>` | Bir `.gr2` modelini okur: mesh'ler, köşe / üçgen sayıları, dokular (doku eksikse çıkış kodu 1) |
 | `strip-missing-objects -o <KLASÖR> [--except-pack PAKET]` | Haritaların `areadata.txt` dosyalarını, modeli / ağacı hiçbir pakette olmayan yerleşimler çıkarılmış olarak paket düzeninde yazar (yalnız değişenler); harita başına sayılar ve eksik dosya listesi. `tools/install-client-map-pack.sh` bununla `hyunasf_maps` paketini kurar (`docs/client/phase4-wine-client.md`, "Harita paketi") |
+| `split -o <KLASÖR> [--part-size-mb MB]` | Paketleri depoda tutulan biçimde yazar: `Index`, listelenen her paketin `.nid` dosyası ve veri dosyası; 48 MiB'ı (ya da verilen boyutu) aşan `.nidx` dosyaları `.nidx.part000`, `.part001`, ... parçalarına bölünür. Hedef klasör boş olmalıdır. Client ve araçlar parçaları doğrudan okur (`docs/setup/extern.md`, "Oyun verisi") |
 
 ```
 $ hyunasf-tools pack info

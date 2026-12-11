@@ -52,7 +52,7 @@ impl ToolCommand for QuestInspectCommand {
                     .long(QUEST_DIRECTORY_ARGUMENT)
                     .global(true)
                     .value_name("KLASÖR")
-                    .help("quest klasörü (varsayılan: extern/legacy/.../locale/english/quest)"),
+                    .help("quest klasörü (varsayılan: data/server/locale/quest)"),
             )
             .after_help(
                 "Örnekler:\n  hyunasf-tools quest-inspect summary\n  hyunasf-tools quest-inspect natives --missing --limit 30\n  hyunasf-tools quest-inspect check --format json",

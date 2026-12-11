@@ -1,0 +1,18 @@
+say_title ( item_name ( 61030 ) ) 
+say ( "" ) 
+if pc . get_buffi_count ( ) < 1 then 
+say ( "Please first summon buffi." ) 
+return 
+end 
+say ( "Please put your want name." ) 
+local result = pc . set_buffi_name ( tostring ( input ( ) ) ) 
+say_title ( item_name ( 61030 ) ) 
+say ( "" ) 
+if result == 99 then 
+say ( "Congrats your buffi name changed." ) 
+item . set_count ( item . get_count ( ) - 1 ) 
+elseif result == 0 then 
+say ( "Something went wrong please try again.." ) 
+elseif result == 1 or result == 2 then 
+say ( "Please try other name.." ) 
+end 

@@ -1,0 +1,14 @@
+__buffi__={["start"]=0,BuildSkillList= function ()local skillIdxList = { 164 , 165 , 166 , 167 } 
+local skillNameList = { "Buffi Dragon" , "Buffi Dragon Power" , "Buffi Speed of Wind" , "Buffi Strengthened Attack" } 
+local ret_vnum_list = { } 
+local ret_name_list = { } 
+table . foreach ( skillIdxList , 
+function ( i , skillIdx ) 
+local skillLevel = pc . get_skill_level ( skillIdx ) 
+if skillLevel >= 30 and skillLevel < 40 then 
+table . insert ( ret_vnum_list , skillIdx ) 
+table . insert ( ret_name_list , skillNameList [ i ] ) 
+end 
+end ) 
+return { ret_vnum_list , ret_name_list } 
+end }

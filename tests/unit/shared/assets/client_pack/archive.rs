@@ -40,3 +40,20 @@ fn checksum_mismatch_and_unreadable_types_are_errors() {
     entry.storage_type = StorageType::HybridCrypt;
     assert!(decode_entry(&entry, b"data".to_vec()).is_err());
 }
+
+#[test]
+fn a_pack_whose_data_file_is_cut_into_parts_is_read() {
+    let directory = std::env::temp_dir().join(format!("hyunasf-pack-archive-parts-test-{}", std::process::id()));
+    std::fs::create_dir_all(&directory).unwrap();
+    let entries = [plain_entry("a/first.txt", b"first", 0), plain_entry("a/second.txt", b"second", 5)];
+    std::fs::write(directory.join("sample.nid"), encode_pack_index(&entries)).unwrap();
+    // The border falls inside the second file.
+    std::fs::write(directory.join("sample.nidx.part000"), b"firstsec").unwrap();
+    std::fs::write(directory.join("sample.nidx.part001"), b"ond").unwrap();
+
+    let archive = PackArchive::open(&directory, "sample").unwrap();
+    assert_eq!(archive.data_size().unwrap(), 11);
+    assert_eq!(archive.read(archive.find("a/first.txt").unwrap()).unwrap(), b"first");
+    assert_eq!(archive.read(archive.find("a/second.txt").unwrap()).unwrap(), b"second");
+    std::fs::remove_dir_all(&directory).unwrap();
+}

@@ -1,0 +1,25 @@
+if pc . getqf ( "ss_initialized" ) == 1 and pc . getqf ( "ss_f1_mobs_done" ) == 1 and pc . getqf ( "ss_seals_spawned" ) == 0 then local s = SufferingSoulsLIB . Settings ( ) 
+local destroyed = pc . getqf ( "ss_stones_destroyed" ) + 1 
+pc . setqf ( "ss_stones_destroyed" , destroyed ) 
+d . notice ( "[Suffering Souls] Stone destroyed! (" .. destroyed .. "/4)" ) 
+if destroyed >= 4 then 
+pc . setqf ( "ss_seals_spawned" , 1 ) 
+local in_time = 0 
+if get_time ( ) < pc . getqf ( "ss_floor1_stone_deadline" ) then 
+in_time = 1 
+end 
+if in_time == 1 then 
+d . regen_file ( s [ "regen_seals_4" ] ) 
+pc . setqf ( "ss_total_seals" , s [ "seal_success" ] ) 
+d . notice ( "[Suffering Souls] All stones destroyed in time! " .. s [ "seal_success" ] .. " seals appear." ) 
+else 
+d . regen_file ( s [ "regen_seals_8" ] ) 
+pc . setqf ( "ss_total_seals" , s [ "seal_fail" ] ) 
+d . notice ( "[Suffering Souls] Too slow! " .. s [ "seal_fail" ] .. " seals appear!" ) 
+end 
+local correct = math . random ( 1 , pc . getqf ( "ss_total_seals" ) ) 
+pc . setqf ( "ss_correct_seal" , correct ) 
+pc . setqf ( "ss_seals_clicked" , 0 ) 
+d . notice ( "[Suffering Souls] Find the correct seal! Wrong seals spawn a boss!" ) 
+end 
+ return end 

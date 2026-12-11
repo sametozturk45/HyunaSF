@@ -58,6 +58,18 @@ struct Entry {
     /// What makes this entry disappear from a client; the removal of a character for everything but objects
     /// (items on the ground have their own packet).
     removal: Option<Vec<u8>>,
+    /// The race (class and sex) of a player, once its connection told it; `None` for everything else.
+    race: Option<u16>,
+}
+
+/// A player somebody sees, as far as the world knows it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SeenPlayer {
+    pub vid: u32,
+    pub x: i32,
+    pub y: i32,
+    /// `None` when the player's connection has not told its race.
+    pub race: Option<u16>,
 }
 
 /// A player as the world tick sees it.
@@ -191,7 +203,7 @@ impl World {
     /// Puts a character into the world. Everybody within sight appears on its client and it appears on theirs.
     pub fn join(self: &Arc<Self>, vid: u32, name: &str, map_index: i32, x: i32, y: i32, appearance: Vec<u8>) -> (WorldMember, UnboundedReceiver<Vec<u8>>) {
         let (outbox, inbox) = unbounded_channel();
-        let entry = Entry { name: name.to_string(), map_index, x, y, outbox: Some(outbox), appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal: None };
+        let entry = Entry { name: name.to_string(), map_index, x, y, outbox: Some(outbox), appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal: None, race: None };
         let mut space = self.lock();
         for other_vid in space.near(map_index, x, y, false) {
             let other = &space.entries[&other_vid];
@@ -214,7 +226,7 @@ impl World {
     }
 
     fn spawn_entry(&self, vid: u32, map_index: i32, x: i32, y: i32, appearance: Vec<u8>, removal: Option<Vec<u8>>) {
-        let entry = Entry { name: String::new(), map_index, x, y, outbox: None, appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal };
+        let entry = Entry { name: String::new(), map_index, x, y, outbox: None, appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal, race: None };
         let mut space = self.lock();
         for other_vid in space.near(map_index, x, y, true) {
             space.entries[&other_vid].deliver(entry.appearance.clone());
@@ -339,6 +351,23 @@ impl World {
             me.deliver(other.appearance.clone());
             other.deliver(own_look.clone());
         }
+    }
+
+    /// Tells the world the race (class and sex) of the player `vid`.
+    pub fn attach_race(&self, vid: u32, race: u16) {
+        if let Some(entry) = self.lock().entries.get_mut(&vid) {
+            entry.race = Some(race);
+        }
+    }
+
+    /// The player called `name` among those the entry `vid` sees, itself included (original
+    /// `FindCharacterInView` for players only; names are compared without regard to case).
+    pub fn player_in_sight(&self, vid: u32, name: &str) -> Option<SeenPlayer> {
+        let space = self.lock();
+        space.around(vid, true).into_iter().find_map(|seen_vid| {
+            let entry = space.entries.get(&seen_vid).filter(|entry| entry.name.eq_ignore_ascii_case(name))?;
+            Some(SeenPlayer { vid: seen_vid, x: entry.x, y: entry.y, race: entry.race })
+        })
     }
 
     /// Where the player of this name is (original `FindPC`), leaving out the asking character itself.

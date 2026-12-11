@@ -24,7 +24,7 @@ fn character() -> PlayerCharacter {
 fn run(line: &str, level: GmLevel, character: &mut PlayerCharacter) -> Option<CommandOutcome> {
     let (tables, ids) = (tables(), ids());
     let (world, regions) = (World::default(), MapRegions::default());
-    CommandRegistry::standard().execute(line, level, &mut CommandContext { character, tables: Some(&tables), item_ids: &ids, world: &world, regions: &regions })
+    CommandRegistry::standard().execute(line, level, &mut CommandContext { character, tables: Some(&tables), item_ids: &ids, world: &world, regions: &regions, emotions: &EmotionStage::default() })
 }
 
 #[test]
@@ -33,7 +33,7 @@ fn goto_counts_meters_from_the_corner_of_the_current_map() {
     let regions = MapRegions::new(vec![MapRegion { index: 1, name: "a1".into(), start_x: 409_600, start_y: 896_000, end_x: 512_000, end_y: 1_024_000, spawn: (0, 0) }]);
     let (tables, ids, world) = (tables(), ids(), World::default());
     let mut hyuna = PlayerCharacter::new(1, PlayerTable { x: 450_000, y: 950_000, ..PlayerTable::default() }, 1);
-    let mut context = CommandContext { character: &mut hyuna, tables: Some(&tables), item_ids: &ids, world: &world, regions: &regions };
+    let mut context = CommandContext { character: &mut hyuna, tables: Some(&tables), item_ids: &ids, world: &world, regions: &regions, emotions: &EmotionStage::default() };
     let outcome = CommandRegistry::standard().execute("goto 10 20", GmLevel::LOW_WIZARD, &mut context).unwrap();
     assert_eq!(outcome.warp, Some((409_600 + 1_000, 896_000 + 2_000)));
     let usage = CommandRegistry::standard().execute("goto 10", GmLevel::LOW_WIZARD, &mut context).unwrap();
@@ -131,7 +131,7 @@ fn a_high_wizard_calls_monsters_by_the_long_or_the_short_name_and_at_most_twenty
     tables.mobs.insert(WOLF, crate::mob_test_support::mob(WOLF, 0, 100));
     let (ids, world, regions) = (ids(), World::default(), MapRegions::default());
     let mut hyuna = character();
-    let mut context = CommandContext { character: &mut hyuna, tables: Some(&tables), item_ids: &ids, world: &world, regions: &regions };
+    let mut context = CommandContext { character: &mut hyuna, tables: Some(&tables), item_ids: &ids, world: &world, regions: &regions, emotions: &EmotionStage::default() };
     let registry = CommandRegistry::standard();
 
     assert_eq!(registry.execute("m 101", GmLevel::HIGH_WIZARD, &mut context).unwrap().summon, Some(MonsterSummon { vnum: WOLF, count: 1 }));
@@ -141,4 +141,46 @@ fn a_high_wizard_calls_monsters_by_the_long_or_the_short_name_and_at_most_twenty
     assert!(unknown.summon.is_none() && unknown.messages == ["#999 mob not exist by that vnum."]);
     assert!(registry.execute("m", GmLevel::HIGH_WIZARD, &mut context).unwrap().messages[0].starts_with("Usage"));
     assert!(registry.execute("m 101", GmLevel::WIZARD, &mut context).is_none(), "a plain wizard may not call monsters");
+}
+
+#[test]
+fn an_emotion_goes_to_everybody_around_as_a_command_line() {
+    let mut hyuna = character();
+    let outcome = run("dance1", GmLevel::PLAYER, &mut hyuna).unwrap();
+    assert!(outcome.messages.is_empty() && outcome.packets.is_empty());
+    assert_eq!(outcome.packets_around, [chat::chat_packet(chat::CHAT_TYPE_COMMAND, 0, 0, "dance1 1 0")]);
+    // An emotion for two without a partner in sight is refused with the original's line.
+    assert_eq!(run("kiss Nobody", GmLevel::PLAYER, &mut hyuna).unwrap().messages, ["[LS;436]"]);
+}
+
+#[test]
+fn a_core_that_asks_for_an_emotion_mask_refuses_a_bare_face() {
+    let (tables, ids, world, regions) = (tables(), ids(), World::default(), MapRegions::default());
+    let stage = EmotionStage::new(true);
+    let mut hyuna = character();
+    let mut context = CommandContext { character: &mut hyuna, tables: Some(&tables), item_ids: &ids, world: &world, regions: &regions, emotions: &stage };
+    let outcome = CommandRegistry::standard().execute("clap", GmLevel::PLAYER, &mut context).unwrap();
+    assert_eq!(outcome.messages, ["[LS;414]"]);
+    assert!(outcome.packets_around.is_empty());
+}
+
+#[test]
+fn an_emotion_for_two_is_shown_once_the_partner_allowed_it() {
+    use std::sync::Arc;
+    let (tables, ids, regions, stage) = (tables(), ids(), MapRegions::default(), EmotionStage::default());
+    let world = Arc::new(World::default());
+    // Hyuna (race 4, a woman) and Nova (race 0, a man) stand a metre apart.
+    let mut hyuna = PlayerCharacter::new(1, PlayerTable { id: 7, name: FixedCString::from_text("Hyuna"), job: 4, x: 1_000, y: 1_000, ..PlayerTable::default() }, 1);
+    let mut nova = PlayerCharacter::new(2, PlayerTable { id: 8, name: FixedCString::from_text("Nova"), job: 0, x: 1_100, y: 1_000, ..PlayerTable::default() }, 1);
+    let (_hyuna_member, _hyuna_inbox) = world.join(1, "Hyuna", 1, 1_000, 1_000, Vec::new());
+    let (_nova_member, _nova_inbox) = world.join(2, "Nova", 1, 1_100, 1_000, Vec::new());
+    world.attach_race(1, 4);
+    world.attach_race(2, 0);
+    let registry = CommandRegistry::standard();
+    let run_as = |character: &mut PlayerCharacter, line: &str| registry.execute(line, GmLevel::PLAYER, &mut CommandContext { character, tables: Some(&tables), item_ids: &ids, world: &world, regions: &regions, emotions: &stage }).unwrap();
+    assert_eq!(run_as(&mut hyuna, "kiss nova").messages, ["[LS;481]"], "Nova has not agreed yet");
+    assert!(run_as(&mut nova, "emotion_allow 1").messages.is_empty());
+    assert_eq!(run_as(&mut hyuna, "kiss nova").packets_around, [chat::chat_packet(chat::CHAT_TYPE_COMMAND, 0, 0, "kiss 1 2")]);
+    // Hyuna's kiss is her agreement: Nova needs no command of hers.
+    assert_eq!(run_as(&mut nova, "french_kiss Hyuna").packets_around, [chat::chat_packet(chat::CHAT_TYPE_COMMAND, 0, 0, "french_kiss 2 1")]);
 }

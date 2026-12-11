@@ -410,6 +410,12 @@ impl GameClient {
             CharacterRequest::RaiseStat(stat) => self.say(format!("{RAISE_STAT_COMMAND} {}", stat.command_word())),
             CharacterRequest::RaiseSkill(vnum) => self.say(format!("{RAISE_SKILL_COMMAND} {vnum}")),
             CharacterRequest::UseSkill(vnum) => self.scene.use_skill(vnum, self.interface.texts()),
+            // The server is asked with a chat command; its answer starts the motion.
+            CharacterRequest::ShowEmotion(index) => {
+                if let Some(chat_line) = self.scene.ask_for_emotion(index, self.interface.texts()) {
+                    self.say(chat_line);
+                }
+            }
         }
     }
 
@@ -631,12 +637,13 @@ impl GameClient {
     }
 
     /// What a slot of the quick slot bar is to point at when the thing at `from` of another screen is put down on
-    /// it: an item of the carried cells of the inventory, or a skill of the character window the character can
-    /// use (`canAddQuickSlot`). `None` for anything else.
+    /// it: an item of the carried cells of the inventory, a skill of the character window the character can use
+    /// (`canAddQuickSlot`), or an emotion of the character window. `None` for anything else.
     fn quick_slot_content_at(&self, from: CellAddress) -> Option<QuickSlotContent> {
         let carried_item = || self.inventory.as_ref()?.cell_at(&self.interface, from).and_then(|cell| u8::try_from(cell).ok()).map(|cell| QuickSlotContent::Item { cell });
         let skill = || self.character.as_ref()?.skill_at(&self.interface, from).and_then(|vnum| self.scene.slot_of_skill(vnum)).map(|skill_slot| QuickSlotContent::Skill { skill_slot });
-        carried_item().or_else(skill)
+        let emotion = || self.character.as_ref()?.emotion_at(&self.interface, from).map(|index| QuickSlotContent::Emotion { index });
+        carried_item().or_else(skill).or_else(emotion)
     }
 
     /// Does what the user asked for on the task bar. The quick slots change nothing here: the server is asked
@@ -657,7 +664,8 @@ impl GameClient {
     }
 
     /// Uses what the slot at `position` of the quick slot bar points at (`RequestUseLocalQuickSlot`): the item
-    /// as a secondary click in the inventory does, the skill as one on the skill page does.
+    /// as a secondary click in the inventory does, the skill as one on the skill page does, the emotion as one on
+    /// the emotion page does.
     pub fn use_quick_slot(&mut self, position: u8) {
         match self.scene.state.quick_slots().content(position) {
             Some(QuickSlotContent::Item { cell }) => self.act_on_inventory(InventoryAction::UseItem { cell: u16::from(cell) }),
@@ -666,8 +674,8 @@ impl GameClient {
                     self.act_on_character(CharacterRequest::UseSkill(vnum));
                 }
             }
-            // Emotions are not in the client yet.
-            Some(QuickSlotContent::Emotion { .. }) | None => {}
+            Some(QuickSlotContent::Emotion { index }) => self.act_on_character(CharacterRequest::ShowEmotion(index)),
+            None => {}
         }
     }
 

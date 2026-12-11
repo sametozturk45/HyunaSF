@@ -222,6 +222,7 @@ window#character {
             panel#special-action-bar.horizontal-bar
             image#special-action-bar-img
             slots#special-emotion-slot
+            tooltip#emotion-tooltip.item-tooltip.thin-board { text.title }
         }
         panel#quest-page {
             panel#quest-page-board-window {

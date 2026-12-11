@@ -56,3 +56,17 @@ fn skills_lie_in_the_slots_the_quick_slot_bar_names_them_by() {
         assert_eq!(skill_slot_of(PlayerJob::Assassin, 1, vnum), Some(101 + cell as u8));
     }
 }
+
+#[test]
+fn a_skill_is_switched_on_while_the_character_carries_its_condition() {
+    use hyunasf_assets::formats::skill_catalog::SkillAttributes;
+    let toggled = |vnum: u32| SkillEntry { vnum, attributes: SkillAttributes::TOGGLE, ..skill(20, false) };
+    // The sura's enchanted blade (63) is shown by condition 19, the warrior's strong body (19) by two.
+    assert!(is_skill_switched_on(&toggled(63), |affect_bit| affect_bit == 19));
+    assert!(!is_skill_switched_on(&toggled(63), |affect_bit| affect_bit == 20), "another skill's condition");
+    assert!(!is_skill_switched_on(&toggled(63), |_| false));
+    assert!(is_skill_switched_on(&toggled(19), |affect_bit| affect_bit == 16) && is_skill_switched_on(&toggled(19), |affect_bit| affect_bit == 33));
+    // A skill that lasts but is not switched on and off is never "on", whatever the character carries.
+    assert!(!is_skill_switched_on(&SkillEntry { vnum: 63, ..skill(20, false) }, |_| true));
+    assert!(!is_skill_switched_on(&toggled(61), |_| true), "a skill without a condition");
+}

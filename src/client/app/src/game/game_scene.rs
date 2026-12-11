@@ -22,7 +22,7 @@ use hyunasf_assets::formats::motion::player_motion_table::{PlayerJob, PlayerRace
 use hyunasf_client::events::{ChatMessage, ItemPlace, QuickSlotContent, ServerEvent};
 use hyunasf_client::session::PlayedCharacter;
 use hyunasf_render::{Camera, DirectionalLight, DrawList, FrameOutcome, FrameView, GpuContext, OrbitCameraController, PerspectiveProjection, PixelRectangle, Renderer, TextDraw};
-use hyunasf_ui::InterfaceSurface;
+use hyunasf_ui::{InterfaceSurface, TooltipLine};
 
 use hyunasf_protocol::generated::constants::{INVENTORY, INVENTORY_MAX_NUM, WEAR_WEAPON};
 use super::actor_animation::{ActorAnimator, ActorSignals, MotionRequest};
@@ -30,9 +30,10 @@ use super::area_map::{AreaMapView, AreaMark, PLAYER_MARK_PICTURE_PATH as AREA_MA
 use super::actor_catalog::{ActorAssets, ActorCatalog, ActorMotions, CLIENT_LANGUAGE, MotionClip, PlayerLook};
 use super::atlas::{ATLAS_FILE, AtlasEntry, MapAtlas};
 use super::character_status::{BattleValues, WeaponPower, skill_formula_values};
+use super::emotions::{CHOOSE_PARTNER_TEXT_KEY, EMOTIONS, Emotion, emotion_of};
 use super::ground_item_pose::{GroundItemPose, REST_HEIGHT_ABOVE_GROUND};
 use super::item_on_item::effect_on_items;
-use super::item_tooltip::{TooltipCatalog, TooltipViewer, is_switched_on, item_tooltip_lines};
+use super::item_tooltip::{TooltipCatalog, TooltipViewer, is_switched_on, item_tooltip_lines, line_class};
 use super::mini_map::{MarkKind, MiniMapView, player_mark_rotation_radians, position_text};
 use super::network::NetworkCommand;
 use super::player_combat::{CombatSituation, ComboStep, MELEE_HIT_REACH, Opponent, PlayerCombat, SwingTurn, swing_connects};
@@ -40,10 +41,11 @@ use super::player_movement::{MovementIntent, MovementReport, PlayerMovement, run
 use super::particle_effect::EffectInstance;
 use super::player_skill::{PlayerSkill, ReservedSkill, ReservedTarget, SkillCast, SkillSituation};
 use super::skill_use::{SelectedActor, SkillAim, SkillCooldowns, SkillFormulaValues, SkillRefusal, SkillUser, check_usable, choose_aim};
+use super::screens::character_emotion_page::ListedEmotion;
 use super::screens::character_screen::CharacterSheet;
 use super::screens::character_skill_page::{ShownSkill, ShownSkillGroup, SkillSheet};
 use super::quick_slots::position_of;
-use super::skill_book::{SKILL_GROUP_COUNT, SUPPORT_SKILL_CELLS, ShownSkillRank, can_spend_point_on, job_skill_vnums, skill_group_name_key, skill_slot_of, skill_vnum_in_slot};
+use super::skill_book::{SKILL_GROUP_COUNT, SUPPORT_SKILL_CELLS, ShownSkillRank, can_spend_point_on, is_skill_switched_on, job_skill_vnums, skill_group_name_key, skill_slot_of, skill_vnum_in_slot};
 use super::skill_tooltip::skill_tooltip_lines;
 use super::screens::inventory_screen::InventoryItem;
 use super::screens::target_screen::{ShownTarget, monster_title, player_title};
@@ -189,9 +191,20 @@ pub struct SkillStatistics {
     /// Uses that wait for the character to come near enough to the target.
     pub uses_reserved: u32,
     pub uses_refused: u32,
+    /// Uses that switched off a skill that was on.
+    pub uses_switched_off: u32,
     /// Victims reported to the server, and shots fired.
     pub hits_reported: u32,
     pub shots_fired: u32,
+}
+
+/// What happened to the emotions of the played character since it entered the world (for automated checks).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct EmotionStatistics {
+    /// Emotions the server was asked for.
+    pub emotions_asked: u32,
+    /// Emotions for two that had nobody to be shown with.
+    pub emotions_without_partner: u32,
 }
 
 /// How a skill that is playing reaches those it hurts.
@@ -329,6 +342,7 @@ impl ActorVisual {
             MotionRequest::Attack { motion, variant } => motions.attack(motion, variant).map(|attack| &attack.clip),
             MotionRequest::Damage => motions.damage.as_ref(),
             MotionRequest::Dead => motions.dead.as_ref(),
+            MotionRequest::Emotion { motion_name } => motions.emotion(motion_name),
         }
     }
 
@@ -391,6 +405,7 @@ pub struct GameScene {
     running_skill: Option<RunningSkill>,
     skill_cooldowns: SkillCooldowns,
     pub skill_statistics: SkillStatistics,
+    pub emotion_statistics: EmotionStatistics,
     /// Why the last skill the player asked for was not used (for automated checks).
     pub last_skill_refusal: Option<SkillRefusal>,
     /// The character was walking up to an opponent last frame.
@@ -485,6 +500,7 @@ impl GameScene {
             running_skill: None,
             skill_cooldowns: SkillCooldowns::default(),
             skill_statistics: SkillStatistics::default(),
+            emotion_statistics: EmotionStatistics::default(),
             last_skill_refusal: None,
             was_approaching_opponent: false,
             swing_turn: None,
@@ -700,10 +716,12 @@ impl GameScene {
                 let vnum = self.skill_in_slot(skill_slot)?;
                 let skill = self.skill_catalog.get(vnum)?;
                 let rank = ShownSkillRank::of(self.state.skill_rank(vnum));
-                Some(ShownQuickSlot { icon_path: skill.grade_icon_paths.as_ref()?[rank.grade_column()].clone(), count_text: rank.level_text(), tooltip: skill_tooltip_lines(skill, rank, &self.skill_formula_values(), texts), is_marked: false, rest_share: self.skill_rest_share(vnum) })
+                Some(ShownQuickSlot { icon_path: skill.grade_icon_paths.as_ref()?[rank.grade_column()].clone(), count_text: rank.level_text(), tooltip: skill_tooltip_lines(skill, rank, &self.skill_formula_values(), texts), is_marked: self.is_skill_switched_on(vnum), rest_share: self.skill_rest_share(vnum) })
             }
-            // Emotions are not in the client yet.
-            QuickSlotContent::Emotion { .. } => None,
+            QuickSlotContent::Emotion { index } => {
+                let emotion = Self::listed_emotion(emotion_of(index)?, texts);
+                Some(ShownQuickSlot { icon_path: emotion.icon_path, count_text: None, tooltip: emotion.tooltip, is_marked: false, rest_share: 0.0 })
+            }
         }
     }
 
@@ -862,11 +880,49 @@ impl GameScene {
         ((self.skill_cooldowns.remaining_share(vnum, self.now()) * QUICK_SLOT_REST_STEPS).ceil() / QUICK_SLOT_REST_STEPS) as f32
     }
 
+    /// Whether the played character has the skill `vnum` switched on: the server shows it with one of the
+    /// character's visible conditions ([`is_skill_switched_on`]).
+    pub fn is_skill_switched_on(&self, vnum: u32) -> bool {
+        let (Some(skill), Some(player)) = (self.skill_catalog.get(vnum), self.state.player_actor()) else { return false };
+        is_skill_switched_on(skill, |affect_bit| player.has_affect(affect_bit))
+    }
+
+    /// An emotion as the emotion page and the quick slot bar show it: its picture, and its name for the pointer.
+    fn listed_emotion(emotion: &Emotion, texts: &InterfaceTexts) -> ListedEmotion {
+        let tooltip = texts.get(emotion.name_text_key).map(|name| TooltipLine::classed(name, line_class::TITLE)).into_iter().collect();
+        ListedEmotion { index: emotion.index, icon_path: emotion.icon_path.to_owned(), tooltip }
+    }
+
+    /// The player asks for the emotion with the number `index` (a click on it): the chat line that asks the
+    /// server for it (`__ClickEmotionSlot`). An emotion for two is shown with the selected player; with nobody
+    /// like that selected the player is told to choose one and nothing is asked.
+    pub fn ask_for_emotion(&mut self, index: u8, texts: &InterfaceTexts) -> Option<String> {
+        let emotion = emotion_of(index)?;
+        let selected_player = self.state.target().and_then(|target| self.state.actor(target.vid)).filter(|actor| actor.kind == ActorKind::Player && Some(actor.vid) != self.state.player_vid());
+        let chat_line = emotion.chat_line(selected_player.map(|partner| partner.name.as_str()));
+        match &chat_line {
+            Some(_) => self.emotion_statistics.emotions_asked += 1,
+            None => {
+                self.emotion_statistics.emotions_without_partner += 1;
+                if let Some(sentence) = texts.get(CHOOSE_PARTNER_TEXT_KEY) {
+                    let now = self.now();
+                    self.state.add_notice(sentence.to_owned(), now);
+                }
+            }
+        }
+        chat_line
+    }
+
+    /// How many emotions the played character has shown since it came into sight (scripted runs print it).
+    pub fn player_emotions_shown(&self) -> u32 {
+        self.state.player_actor().and_then(|player| player.emotion_cue).map_or(0, |cue| cue.sequence)
+    }
+
     /// What the character window shows about the played character. The fighting numbers come from its points and
     /// the weapon in its hand ([`BattleValues`]). The guild's name is not known to the client yet.
     pub fn character_sheet(&self, texts: &InterfaceTexts) -> CharacterSheet {
         let (race, weapon, status) = (self.player_race(), self.held_weapon_power(), self.state.status);
-        CharacterSheet { name: self.state.player().map(|player| player.name.clone()).unwrap_or_default(), guild_name: String::new(), race, status, battle: BattleValues::of(&status, race, weapon), skills: self.skill_sheet(race, texts) }
+        CharacterSheet { name: self.state.player().map(|player| player.name.clone()).unwrap_or_default(), guild_name: String::new(), race, status, battle: BattleValues::of(&status, race, weapon), skills: self.skill_sheet(race, texts), emotions: EMOTIONS.iter().map(|emotion| Self::listed_emotion(emotion, texts)).collect() }
     }
 
     /// What the skill page shows: the skills of the character's skill group (of every group of its job while it
@@ -877,7 +933,7 @@ impl GameScene {
         let shown_skill = |vnum: u32, can_be_raised_with: i64| {
             let skill = self.skill_catalog.get(vnum)?;
             let rank = ShownSkillRank::of(self.state.skill_rank(vnum));
-            Some(ShownSkill { vnum, grade_icon_paths: skill.grade_icon_paths.clone()?, rank, tooltip: skill_tooltip_lines(skill, rank, &formula_values, texts), can_be_raised: can_be_raised_with > 0 && can_spend_point_on(skill, rank), rest_share: self.skill_rest_share(vnum) })
+            Some(ShownSkill { vnum, grade_icon_paths: skill.grade_icon_paths.clone()?, rank, tooltip: skill_tooltip_lines(skill, rank, &formula_values, texts), can_be_raised: can_be_raised_with > 0 && can_spend_point_on(skill, rank), rest_share: self.skill_rest_share(vnum), is_switched_on: self.is_skill_switched_on(vnum) })
         };
         let job = race.map(PlayerRace::job);
         let shown_group_numbers = if chosen_group == 0 { 1..=SKILL_GROUP_COUNT } else { chosen_group..=chosen_group };
@@ -1223,6 +1279,13 @@ impl GameScene {
             return Err(SkillRefusal::NotUsable);
         }
         let skill = self.skill_catalog.get(vnum).ok_or(SkillRefusal::NotUsable)?.clone();
+        // Using a skill that is switched on switches it off: the server is told and nothing else happens, no
+        // price, no rest, no motion (`__UseSkill`: `IsToggleSkill` + `IsSkillActive`).
+        if self.is_skill_switched_on(vnum) {
+            self.outgoing_commands.push(NetworkCommand::UseSkill { skill_vnum: vnum, target_vid: 0 });
+            self.skill_statistics.uses_switched_off += 1;
+            return Ok(());
+        }
         let rank = self.state.skill_rank(vnum);
         let status = self.state.status;
         let user = SkillUser { skill_level: rank.level, hit_points: status.hit_points, spell_points: status.spell_points, weapon_sub_type: self.held_weapon_sub_type(), casting_speed: status.casting_speed, is_cooling_down: self.skill_cooldowns.is_running(vnum, now) };
@@ -1551,6 +1614,7 @@ impl GameScene {
                     attack: actor.attack_cue,
                     attack_pace: f32::from(attack_speed.max(1)) / f32::from(NORMAL_ATTACK_SPEED),
                     hit_sequence: actor.hit_sequence,
+                    emotion: actor.emotion_cue,
                 };
                 (actor.vid, actor.race, actor.parts, signals)
             })

@@ -17,6 +17,7 @@
 //! * [`game_scene`]: the map around the played character, the actors on it and the camera behind the character.
 //! * [`skill_book`] (pure): which skills the skill page lists and how their training is shown.
 //! * [`skill_tooltip`] (pure): what the pointer on a skill says, with the numbers of the skill at its level.
+//! * [`emotions`] (pure): the emotions a character can show, the command that asks for one and the server's answer.
 //! * [`quick_slots`] (pure): what the slots of the quick slot bar point at, and the bar's pages.
 //! * [`screens`]: the logic of the themed screens (inventory...); their look is in the theme files.
 //! * [`game_client`]: the screens (login, character selection, game) and the input that drives them.
@@ -26,6 +27,7 @@ pub mod actor_catalog;
 pub mod area_map;
 pub mod atlas;
 pub mod character_status;
+pub mod emotions;
 pub mod frame_rate_counter;
 pub mod game_client;
 pub mod game_options;

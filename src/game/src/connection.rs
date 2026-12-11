@@ -749,6 +749,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             let map_index = self.context.regions.map_index_at(x, y);
             let (member, inbox) = self.context.world.join(character.vid(), &character.name(), map_index, x, y, character.appearance_packets());
             (self.world_member, self.world_inbox) = (Some(member), Some(inbox));
+            // Emotions for two ask for the sex of the partner.
+            self.context.world.attach_race(character.vid(), character.job_index());
             // Monsters hit the character through its vitals and the defense the world knows.
             let tables = self.context.tables.current();
             self.context.world.attach_vitals(character.vid(), Arc::clone(&character.vitals), character.defender_profile(tables.as_deref()));
@@ -1509,7 +1511,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let tables = self.context.tables.current();
         let Some(character) = &mut self.character else { return Ok(()) };
         let level = character.gm_level();
-        let mut context = CommandContext { character, tables: tables.as_deref(), item_ids: &self.context.item_ids, world: &self.context.world, regions: &self.context.regions };
+        let mut context = CommandContext { character, tables: tables.as_deref(), item_ids: &self.context.item_ids, world: &self.context.world, regions: &self.context.regions, emotions: &self.context.emotions };
         let Some(outcome) = self.context.commands.execute(command, level, &mut context) else {
             info!(%command, "unknown command or not enough power");
             return self.send_info("There is no such command.").await;
@@ -1519,6 +1521,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         }
         for packet in &outcome.packets {
             self.stream.send(packet).await?;
+        }
+        for packet in &outcome.packets_around {
+            // Everybody who sees the character gets it, the character too; a character that is in no world yet
+            // is the only one there.
+            match (&self.world_member, &self.character) {
+                (Some(_), Some(character)) => self.context.world.broadcast_around(character.vid(), packet.clone()),
+                _ => self.stream.send(packet).await?,
+            }
         }
         for item in &outcome.saves {
             self.db.send(game_to_db::ITEM_SAVE, Bytes::from(item.to_wire_bytes()));

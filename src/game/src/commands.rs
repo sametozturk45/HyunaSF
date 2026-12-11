@@ -11,6 +11,8 @@ use hyunasf_protocol::wire::WireCodec;
 
 use crate::boot_tables::BootTables;
 use crate::chat;
+use crate::emotions::{self, EmotionActor, EmotionKind, EmotionRefusal, EmotionStage};
+use crate::equipment;
 use crate::gm::GmLevel;
 
 use crate::item_ids::ItemIdAllocator;
@@ -38,6 +40,7 @@ pub struct CommandContext<'a> {
     pub item_ids: &'a ItemIdAllocator,
     pub world: &'a World,
     pub regions: &'a MapRegions,
+    pub emotions: &'a EmotionStage,
 }
 
 /// What a command did: lines for the chat window, packets for the client, and items for the db service.
@@ -45,6 +48,8 @@ pub struct CommandContext<'a> {
 pub struct CommandOutcome {
     pub messages: Vec<String>,
     pub packets: Vec<Vec<u8>>,
+    /// Packets for everybody who sees the character, the character itself included.
+    pub packets_around: Vec<Vec<u8>>,
     pub saves: Vec<PlayerItem>,
     /// The character is to be teleported to this world position (original `WarpSet`).
     pub warp: Option<(i32, i32)>,
@@ -103,6 +108,10 @@ impl CommandRegistry {
         commands.insert("m", Box::new(SummonMonster));
         commands.insert("restart_here", Box::new(Restart { at_town: false }));
         commands.insert("restart_town", Box::new(Restart { at_town: true }));
+        for kind in &emotions::EMOTION_KINDS {
+            commands.insert(kind.command, Box::new(ActEmotion { kind }));
+        }
+        commands.insert("emotion_allow", Box::new(AllowEmotion));
         Self { commands }
     }
 
@@ -445,6 +454,61 @@ impl GameCommand for Restart {
             context.world.refresh_view(character.vid(), reappear);
         }
         CommandOutcome { packets, warp, revived: true, ..CommandOutcome::default() }
+    }
+}
+
+/// `/clap`, `/dance1`, `/kiss <name>`...: the character shows an emotion (original `do_emotion`). Everybody who
+/// sees it gets the command line their client plays the motion for.
+struct ActEmotion {
+    kind: &'static EmotionKind,
+}
+
+impl GameCommand for ActEmotion {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: <emotion> [player name]"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let character = &*context.character;
+        let refuse = |refusal: EmotionRefusal| refusal.line().map_or_else(CommandOutcome::default, CommandOutcome::message);
+        // Original `CHARACTER_CanEmotion`, as far as this service goes: wedding maps are not here yet.
+        if context.emotions.is_mask_required && !emotions::EMOTION_MASK_ITEM_VNUMS.into_iter().any(|vnum| character.wears_unique_item(vnum)) {
+            return refuse(EmotionRefusal::MaskNeeded);
+        }
+        let (x, y, _) = character.position();
+        let actor = EmotionActor { vid: character.vid(), x, y, is_male: equipment::is_male(character.job_index()) };
+        // A partner is whoever of that name the character sees; its sex is known once its connection told its race.
+        let partner = arguments.first().and_then(|name| context.world.player_in_sight(actor.vid, name)).map(|seen| EmotionActor { vid: seen.vid, x: seen.x, y: seen.y, is_male: seen.race.is_some_and(equipment::is_male) });
+        match emotions::act(self.kind, actor, partner, &context.emotions.consents) {
+            Ok(line) => CommandOutcome { packets_around: vec![chat::chat_packet(chat::CHAT_TYPE_COMMAND, 0, 0, &line)], ..CommandOutcome::default() },
+            Err(refusal) => refuse(refusal),
+        }
+    }
+}
+
+/// `/emotion_allow <vid>`: the character lets the player with this VID show emotions for two with it (original
+/// `do_emotion_allow`; the client sends it from the board of the player it has selected).
+struct AllowEmotion;
+
+impl GameCommand for AllowEmotion {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: emotion_allow <vid>"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        // Like the original, a missing argument says nothing.
+        if let Some(partner_vid) = arguments.first().and_then(|vid| vid.parse::<u32>().ok()) {
+            context.emotions.consents.agree(context.character.vid(), partner_vid);
+        }
+        CommandOutcome::default()
     }
 }
 

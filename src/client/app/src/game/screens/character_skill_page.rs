@@ -9,7 +9,7 @@
 //! A secondary click on a skill uses it (`ClickSkillSlot`).
 //!
 //! A skill that rests after its use has its icon covered by as much as is left of the rest, as on the quick slot
-//! bar.
+//! bar. A skill that is switched on stands out (the slot part's `item-mark`; `ActivateSlot`).
 //!
 //! Not here yet: the horse and buffi pages (the second and third group button of a
 //! character with a skill group), the party bonus buttons, language and guild skills.
@@ -59,6 +59,8 @@ pub struct ShownSkill {
     pub can_be_raised: bool,
     /// How much of its rest the skill still has before it can be used again: 1 right after its use, 0 when ready.
     pub rest_share: f32,
+    /// The skill is switched on right now (a skill that stays on until it is used again).
+    pub is_switched_on: bool,
 }
 
 /// The skills of one skill group of the character's job.
@@ -128,11 +130,11 @@ pub(super) fn skill_used_by(id: &str, cell: usize, sheet: &SkillSheet, looked_at
 }
 
 /// The one item of a grade's slot: the skill's icon at that grade. The grade the character is at carries the
-/// level and the cover of a skill that rests; the others, and every grade while no skill group is taken, are
-/// dimmed.
+/// level, the cover of a skill that rests and the mark of one that is switched on; the others, and every grade
+/// while no skill group is taken, are dimmed.
 fn grade_slot_item(skill: &ShownSkill, grade_column: usize, counts: bool) -> SlotItem {
     let is_current = counts && skill.rank.grade_column() == grade_column;
-    SlotItem { count_text: if is_current { skill.rank.level_text() } else { None }, tooltip: skill.tooltip.clone(), is_dimmed: !is_current, rest_share: if is_current { skill.rest_share } else { 0.0 }, ..SlotItem::new(0, skill.grade_icon_paths[grade_column].clone()) }
+    SlotItem { count_text: if is_current { skill.rank.level_text() } else { None }, tooltip: skill.tooltip.clone(), is_marked: is_current && skill.is_switched_on, is_dimmed: !is_current, rest_share: if is_current { skill.rest_share } else { 0.0 }, ..SlotItem::new(0, skill.grade_icon_paths[grade_column].clone()) }
 }
 
 /// Writes the page into its parts.
@@ -145,7 +147,7 @@ pub(super) fn write(view: &mut ScreenView, sheet: &SkillSheet, looked_at: usize)
         }
         view.set_hidden(RAISE_BUTTON_IDS[row], !skill.is_some_and(|skill| skill.can_be_raised));
     }
-    let support_items = sheet.support_skills.iter().map(|(cell, skill)| SlotItem { count_text: skill.rank.level_text(), tooltip: skill.tooltip.clone(), rest_share: skill.rest_share, ..SlotItem::new(*cell, skill.grade_icon_paths[skill.rank.grade_column()].clone()) });
+    let support_items = sheet.support_skills.iter().map(|(cell, skill)| SlotItem { count_text: skill.rank.level_text(), tooltip: skill.tooltip.clone(), is_marked: skill.is_switched_on, rest_share: skill.rest_share, ..SlotItem::new(*cell, skill.grade_icon_paths[skill.rank.grade_column()].clone()) });
     view.set_slot_items(SUPPORT_SKILLS_ID, support_items.collect());
     view.set_text(SKILL_POINTS_ID, sheet.skill_points.max(0).to_string());
     // Without a skill group: a button per group to look at. With one: its name alone.

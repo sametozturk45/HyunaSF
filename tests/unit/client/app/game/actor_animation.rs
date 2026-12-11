@@ -31,10 +31,11 @@ fn every_clip(request: MotionRequest) -> Option<Arc<AnimationClip>> {
         MotionRequest::Attack { .. } => clip_at_height("attack", 20.0),
         MotionRequest::Damage => clip_at_height("damage", 30.0),
         MotionRequest::Dead => clip_at_height("dead", 40.0),
+        MotionRequest::Emotion { .. } => clip_at_height("emotion", 50.0),
     })
 }
 
-const STANDING: ActorSignals = ActorSignals { is_moving: false, moving_pace: 1.0, is_dead: false, attack: None, attack_pace: 1.0, hit_sequence: 0 };
+const STANDING: ActorSignals = ActorSignals { is_moving: false, moving_pace: 1.0, is_dead: false, attack: None, attack_pace: 1.0, hit_sequence: 0, emotion: None };
 
 fn swing(sequence: u32) -> Option<AttackCue> {
     Some(AttackCue { motion: AttackMotion::Normal, sequence })
@@ -137,5 +138,77 @@ fn a_skill_plays_at_its_own_pace_whatever_the_attack_speed() {
     assert_eq!(animator.kind(), Some(MotionKind::Attack));
     animator.update(&casting, 0.5, every_clip);
     animator.update(&casting, 0.016, every_clip);
+    assert_eq!(animator.kind(), Some(MotionKind::Wait));
+}
+
+fn emotion(sequence: u32) -> Option<EmotionCue> {
+    Some(EmotionCue { motion_name: 306, sequence })
+}
+
+#[test]
+fn an_emotion_plays_once_and_the_body_stands_again() {
+    let mut animator = ActorAnimator::new(&STANDING);
+    animator.update(&STANDING, 0.016, every_clip);
+    let clapping = ActorSignals { emotion: emotion(1), ..STANDING };
+    animator.update(&clapping, 0.016, every_clip);
+    assert_eq!(animator.kind(), Some(MotionKind::Emotion));
+    assert!(animator.is_showing_emotion());
+    // The same cue is not played again once the motion is over.
+    animator.update(&clapping, 1.1, every_clip);
+    animator.update(&clapping, 0.016, every_clip);
+    assert_eq!(animator.kind(), Some(MotionKind::Wait));
+    assert!(!animator.is_showing_emotion());
+    // A new one starts while the last still plays.
+    animator.update(&ActorSignals { emotion: emotion(2), ..STANDING }, 0.016, every_clip);
+    animator.update(&ActorSignals { emotion: emotion(3), ..STANDING }, 0.5, every_clip);
+    animator.update(&ActorSignals { emotion: emotion(3), ..STANDING }, 0.6, every_clip);
+    assert_eq!(animator.kind(), Some(MotionKind::Emotion), "the third emotion began when the second was half over");
+}
+
+#[test]
+fn an_emotion_gives_way_to_walking_fighting_and_dying() {
+    let clapping = ActorSignals { emotion: emotion(1), ..STANDING };
+    let started = || {
+        let mut animator = ActorAnimator::new(&STANDING);
+        animator.update(&STANDING, 0.016, every_clip);
+        animator.update(&clapping, 0.016, every_clip);
+        animator
+    };
+    let mut walking = started();
+    walking.update(&ActorSignals { is_moving: true, ..clapping }, 0.016, every_clip);
+    assert_eq!(walking.kind(), Some(MotionKind::Moving));
+    let mut fighting = started();
+    fighting.update(&ActorSignals { attack: swing(1), ..clapping }, 0.016, every_clip);
+    assert_eq!(fighting.kind(), Some(MotionKind::Attack));
+    let mut hit = started();
+    hit.update(&ActorSignals { hit_sequence: 1, ..clapping }, 0.016, every_clip);
+    assert_eq!(hit.kind(), Some(MotionKind::Damage));
+    let mut dying = started();
+    dying.update(&ActorSignals { is_dead: true, ..clapping }, 0.016, every_clip);
+    assert_eq!(dying.kind(), Some(MotionKind::Dead));
+}
+
+#[test]
+fn an_emotion_that_comes_in_the_middle_of_a_swing_is_lost() {
+    let mut animator = ActorAnimator::new(&STANDING);
+    animator.update(&STANDING, 0.016, every_clip);
+    let swinging = ActorSignals { attack: swing(1), ..STANDING };
+    animator.update(&swinging, 0.016, every_clip);
+    let both = ActorSignals { emotion: emotion(1), ..swinging };
+    animator.update(&both, 0.016, every_clip);
+    assert_eq!(animator.kind(), Some(MotionKind::Attack));
+    animator.update(&both, 1.1, every_clip);
+    animator.update(&both, 0.016, every_clip);
+    assert_eq!(animator.kind(), Some(MotionKind::Wait));
+}
+
+#[test]
+fn an_emotion_seen_before_the_body_was_built_is_not_replayed_and_one_without_a_motion_is_skipped() {
+    let seen = ActorSignals { emotion: emotion(7), ..STANDING };
+    let mut animator = ActorAnimator::new(&seen);
+    animator.update(&seen, 0.016, every_clip);
+    assert_eq!(animator.kind(), Some(MotionKind::Wait));
+    let mut without_emotions = |request: MotionRequest| (request == MotionRequest::Wait).then(|| clip_at_height("wait", 0.0));
+    animator.update(&ActorSignals { emotion: emotion(8), ..STANDING }, 0.016, &mut without_emotions);
     assert_eq!(animator.kind(), Some(MotionKind::Wait));
 }

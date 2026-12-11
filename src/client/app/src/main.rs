@@ -239,7 +239,8 @@ fn run_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
             for step in input_steps.drain(..) {
                 write_frame(&mut client, &mut context, &run.path)?;
                 step.apply(&mut client);
-                for _ in 0..HEADLESS_FRAMES_PER_INPUT_STEP {
+                let frames_to_wait = (step.wait_seconds() / HEADLESS_FRAME.as_secs_f32()).ceil() as u32;
+                for _ in 0..HEADLESS_FRAMES_PER_INPUT_STEP + frames_to_wait {
                     std::thread::sleep(HEADLESS_FRAME);
                     client.update(&context, HEADLESS_FRAME.as_secs_f32());
                 }
@@ -279,7 +280,12 @@ fn run_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
     let skills = scene.skill_statistics;
     if run.use_skill_vnum.is_some() || skills != Default::default() {
         let (vnum, rest_seconds) = run.use_skill_vnum.map_or_else(|| ("?".to_owned(), 0.0), |vnum| (vnum.to_string(), scene.skill_cooldown_seconds(vnum)));
-        println!("beceri: {vnum} · {} kullanım başladı · {} yaklaşma bekliyor · {} reddedildi{} · {} vuruş bildirildi · {} atış · bekleme {:.1} sn · SP {} / {}", skills.uses_started, skills.uses_reserved, skills.uses_refused, scene.last_skill_refusal.map(|refusal| format!(" ({refusal:?})")).unwrap_or_default(), skills.hits_reported, skills.shots_fired, rest_seconds, scene.state.status.spell_points, scene.state.status.maximum_spell_points);
+        println!("beceri: {vnum} · {} kullanım başladı · {} yaklaşma bekliyor · {} reddedildi{} · {} kapatma · {} vuruş bildirildi · {} atış · bekleme {:.1} sn · SP {} / {}{}", skills.uses_started, skills.uses_reserved, skills.uses_refused, scene.last_skill_refusal.map(|refusal| format!(" ({refusal:?})")).unwrap_or_default(), skills.uses_switched_off, skills.hits_reported, skills.shots_fired, rest_seconds, scene.state.status.spell_points, scene.state.status.maximum_spell_points, if run.use_skill_vnum.is_some_and(|vnum| scene.is_skill_switched_on(vnum)) { " · açık" } else { "" });
+    }
+    // Also when an emotion was asked for by a typed command (`--say /clap`).
+    let emotions = scene.emotion_statistics;
+    if emotions != Default::default() || scene.player_emotions_shown() > 0 {
+        println!("duygu: {} istendi · {} hedefsiz · karakter {} duygu gösterdi", emotions.emotions_asked, emotions.emotions_without_partner, scene.player_emotions_shown());
     }
     let ground_items = scene.ground_item_statistics;
     let lying_now: Vec<String> = scene.state.ground_items().map(|item| format!("{}{}", scene.ground_item_name(item), if item.owner_name.is_empty() { String::new() } else { format!(" ({})", item.owner_name) })).collect();

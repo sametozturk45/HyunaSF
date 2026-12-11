@@ -34,6 +34,8 @@ pub struct ServiceContext {
     pub tables: Arc<BootTableStore>,
     /// The chat commands players and game masters can use.
     pub commands: Arc<CommandRegistry>,
+    /// The rule about emotion masks and who agreed to emotions with whom.
+    pub emotions: Arc<crate::emotions::EmotionStage>,
     /// What the usable items do.
     pub item_uses: Arc<ItemUseRegistry>,
     /// Ids for the items created here.

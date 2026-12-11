@@ -160,6 +160,12 @@ impl PlayerCharacter {
         self.table.gold
     }
 
+    /// Whether the character wears the unique item `vnum` in one of its two unique cells (original
+    /// `IsEquipUniqueItem`).
+    pub fn wears_unique_item(&self, vnum: u32) -> bool {
+        [equipment::WEAR_UNIQUE_FIRST, equipment::WEAR_UNIQUE_SECOND].into_iter().any(|wear| self.inventory.get((WINDOW_EQUIPMENT, u16::from(wear))).is_some_and(|worn| worn.vnum == vnum))
+    }
+
     /// The job number as the database keeps it (0 warrior ... 3 shaman, +4 for the second class).
     pub fn job_index(&self) -> u16 {
         self.table.job

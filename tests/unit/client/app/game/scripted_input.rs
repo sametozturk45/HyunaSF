@@ -32,3 +32,19 @@ fn keys_can_be_held_down_and_let_go() {
     assert_eq!(steps, [InputStep::Hold { key: KeyCode::Space, pressed: true }, InputStep::Hold { key: KeyCode::KeyD, pressed: true }, InputStep::Hold { key: KeyCode::KeyD, pressed: false }]);
     assert!(parse_input_script("press:f13").is_err());
 }
+
+#[test]
+fn a_wait_lets_time_pass_between_two_steps() {
+    let steps = parse_input_script("key:f1;wait:1.5;key:f1").unwrap();
+    assert_eq!(steps, [InputStep::Key(KeyCode::F1), InputStep::Wait(1.5), InputStep::Key(KeyCode::F1)]);
+    assert_eq!(steps.iter().map(InputStep::wait_seconds).collect::<Vec<_>>(), [0.0, 1.5, 0.0], "only a wait takes time of its own");
+    for script in ["wait:", "wait:soon", "wait:-1", "wait:inf"] {
+        assert!(parse_input_script(script).is_err(), "{script}");
+    }
+}
+
+#[test]
+fn the_keys_of_the_windows_can_be_named() {
+    let steps = parse_input_script("key:c;key:i;key:j;key:m").unwrap();
+    assert_eq!(steps, [InputStep::Key(KeyCode::KeyC), InputStep::Key(KeyCode::KeyI), InputStep::Key(KeyCode::KeyJ), InputStep::Key(KeyCode::KeyM)]);
+}

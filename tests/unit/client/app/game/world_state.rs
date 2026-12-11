@@ -249,3 +249,22 @@ fn an_npc_is_shown_with_the_name_of_the_clients_table() {
     assert_eq!(translated_npc_name("Cabbar's shop", SERVER_NAMED_NPC_RACE, Some("Tezgah")), "Cabbar's shop");
 }
 
+
+#[test]
+fn a_command_line_about_an_emotion_makes_its_actor_show_it() {
+    use hyunasf_client::events::ChatMessage;
+    let mut world = WorldState::default();
+    world.apply(added(7, CHAR_TYPE_PC, 0, 0), 0.0);
+    let command = |text: &str| ServerEvent::Chat(ChatMessage { kind: CHAT_TYPE_COMMAND as u8, speaker_vid: 0, text: text.into() });
+    world.apply(command("clap 7 0"), 0.0);
+    assert_eq!(world.actor(7).unwrap().emotion_cue, Some(EmotionCue { motion_name: motion_name::CLAP, sequence: 1 }));
+    // The same emotion again is a new one to play.
+    world.apply(command("clap 7 0"), 0.0);
+    world.apply(command("dance2 7 0"), 0.0);
+    assert_eq!(world.actor(7).unwrap().emotion_cue, Some(EmotionCue { motion_name: motion_name::DANCE_1 + 1, sequence: 3 }));
+    // Somebody out of sight, and an emotion for two (not played yet), change nothing; none of it is talk.
+    world.apply(command("clap 99 0"), 0.0);
+    world.apply(command("kiss 7 8"), 0.0);
+    assert_eq!(world.actor(7).unwrap().emotion_cue.map(|cue| cue.sequence), Some(3));
+    assert_eq!(world.chat_lines().count(), 0);
+}

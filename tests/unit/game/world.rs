@@ -163,3 +163,18 @@ fn sight_works_across_the_borders_of_the_index_cells_and_through_the_zero_point(
     assert_eq!(world.non_player_count(), 3);
     assert_eq!(world.player_count(), 1);
 }
+
+#[test]
+fn a_player_in_sight_is_found_by_name_with_its_place_and_race() {
+    let world = Arc::new(World::default());
+    let (_hyuna, _hyuna_inbox) = world.join(1, "Hyuna", 1, 0, 0, Vec::new());
+    let (_nova, _nova_inbox) = world.join(2, "Nova", 1, 300, 400, Vec::new());
+    let (_far, _far_inbox) = world.join(3, "Far", 1, VISIBLE_DISTANCE * 3, 0, Vec::new());
+    world.spawn_non_player(4, 1, 10, 10, Vec::new());
+    world.attach_race(2, 5);
+    assert_eq!(world.player_in_sight(1, "nova"), Some(SeenPlayer { vid: 2, x: 300, y: 400, race: Some(5) }));
+    // The asker itself is in its own sight; its race is unknown until its connection tells it.
+    assert_eq!(world.player_in_sight(1, "Hyuna"), Some(SeenPlayer { vid: 1, x: 0, y: 0, race: None }));
+    assert_eq!(world.player_in_sight(1, "Far"), None, "out of sight");
+    assert_eq!(world.player_in_sight(1, ""), None, "monsters have no name to be found by");
+}

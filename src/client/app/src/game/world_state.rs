@@ -8,8 +8,9 @@ use glam::Vec2;
 use hyunasf_client::events::{ItemPlace, ItemProperties, ServerEvent, SkillRank};
 use hyunasf_client::session::PlayedCharacter;
 use hyunasf_protocol::generated::constants::{CHAR_TYPE_MONSTER, CHAR_TYPE_NPC, CHAR_TYPE_PC, CHAR_TYPE_STONE, CHAR_TYPE_WARP, CHAT_TYPE_COMMAND, CHAT_TYPE_INFO, FUNC_ATTACK, FUNC_COMBO, FUNC_MOB_SKILL, FUNC_MOVE, FUNC_SKILL};
-use hyunasf_assets::formats::motion::motion_names::motion_name;
+use hyunasf_assets::formats::motion::motion_names::{MotionName, motion_name};
 
+use super::emotions::{ShownEmotion, shown_emotion};
 use super::quick_slots::QuickSlotTable;
 
 /// Degrees per unit of the rotation byte of move packets.
@@ -150,6 +151,14 @@ pub struct AttackCue {
     pub sequence: u32,
 }
 
+/// The latest emotion an actor started to show alone. `sequence` grows with every emotion, so whoever animates
+/// the actor can tell a new one from the one it already plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EmotionCue {
+    pub motion_name: MotionName,
+    pub sequence: u32,
+}
+
 /// Anything the server shows in the world: players, monsters, NPCs, stones.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Actor {
@@ -172,6 +181,7 @@ pub struct Actor {
     pub attack_speed: u8,
     pub is_dead: bool,
     pub attack_cue: Option<AttackCue>,
+    pub emotion_cue: Option<EmotionCue>,
     /// How many hits that hurt the actor has taken while in sight (each one makes it flinch).
     pub hit_sequence: u32,
     /// The lasting conditions everybody can see on the actor, one bit each (`dwAffectFlag`; bit numbers in
@@ -184,6 +194,12 @@ impl Actor {
     fn begin_attack(&mut self, motion: AttackMotion) {
         let sequence = self.attack_cue.map_or(1, |cue| cue.sequence.wrapping_add(1));
         self.attack_cue = Some(AttackCue { motion, sequence });
+    }
+
+    /// Notes that the actor starts showing the emotion with the motion `motion_name`.
+    fn begin_emotion(&mut self, motion_name: MotionName) {
+        let sequence = self.emotion_cue.map_or(1, |cue| cue.sequence.wrapping_add(1));
+        self.emotion_cue = Some(EmotionCue { motion_name, sequence });
     }
 
     pub fn is_moving(&self) -> bool {
@@ -536,6 +552,7 @@ impl WorldState {
                     attack_speed: added.attack_speed,
                     is_dead: false,
                     attack_cue: None,
+                    emotion_cue: None,
                     hit_sequence: 0,
                     affect_flags: added.affect_flag,
                 };
@@ -612,8 +629,16 @@ impl WorldState {
                     target.health = Some(TargetHealth { percent: hit_points_percent, hit_points, maximum_hit_points });
                 }
             }
-            // Commands for the old client's interface (closing its windows and the like) are not talk.
-            ServerEvent::Chat(message) if u32::from(message.kind) == CHAT_TYPE_COMMAND => {}
+            // Commands are not talk. The ones this client acts on: a character shows an emotion alone
+            // (`CInstanceBase::ActEmotion`). An emotion for two is not played yet; the others are for the old
+            // client's interface (closing its windows and the like).
+            ServerEvent::Chat(message) if u32::from(message.kind) == CHAT_TYPE_COMMAND => {
+                if let Some(ShownEmotion::Alone { vid, motion_name }) = shown_emotion(&message.text)
+                    && let Some(actor) = self.actors.get_mut(&vid)
+                {
+                    actor.begin_emotion(motion_name);
+                }
+            }
             ServerEvent::Chat(message) => self.push_chat_line(ChatLine { kind: message.kind, text: message.text, received_at: now }),
             ServerEvent::GroundItemAdded { vid, vnum, x, y } => {
                 self.ground_items.insert(vid, GroundItem { vid, vnum, position: Vec2::new(x as f32, y as f32), owner_name: String::new(), appeared_at: now });

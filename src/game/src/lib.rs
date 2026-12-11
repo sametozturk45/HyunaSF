@@ -18,6 +18,7 @@ pub mod connection;
 pub mod db_client;
 pub mod db_link;
 pub mod drop_tables;
+pub mod emotions;
 pub mod equipment;
 pub mod experience;
 pub mod generated;

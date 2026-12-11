@@ -37,3 +37,12 @@ fn too_many_maps_are_rejected() {
     let config = LegacyConfig::parse(SHARED_CONFIG).with_overrides(overrides(&[("MAP_ALLOW", &maps)]));
     assert!(GameServiceConfig::from_legacy(&config).is_err());
 }
+
+#[test]
+fn an_emotion_mask_is_asked_for_unless_the_config_says_otherwise() {
+    let is_required = |extra: &str| GameServiceConfig::from_legacy(&LegacyConfig::parse(&format!("{SHARED_CONFIG}{extra}"))).unwrap().is_emotion_mask_required;
+    assert!(is_required(""));
+    assert!(is_required("EMOTION_MASK_REQUIRE: 1\n"));
+    assert!(!is_required("EMOTION_MASK_REQUIRE: 0\n"));
+    assert!(!is_required("DISABLE_EMOTION_MASK: 1\n"));
+}

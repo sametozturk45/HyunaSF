@@ -6,7 +6,7 @@
 //! (`SHOW_LIMIT_SUPPORT_SKILL_LIST`, the support skills that are shown at all).
 
 use hyunasf_assets::formats::motion::player_motion_table::PlayerJob;
-use hyunasf_assets::formats::skill_catalog::{SKILL_GRADE_COUNT, SkillEntry};
+use hyunasf_assets::formats::skill_catalog::{SKILL_GRADE_COUNT, SkillAttributes, SkillEntry};
 use hyunasf_client::events::SkillRank;
 
 /// How many skills a skill group of a job has; each stands in a row of its own.
@@ -123,6 +123,38 @@ impl ShownSkillRank {
 /// `skill.CanLevelUpSkill`): only at the normal grade, below the skill's highest level.
 pub fn can_spend_point_on(skill: &SkillEntry, rank: ShownSkillRank) -> bool {
     rank.grade == 0 && rank.level < skill.maximum_level && !skill.cannot_level_up
+}
+
+/// The visible conditions of a character ([`super::world_state::affect_bit`] numbers) that come from a skill, each
+/// with that skill (`m_kMap_dwAffectIndexToSkillIndex` of the old client's `CPythonPlayer`). The names are the
+/// old client's `CInstanceBase::AFFECT_*`. The helper's (buffi) conditions are left out: the server has no helper.
+const SKILL_OF_AFFECT_BIT: [(u32, u32); 19] = [
+    (14, 3),   // JEONGWI
+    (15, 4),   // GEOMGYEONG
+    (16, 19),  // CHEONGEUN
+    (17, 49),  // GYEONGGONG
+    (18, 34),  // EUNHYEONG
+    (19, 63),  // GWIGEOM
+    (20, 64),  // GONGPO
+    (21, 65),  // JUMAGAP
+    (22, 94),  // HOSIN
+    (23, 95),  // BOHO
+    (24, 110), // KWAESOK
+    (25, 79),  // HEUKSIN
+    (26, 78),  // MUYEONG
+    (29, 96),  // GICHEON
+    (30, 111), // JEUNGRYEOK
+    (32, 66),  // PABEOP
+    (33, 19),  // FALLEN_CHEONGEUN
+    (47, 174), // RED_POSSESSION
+    (48, 175), // BLUE_POSSESSION
+];
+
+/// Whether `skill` is switched on right now (`CPythonPlayer::SetAffect` / `IsSkillActive`): only a skill that is
+/// switched on and off (`TOGGLE`) can be, and it is while the character carries one of the skill's visible
+/// conditions. `has_affect` says whether the character carries the condition with a bit number.
+pub fn is_skill_switched_on(skill: &SkillEntry, has_affect: impl Fn(u32) -> bool) -> bool {
+    skill.attributes.contains(SkillAttributes::TOGGLE) && SKILL_OF_AFFECT_BIT.iter().any(|(affect_bit, vnum)| *vnum == skill.vnum && has_affect(*affect_bit))
 }
 
 #[cfg(test)]

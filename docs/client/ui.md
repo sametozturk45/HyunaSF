@@ -1,6 +1,6 @@
 # Arayüz (Rust client)
 
-Durum: **U1-U5 bitti (2026-12-02); envanter penceresi oyunda açılıyor (`I`), tema oyun açıkken değişiyor (`F6`), eşya ipucu renkli ve çok satırlı (soket taşları, kalan süre, türlerin kendi satırları dahil), eşya yere atılıyor / yok ediliyor (ilk soru penceresi), metin kutusu + klavye odağı var, yığın bölme ve yeni eşya işareti çalışıyor, taş takma çalışıyor (eşyayı eşyaya kullanmanın diğer türleri sunucuda yok, bkz. U6d); modern tema ve ayar dosyası var (U7, 2026-12-06), karakter penceresinin durum ve beceri sayfaları var (U8a, U8b, 2026-12-06), beceri sayfadan sağ tıkla kullanılıyor (U8c-1, 2026-12-06), görev çubuğu, hedef tahtası, mini harita ve büyük harita var (U8e-U8g, 2026-12-06), beceri ipucu seviyenin sayılarını gösteriyor ve dinlenen beceri sayfada da kararıyor (U8c-2a, 2026-12-08), özel envanter penceresi var (U8h, 2026-12-08); sırada U8'in devamı.** Bu belge kararların ve görevlerin tek kaynağıdır; yeni sohbet
+Durum: **U1-U5 bitti (2026-12-02); envanter penceresi oyunda açılıyor (`I`), tema oyun açıkken değişiyor (`F6`), eşya ipucu renkli ve çok satırlı (soket taşları, kalan süre, türlerin kendi satırları dahil), eşya yere atılıyor / yok ediliyor (ilk soru penceresi), metin kutusu + klavye odağı var, yığın bölme ve yeni eşya işareti çalışıyor, taş takma çalışıyor (eşyayı eşyaya kullanmanın diğer türleri sunucuda yok, bkz. U6d); modern tema ve ayar dosyası var (U7, 2026-12-06), karakter penceresinin durum ve beceri sayfaları var (U8a, U8b, 2026-12-06), beceri sayfadan sağ tıkla kullanılıyor (U8c-1, 2026-12-06), görev çubuğu, hedef tahtası, mini harita ve büyük harita var (U8e-U8g, 2026-12-06), beceri ipucu seviyenin sayılarını gösteriyor ve dinlenen beceri sayfada da kararıyor (U8c-2a, 2026-12-08), özel envanter penceresi var (U8h, 2026-12-08), açık beceri işaretleniyor (U8c-2b-1, 2026-12-11), duygu sayfası çalışıyor (U8d-1, 2026-12-11); sırada U8'in devamı.** Bu belge kararların ve görevlerin tek kaynağıdır; yeni sohbet
 buradan devam eder.
 
 ## Kararlar (kullanıcı, 2026-12-01)
@@ -494,7 +494,8 @@ pencere budur, `uicharacter.py` değil). Mantık `game/screens/character_screen.
 başsız `--character`; çıktıda `karakter: <ad> · seviye ...` satırı.
 
 * **Sayfalar:** durum, beceri, duygu, görev (`CharacterPage`). Düğmesine basılan sayfa açılır, diğerleri gizlenir
-  (`SetState`). Yalnız durum sayfasının mantığı var; diğer üçü temanın çizdiğini gösterir (U8b).
+  (`SetState`). Durum sayfası aşağıda; beceri sayfası "Beceri sayfası (U8b)", duygu sayfası "Duygu sayfası (U8d-1)"
+  başlığında. Görev sayfası temanın çizdiğini gösterir.
 * **Durum sayfası** (`RefreshStatus`, `RefreshCharacter`): ad, yüz, seviye, tecrübe ve kalan tecrübe (işaretsiz 32
   bit okunur), dört statü, HP / SP, saldırı, savunma, büyü saldırısı / savunması, hareket / saldırı / büyü hızı,
   kaçınma. Gösterilenler `CharacterSheet` içinde gelir (`GameScene::character_sheet`).
@@ -580,6 +581,68 @@ Mantık `game/skill_tooltip.rs` (saf); beceri sayfası ve hızlı erişim çubu�
   (seviyelerini söylerler); kullanım denetimindeki bedel formülü (`check_usable`) hâlâ yalnız beceri gücünü bilir
   (bugünkü tablolarda bedel formülleri başka değişken kullanmıyor).
 
+### Açık beceri işareti (U8c-2b-1, 2026-12-11)
+
+Kaynak: `PythonPlayerSkill.cpp` (`SetAffect`, `ResetAffect`, `__UseSkill` içindeki `IsToggleSkill` + `IsSkillActive`),
+`PythonPlayer.cpp` (`m_kMap_dwAffectIndexToSkillIndex`), `uicharacternew.py` (`OnActivateSkill`, `ActivateSlot`).
+
+* **Nereden bilinir:** ayrı bir paket yok. Sunucu açık beceriyi karakterin görünür etki bitleriyle
+  (`affect_flag`, `CHARACTER_ADD` / `CHARACTER_UPDATE`) gösterir; client hangi bitin hangi beceri olduğunu kendi
+  tablosundan bilir (`skill_book::SKILL_OF_AFFECT_BIT`, 19 satır). Yalnız aç / kapa becerisi (`TOGGLE`) "açık"
+  olabilir (`skill_book::is_skill_switched_on`); süreli güçlendirmeler işaret almaz (orijinaldeki gibi). Bugünkü
+  tablolarda aç / kapa olanlar: 63, 78, 79, 174.
+* **Gösterim:** açık becerinin ikonu, karakterin bulunduğu kademede, slot parçasının `item-mark` resmiyle
+  işaretlenir (`ShownSkill::is_switched_on`); hızlı erişim çubuğundaki slotu da aynı işareti alır.
+* **Kapatma:** açık beceriyi yeniden kullanmak yalnız sunucuya `USE_SKILL` yollar: hareket, bedel denetimi ve
+  bekleme yok (`GameScene::try_use_skill`); sunucu etkiyi kaldırır, bit düşer, işaret kalkar.
+* **Bilinen farklar:** yardımcı (buffi) becerilerinin bitleri tabloda yok (sunucuda yardımcı yok); kurt adam
+  bitleri (47, 48) client'ın sırasından alındı, canlıda denenmedi; kombo (122) ve liderlik (121) işaretleri yok
+  (etki bitinden gelmezler).
+
+Başsız girdi betiğine bu iş için `wait:saniye` adımı eklendi (`scripted_input.rs`): iki adım arasında sunucunun
+cevabı gelsin diye oyun o kadar süre çalışır.
+
+## Duygu sayfası (U8d-1, 2026-12-11)
+
+Kaynak: `uicharacternew.py` (`__SetEmotionSlot`, `__ClickEmotionSlot`, `__OverInEmotion`), `emotion.py`
+(`EMOTION_DICT`, `ICON_DICT`; client `EMOTION_VERSION = 2` ile derli), `PythonNetworkStreamCommand.cpp`
+(`ServerCommand` içindeki duygu satırları), `InstanceBaseMotion.cpp` (`ActEmotion`), sunucuda `cmd_emotion.cpp`.
+
+* **Akış:** client sohbet komutu yollar (`/clap`, `/dance1`, `/kiss <ad>`), sunucu izin verirse karakteri gören
+  herkese kendi komut satırını yayar (`clap <vid> <hedef vid>`, sohbet türü `COMMAND`), her client hareketi o
+  karakterde bir kez oynatır. Karar sunucunundur; client yalnız ister ve gösterir.
+* **Duygular** (`game/emotions.rs`, saf): 21 duygu, numaralarıyla (1-18 tek başına, 51-53 bir oyuncuyla: öpücük,
+  Fransız öpücüğü, tokat). Numara hem sayfadaki hücreyi hem hızlı erişim slotunun gösterdiğini adlandırır
+  (orijinalle aynı numaralar: Wine client'ta kurulan slot burada da doğru görünür). Ad `locale_game.txt`
+  (`EMOTION_*`), ikon `icon/action/*.tga` ya da `ui/game/windows/emotion_*.sub`.
+* **Sayfa** (`game/screens/character_emotion_page.rs`): iki ızgara. `solo-emotion-slot` (6 x 3; hücre = numara - 1)
+  ve `dual-emotion-slot` (6 x 1; hücre = numara - 51). İmleç duygunun adını söyler, **sağ tık** duyguyu ister
+  (`CharacterRequest::ShowEmotion`), ikon hızlı erişim çubuğuna taşınabilir.
+* **Bir oyuncuyla gösterilen duygu** seçili oyuncuyla istenir (komuta adı eklenir); seçili kimse yoksa ya da
+  seçilen oyuncu değilse `Bir hedef seç.` bilgi satırı düşer, sunucuya bir şey gitmez (`GameScene::ask_for_emotion`).
+* **Hızlı erişim:** slot duyguyu gösterir (`QuickSlotContent::Emotion`, sunucuda tür 3), tuşu ya da sağ tık
+  sayfadaki sağ tıkla aynı işi yapar.
+* **Hareket:** sunucunun satırı `WorldState::apply` içinde okunur (`emotions::shown_emotion`), karakter bir
+  duygu işareti alır (`Actor::emotion_cue`), canlandırıcı hareketi bir kez oynatır (`MotionKind::Emotion`).
+  Duygu ölüme, saldırıya, vuruş almaya ve yürümeye yer verir; savurma sürerken gelen duygu oynamaz. Hareketler
+  oyuncu görünümüyle yüklenir (`ActorMotions::emotions`; genel hareket kümesinden, silah tutarken de).
+* **Sunucu** (`game/src/emotions.rs`, komutlar `commands.rs` `ActEmotion` / `AllowEmotion`): 21 komut +
+  `/emotion_allow <vid>`. Kurallar orijinaldeki gibi: duygu maskesi şartı ayardan (`EMOTION_MASK_REQUIRE`; bizim
+  ayarda 0, şart yok; 1 ise 71011 / 71033 takılı olmalı), bir oyuncuyla gösterilen duyguda hedef görüş alanında,
+  10-500 birim uzakta, (öpücüklerde) karşı cinsten olmalı ve önceden izin vermiş olmalı; gösteren de böylece izin
+  vermiş sayılır. Retler orijinalin satırlarıyla (`[LS;414]` ...) bilgi olarak gelir.
+* **Başsız doğrulama.** `--input` içinde `key:c`; duygu sayfası düğmesi klasik temada (1600x1080) `184,730`, ilk
+  duygu hücresi `55,421`, ilk ikili hücre `55,566`; çıktı satırı `duygu: N istendi · N hedefsiz · karakter N
+  duygu gösterdi` (`--say "/dance3"` ile de).
+
+**Taşınmadı / bilinen farklar:** bir oyuncuyla gösterilen duyguların **oynatılması** (iki karakterin yaklaşıp
+birbirine dönmesi, `ActDualEmotion`; komut gider, sunucu yayar, bu client oynatmaz: U8d-1b); izin vermenin arayüzü
+(orijinalde hedef tahtasındaki düğme `/emotion_allow` yollar; hedef tahtasında oyuncu düğmeleri henüz yok);
+öpüşürken yeni duygu istememe (`IsActingEmotion`, yalnız öpücük hareketlerine bakar); `Ctrl` + tık ile boş slota
+ekleme; üçüncü ızgara (`special-emotion-slot`; orijinalde de hep boş); duygu sesleri ve efektleri (hareket
+olayları çalınmıyor); evli çiftin izinsiz öpüşmesi ve düğün haritası istisnası (sunucuda evlilik yok); binekteyken
+ret (binek yok).
+
 ## Beceriyi kullanma (U8c-1)
 
 Kaynak: `PythonPlayerSkill.cpp` (`ClickSkillSlot`, `__UseSkill`, `__CheckSkillUsable`, `__RunCoolTime`,
@@ -617,8 +680,7 @@ gibi kararı client verir, sunucu yeniden denetler; bedeli ve hasarı sunucu bel
   (`AttackMotion::Skill`). Beceri hareketleri oyuncu görünümüyle birlikte yüklenir (`ActorMotions::skills`).
 
 **Bilerek sadeleştirilen / taşınmayan:** silahın süpürdüğü yol yerine yay / çember (düz vuruşlardaki gibi); uçan
-nesnenin ve beceri efektlerinin çizimi yok (atış anında isabet eder); açık / kapalı beceride (`TOGGLE`) client açık
-olduğunu bilmiyor (etki paketleri client'ta yok), kapatırken de hareket oynar; binek, güvenli bölge, balık tutma,
+nesnenin ve beceri efektlerinin çizimi yok (atış anında isabet eder); binek, güvenli bölge, balık tutma,
 şişe / ok koşulları; hedefi kendisi arayan beceriler (`SEARCH_TARGET`); çok hedefli atışlar (`ADD_FLY_TARGETING`);
 döngülü hareketler (`MotionLoopCount`); lonca ve parti becerileri.
 
@@ -655,7 +717,7 @@ yüzen çubuk).
   gizlenebilir: klasikte `antiexp-button`, resimleri paketlerde yok).
 * **Yok / bilinen farklar:** (tecrübe göstergesi U8f ile geldi, aşağıda) dayanıklılık göstergesi (hep dolu çizilir; client dayanıklılık puanını tutmuyor), can /
   enerji yenilenme çubukları, fare düğmesi kipleri, sohbet / arkadaş / sistem / pet düğmeleri (çizilir, işi yok),
-  duygu slotları, slot ipucunda kısayol tuşu. **Sunucu eksiği:** envanterde yeri değişen ya da biten eşyanın
+  slot ipucunda kısayol tuşu (duygu slotları U8d-1 ile geldi). **Sunucu eksiği:** envanterde yeri değişen ya da biten eşyanın
   hızlı erişim slotu güncellenmiyor (orijinalde `SyncQuickslot`); slot eski hücreyi göstermeye devam eder (2026-12-06 akşamı düzeltildi ve yayına alındı, bkz. görev listesi).
 
 ## Hedef tahtası ve tecrübe göstergesi (U8f, 2026-12-06)
@@ -933,9 +995,29 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
         12 -> 180), pencerede adediyle ve ipucuyla göründü, geri taşındı (180 -> 12), 0 uyarı. **Doğrulanmadı:**
         gerçek pencerede; `mall-button` tıklaması ve `neo` tema (yalnız testlerde); özel hücrelerinde gerçekten
         eşyası olan karakter (iKaze başka hesapta, o hesabın bilgisi `src/.env` içinde yok).
-  - [ ] **U8c-2b Beceri sayfasının kalanı**: at ve buffi sayfaları, grup bonusu düğmeleri, dil / lonca
-        becerileri, açık beceri işareti (etki paketleri gerekir), liderlik / at çağırma / lonca ipuçları.
-  - [ ] **U8d Duygu ve görev sayfaları** (sayfalar açılıyor, mantıkları yok).
+  - [x] **U8c-2b-1 Açık beceri işareti** (2026-12-11; kullanıcı "kaldığımız yerden devam" dedi, 8 Aralık'ta
+        önerdiğim sıradaki işin ilk parçasıyla sürdürdüm). Ayrıntı: "Açık beceri işareti (U8c-2b-1)". Doğrulama:
+        `hyunasf-app` 303 test; başsız oyunda canlı (Cabbar, klasik tema; 63'e bir beceri puanı verildi):
+        sayfadaki ikona sağ tık 63'ü açtı (SP düştü, ikon işaretlendi), ikinci sağ tık kapattı (`1 kapatma`,
+        hareket ve bedel yok, işaret kalktı), 0 uyarı. **Doğrulanmadı:** gerçek pencerede; hızlı erişim
+        çubuğundaki işaret ve modern / `neo` tema (yalnız testlerde); 78, 79, 174 (Cabbar'da yok).
+  - [ ] **U8c-2b-2 Beceri sayfasının kalanı** (karar bekliyor, aşağıda): at sayfası (137-140; binek client'ta
+        yok, yalnız gösterim olur), buffi sayfası (sunucuda yardımcı yok), grup bonusu düğmeleri, dil / lonca
+        becerileri, liderlik / at çağırma / lonca ipuçları.
+  - [x] **U8d-1 Duygu sayfası** (2026-12-11; kullanıcı "kaldığımız yerden devam" dedi, önerdiğim sıradaki işin
+        ilk parçasıyla sürdürdüm). Ayrıntı: "Duygu sayfası (U8d-1)". Sunucuya duygu komutları eklendi ve yayına
+        alındı (`docs/game/phase4-game-service.md` "F4.19"). Doğrulama: `cargo test --workspace` 1499 test (
+        `hyunasf-app` 319, `hyunasf-game-service` 261), üretici 58 test, klasik tema üreticinin çıktısıyla aynı;
+        başsız oyunda canlı (HyunaShaman, c1): klasik temada sayfadaki alkışa sağ tık (`1 istendi`, sunucu
+        yanıtladı, `karakter 1 duygu gösterdi`), hedefsiz öpücük `Bir hedef seç.` (`1 hedefsiz`); alkış 3. hızlı
+        erişim slotuna taşındı, `key:3` duyguyu gösterdi (slot sonra boşaltıldı); modern temada sayfa ve ipucu,
+        `--say "/dance3"` ile dans; 0 uyarı. `neo` temada tek başına ve eşli duygular için altın çerçeveli iki
+        grup ve envanterle eşleşen hücre görünümü eklendi. **Doğrulanmadı:** gerçek pencerede; başka oyuncunun
+        duygusunun görünmesi ve ikili duyguların sunucu akışı (ikinci oyuncu gerekiyor; yalnız birim testlerinde).
+  - [ ] **U8d-1b İkili duyguların oynatılması** (öpücük, tokat: iki karakter yaklaşır, birbirine döner, eşli
+        hareketi oynar) + hedef tahtasında izin düğmesi.
+  - [ ] **U8d-2 Görev sayfası** (sunucu `QUEST_INFO` yolluyor; client paketi okumuyor, sayfa temanın çizdiğini
+        gösteriyor; kaydırma çubuğu ve görev penceresi de gerekiyor).
 
 Paralel (tool-developer-nu0s):
 
@@ -1003,7 +1085,8 @@ Karakter penceresi (`character`, kaynak `characterwindow`, üretilmiş): sayfa d
 `status-page` `skill-page` `emotion-page` `quest-page`; yazılar `character-name` `level` `experience`
 `remaining-experience` `hit-points` `spell-points` `attack` `defence` `magic-attack` `magic-defence` `moving-speed`
 `attack-speed` `casting-speed` `evade-rate` `stat-points`; statüler `vitality` `intelligence` `strength` `dexterity` ve
-düğmeleri `…-plus`; `face`. Bunlar sözleşmededir. Temanın bırakabilecekleri: sayfa başına `page-tab-1..4` ve
+düğmeleri `…-plus`; `face`; duygu ızgaraları `solo-emotion-slot` `dual-emotion-slot` (ipuçları için sayfada bir
+`tooltip` parçası: `emotion-tooltip`). Bunlar sözleşmededir. Temanın bırakabilecekleri: sayfa başına `page-tab-1..4` ve
 `status-title-bar` `skill-title-bar` `emotion-title-bar` `quest-title-bar` (sayfasıyla görünür), ek kapatma düğmeleri
 `skill-close` `emotion-close` `quest-close`, `guild-name` `guild-name-slot` `character-name-slot`, `stat-points-label`,
 `…-minus` düğmeleri. Sınıflar: `face` üzerinde ırk (`warrior-male` ... `wolfman-male`), `character-name-slot` üzerinde

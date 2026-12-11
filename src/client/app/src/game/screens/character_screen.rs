@@ -2,8 +2,8 @@
 //!
 //! This is the old client's character window (`uicharacternew.py` loads `CharacterWindow.py`; that is the one in
 //! use because the client is built with `ENABLE_CONQUEROR_UI`). It has four pages: status, skills, emotions and
-//! quests. The status page is this file's, the skill page is [`super::character_skill_page`]'s; the other two
-//! can be opened and show what their theme files draw.
+//! quests. The status page is this file's, the skill page is [`super::character_skill_page`]'s, the emotion
+//! page is [`super::character_emotion_page`]'s; the quest page can be opened and shows what its theme files draw.
 //!
 //! The status page shows the character's name and face, level and experience, the four stats with a button each
 //! to spend a stat point on, and the fighting numbers ([`BattleValues`]). A click on such a button comes back as
@@ -18,6 +18,7 @@ use hyunasf_assets::formats::motion::player_motion_table::PlayerRace;
 use hyunasf_ui::{CellAddress, InterfaceEvent, ScreenHandle, ScreenRole, ScreenView};
 
 use super::ThemedScreen;
+use super::character_emotion_page::{self, ListedEmotion};
 use super::character_skill_page::{self, SkillPageClick, SkillSheet};
 use crate::game::character_status::BattleValues;
 use crate::game::world_state::PlayerStatus;
@@ -178,6 +179,8 @@ pub struct CharacterSheet {
     pub battle: BattleValues,
     /// What the skill page shows.
     pub skills: SkillSheet,
+    /// What the emotion page shows.
+    pub emotions: Vec<ListedEmotion>,
 }
 
 /// What the user asks for on the character window.
@@ -189,6 +192,8 @@ pub enum CharacterRequest {
     RaiseSkill(u32),
     /// Use the skill with this vnum.
     UseSkill(u32),
+    /// Show the emotion with this number ([`crate::game::emotions`]).
+    ShowEmotion(u8),
 }
 
 pub struct CharacterScreen {
@@ -203,7 +208,7 @@ impl CharacterScreen {
     /// What a theme has to give this screen.
     pub fn contract() -> ScreenContract {
         let stat_ids = CharacterStat::ALL.into_iter().flat_map(|stat| [stat.value_id(), stat.raise_button_id()]);
-        ScreenContract { screen_name: SCREEN_NAME, required_ids: PAGE_BUTTON_IDS.iter().chain(&PAGE_PANEL_IDS).chain(&VALUE_TEXT_IDS).chain(&[FACE_ID, STAT_POINTS_ID]).copied().chain(stat_ids).chain(character_skill_page::required_ids()).collect() }
+        ScreenContract { screen_name: SCREEN_NAME, required_ids: PAGE_BUTTON_IDS.iter().chain(&PAGE_PANEL_IDS).chain(&VALUE_TEXT_IDS).chain(&[FACE_ID, STAT_POINTS_ID]).copied().chain(stat_ids).chain(character_skill_page::required_ids()).chain(character_emotion_page::required_ids()).collect() }
     }
 
     /// Reads the screen from the theme in use; it starts hidden, on its status page.
@@ -246,12 +251,21 @@ impl CharacterScreen {
         character_skill_page::skill_used_by(id, address.cell, &self.sheet.skills, self.looked_at_skill_group)
     }
 
+    /// The emotion that lies at `address` of the emotion page (the same one a secondary click there shows);
+    /// `None` when that is no such cell of this screen. The quick slot bar asks this about an emotion that was
+    /// carried from here onto it.
+    pub fn emotion_at(&self, host: &InterfaceHost, address: CellAddress) -> Option<u8> {
+        let id = host.desktop.view(self.handle).filter(|_| address.screen == self.handle).and_then(|view| view.id_of(address.slots))?;
+        character_emotion_page::emotion_at(id, address.cell, &self.sheet.emotions)
+    }
+
     /// Acts on something the user did; events of other screens are ignored. Returns what has to happen for it,
     /// if anything.
     pub fn handle_event(&mut self, host: &mut InterfaceHost, event: &InterfaceEvent) -> Option<CharacterRequest> {
         if let InterfaceEvent::ItemUsed(address) = event {
-            // A secondary click on a skill of the skill page.
-            return self.skill_at(host, *address).map(CharacterRequest::UseSkill);
+            // A secondary click on a skill of the skill page or on an emotion of the emotion page.
+            let used_skill = self.skill_at(host, *address).map(CharacterRequest::UseSkill);
+            return used_skill.or_else(|| self.emotion_at(host, *address).map(CharacterRequest::ShowEmotion));
         }
         let InterfaceEvent::ButtonClicked { screen, button } = event else { return None };
         if *screen != self.handle {
@@ -328,6 +342,7 @@ impl ThemedScreen for CharacterScreen {
         self.write_identity(view);
         self.write_numbers(view);
         character_skill_page::write(view, &self.sheet.skills, self.looked_at_skill_group);
+        character_emotion_page::write(view, &self.sheet.emotions);
     }
 }
 

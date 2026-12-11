@@ -71,3 +71,18 @@ fn an_attack_clip_knows_when_it_hits() {
     let plain = MotionClip::from_motion_data(&motion("wait.gr2", ""));
     assert_eq!((plain.first_hit_time_seconds(), plain.hit_limit, plain.next_combo_time_seconds), (None, None, None));
 }
+
+#[test]
+fn players_take_the_motions_of_the_emotions_they_show_alone() {
+    let registration = |name, file: &str| MotionRegistration { mode: MotionMode::General, name, motion_file: file.to_string(), percentage: 100 };
+    // A kiss is an emotion for two: its motion is not one of these.
+    let registrations = [registration(motion_name::CLAP, "action/clap.msa"), registration(motion_name::DANCE_6, "action/dance_6.msa"), registration(motion_name::JOY, "action/joy.msa"), registration(motion_name::JOY, "action/joy.msa"), registration(motion_name::KISS_WITH_WARRIOR, "action/kiss_with_warrior.msa")];
+    let read_motion = |path: &str| Some(motion(&path.replace(".msa", ".gr2"), ""));
+    // The emotions are the general set's; a player holding a sword shows them all the same.
+    let player = ActorMotions::from_registrations(&registrations, MotionMode::OneHandSword, &[], true, read_motion);
+    assert_eq!(player.emotions.iter().map(|emotion| emotion.motion_name).collect::<Vec<_>>(), [motion_name::CLAP, motion_name::DANCE_6, motion_name::JOY]);
+    assert_eq!(player.emotion(motion_name::DANCE_6).unwrap().animation_path, "action/dance_6.gr2");
+    assert!(player.emotion(motion_name::KISS_WITH_WARRIOR).is_none());
+    let monster = ActorMotions::from_registrations(&registrations, MotionMode::General, &[], false, read_motion);
+    assert!(monster.emotions.is_empty());
+}

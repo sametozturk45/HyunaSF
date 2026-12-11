@@ -399,3 +399,22 @@ Açık:
 ## F4.18 — `/mob` (`/m`) ile canavar çağırma (2026-12-06)
 
 `/mob <vnum> [adet]`, kısa adı `/m`: GM'in çevresine (her yöne 5 m) verilen vnum'dan canavar çıkarır. En az `HIGH_WIZARD`, bir komutta en çok 20, çağrılanlar ölünce geri gelmez; saldırganlık mob tablosundaki bayraktan gelir. Kod: `commands.rs` (`SummonMonster`, `MonsterSummon`), `Population::summon_around`, uygulama `connection.rs` `run_command`.
+
+## F4.19 — duygular (2026-12-11)
+
+Kaynak `cmd_emotion.cpp` (`do_emotion`, `do_emotion_allow`, `CHARACTER_CanEmotion`). Kod: `emotions.rs` (saf: tablo,
+kurallar, izinler), `commands.rs` (`ActEmotion`, `AllowEmotion`), `world.rs` (`player_in_sight`, `attach_race`).
+
+- 21 komut: `clap`, `cheer1`, `cheer2`, `dance1`..`dance6`, `congratulation`, `forgive`, `angry`, `attractive`, `sad`,
+  `shy`, `cheerup`, `banter`, `joy` (tek başına) ve `kiss`, `french_kiss`, `slap` (bir oyuncuyla). Sunucu karakteri
+  gören herkese (kendisi dahil) `COMMAND` türünde sohbet satırı yayar: `<komut> <vid> <hedef vid ya da 0>`
+  (`CommandOutcome::packets_around`).
+- Maske şartı ayardan: `EMOTION_MASK_REQUIRE` (ya da eski yazımıyla `DISABLE_EMOTION_MASK`); yazılmamışsa şart
+  vardır (orijinal varsayılanı). Bizim `game.conf` içinde 0. Şart varken 71011 / 71033 takılı olmalı (`[LS;414]`).
+- Ad verilmişse hedef, karakterin gördüğü o adlı oyuncudur (`FindCharacterInView`): 10'dan yakın (`[LS;448]`) ya
+  da 500'den uzak (`[LS;459]`) olamaz (orijinalin yaklaşık uzaklığıyla, `DISTANCE_APPROX`). Bir oyuncuyla gösterilen
+  duygu hedefsiz olmaz (`[LS;436]`), öpücükler karşı cins ister (`[LS;470]`), hedef önceden `/emotion_allow <vid>`
+  demiş olmalıdır (`[LS;481]`); gösteren de böylece izin vermiş sayılır. İzinler çekirdek yeniden başlayana kadar
+  durur (orijinaldeki gibi; VID yeniden kullanılmaz).
+- **Taşınmayan:** Korece komut adları, evli çiftin izinsiz öpüşmesi ve düğün haritası istisnası (evlilik yok),
+  binekteyken ret (binek yok), arena reddi, savaş bileti görevi (`ENABLE_BATTLE_PASS`).

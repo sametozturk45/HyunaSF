@@ -11,7 +11,8 @@
 //! | `type:text` | the keyboard produces these characters |
 //! | `key:enter` `key:escape` `key:backspace` | that key goes down and up |
 //! | `key:1` ... `key:4` `key:f1` ... `key:f4` | the key of a quick slot goes down and up |
-//! | `key:i` `key:j` `key:m` | the key of the inventory, the special inventory, the area map goes down and up |
+//! | `key:i` `key:j` `key:m` `key:c` | the key of the inventory, the special inventory, the area map, the character window goes down and up |
+//! | `wait:seconds` | nothing is done for that long (the server's answer to the step before has time to arrive) |
 //! | `press:w` `release:w` | that key goes down, or up, and stays so (`w` `a` `s` `d` `q` `e` `space` `shift` and the keys above) |
 
 use anyhow::{Context, Result, bail};
@@ -22,7 +23,8 @@ use winit::keyboard::KeyCode;
 use super::game_client::GameClient;
 
 /// The keys a `key:` step can name.
-const NAMED_KEYS: [(&str, KeyCode); 22] = [
+const NAMED_KEYS: [(&str, KeyCode); 23] = [
+    ("c", KeyCode::KeyC),
     ("m", KeyCode::KeyM),
     ("i", KeyCode::KeyI),
     ("j", KeyCode::KeyJ),
@@ -56,6 +58,8 @@ pub enum InputStep {
     Key(KeyCode),
     /// The key goes down and stays down, or comes up.
     Hold { key: KeyCode, pressed: bool },
+    /// The user waits this many seconds before the next step.
+    Wait(f32),
 }
 
 impl InputStep {
@@ -76,6 +80,7 @@ impl InputStep {
             "key" => Self::Key(named_key()?),
             "press" => Self::Hold { key: named_key()?, pressed: true },
             "release" => Self::Hold { key: named_key()?, pressed: false },
+            "wait" => Self::Wait(argument.trim().parse::<f32>().ok().filter(|seconds| seconds.is_finite() && *seconds >= 0.0).with_context(|| format!("wait bir saniye sayısı bekliyor: {argument}"))?),
             other => bail!("bilinmeyen girdi adımı: {other}"),
         })
     }
@@ -102,7 +107,14 @@ impl InputStep {
                 client.key_changed(*key, false);
             }
             Self::Hold { key, pressed } => client.key_changed(*key, *pressed),
+            // Waiting is the caller's part: it keeps the game running for [`Self::wait_seconds`].
+            Self::Wait(_) => {}
         }
+    }
+
+    /// How long the game has to run after this step before the next one is done.
+    pub fn wait_seconds(&self) -> f32 {
+        if let Self::Wait(seconds) = self { *seconds } else { 0.0 }
     }
 }
 

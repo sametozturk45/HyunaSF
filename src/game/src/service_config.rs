@@ -32,9 +32,17 @@ pub struct GameServiceConfig {
     pub group_dir: std::path::PathBuf,
     /// The `data` directory of the original server with the monster motions (`DATA_DIR`).
     pub data_dir: std::path::PathBuf,
+    /// Emotions take an emotion mask (`EMOTION_MASK_REQUIRE`).
+    pub is_emotion_mask_required: bool,
 }
 
 impl GameServiceConfig {
+    /// Whether the config asks for an emotion mask (original `emotion_mask_require`, and its older spelling
+    /// `disable_emotion_mask`): asked for unless the config says otherwise, like the original.
+    fn is_emotion_mask_required(config: &LegacyConfig) -> bool {
+        !config.contains("DISABLE_EMOTION_MASK") && config.get("EMOTION_MASK_REQUIRE").is_none_or(|value| value.trim() != "0")
+    }
+
     pub fn from_legacy(config: &LegacyConfig) -> Result<Self, ConfigError> {
         let allowed_maps: Vec<i32> = config.get_list("MAP_ALLOW")?;
         if allowed_maps.len() > MAX_ALLOWED_MAPS {
@@ -57,6 +65,7 @@ impl GameServiceConfig {
             map_dir: config.get("MAP_DIR").unwrap_or("/data/maps").into(),
             group_dir: config.get("GROUP_DIR").unwrap_or("/data/locale").into(),
             data_dir: config.get("DATA_DIR").unwrap_or("/data/game").into(),
+            is_emotion_mask_required: Self::is_emotion_mask_required(config),
         })
     }
 }

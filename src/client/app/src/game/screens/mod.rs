@@ -3,6 +3,7 @@
 //! (`app/themes/<theme>/<screen>.ui` + `.css`).
 
 pub mod area_map_screen;
+pub mod character_emotion_page;
 pub mod character_screen;
 pub mod character_skill_page;
 pub mod count_dialog;

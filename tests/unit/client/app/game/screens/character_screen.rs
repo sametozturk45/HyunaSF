@@ -39,7 +39,7 @@ fn character_window(theme_name: &str) -> (InterfaceHost, CharacterScreen) {
 
 fn sheet(stat_points: i64) -> CharacterSheet {
     let status = PlayerStatus { level: 12, experience: 400, next_experience: 1000, hit_points: 700, maximum_hit_points: 770, spell_points: 250, maximum_spell_points: 300, moving_speed: 100, attack_speed: 110, casting_speed: 120, strength: 9, vitality: 8, dexterity: 7, intelligence: 6, stat_points, magic_defence_grade: 14, ..PlayerStatus::default() };
-    CharacterSheet { name: "Cabbar".into(), guild_name: String::new(), race: Some(PlayerRace::SuraMale), status, battle: BattleValues { attack: ValueSpan { minimum: 30, maximum: 45 }, magic_attack: ValueSpan { minimum: 20, maximum: 20 }, defence: 17, evade_rate: 4 }, skills: SkillSheet::default() }
+    CharacterSheet { name: "Cabbar".into(), guild_name: String::new(), race: Some(PlayerRace::SuraMale), status, battle: BattleValues { attack: ValueSpan { minimum: 30, maximum: 45 }, magic_attack: ValueSpan { minimum: 20, maximum: 20 }, defence: 17, evade_rate: 4 }, skills: SkillSheet::default(), emotions: Vec::new() }
 }
 
 fn text(host: &InterfaceHost, character: &CharacterScreen, id: &str) -> String {
@@ -165,7 +165,7 @@ fn every_button_of_a_page_is_what_the_pointer_meets_on_it() {
 }
 
 fn shown_skill(vnum: u32, master_type: u8, level: u8, can_be_raised: bool) -> ShownSkill {
-    ShownSkill { vnum, grade_icon_paths: [1, 2, 3].map(|grade| format!("skill/{vnum}_{grade}.sub")), rank: ShownSkillRank::of(SkillRank { master_type, level }), tooltip: TooltipLine::lines_of(&format!("skill {vnum}")), can_be_raised, rest_share: 0.0 }
+    ShownSkill { vnum, grade_icon_paths: [1, 2, 3].map(|grade| format!("skill/{vnum}_{grade}.sub")), rank: ShownSkillRank::of(SkillRank { master_type, level }), tooltip: TooltipLine::lines_of(&format!("skill {vnum}")), can_be_raised, rest_share: 0.0, is_switched_on: false }
 }
 
 /// The skill page of a sura: with `chosen_group` 0 both groups to look at, otherwise the taken one, whose first
@@ -230,6 +230,30 @@ fn a_resting_skill_is_covered_on_the_grade_that_counts() {
 }
 
 #[test]
+fn a_skill_that_is_switched_on_stands_out_on_the_grade_that_counts() {
+    for theme_name in THEME_NAMES {
+        let (mut host, mut character) = character_window(theme_name);
+        // The first skill (a master) is switched on.
+        let mut skills = skill_sheet(1, 0);
+        skills.groups[0].skills[0].as_mut().unwrap().is_switched_on = true;
+        character.set_sheet(&mut host, CharacterSheet { skills, ..sheet(0) });
+        click(&mut host, &mut character, "page-button-2");
+        host.desktop.layout(SURFACE, &RoughSizes);
+        let view = host.desktop.view(character.handle).unwrap();
+        let is_marked_on = |id: &str| view.item_at((view.structure().find(id).unwrap(), 0)).map(|item| item.is_marked);
+        assert_eq!([is_marked_on("skill-1-normal"), is_marked_on("skill-1-master"), is_marked_on("skill-1-grand-master"), is_marked_on("skill-2-normal")], [Some(false), Some(true), Some(false), Some(false)], "{theme_name}");
+
+        // Without a skill group nothing counts, so nothing is on either.
+        let mut skills = skill_sheet(0, 0);
+        skills.groups[0].skills[0].as_mut().unwrap().is_switched_on = true;
+        character.set_sheet(&mut host, CharacterSheet { skills, ..sheet(0) });
+        host.desktop.layout(SURFACE, &RoughSizes);
+        let view = host.desktop.view(character.handle).unwrap();
+        assert_eq!(view.item_at((view.structure().find("skill-1-master").unwrap(), 0)).map(|item| item.is_marked), Some(false), "{theme_name}");
+    }
+}
+
+#[test]
 fn without_a_skill_group_both_can_be_looked_at_and_nothing_counts() {
     for theme_name in THEME_NAMES {
         let (mut host, mut character) = character_window(theme_name);
@@ -268,4 +292,58 @@ fn a_secondary_click_uses_the_skill_on_the_grade_that_counts() {
         character.set_sheet(&mut host, CharacterSheet { skills: skill_sheet(0, 0), ..sheet(0) });
         assert_eq!(use_slot(&mut host, &mut character, "skill-2-normal", 0), None, "{theme_name}");
     }
+}
+
+fn listed_emotion(index: u8, icon_path: &str) -> ListedEmotion {
+    ListedEmotion { index, icon_path: icon_path.into(), tooltip: vec![TooltipLine::plain(format!("emotion {index}"))] }
+}
+
+fn sheet_with_emotions() -> CharacterSheet {
+    CharacterSheet { emotions: vec![listed_emotion(1, "clap.sub"), listed_emotion(13, "dance1.tga"), listed_emotion(51, "kiss.sub"), listed_emotion(53, "slap.sub")], ..sheet(0) }
+}
+
+#[test]
+fn the_emotion_page_shows_every_emotion_in_the_cell_its_number_names() {
+    for theme_name in THEME_NAMES {
+        let (mut host, mut character) = character_window(theme_name);
+        character.set_sheet(&mut host, sheet_with_emotions());
+        click(&mut host, &mut character, "page-button-3");
+        assert!(is_visible(&mut host, &character, "solo-emotion-slot") && is_visible(&mut host, &character, "dual-emotion-slot"), "{theme_name}");
+        let alone: Vec<(usize, String)> = slot_items(&mut host, &character, "solo-emotion-slot").into_iter().map(|(cell, icon, ..)| (cell, icon)).collect();
+        // Cell 12 lies outside what `slot_items` looks at; the dance is asked for by itself below.
+        assert_eq!(alone, [(0, "clap.sub".to_owned())], "{theme_name}");
+        let for_two: Vec<(usize, String)> = slot_items(&mut host, &character, "dual-emotion-slot").into_iter().map(|(cell, icon, ..)| (cell, icon)).collect();
+        assert_eq!(for_two, [(0, "kiss.sub".to_owned()), (2, "slap.sub".to_owned())], "{theme_name}");
+        let view = host.desktop.view(character.handle).unwrap();
+        let dance = view.item_at((view.structure().find("solo-emotion-slot").unwrap(), 12)).unwrap();
+        assert_eq!((dance.icon.as_str(), dance.tooltip.as_slice()), ("dance1.tga", [TooltipLine::plain("emotion 13")].as_slice()), "{theme_name}");
+    }
+}
+
+#[test]
+fn a_secondary_click_on_an_emotion_asks_for_it() {
+    for theme_name in THEME_NAMES {
+        let (mut host, mut character) = character_window(theme_name);
+        character.set_sheet(&mut host, sheet_with_emotions());
+        assert_eq!(use_slot(&mut host, &mut character, "solo-emotion-slot", 0), Some(CharacterRequest::ShowEmotion(1)), "{theme_name}");
+        assert_eq!(use_slot(&mut host, &mut character, "solo-emotion-slot", 12), Some(CharacterRequest::ShowEmotion(13)), "{theme_name}");
+        assert_eq!(use_slot(&mut host, &mut character, "dual-emotion-slot", 2), Some(CharacterRequest::ShowEmotion(53)), "{theme_name}");
+        // An empty cell asks for nothing.
+        assert_eq!(use_slot(&mut host, &mut character, "solo-emotion-slot", 5), None, "{theme_name}");
+        assert_eq!(use_slot(&mut host, &mut character, "dual-emotion-slot", 1), None, "{theme_name}");
+    }
+}
+
+#[test]
+fn an_emotion_carried_elsewhere_is_known_by_its_cell() {
+    let (mut host, mut character) = character_window("classic");
+    character.set_sheet(&mut host, sheet_with_emotions());
+    let view = host.desktop.view(character.handle).unwrap();
+    let (alone, for_two) = (view.structure().find("solo-emotion-slot").unwrap(), view.structure().find("dual-emotion-slot").unwrap());
+    assert_eq!(character.emotion_at(&host, CellAddress { screen: character.handle, slots: alone, cell: 12 }), Some(13));
+    assert_eq!(character.emotion_at(&host, CellAddress { screen: character.handle, slots: for_two, cell: 0 }), Some(51));
+    // A cell of the skill page is no emotion, and an emotion's cell is no skill.
+    let support_skills = view.structure().find("support-skills").unwrap();
+    assert_eq!(character.emotion_at(&host, CellAddress { screen: character.handle, slots: support_skills, cell: 0 }), None);
+    assert_eq!(character.skill_at(&host, CellAddress { screen: character.handle, slots: alone, cell: 0 }), None);
 }

@@ -149,6 +149,10 @@ window#character.window {
         slots#support-skills
         tooltip#skill-tooltip.item-tooltip { text.title  text.description  text.condition  text.normal  text.positive  text.disabled }
     }
-    panel#emotion-page.page
+    panel#emotion-page.page {
+        panel#solo-emotions.well { slots#solo-emotion-slot }
+        panel#dual-emotions.well { slots#dual-emotion-slot }
+        tooltip#emotion-tooltip.item-tooltip { text.title }
+    }
     panel#quest-page.page
 }

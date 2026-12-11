@@ -57,3 +57,8 @@
 #skill-page slot, #support-skills { item-dim: #000000a0; }
 #support-skills { columns: 6; rows: 2; cell-size: 32; gap: 4 5; align-self: center; }
 #skill-tooltip { position: absolute; }
+/* Duygu sayfası: tek başına gösterilenler üstte, bir oyuncuyla gösterilenler altta. */
+#solo-emotions, #dual-emotions { direction: column; padding: 9; }
+#solo-emotion-slot { columns: 6; rows: 3; cell-size: 32; gap: 4 5; align-self: center; }
+#dual-emotion-slot { columns: 6; rows: 1; cell-size: 32; gap: 4 5; align-self: center; }
+#emotion-tooltip { position: absolute; }

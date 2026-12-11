@@ -58,6 +58,12 @@ window#character.window { background: #00000000; frame-fill: "theme:neo/assets/b
 #skill-page slot, #support-skills { item-dim: #000000a0; }
 #support-skills { columns: 6; rows: 2; cell-size: 32; gap: 4 5; align-self: center; }
 #skill-tooltip { position: absolute; }
+#emotion-collection { gap: 7; }
+.emotion-group { direction: column; gap: 7; padding: 9; background: #211912b8; radius: 6; border-color: #59432f; }
+.emotion-group .section-title { padding: 0 2 3 2; text-color: #c5a878; }
+#solo-emotion-slot { columns: 6; rows: 3; cell-size: 32; gap: 4 5; align-self: center; background: #17131080; cell-background: #38291e; cell-border-color: #765a3b; cell-radius: 2; item-filter: nearest; item-dim: #000000a0; }
+#dual-emotion-slot { columns: 6; rows: 1; cell-size: 32; gap: 4 5; align-self: center; background: #17131080; cell-background: #38291e; cell-border-color: #765a3b; cell-radius: 2; item-filter: nearest; item-dim: #000000a0; }
+#emotion-tooltip { position: absolute; }
 .feature-card { direction: row; align: center; gap: 12; min-height: 118; padding: 12; background: #00000000; radius: 8; border-color: $stroke; frame-corners: "d:/ymir work/ui/pattern/board_corner_lefttop.tga" "d:/ymir work/ui/pattern/board_corner_righttop.tga" "d:/ymir work/ui/pattern/board_corner_rightbottom.tga" "d:/ymir work/ui/pattern/board_corner_leftbottom.tga"; frame-edges: "d:/ymir work/ui/pattern/board_line_top.tga" "d:/ymir work/ui/pattern/board_line_right.tga" "d:/ymir work/ui/pattern/board_line_bottom.tga" "d:/ymir work/ui/pattern/board_line_left.tga"; frame-fill: "theme:neo/assets/board-content-seamless.png"; }
 #emotion-art, #quest-art { width: 68; height: 92; image: "theme:neo/assets/character.png"; }
 #emotion-copy, #quest-copy { direction: column; gap: 7; grow: 1; }
@@ -65,6 +71,6 @@ window#character.window { background: #00000000; frame-fill: "theme:neo/assets/b
 #emotion-description, #quest-description { text-color: $copy; line-height: 16; }
 .section-title { font-size: 10; text-color: $mint; }
 #emotion-collection, #quest-summary { direction: column; gap: 8; padding: 11; }
-.emotion-entry, .quest-stat { direction: row; justify: between; align: center; min-height: 31; padding: 0 9; background: #2b211a; radius: 4; border-color: #59432f; }
+.quest-stat { direction: row; justify: between; align: center; min-height: 31; padding: 0 9; background: #2b211a; radius: 4; border-color: #59432f; }
 .hint, .value { text-color: $muted; font-size: 10; }
 #quest-empty-note { padding: 8 2 2 2; text-color: $muted; line-height: 16; }

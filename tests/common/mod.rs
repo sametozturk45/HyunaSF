@@ -242,6 +242,7 @@ pub async fn connect_recording(
         locations,
         tables: Arc::default(),
         commands: Arc::default(),
+        emotions: Arc::default(),
         item_ids: Arc::default(),
         world: Arc::default(),
         population: Arc::default(),

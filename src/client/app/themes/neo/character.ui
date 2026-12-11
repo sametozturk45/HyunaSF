@@ -79,12 +79,16 @@ window#character.window {
             }
         }
         panel#emotion-collection.well {
-            text#emotion-collection-title.section-title "HAREKETLER"
-            panel.emotion-entry { text "Selam" text.hint "Karşıla" }
-            panel.emotion-entry { text "Neşe" text.hint "Kutla" }
-            panel.emotion-entry { text "Teşekkür" text.hint "Minnetini göster" }
-            panel.emotion-entry { text "Dans" text.hint "Ritme katıl" }
+            panel#solo-emotions.emotion-group {
+                text.section-title "TEK BAŞINA"
+                slots#solo-emotion-slot
+            }
+            panel#dual-emotions.emotion-group {
+                text.section-title "EŞLİ HAREKETLER"
+                slots#dual-emotion-slot
+            }
         }
+        tooltip#emotion-tooltip.item-tooltip { text.title }
     }
     panel#quest-page.page {
         panel#quest-feature.feature-card {

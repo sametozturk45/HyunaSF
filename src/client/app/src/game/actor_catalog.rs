@@ -85,6 +85,20 @@ pub struct AttackClip {
     pub clip: MotionClip,
 }
 
+/// One emotion an actor can show alone.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EmotionClip {
+    /// The motion number the emotion is known by (`CLAP`, `DANCE_1`...).
+    pub motion_name: MotionName,
+    pub clip: MotionClip,
+}
+
+/// Whether `name` is the motion of an emotion a character shows alone (the motions `CInstanceBase::ActEmotion`
+/// is called with).
+fn is_emotion_shown_alone(name: MotionName) -> bool {
+    matches!(name, motion_name::CLAP..=motion_name::CHEERS_2 | motion_name::DIG | motion_name::DANCE_1..=motion_name::DANCE_6 | motion_name::CONGRATULATION..=motion_name::JOY)
+}
+
 /// The motions the client needs to show an actor standing, moving and fighting.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ActorMotions {
@@ -99,6 +113,8 @@ pub struct ActorMotions {
     pub attacks: Vec<AttackClip>,
     /// Players: the motions of their skills, every grade of every skill the held weapon's motion set has.
     pub skills: Vec<AttackClip>,
+    /// Players: the motions of the emotions they show alone.
+    pub emotions: Vec<EmotionClip>,
 }
 
 impl ActorMotions {
@@ -119,11 +135,16 @@ impl ActorMotions {
         }
     }
 
+    /// The motion of the emotion with the motion number `motion_name`, if the actor has one.
+    pub fn emotion(&self, motion_name: MotionName) -> Option<&MotionClip> {
+        self.emotions.iter().find(|emotion| emotion.motion_name == motion_name).map(|emotion| &emotion.clip)
+    }
+
     /// Picks the first registered and loadable file of each needed motion in `mode` (the motion set of the held
     /// weapon), falling back to the general mode for motions the mode does not have; `read_motion` loads a `.msa`
     /// path. `combo_steps` are the motion numbers of the combo to fight with; without them (monsters) every
-    /// loadable variant of the normal attack is taken. With `with_skills` (players) every skill motion is taken
-    /// too.
+    /// loadable variant of the normal attack is taken. With `with_skills` (players) every skill motion and every
+    /// motion of an emotion shown alone is taken too.
     fn from_registrations(registrations: &[MotionRegistration], mode: MotionMode, combo_steps: &[MotionName], with_skills: bool, mut read_motion: impl FnMut(&str) -> Option<MotionData>) -> Self {
         let mut first_loadable = |name: MotionName| [mode, MotionMode::General].into_iter().find_map(|mode| registrations.iter().filter(|registration| registration.mode == mode && registration.name == name).find_map(|registration| read_motion(&registration.motion_file))).map(|motion| MotionClip::from_motion_data(&motion));
         let (wait, walk, run) = (first_loadable(motion_name::WAIT), first_loadable(motion_name::WALK), first_loadable(motion_name::RUN));
@@ -132,13 +153,17 @@ impl ActorMotions {
         skill_names.sort_unstable();
         skill_names.dedup();
         let skills = skill_names.into_iter().filter_map(|motion_name| first_loadable(motion_name).map(|clip| AttackClip { motion_name, clip })).collect();
+        let mut emotion_names: Vec<MotionName> = registrations.iter().map(|registration| registration.name).filter(|name| with_skills && is_emotion_shown_alone(*name)).collect();
+        emotion_names.sort_unstable();
+        emotion_names.dedup();
+        let emotions = emotion_names.into_iter().filter_map(|motion_name| first_loadable(motion_name).map(|clip| EmotionClip { motion_name, clip })).collect();
         let attacks = if combo_steps.is_empty() {
             let variants = registrations.iter().filter(|registration| registration.mode == mode && registration.name == motion_name::NORMAL_ATTACK);
             variants.filter_map(|registration| read_motion(&registration.motion_file)).map(|motion| AttackClip { motion_name: motion_name::NORMAL_ATTACK, clip: MotionClip::from_motion_data(&motion) }).collect()
         } else {
             combo_steps.iter().filter_map(|&motion_name| first_loadable(motion_name).map(|clip| AttackClip { motion_name, clip })).collect()
         };
-        Self { wait, walk, run, damage, dead, attacks, skills }
+        Self { wait, walk, run, damage, dead, attacks, skills, emotions }
     }
 }
 

@@ -135,8 +135,9 @@ pub fn wear_cell(proto: &ItemTable) -> Option<u8> {
     .map(|(_, cell)| cell)
 }
 
-/// Is the sex of the race male? (original race table: warrior m, assassin w/m, sura m/w, shaman w/m, wolfman m)
-fn is_male(race: u16) -> bool {
+/// Is the sex of the race male? (original `GET_SEX`; race table: warrior m, assassin w/m, sura m/w, shaman w/m,
+/// wolfman m)
+pub fn is_male(race: u16) -> bool {
     matches!(race, 0 | 2 | 5 | 7 | 8)
 }
 

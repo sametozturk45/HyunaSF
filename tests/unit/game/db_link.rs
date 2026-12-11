@@ -17,6 +17,7 @@ fn config(role: ServiceRole, maps: Vec<i32>) -> GameServiceConfig {
         map_dir: "/data/maps".into(),
         group_dir: "/data/locale".into(),
         data_dir: "/data/game".into(),
+        is_emotion_mask_required: false,
     }
 }
 

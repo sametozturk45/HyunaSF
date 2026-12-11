@@ -29,7 +29,7 @@ fn positions_belong_to_the_first_map_that_contains_them() {
 
 #[test]
 fn the_shipped_maps_load() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extern/legacy/server/main/srv1/share/locale/english/map");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/server/locale/map");
     let regions = MapRegions::load(&dir).expect("map index readable");
     assert!(regions.len() > 20, "{} maps", regions.len());
     let a1 = regions.region(1).expect("map 1 (metin2_map_a1)");

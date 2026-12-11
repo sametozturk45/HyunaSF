@@ -533,6 +533,22 @@
           "classes": [
             "disabled"
           ]
+        },
+        {
+          "parent": "emotion-page",
+          "kind": "tooltip",
+          "identifier": "emotion-tooltip",
+          "classes": [
+            "item-tooltip",
+            "thin-board"
+          ]
+        },
+        {
+          "parent": "emotion-tooltip",
+          "kind": "text",
+          "classes": [
+            "title"
+          ]
         }
       ]
     },

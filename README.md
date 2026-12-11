@@ -71,7 +71,7 @@ Ayrıntılı günlük: [docs/progress/progress.md](docs/progress/progress.md).
 | Rust (cargo, edition 2024) | Client, araçlar ve testler |
 | Docker + Docker Compose | Sunucu yığını (MariaDB, db, auth, kanallar) |
 | Vulkan destekli ekran kartı | Client ve ToolKit'in 3D görüntüleyicisi |
-| Özgün sunucu ve client dosyaları | Oyun verisi; depoda yoktur (aşağıda) |
+| Yaklaşık 12 GB boş disk | Depo 5 GB'tır (client paketleri); klon `.git` ile birlikte bunun iki katını tutar, üstüne derleme çıktısı gelir |
 
 ### 1. Depoyu alın
 
@@ -80,9 +80,11 @@ git clone https://github.com/sametozturk45/HyunaSF.git
 cd HyunaSF
 ```
 
+Klon yaklaşık 5 GB indirir (client paketleri depodadır). Başka bir şey indirmeniz ya da kopyalamanız gerekmez.
+
 ### 2. Oyun verisi
 
-Sunucu ve client, oyun verisini şu yollardan okur.
+Bu adımda yapılacak bir şey yoktur: oyun verisi klonla birlikte gelir. Sunucu ve client şu yollardan okur.
 
 | Yol | İçerik | Depoda mı | Kullanan |
 |---|---|---|---|

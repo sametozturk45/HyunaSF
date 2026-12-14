@@ -9,10 +9,12 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 
+use super::compiler::QuestSource;
 use super::lua_syntax::tokenize_script;
 use super::natives::{AnalysedScript, ScriptOrigin, ServerFunctions, collect_symbols};
 use super::object_tree::SourceFile;
 use crate::formats::quest_function_list::parse_quest_function_list;
+use crate::formats::quest_list::{QuestListEntry, parse_quest_list};
 use crate::formats::quest_npc_list::QuestNpcList;
 
 /// Name of the compiled tree inside the quest folder.
@@ -83,6 +85,25 @@ pub fn read_quest_function_list(quest_directory: &Path) -> Result<BTreeSet<Strin
     let path = quest_directory.join("quest_functions");
     let bytes = std::fs::read(&path).with_context(|| format!("{} okunamadı", path.display()))?;
     Ok(parse_quest_function_list(&String::from_utf8_lossy(&bytes)))
+}
+
+/// `quest/quest_list`: the sources to compile, in order.
+pub fn read_quest_list(quest_directory: &Path) -> Result<Vec<QuestListEntry>> {
+    let path = quest_directory.join("quest_list");
+    let bytes = std::fs::read(&path).with_context(|| format!("{} okunamadı", path.display()))?;
+    Ok(parse_quest_list(&String::from_utf8_lossy(&bytes)))
+}
+
+/// Reads the source files named by `list_paths` (relative to the quest folder).
+pub fn read_quest_sources(quest_directory: &Path, list_paths: &[String]) -> Result<Vec<QuestSource>> {
+    list_paths
+        .iter()
+        .map(|list_path| {
+            let path = quest_directory.join(list_path);
+            let content = std::fs::read(&path).with_context(|| format!("{} okunamadı (quest_list kaydı: {list_path})", path.display()))?;
+            Ok(QuestSource { list_path: list_path.clone(), content })
+        })
+        .collect()
 }
 
 /// The quest functions the Rust server registers, asked from the server crate itself (no source scanning).

@@ -13,6 +13,9 @@ mod model;
 mod split;
 mod strip_missing_objects;
 
+// Shared with the other commands that write files (`classic-theme`).
+pub(crate) use extract::ensure_outside_external_directory;
+
 use std::path::PathBuf;
 
 use anyhow::Result;

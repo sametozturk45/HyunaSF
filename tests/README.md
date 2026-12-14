@@ -14,4 +14,4 @@ Projenin bütün testleri burada durur (`src/` altında test kodu bulunmaz); dü
 | `gamemaster/` | GM yetkisi, konsol, komutlar |
 | `common/` | game servisi testleri için ortak donanım |
 
-Yeni entegrasyon testi dosyası ekleyince: `tools/gen-tests-manifest.py` (`unit/` için gerekmez).
+Yeni entegrasyon testi dosyası ekleyince: `hyunasf-tools generate tests-manifest --write` (`unit/` için gerekmez).

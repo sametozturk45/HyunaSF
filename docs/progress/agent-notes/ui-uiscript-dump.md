@@ -1,13 +1,15 @@
 # T1: `uiscript` dökümü (arayüz yerleşimleri -> nötr JSON)
 
-Durum: **bitti (2026-12-02).** Araç: `tools/client-ui/dump-uiscript.py`, testleri `tools/client-ui/test_dump_uiscript.py`.
-Kullanım belgesi: `docs/setup/tools.md`, "`uiscript` dökümü" bölümü. Karar belgesi: `docs/client/ui.md` (T1).
+Durum: **bitti (2026-12-02).** Araç: `hyunasf-tools uiscript-dump` (kod `tools/hyunasf-tools/src/uiscript_dump/`).
+İlk sürümü Python betiğiydi (`tools/client-ui/dump-uiscript.py`); 2026-12-13'te Rust'a taşındı (çıktı bayt bayt aynı,
+yalnız rapor başlığındaki üretici adı farklı) ve betik silindi.
+Kullanım belgesi: `docs/setup/tools.md`, "`uiscript-dump`" bölümü. Karar belgesi: `docs/client/ui.md` (T1).
 
 ## Ne yapıldı
 
-Orijinal client'ın yerleşim betikleri (`window = {...}` tanımlayan Python dosyaları) geliştirme makinesinde gerçek
-Python ile bir kez çalıştırılıyor; sonuç dosya başına bir JSON olarak `build/uiscript-dump/` altına yazılıyor.
-Paket okuma `hyunasf-tools pack list / extract` ile yapılır; yeni paket okuyucu yok. `src/` altında hiçbir şeye
+Orijinal client'ın yerleşim betikleri (`window = {...}` tanımlayan Python dosyaları) geliştirme makinesinde bir kez
+çalıştırılıyor (aracın içindeki küçük bir Python alt kümesi yorumlayıcısıyla; Python kurulumu gerekmez); sonuç dosya başına bir JSON olarak `build/uiscript-dump/` altına yazılıyor.
+Paketler `hyunasf-tools`'un paket okuyucusuyla doğrudan okunur. `src/` altında hiçbir şeye
 dokunulmadı, paylaşılan crate isteği doğmadı.
 
 Betik, `root/ui.py` içindeki `PythonScriptLoader.LoadScriptFile` ile aynı sözlükle çalıştırılır
@@ -37,15 +39,15 @@ dosya başına durum) ve `_report.md` (insan için).
 ## Nasıl çalıştırılır
 
 ```sh
-# gerekirse önce: (src/ içinde) cargo build --release -p hyunasf-tools
-tools/client-ui/dump-uiscript.py                                   # hepsi -> build/uiscript-dump
-tools/client-ui/dump-uiscript.py --output build/baska-klasor
-tools/client-ui/dump-uiscript.py --include "uiscript/inventory*.py"
-tools/client-ui/dump-uiscript.py --define app.ENABLE_WOLFMAN_CHARACTER=0 --define SCREEN_WIDTH=800
-python3 -I tools/client-ui/test_dump_uiscript.py                   # 31 test
+# (src/ içinde)
+cargo run --release -p hyunasf-tools -- uiscript-dump                       # hepsi -> build/uiscript-dump
+cargo run --release -p hyunasf-tools -- uiscript-dump -o ../build/baska-klasor
+cargo run --release -p hyunasf-tools -- uiscript-dump --include "uiscript/inventory*.py"
+cargo run --release -p hyunasf-tools -- uiscript-dump --define app.ENABLE_WOLFMAN_CHARACTER=0 --define SCREEN_WIDTH=800
+cargo test -p hyunasf-tools uiscript                                        # testler
 ```
 
-Bütün koşu yaklaşık 10 saniye sürer (süre paket çıkarmada geçer).
+Bütün koşu release derlemede 1 saniyenin altında sürer (Python betiğiyle ~10 sn idi).
 
 ## Sayılar (2026-12-02 koşusu)
 

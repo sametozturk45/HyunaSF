@@ -1,5 +1,6 @@
 //! Quest data model and analyses.
 //!
+//! * [`compiler`]: the port of the original quest compiler (`pre_qc.py` + `qc`), used by `quest-compile`.
 //! * [`object_tree`]: the compiled tree `quest/object/` (what the original `qc` writes and the server loads).
 //! * [`events`]: the event folder names the server knows.
 //! * [`consistency`]: checks that the tree loads the way its author meant (`quest-inspect check`).
@@ -9,6 +10,7 @@
 //! * [`lua_runtime`]: which names the Rust server's Lua standard library already provides.
 //! * [`lua_syntax`]: helpers over the server's own Lua lexer.
 
+pub mod compiler;
 pub mod consistency;
 pub mod events;
 pub mod loader;

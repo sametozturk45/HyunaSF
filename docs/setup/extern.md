@@ -6,13 +6,13 @@ okunan veri `data/` altındadır (aşağıda "Oyun verisi (`data/`)").
 
 | Yol | İçerik | Kim kullanır |
 |---|---|---|
-| `extern/legacy/server/src/Server` | Orijinal C++ sunucu kaynağı | `tools/protocol-gen`, `tools/gen-*.py`, `tools/proto-tables`, `tools/crypto-oracle` |
+| `extern/legacy/server/src/Server` | Orijinal C++ sunucu kaynağı | `tools/protocol-gen`, `hyunasf-tools generate`, `tools/proto-tables`, `tools/crypto-oracle` |
 | `extern/legacy/server/main/srv1/share` | Özgün çalışma ağacı; `data/server` buradan kopyalandı | Artık hiçbir şey (yalnızca karşılaştırma) |
 | `extern/legacy/mysql` | Orijinal MariaDB veri dizini | `tools/docker/mariadb/init` dökümlerinin kaynağı |
 | `extern/Source/Gelismis_Nidavelir2/Client` | Windows client ve paketleri (`pack/`) | `tools/wine-client.sh`, `tools/set-client-server-ip.sh`, `tools/install-client-fix-pack.sh` |
 | `extern/Source/Gelismis_Nidavelir2/Client Src` | Client kaynağı (Crypto++ dahil) | `tools/crypto-oracle`, client davranışı araştırmaları |
 
-Dizin yoksa: üretici araçlar (`protocol-gen`, `gen-*.py`, `proto-tables`, `crypto-oracle`) ve Wine client betikleri
+Dizin yoksa: üretici araçlar (`protocol-gen`, `generate`, `proto-tables`, `crypto-oracle`) ve Wine client betikleri
 çalışmaz; üretilmiş kod depoda olduğu için derleme, testler, Docker yığını ve Rust client bundan etkilenmez.
 Wine betiklerinde `HYUNASF_CLIENT_DIR` ortam değişkeni özgün client dizinini belirler.
 

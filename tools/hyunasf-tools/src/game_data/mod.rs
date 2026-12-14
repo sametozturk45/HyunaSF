@@ -106,15 +106,15 @@ impl GameDataIndex {
         let group_group_text = read("group_group.txt");
 
         let conf = paths.conf_directory();
-        let items = match read_proto_files(&conf, ProtoKind::Item).and_then(|files| Ok(load_item_proto(&ItemProtoSources { proto: &files.proto, names: &files.names, language_names: &[] })?.items)) {
-            Ok(tables) => ItemCatalog::from_tables(&tables),
+        let items = match load_item_catalog(&conf) {
+            Ok(catalog) => catalog,
             Err(error) => {
                 problems.push(SourceProblem { source: "item_proto.txt".to_string(), message: format!("{error:#}") });
                 ItemCatalog::default()
             }
         };
-        let mobs = match read_proto_files(&conf, ProtoKind::Mob).and_then(|files| Ok(load_mob_proto(&files.proto, &files.names)?.mobs)) {
-            Ok(tables) => MobCatalog::from_tables(&tables),
+        let mobs = match load_mob_catalog(&conf) {
+            Ok(catalog) => catalog,
             Err(error) => {
                 problems.push(SourceProblem { source: "mob_proto.txt".to_string(), message: format!("{error:#}") });
                 MobCatalog::default()
@@ -251,6 +251,19 @@ impl GameDataIndex {
 }
 
 /// Reads the spawn files of every map folder.
+/// The item catalog from `item_proto.txt` + `item_names.txt` in `conf_directory`, read by the server's own loader.
+pub fn load_item_catalog(conf_directory: &Path) -> anyhow::Result<ItemCatalog> {
+    let files = read_proto_files(conf_directory, ProtoKind::Item)?;
+    let tables = load_item_proto(&ItemProtoSources { proto: &files.proto, names: &files.names, language_names: &[] })?.items;
+    Ok(ItemCatalog::from_tables(&tables))
+}
+
+/// The mob catalog from `mob_proto.txt` + `mob_names.txt` in `conf_directory`, read by the server's own loader.
+pub fn load_mob_catalog(conf_directory: &Path) -> anyhow::Result<MobCatalog> {
+    let files = read_proto_files(conf_directory, ProtoKind::Mob)?;
+    Ok(MobCatalog::from_tables(&load_mob_proto(&files.proto, &files.names)?.mobs))
+}
+
 fn load_spawns(map_directory: &Path, group_text: &str, group_group_text: &str, problems: &mut Vec<SourceProblem>) -> SpawnIndex {
     let mut groups = MobGroups::default();
     groups.parse_groups(group_text);

@@ -18,16 +18,24 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 hyunasf-assets.workspace = true
+hyunasf-client.workspace = true
 hyunasf-common.workspace = true
+# `packet-dump --shared-secret-file`: the packet stream cipher.
+hyunasf-crypto.workspace = true
 hyunasf-lua.workspace = true
 hyunasf-proto.workspace = true
 hyunasf-protocol.workspace = true
+# `protocol-gen`: the packet type generator, used as a library (runs clang++ as a separate program; nothing is linked).
+hyunasf-protocol-gen = { path = "../protocol-gen" }
 # Only for `written_function_names` (the list of quest functions the server registers); pulls tokio / sqlx, which
 # the workspace builds anyway.
 hyunasf-game-service = { path = "../../src/game" }
 clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
 sqlx.workspace = true
+thiserror.workspace = true
 tokio.workspace = true
+# Pure Rust; the source generators port the old Python scripts' patterns one to one.
+regex = "1"
 serde = { version = "1", features = ["derive"] }
 # preserve_order: JSON exports keep the proto column order.
 serde_json = { version = "1", features = ["preserve_order"] }

@@ -14,6 +14,7 @@ pub mod item_list;
 pub mod npc_list;
 pub mod proto_text;
 pub mod quest_function_list;
+pub mod quest_list;
 pub mod quest_npc_list;
 pub mod race_description;
 pub mod section_text;

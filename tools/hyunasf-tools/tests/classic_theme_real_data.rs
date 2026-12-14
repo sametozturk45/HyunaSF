@@ -1,0 +1,176 @@
+//! `classic-theme`: generation on small dumps written to a temporary folder, and on the real uiscript dump.
+//!
+//! The real dump test dumps the client packs with `uiscript-dump`, regenerates the whole theme from that dump and
+//! compares it with the generated files the client keeps in `src/client/app/themes/classic/` (those were written by
+//! the old Python tools `dump-uiscript.py` + `generate-classic-theme.py`; apart from the generator's name in the
+//! header they must be the same). So the whole chain packs -> dump -> theme is checked. It is skipped silently when
+//! the client packs are not there.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use hyunasf_tools::classic_theme::names::NameTable;
+use hyunasf_tools::classic_theme::pictures::{PackPictureSource, PictureCatalogue, PictureSource};
+use hyunasf_tools::classic_theme::report::GenerationReport;
+use hyunasf_tools::classic_theme::{GENERATED_FILE_MARK, GENERATOR_NAME, GenerationInput, collect_dump_files, generate};
+use hyunasf_tools::uiscript_dump::{DEFAULT_CLIENT_SOURCE, DumpOptions, PackSource, run_dump};
+use serde_json::{Value, json};
+
+/// The generator's name in the files the Python tool wrote.
+const PYTHON_GENERATOR_NAME: &str = "tools/client-ui/generate-classic-theme.py";
+
+fn repository_root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().expect("repository root")
+}
+
+/// An empty folder of its own under the system's temporary folder.
+fn scratch_folder(name: &str) -> PathBuf {
+    let folder = std::env::temp_dir().join(format!("hyunasf-classic-theme-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).unwrap();
+    folder
+}
+
+fn tab_button(name: &str) -> Value {
+    json!({"name": name, "type": "radio_button", "x": 0, "y": 0, "default_image": "tab_01.sub", "over_image": "tab_02.sub", "down_image": "tab_03.sub"})
+}
+
+fn write_dumps(folder: &Path, windows: &[(&str, Vec<Value>)]) -> BTreeMap<String, PathBuf> {
+    for (screen_name, children) in windows {
+        let dump = json!({"source": {"path": format!("uiscript/{screen_name}.py")},
+                          "window": {"name": "TestWindow", "x": 0, "y": 0, "width": 200, "height": 100, "children": children}});
+        std::fs::write(folder.join(format!("{screen_name}.json")), dump.to_string()).unwrap();
+    }
+    collect_dump_files(folder, &[])
+}
+
+fn sorted_file_names(folder: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    names
+}
+
+fn known_pictures() -> PictureCatalogue {
+    PictureCatalogue::with_known_sizes(["tab_01.sub", "tab_02.sub", "tab_03.sub"].map(|path| (path.to_string(), [30.0, 20.0])))
+}
+
+#[test]
+fn include_limits_the_written_screens_but_not_the_common_file() {
+    let dump_folder = scratch_folder("include-dump");
+    let output_folder = scratch_folder("include-output");
+    let dump_files = write_dumps(&dump_folder, &[("first", vec![tab_button("A"), tab_button("B")]), ("second", vec![tab_button("C"), tab_button("D")])]);
+    let name_table = NameTable::from_data(&json!({"screens": {"second": {"screen": "renamed"}}})).unwrap();
+    let include = vec!["renamed".to_string()];
+    let input = GenerationInput { output_folder: &output_folder, name_table: &name_table, include_patterns: &include, picture_source: None };
+    let mut report = GenerationReport::default();
+    let screens = generate(&dump_files, &mut known_pictures(), &input, &mut report).unwrap();
+    assert_eq!(screens, ["renamed"]);
+    assert_eq!(sorted_file_names(&output_folder), ["common.css", "renamed.css", "renamed.ui"]);
+    assert!(std::fs::read_to_string(output_folder.join("common.css")).unwrap().contains(".tab-selectable {"));
+    assert_eq!(report.renamed_screens, vec![("second".to_string(), "renamed".to_string())]);
+    let _ = std::fs::remove_dir_all(dump_folder);
+    let _ = std::fs::remove_dir_all(output_folder);
+}
+
+#[test]
+fn a_full_run_removes_generated_files_of_screens_that_are_gone() {
+    let dump_folder = scratch_folder("stale-dump");
+    let output_folder = scratch_folder("stale-output");
+    let dump_files = write_dumps(&dump_folder, &[("first", vec![])]);
+    std::fs::write(output_folder.join("old.ui"), format!("// old, klasik tema. {GENERATED_FILE_MARK}: elle düzenlemeyin.\n")).unwrap();
+    std::fs::write(output_folder.join("mine.css"), "/* elle yazıldı */\n").unwrap();
+    let name_table = NameTable::default();
+    let input = GenerationInput { output_folder: &output_folder, name_table: &name_table, include_patterns: &[], picture_source: None };
+    generate(&dump_files, &mut known_pictures(), &input, &mut GenerationReport::default()).unwrap();
+    assert_eq!(sorted_file_names(&output_folder), ["common.css", "first.css", "first.ui", "mine.css"]);
+    let _ = std::fs::remove_dir_all(dump_folder);
+    let _ = std::fs::remove_dir_all(output_folder);
+}
+
+#[test]
+fn a_names_table_that_does_not_fit_writes_nothing() {
+    let dump_folder = scratch_folder("broken-dump");
+    let output_folder = scratch_folder("broken-output");
+    let dump_files = write_dumps(&dump_folder, &[("first", vec![])]);
+    let name_table = NameTable::from_data(&json!({"screens": {"first": {"identifiers": {"no-such-part": "x"}}}})).unwrap();
+    let input = GenerationInput { output_folder: &output_folder, name_table: &name_table, include_patterns: &[], picture_source: None };
+    let error = generate(&dump_files, &mut known_pictures(), &input, &mut GenerationReport::default()).unwrap_err();
+    assert!(error.to_string().contains("ekranda yok: no-such-part"), "{error}");
+    assert!(sorted_file_names(&output_folder).is_empty());
+    let _ = std::fs::remove_dir_all(dump_folder);
+    let _ = std::fs::remove_dir_all(output_folder);
+}
+
+#[test]
+fn real_dump_reproduces_the_generated_theme_files_of_the_client() {
+    let root = repository_root();
+    let pack_folder = root.join("data/client/pack");
+    if !pack_folder.is_dir() {
+        return;
+    }
+    let (Ok(packs), Ok(script_source)) = (PackPictureSource::open(&pack_folder), PackSource::open(&pack_folder)) else {
+        return;
+    };
+    let dump_folder = scratch_folder("real-dump");
+    let dump_options = DumpOptions {
+        output_folder: dump_folder.clone(),
+        include_patterns: Vec::new(),
+        locale: "tr".to_string(),
+        overrides: Vec::new(),
+        client_source: Some(root.join(DEFAULT_CLIENT_SOURCE)),
+        repository_root: root.clone(),
+        keep_sources: None,
+    };
+    run_dump(&script_source, &dump_options).unwrap();
+    let dump_files = collect_dump_files(&dump_folder, &[]);
+    if !dump_files.contains_key("inventorywindowex") {
+        return;
+    }
+    assert!(dump_files["inventorywindow"].ends_with("locale/common/ui/inventorywindow.json"));
+    let name_table = NameTable::load(&root.join("tools/client-ui/classic-theme-names.json")).unwrap();
+    let output_folder = scratch_folder("real");
+    let input = GenerationInput { output_folder: &output_folder, name_table: &name_table, include_patterns: &[], picture_source: Some(&packs as &dyn PictureSource) };
+    let mut report = GenerationReport::default();
+    let screens = generate(&dump_files, &mut PictureCatalogue::default(), &input, &mut report).unwrap();
+    assert!(report.failed_screens.is_empty(), "{:?}", report.failed_screens);
+    for screen in ["area-map", "character", "inventory", "item-count", "item-question", "mini-map", "popup", "question", "special-inventory", "task-bar"] {
+        assert!(screens.iter().any(|name| name == screen), "{screen} not written");
+    }
+
+    let inventory_style = std::fs::read_to_string(output_folder.join("inventory.css")).unwrap();
+    let inventory_structure = std::fs::read_to_string(output_folder.join("inventory.ui")).unwrap();
+    let common = std::fs::read_to_string(output_folder.join("common.css")).unwrap();
+    // The names table says the dialog opens in the middle of the screen; its script says 125 left of the middle.
+    assert!(std::fs::read_to_string(output_folder.join("item-question.css")).unwrap().contains("#question-dialog { left: 50%; top: 50%; margin: -52 0 0 -170; width: 340; height: 105; }"));
+    assert!(inventory_style.contains("#inventory { right: 20; bottom: 57; width: 178; height: 545; }"));
+    assert!(inventory_style.contains("#bag { left: 8; top: 246; columns: 5; rows: 9; cell-size: 32;"));
+    assert!(inventory_style.contains("#weapon { left: 29; top: 5; width: 32; height: 96; }"));
+    for heading in ["window#inventory {", "slot#belt", "button#sort-button", "text#title \"@INVENTORY_TITLE\"", "tooltip#item-tooltip"] {
+        assert!(inventory_structure.contains(heading), "{heading}");
+    }
+    assert!(common.contains("* { position: absolute; }"));
+    assert!(common.contains("slot { width: 32; height: 32; }"));
+    // The thin board of the system dialog is filled by its frame: no helper part.
+    assert!(common.contains(".thin-board { frame-fill: #00000082; }"));
+    assert!(!std::fs::read_to_string(output_folder.join("systemdialog.ui")).unwrap().contains("thin-board-fill"));
+
+    // Every generated file the client keeps must be what the generator writes today.
+    let theme_folder = root.join("src/client/app/themes/classic");
+    let mut compared = 0;
+    for file_name in sorted_file_names(&theme_folder) {
+        let committed = std::fs::read_to_string(theme_folder.join(&file_name)).unwrap();
+        if !committed.lines().next().unwrap_or_default().contains(GENERATED_FILE_MARK) {
+            continue;
+        }
+        let generated = std::fs::read_to_string(output_folder.join(&file_name)).unwrap_or_default();
+        assert_eq!(
+            committed.replace(PYTHON_GENERATOR_NAME, GENERATOR_NAME),
+            generated,
+            "src/client/app/themes/classic/{file_name} differs from `hyunasf-tools classic-theme` (dump or names table changed?)"
+        );
+        compared += 1;
+    }
+    assert!(compared > 10, "only {compared} generated theme files found");
+    let _ = std::fs::remove_dir_all(output_folder);
+    let _ = std::fs::remove_dir_all(dump_folder);
+}

@@ -114,7 +114,15 @@ fn quest_issues(paths: &DataPaths) -> Result<Vec<Issue>> {
     Ok(check_consistency(&tree, &read_quest_npc_list(&directory)?))
 }
 
-/// Runs every check (the same ones as `proto validate` and `quest-inspect check`).
+/// Findings of the `data-check` checks selected by `wanted` (by name), with the problems of loading their files.
+fn data_file_issues(paths: &DataPaths, wanted: &dyn Fn(&str) -> bool) -> Result<Vec<Issue>> {
+    let checks: Vec<_> = hyunasf_tools::data_check::registry().into_iter().filter(|check| wanted(check.name())).collect();
+    let (data, mut issues) = hyunasf_tools::data_check::loader::load_data_set(paths, &checks)?;
+    issues.extend(hyunasf_tools::data_check::run_checks(&checks, &data));
+    Ok(issues)
+}
+
+/// Runs every check (the same ones as `proto validate`, `quest-inspect check` and `data-check`).
 pub fn run_checks(paths: &DataPaths) -> CheckSummary {
     let section = |title: &str, description: &str, issues: Result<Vec<Issue>>| match issues {
         Ok(issues) => CheckSection::new(title, description, &issues),
@@ -125,6 +133,12 @@ pub fn run_checks(paths: &DataPaths) -> CheckSummary {
             section("Eşya verileri", "Eşya tablosu sunucunun kendi okuyucusuyla yüklenir; tekrarlanan numaralar ve eksik isimler aranır.", proto_issues(paths, ProtoKind::Item)),
             section("Canavar verileri", "Canavar tablosu sunucunun kendi okuyucusuyla yüklenir; tanınmayan özellikler ve eksik isimler aranır.", proto_issues(paths, ProtoKind::Mob)),
             section("Görevler", "Görev dosyalarının sunucunun yükleme kurallarına uyup uymadığına bakılır.", quest_issues(paths)),
+            section(
+                "Veri dosyaları",
+                "Düşürme, grup, sandık, dükkan, üretim, balık ve metin dosyaları satır satır okunur; olmayan eşya ve canavarlar aranır.",
+                data_file_issues(paths, &|name| name != "maps"),
+            ),
+            section("Haritalar", "Harita listesi, ayar dosyaları ve canavar doğma kuralları denetlenir; doğamayacak canavarlar aranır.", data_file_issues(paths, &|name| name == "maps")),
         ],
     }
 }

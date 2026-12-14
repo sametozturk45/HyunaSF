@@ -2,9 +2,10 @@
 
 Durum: **ikinci tur bitti (2026-12-02): `common.css`, ad tablosu, `frame-fill` rengi, `border-*`; çıktı
 `build/classic-theme/` altında, incelenmeyi bekliyor.**
-Araç: `tools/client-ui/generate-classic-theme.py`, ad tablosu `tools/client-ui/classic-theme-names.json`, testleri
-`tools/client-ui/test_generate_classic_theme.py`. Kullanım belgesi: `docs/setup/tools.md`, "Klasik tema üretimi"
-bölümü. Biçim: `docs/client/ui.md`.
+Araç: `hyunasf-tools classic-theme` (kod `tools/hyunasf-tools/src/classic_theme/`), ad tablosu
+`tools/client-ui/classic-theme-names.json`. İlk sürümü Python betiğiydi (`tools/client-ui/generate-classic-theme.py`);
+2026-12-13'te Rust'a taşındı (çıktı bayt bayt aynı, yalnız dosya başlığındaki üretici adı farklı) ve betik silindi.
+Kullanım belgesi: `docs/setup/tools.md`, "`classic-theme`" bölümü. Biçim: `docs/client/ui.md`.
 
 `src/` altında hiçbir şeye dokunulmadı, `src/client/app/themes/` altına yazılmadı, biçim genişletilmedi.
 
@@ -42,15 +43,16 @@ aynı adlı ekran ikisinde de varsa `locale/common/ui/` alınır (12 ekran). `lo
 ## Nasıl çalıştırılır
 
 ```sh
-tools/client-ui/generate-classic-theme.py                       # build/uiscript-dump -> build/classic-theme
-tools/client-ui/generate-classic-theme.py --include "inventory*"
-tools/client-ui/generate-classic-theme.py --verify              # her ekranı interface_viewer ile de çizer
-tools/client-ui/generate-classic-theme.py --verify --viewer build/agent-tool-developer/release/interface_viewer
-tools/client-ui/generate-classic-theme.py --names tools/client-ui/classic-theme-names.json   # varsayılan
-python3 -I tools/client-ui/test_generate_classic_theme.py       # 55 test
+# (src/ içinde)
+cargo run --release -p hyunasf-tools -- classic-theme                       # build/uiscript-dump -> build/classic-theme
+cargo run --release -p hyunasf-tools -- classic-theme --include "inventory*"
+cargo run --release -p hyunasf-tools -- classic-theme --verify              # her ekranı interface_viewer ile de çizer
+cargo run --release -p hyunasf-tools -- classic-theme --verify --viewer ../build/agent-tool-developer/release/interface_viewer
+cargo run --release -p hyunasf-tools -- classic-theme --names ../tools/client-ui/classic-theme-names.json   # varsayılan
+cargo test -p hyunasf-tools classic_theme                                   # testler
 ```
 
-Bütün koşu ilk seferde yaklaşık 10 saniye (resim boyları paketlerden okunur), sonra 1 saniyenin altında;
+Bütün koşu 1 saniyenin altında (resim boyları paketlerden doğrudan okunur);
 `--verify` yaklaşık 4 saniye ekler. `--include` ile koşulduğunda `_report.md` yalnız o ekranları anlatır; `common.css`
 yine bütün ekranlardan üretilir (ortak olan, yazılan ekran sayısına göre değişmesin diye). Tam koşu, çıktı klasöründe
 artık üretilmeyen **üretilmiş** dosyaları siler (`inventorywindow.*` böyle gitti).

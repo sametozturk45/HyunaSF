@@ -35,7 +35,7 @@ mod tests;
 
 ```
 tests/
-├── Cargo.toml        # her test dosyası [[test]] girişiyle listelenir (tools/gen-tests-manifest.py üretir)
+├── Cargo.toml        # her test dosyası [[test]] girişiyle listelenir (`hyunasf-tools generate tests-manifest` üretir)
 ├── unit/             # birim testleri, crate ve modül yoluna göre (yukarıdaki bölüm); test ikilisi değildir
 ├── common/           # game servisi için ortak test donanımı (TestClient, sahte db/hesap, giriş yardımcıları)
 ├── modules/          # kütüphane modülleri: crypto/ (CTR, el sıkışma vektörleri, canlı interop), proto/ (gerçek veri),
@@ -49,7 +49,7 @@ tests/
 ```
 
 Cargo yalnızca `tests/` kökündeki dosyaları otomatik bulur; alt klasörlerdeki dosyalar `tests/Cargo.toml`'da yol
-vererek listelenir. Yeni entegrasyon testi dosyası ekleyince ya da silince: `tools/gen-tests-manifest.py`
+vererek listelenir. Yeni entegrasyon testi dosyası ekleyince ya da silince: `hyunasf-tools generate tests-manifest --write`
 (`unit/` ve `common/` klasörlerini atlar). Test ikilisinin adı
 `<klasör>_<dosya>` olur (`player_chat`, `database_login_flow`, …):
 

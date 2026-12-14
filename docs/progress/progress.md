@@ -439,6 +439,33 @@ Hafıza notu: eski C++ kaynağını (`extern/legacy`) okumak yerine port edilmi�
 ## Açık riskler ve backlog
 
 - Birleşik araçlar programı: proto okuyucuları, `protocol-gen`, `crypto-oracle`, `serverinfo` paketleme (görev #16).
+- **Araçlar: `quest-compile` (2026-12-13):** qc + pre_qc.py'nin Rust portu (`hyunasf-tools quest-compile build|check|diff`).
+  `quest_list`'in 71 kaynağından üretilen 2959 dosya depodaki `object/` ile bayt bayt aynı (entegrasyon testi). Quest kaynağı
+  değişince: `quest-compile check --compare`, sonra `quest-compile build -o data/server/locale/quest/object --clean`. Ayrıntı: `docs/setup/tools.md`.
+- **Araçlar: `data-check` + `map-info` (2026-12-13):** locale veri dosyalarının satır numaralı denetimi (drop, grup, sandık, dükkan,
+  cube/blend, balık, sunucu metinleri, translate.lua anahtarları, haritalar) + harita özeti; ToolKit Denetimler sayfasında da var.
+  Gerçek veride 1004 hata (≈990'ı `metin2_map_sungzi_desert_01`: grupları / canavarları eksik). Rust ile orijinal arasında
+  grup tekrarı farkı bulundu → `docs/progress/tools-requests.md`.
+- **Araçlar: `packet-table` + `packet-dump` + `generate` (2026-12-13):** paket başlık tablosu (CG 86 / GC 133 başlık) ve
+  şifresiz paket baytlarını alan alan çözen döküm (CG 84, GC 110 başlık üretilmiş tiplerle; boyutlar testle doğrulanır).
+  `generate experience-table|client-packet-table|tests-manifest`: üç `tools/gen-*.py` betiğinin Rust karşılığı, depodaki
+  dosyalarla bayt bayt aynı. Python betikleri kullanıcı onayıyla silindi; üretilen dosyaların başlığı artık komutu gösteriyor.
+- **Araçlar: `protocol-gen` alt komutu + şifreli `packet-dump` (2026-12-13):** `hyunasf-tools protocol-gen [--write]`
+  `tools/protocol-gen`'i kütüphane olarak kullanır (bellekte üretir, depodakiyle karşılaştırır; 12 dosya güncel, testle
+  denetleniyor). `packet-dump --shared-secret-file` bir bağlantı yönünün yakalamasını çözer (açık el sıkışmadan sonrası
+  kendiliğinden bulunur). Anahtarı sunucu/client vermiyor → istek notu `docs/progress/tools-requests.md`.
+- **Araçlar: `classic-theme` (2026-12-13):** `tools/client-ui/generate-classic-theme.py`'nin Rust portu
+  (`hyunasf-tools classic-theme`, `tools/hyunasf-tools/src/classic_theme/`). 136 ekran + `common.css` + `_report.md`
+  (`--verify` dahil) betikle bayt bayt aynı (yalnız başlıktaki üretici adı farklı); depodaki üretilmiş tema dosyaları
+  (`src/client/app/themes/classic/`) entegrasyon testinde karşılaştırılıyor. Resim boyları paketlerden doğrudan okunur
+  (önbelleksiz koşu ~10 sn -> <1 sn). Python betiği ve testi kullanıcı onayıyla silindi.
+- **Araçlar: `uiscript-dump` (2026-12-13):** `tools/client-ui/dump-uiscript.py`'nin Rust portu
+  (`hyunasf-tools uiscript-dump`, `tools/hyunasf-tools/src/uiscript_dump/`); betikler aracın içindeki küçük bir Python
+  alt kümesi yorumlayıcısıyla sembolik değerlerle çalışır (Python kurulumu gerekmez). 165 betiğin dökümü, `_index.json`
+  ve `_report.md` betikle bayt bayt aynı (yalnız rapor başlığındaki üretici adı farklı); seçenek ve dil varyantları da
+  karşılaştırıldı. Classic-theme gerçek veri testi artık paket -> döküm -> tema zincirini baştan sona Rust'la çalıştırıp
+  depodaki tema dosyalarıyla karşılaştırıyor. Python betiği ve testi kullanıcı onayıyla silindi; `tools/client-ui/`
+  altında yalnız ad tablosu ve `pack/` kaldı.
 - `ClientPackageCryptInfo` portu (görev #15, düşük öncelik).
 - Faz 4: oyun çekirdeği; Lua quest motoru kararı o aşamada.
 - **R1 Granny BitKnit + animasyon (2026-11-29):** `formats/granny/bitknit.rs` (BitKnit 2, pybg3 portu; sıkıştırılmış

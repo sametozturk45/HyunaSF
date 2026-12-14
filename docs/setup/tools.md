@@ -18,8 +18,8 @@ cargo run -q -p hyunasf-tools -- quest-inspect natives --missing --limit 30
 | `--format text\|json` | `text` insanlar için tablo (varsayılan), `json` betikler için tek JSON belgesi |
 | `--repository <KLASÖR>` | Depo kökü. Verilmezse bulunulan klasörden yukarı doğru `data/server` aranır |
 
-Çıkış kodları: `0` başarılı, `1` komut veride sorun buldu (`quest-inspect check`, `proto validate`, fark bulan
-`proto diff` / `proto db-diff`, yükleyicinin reddettiği `proto import`), `2` hata (dosya yok, hatalı argüman).
+Çıkış kodları: `0` başarılı, `1` komut veride sorun buldu (`quest-inspect check`, `quest-compile check` / `build` / `diff`, `data-check`, `proto validate`, fark bulan
+`proto diff` / `proto db-diff`, yükleyicinin reddettiği `proto import`, sorunlu girdi veren `packet-dump`, farklı bulan `generate --check`, güncel olmayan dosya bulan `protocol-gen`, yazılamayan / ayrışmayan ekranı olan `classic-theme`), `2` hata (dosya yok, hatalı argüman).
 Çıktı `| head` gibi kapanan bir boruya yazılırken kesilirse hata sayılmaz.
 
 ## Mimari
@@ -37,8 +37,14 @@ tools/hyunasf-tools/src/
                           item_list / npc_list / race_description / sub_image, granny/ (.gr2 modeller)
   client_pack/            istemci paketleri (pack/*.nid + *.nidx): tek paket (archive) ve hepsi (collection); G/Ç burada
   client_assets/          "bu eşya / canavar hangi simgeyi, hangi modeli kullanıyor" + görsel çözme + disk önbelleği
-  quest/                  quest ağacı modeli ve analizleri; quest/loader.rs tek G/Ç noktası
+  quest/                  quest ağacı modeli ve analizleri; quest/compiler/ (qc portu); quest/loader.rs tek G/Ç noktası
   localization/           istemci dillerindeki eşya / canavar adları ve eşya açıklamaları (17 dil)
+  data_check/             veri dosyası denetimleri (data-check, map-info); data_check/loader.rs G/Ç
+  generators/             türetilmiş kaynak dosyası üreticileri (generate; eski gen-*.py betikleri)
+                          (protocol-gen: tools/protocol-gen kütüphanesi, commands/protocol_gen.rs)
+  packets/                paket tabloları, başlık -> tip çözücüleri, çerçeveleme (packet-table, packet-dump)
+  uiscript_dump/          client yerleşim betikleri -> nötr JSON (uiscript-dump; içinde küçük Python yorumlayıcısı)
+  classic_theme/          uiscript dökümü -> klasik tema dosyaları (classic-theme; generate-classic-theme.py portu)
   game_data/              ilişki dizini: düşürme, doğma, sandık, üretim, yükseltme, efsun, dükkan, görev eşyaları
   proto/                  proto araçlarının mantığı (listeleme, doğrulama, dışa/içe aktarma, fark); proto/loader.rs G/Ç
 tests/                    gerçek veriyle entegrasyon testleri (veri yoksa sessizce geçer)
@@ -177,6 +183,337 @@ quest_functions: 1014 ad, sunucunun sağlaması gereken 854 native (kalanı Lua 
 
 JSON çıktısında her satır: `name`, `category`, `written` (`true`/`false`/`null`), `calls`, `files`, `quests`, `example`;
 ayrıca `totals` ve okunamayan dosyalar (`scan_failures`).
+
+## `quest-compile`
+
+Orijinal quest derleyicisinin (`quest/pre_qc.py` + `quest/qc`, kaynağı
+`extern/legacy/server/src/Server/game/src/quest/qc.cc`) Rust karşılığı. `quest_list`'teki `.quest` / `.lua` kaynaklarını
+sunucunun yüklediği `object/` ağacına derler. **Çıktı, depodaki `data/server/locale/quest/object` ile bayt bayt aynı**
+(71 kaynak, 2959 dosya; entegrasyon testi `tests/quest_compile_real_data.rs` her çalıştırmada bunu doğrular). Bütün
+ağaç release derlemede ≈0,04 saniyede derlenir.
+
+```
+quest-compile check [--file YOL]... [--compare]   diske yazmadan derler, hataları raporlar
+quest-compile build [--file YOL]... [-o KLASÖR] [--clean]
+quest-compile diff <SOL> <SAĞ> [--all]           iki object/ ağacını karşılaştırır
+```
+
+`--quest-dir <KLASÖR>` hepsinde geçerli (varsayılan `data/server/locale/quest`; `quest_list`, `quest_functions` ve
+kaynaklar oradan okunur). `--file` verilmezse `quest_list`'in tamamı derlenir.
+
+### `quest-compile check`
+
+Kaynakları bellekte derler; şunları raporlar (hata varsa çıkış kodu 1):
+
+- **hata:** sözdizimi hatası (koşullar ve gövdeler sunucunun Lua ayrıştırıcısından, `hyunasf_lua`, geçer), `set_state(x)` ile
+  tanımsız bir state'e geçiş, yapı hataları (`expecting 'state'`, eksik `end` …), bozuk `define`;
+- **uyarı:** ne sunucunun (`quest_functions`) ne de quest'in kendisinin tanımladığı fonksiyon çağrıları, yok sayılan
+  `define` satırları, state numarası çakışması.
+
+Satır numaraları kaynak dosyanınkidir (`define` satırları silinmiş olsa da). Orijinal ilk hatada dururdu; burada her
+kaynak ayrı derlenir, bütün hatalar bir arada listelenir.
+
+`--compare` sonucu quest klasöründeki derlenmiş `object/` ile karşılaştırır. Kaynak değiştirildikten sonra "depodaki ağaç
+güncel mi?" sorusunun cevabıdır.
+
+```
+$ hyunasf-tools quest-compile check --compare
+kaynak                                            quest                       state  dosya  define
+------------------------------------------------  --------------------------  -----  -----  ------
+dungeons/SufferingSouls/Sufferingsouls_zone.lua   suffering_souls_zone        1      25     0
+dungeons/SufferingSouls/Sufferingsouls_enter.lua  suffering_souls_enter       1      4      0
+...
+71 kaynak derlendi, 2959 dosya üretildi; 0 hata, 0 uyarı
+
+sol: derlenen
+sağ: .../data/server/locale/quest/object
+sonuç: bayt bayt aynı (2959 aynı, 0 farklı, 0 yalnız solda, 0 yalnız sağda)
+```
+
+Hata örneği:
+
+```
+seviye  yer        açıklama
+------  ---------  -----------------------------------------------------
+hata    t.quest:5  state name not found : nope
+hata    u.quest:1  syntax error : start:1: unexpected symbol near 'then'
+```
+
+### `quest-compile build`
+
+Derleyip ağacı yazar. Varsayılan çıktı `build/quest-compile/object`. Depodaki ağacı güncellemek için çıktı açıkça
+verilir: `-o data/server/locale/quest/object --clean`. Bir kaynak bile derlenemezse hiçbir şey yazılmaz. `--clean` önce
+çıktı klasörünü siler (pre_qc.py gibi); verilmezse aynı adlı dosyaların üzerine yazılır, diğerleri kalır.
+
+### `quest-compile diff`
+
+İki ağacı dosya dosya karşılaştırır: yalnız bir tarafta olanlar, içeriği farklı olanlar (fark yalnız boşluksa
+"yalnız boşluk" diye ayrılır) ve ilk farklı satır. Eşdeğer değilse çıkış kodu 1. `--all` listeleri kısaltmaz.
+
+### Derleme kuralları (orijinalle aynı)
+
+- **pre_qc:** `quest` satırından önceki `define ad değer` ve `define group ad [a, b]` satırları silinir; sonraki her tam
+  sözcük (`\t , = [ ] { } - < > ~ ! . ( ) + * /` ve satır sonu ayırır) değiştirilir; çift tırnak içi (aynı satırda)
+  değişmez. Grup `{a,b}` olur. `define` içeren dosyalarda `\r\n` → `\n` (Python metin kipi). Tek fark: değeri önceki bir
+  `define` adı olan tanımda orijinal çöker, burada önceki tanımın değeri kullanılır.
+- **Lexer:** sunucunun değiştirilmiş Lua 5.0 lexer'ı birebir. `begin` ve `do` aynı token'dır ve ikisi de `begin`
+  diye yazılır. `!` yerine `not`, `!=` yerine `~=` yazılır. Kaçış dizileri çözülür (`"\n"` gerçek satır sonu olur). Metin
+  içinde yüksek bitli bir bayt sonraki baytı da alır (çift baytlı kod sayfası); kapanış tırnağı da olsa alır. Sayılar C++
+  `ostream` gibi yazılır (`%g`, 6 hane): `1000000` → `1e+06`, `123456789` → `1.23457e+08` (orijinaldeki hane kaybı aynen).
+- **Gövde metni:** token'lar arasında boşluk vardır; token yeni bir satırdaysa araya satır sonu girer. Bir `.`'dan sonraki
+  ileri okuma (fonksiyon çağrısı tespiti) satır sayacını erken ilerletir, satır sonları da buna göre düşer.
+- **State'ler:** `set_state` / `setstate` / `newstate` argümanı metne çevrilir (`set_state ( "use" )`). State numarası
+  adın CRC-32'sidir (işaretli 32 bit, `use` → `-1800287157`). Çakışmada numara boş bulana kadar artırılır.
+- **Dosyalar:** `state/<quest>` (`q={["start"]=0,["a"]=<crc>,…<fonksiyonlar>}`), `begin_condition/<quest>`,
+  `notarget/<olay>/<quest>.<state>`, `<npc>/<olay>/<quest>.<state>`; argümanlı olaylar (`chat."metin"`, `target`)
+  `<quest>.<state>.<n>.script|.when|.arg`. Olay adı küçük harfe çevrilir, NPC klasörünün yazımı korunur. Koşullu argümansız
+  gövdeler `if <koşul> then <gövde> return end ` olarak aynı dosyada birleştirilir. `when a or b` gövdeyi her olaya yazar.
+  Aynı adlı iki quest'te (ör. iki `change_empire`) sonraki öncekinin aynı yoldaki dosyalarını ezer.
+
+Kod: `src/quest/compiler/` (`preprocessor`, `lexer`, `parser`, `output_tree`, `tree_diff`, `lua_check`), komut
+`src/commands/quest_compile/`.
+
+## `data-check` (veri dosyası denetimi)
+
+`data/server/locale` altındaki sunucu verisini satır satır denetler. Her bulgu `dosya:satır` gösterir ve sunucunun o satırla
+ne yaptığını söyler: açılmaz, satırı atlar ya da yazarın büyük olasılıkla kastetmediği bir şeyi okur. Bir hata varsa çıkış
+kodu 1. Kural kaynağı:
+
+- Rust sunucusunun okuduğu dosyalarda **Rust sunucusunun kuralları** geçerlidir: `drop_tables`, `spawn_rules` /
+  `spawn_planner`, `map_regions`, quest motoru. Yani "atlanır" demek, *bizim* sunucumuz atlar demektir.
+- Diğer dosyalarda orijinal C++ yükleyicisi otoritedir. Her modülün başında hangi `.cpp` olduğu yazar.
+
+```
+data-check [DENETİM]... [--all] [--list]
+```
+
+| Denetim | Dosyalar | Kuralların kaynağı |
+|---|---|---|
+| `drops` | `mob_drop_item.txt`, `etc_drop_item.txt` (+ `drop_item_group.txt`, `common_drop_item.txt` doluysa not) | `DropTables::parse` |
+| `groups` | `group.txt`, `group_group.txt` + bütün `Group` dosyalarının ortak söz dizimi | `MobGroups`; söz dizimi `CTextFileLoader` |
+| `special-items` | `special_item_group.txt` | `ReadSpecialDropItemFile` |
+| `shops` | `shop_table_ex.txt` | `ReadShopTableEx` |
+| `crafting` | `cube.txt`, `blend.txt` | `cuberenewal.cpp`, `blend_item.cpp` |
+| `fishing` | `fishing.txt` (yalnız eşya sütunları; orijinal `fishing.cpp` kaynakta yok) | — |
+| `skill-power` | `skill_power.txt` (oyun sunucusu okumaz, yalnız biçim) | — |
+| `locale-strings` | `locale_string.txt`, `eng_string.txt` | `locale_init` |
+| `translate` | `translate.lua` + quest scriptleri | quest motoru |
+| `maps` | `map/index`, her haritanın `Setting.txt`, `Town.txt`, `regen/npc/boss/stone.txt` | `MapRegions::load`, `parse_spawn_file` |
+
+Öne çıkan denetimler:
+
+- **Çapraz kontrol:** her eşya / canavar / grup numarası `item_proto`, `mob_proto`, `group.txt` ve `group_group.txt`'te var
+  mı? Eşya alanı sunucular gibi çözülür: numara (aralıklı satırlar dahil) ya da proto'daki iç ad. Grup, ancak sunucunun
+  yüklediği biçimdeyse (`Vnum` + `Leader <ad> <vnum>`) "var" sayılır.
+- **Haritalar:** index satırları ve tekrar eden harita numaraları kontrol edilir. Klasörde `Setting.txt` / `Town.txt`
+  olmalı; yazım birebir aranır, `setting.txt` yetmez. `MapSize` ve `CellScale` 0 olmamalı. Dünya bölgesi çakışan iki
+  haritada sunucu çakışan yerde öncekini seçer. Spawn satırının merkezi harita dışındaysa uyarı, yalnız alanı taşıyorsa
+  bilgi verilir. `e` / `s` türleri bilgi olarak raporlanır, çünkü Rust sunucusu bunları henüz doğurmuyor.
+- **translate.lua:** dosya sunucunun Lua'sında çalıştırılır; hata verirse quest motoru açılmaz. Quest ağacı, `questlib.lua`
+  ve `libraries/` içinde kullanılan her `gameforge.a.b` için dosyada bir atama aranır. Tanımsız anahtar oyunda `nil` metin
+  olur.
+- **Sunucu metinleri:** kaynaktaki `printf` yer tutucularının sayısı (`%s`, `%d`; `%%` sayılmaz) `[LS;n;…]` karşılığındaki
+  alan sayısıyla karşılaştırılır.
+- **Orijinalin sessiz davranışları:** `Group` adında boşluk olursa orijinal açılmaz (`exit(1)`). Tekrarlanan anahtarda
+  yalnız ilki sayılır. Sandık olasılığı `strtol` ile okunur, `2.5` → 2. Dükkan satırları metin sırasıyla dizilir (`10`,
+  `2`'den önce gelir). `cube.txt` satır tamponu 255 bayttır.
+
+Mevcut veride (2026-12) 1004 hata çıkıyor. Yaklaşık 990'ı tek haritadan geliyor: `metin2_map_sungzi_desert_01`'in
+kullandığı 6179–6199 grupları ve bazı canavarları (4136, 9331, …) yok. Kalanlar:
+
+- `group.txt`'te `mob_proto`'da olmayan 15 lider / üye;
+- `mob_drop_item.txt`'te aynı canavar için ikinci `limit` grubu (3 kez);
+- 3 `npc.txt` satırı.
+
+Uyarılar:
+
+- `special_item_group.txt`'te ondalıklı olasılıklar (40);
+- aynı `Vnum`'lu gruplar (orijinal sunucu gibi Rust sunucusu da yalnız ilkini kullanır; sonraki tanım ölü veridir);
+- iki harita bölgesi çakışması;
+- `eng_string.txt:32` yer tutucu farkı.
+
+```
+$ hyunasf-tools data-check groups drops
+seviye  konum                 açıklama
+------  --------------------  ------------------------------------------------------------------------------------------
+hata    group.txt:3809        lider 2316 mob_proto'da yok; doğmaz
+...
+uyarı   group.txt:2917        Vnum 2409 2909. satırdaki grupta da var; yalnız ilki kullanılır, bu tanım yok sayılır
+```
+
+Veritabanı gerektiren denetimler yapılmaz: dükkan vnum'unun veritabanındaki bir dükkanla çakışması ve NPC'nin hem
+veritabanı hem `shop_table_ex` dükkanı olması. Eşya boyutu bilinmediği için 5 x 9 dükkan ızgarasının taşması da
+denetlenmez.
+
+ToolKit'in **Denetimler** sayfası aynı denetimleri "Veri dosyaları" ve "Haritalar" bölümleri olarak çalıştırır.
+
+Kod: `src/data_check/` (`mod.rs` trait + kayıt defteri, `loader.rs` tek G/Ç, dosya ailesi başına bir modül),
+komut `src/commands/data_check.rs`.
+
+## `map-info`
+
+Bir haritanın özetini verir. Harita, `map/` altındaki klasör adıyla ya da index'teki numarasıyla seçilir. Özette şunlar
+var: index numaraları, `Setting.txt` değerleri ve metre cinsinden boyut, şehir konumları, `server_attr` boyutu, dosya ve tür
+başına spawn kuralı sayısı, `m` satırlarıyla doğan canavarlar (adlarıyla) ve `maps` denetiminin bu haritaya ait bulguları.
+
+```
+$ hyunasf-tools map-info 1
+harita          : metin2_map_a1
+harita numarası : 1
+boyut           : 4 x 5 blok, CellScale 200 (1024 x 1280 m)
+taban konumu    : 409600, 896000
+şehir konumları : (597, 682) (597, 682) (80, 601) (80, 601)
+server_attr     : 336480 bayt
+
+dosya      m   g  r    e  s
+---------  --  -  ---  -  -
+boss.txt   16  8  0    0  0
+npc.txt    48  1  0    0  1
+regen.txt  0   0  945  0  0
+stone.txt  74  0  20   0  0
+...
+```
+
+`server_attr` (sunucunun ikili hücre özellik haritası) yalnız boyutuyla gösterilir; okuyucusu yok.
+
+## `packet-table` (paket başlık tablosu)
+
+Bir yönün başlık tablosu: numara, hex, ad, uzunluk kuralı ve alan alan çözümde kullanılan üretilmiş tip
+(`hyunasf-protocol`). `generate client-packet-table`'ın oyuna yazdığı bilginin listesi.
+
+```
+$ hyunasf-tools packet-table gc chat
+oyun -> istemci (GC): 2 başlık, 1 tanesi alan alan çözülebilir
+başlık  hex   ad         uzunluk    çözüm türü
+------  ----  ---------  ---------  --------------------
+4       0x04  Chat       u16 boyut  game_to_client::Chat
+223     0xdf  VoiceChat  u16 boyut  -
+```
+
+- Yön: `cg` / `client` (istemci -> oyun, varsayılan), `gc` / `server` (oyun -> istemci).
+- Süzgeç: sayı (`10`, `0x0a`) tam başlık eşler; değilse adın içinde aranır (büyük/küçük harf duyarsız).
+- Uzunluk: sayı = sabit (başlık dahil); `N+?` = en az N bayt, içeriğe (alt başlık, adet) bağlı ek veri gelebilir;
+  `u16 boyut` / `i32 boyut` = başlıktan sonraki alan paketin **toplam** uzunluğu.
+
+Kaynaklar (kopya tutulmaz, crate'ler salt okunur kullanılır):
+
+| Yön | Uzunluk | Başlık -> tip eşlemesi |
+|---|---|---|
+| CG (86 başlık, 84'ü çözülür) | oyunun `client_packet_table` (orijinal `packet_info.cpp`'den üretilmiş) | aynı kaynak; `Chat`, `Whisper`, `SyncPosition`, `GuildSymbolUpload` toplam uzunluğu `u16` alanında taşır (orijinal `input_main.cpp` / `input_login.cpp`) |
+| GC (133 başlık, 110'u çözülür) | Rust istemcinin `server_packets` (orijinal istemcinin `CMainPacketHeaderMap`) | orijinal oyun kaynağında başlığın gönderildiği yapı (`TPacketGC... p; p.header = HEADER_GC_...`) + istemci tablosundaki adla çapraz kontrol |
+
+Testler her eşlemenin tel boyutunu çerçeve tablosuyla karşılaştırır (sabit paket = tam boyut) ve her çözücünün
+sıfırlarla dolu bir paketi adlı alanlara ayırabildiğini doğrular. Çözülmeyen GC başlıkları (boyutu tutmayan
+`MainCharacter`, `SkillLevel`, `RefineInformation` ... ya da yapısı üretilmemiş olanlar) çerçevelenir, ham bayt gösterilir.
+
+## `packet-dump` (paket çözücü)
+
+Paket baytlarını paketlere böler ve her paketi üretilmiş protokol yapısıyla alan alan gösterir.
+Yapıdan sonraki baytlar (sohbet metni, dükkan eşyaları) `ek veri` olarak hex verilir.
+
+```
+$ hyunasf-tools packet-dump -d gc "04 14 00 01 2a 00 00 00 02 00 00 00 00 6d 65 72 68 61 62 61" "87 2a 00 00 00 01 dc 05 00 00"
+oyun -> istemci (GC): 30 bayt, 2 paket
+
+#1 @0  başlık 4 (0x04) Chat [game_to_client::Chat]  20 bayt  tamam
+alan        değer
+----------  -----
+header      4
+size        20
+kind        1
+id          42
+empire      2
+can_format  false
+country     ""
+ek veri (7 bayt): 6d 65 72 68 61 62 61
+
+#2 @20  başlık 135 (0x87) DamageInfo [game_to_client::DamageInfo]  10 bayt  tamam
+...
+```
+
+| Seçenek | Anlamı |
+|---|---|
+| `-d, --direction cg\|gc` | Baytları kim gönderdi (zorunlu); `client` / `server` da kabul edilir |
+| `HEX...` | Komut satırında hex: `01 02 0a`, `01020a`, `01:02:0a`, `0x01,0x02`, `\x01\x02` |
+| `--file DOSYA` | Hex metni dosyası (`-` = standart girdi). Satır başı ofsetleri (`0010:` + boşluk) ve `#` yorumları atlanır |
+| `--binary DOSYA` | Ham bayt dosyası |
+| `--single` | Girdinin tamamı tek paket: yapıdan sonraki her şey ek veri |
+| `--shared-secret-file DOSYA` | Bağlantının ortak anahtarı (hex metni dosyası); girdi önce çözülür |
+| `--encrypted-from OFSET` | Şifreli kısmın başladığı bayt (varsayılanı kendiliğinden bulunur) |
+
+- Bilinmeyen başlıkta, yarım pakette ya da imkânsız boyut alanında durur (sonraki sınırlar tahmin olurdu); çıkış kodu `1`.
+  Hatalı hex metni satır/sütunla raporlanır.
+- İstemci paketlerinin çoğu (`N+?`) içeriğe bağlı ek veri taşıyabilir; akışta bundan sonra bilinmeyen başlık gelirse not
+  bunu söyler. Tek paket çözülüyorsa `--single` kullanın.
+- `--format json`: her paket için `offset`, `header`, `name`, `status`, `decoded_as`, `fields` (`name` / `value`, değer
+  Rust `Debug` metni), `extra`, `raw`, `notes`.
+- **Şifreli yakalama** (`--shared-secret-file`): girdi bir bağlantının tek yönü olabilir (ör. Wireshark "TCP akışını
+  izle" -> tek yön -> ham kaydet). Bağlantı açık el sıkışmayla başlar; şifre oyun -> istemci yönünde
+  `KEY_AGREEMENT_COMPLETED`, istemci -> oyun yönünde `KEY_AGREEMENT` paketinden sonra başlar. Açık kısım girdideyse araç
+  şifreli kısmın başını kendisi bulur, yoksa girdinin tamamını şifreli sayar; `--encrypted-from` ile elle verilir.
+  Rapor nereden itibaren çözdüğünü yazar (JSON: `decryption.encrypted_from`, `decryption.source`).
+- Ortak anahtar Diffie-Hellman ile her bağlantıda yeniden üretilir; yakalanan baytlardan **çıkarılamaz**. Şu an sunucu
+  da client da anahtarı dışarı vermiyor (istek: `docs/progress/tools-requests.md`). Anahtar komut satırından değil
+  dosyadan okunur (kabuk geçmişine ve süreç listesine düşmesin).
+
+Kod: `src/packets/` (`catalog.rs` tablo, `decoders.rs` başlık -> tip, `dump.rs` çerçeveleme + çözme, `debug_fields.rs`,
+`hex_text.rs`, `stream_cipher.rs` şifreli yakalamayı çözer), komutlar `src/commands/packet_table.rs`, `src/commands/packet_dump.rs`. Entegrasyon testi
+(`tests/packet_tools.rs`) oyun sunucusunun kendi paket fonksiyonlarının (`chat_packet`, `damage_info_packet` ...)
+ürettiği akışı ve aynı akışın şifreli yakalamasını çözer.
+
+## `generate` (türetilmiş kaynak dosyaları)
+
+Orijinal C++ kaynağından ya da dosya ağacından türetilen, elle düzenlenmeyen dosyaları üretir. Silinen eski `tools/gen-*.py`
+betiklerinin Rust karşılığı; her üretici betiğin çıktısını **bayt bayt aynen** verdi (depodaki dosyalarla doğrulandı,
+`tests/generators_real_data.rs` da denetler).
+
+| Hedef | Girdi | Üretilen dosya | Eski betik (silindi) |
+|---|---|---|---|
+| `experience-table` | `constants.cpp` → `exp_table_common` | `src/game/src/generated/experience_table.rs` | `gen-experience-table.py` |
+| `client-packet-table` | `packet_info.cpp` → `CPacketInfoCG` + üretilmiş protokol tipleri | `src/game/src/client_packet_table.rs` | `gen-client-packet-table.py` |
+| `tests-manifest` | `tests/` altındaki dosyalar | `tests/Cargo.toml` `[[test]]` girdileri | `gen-tests-manifest.py` |
+
+```
+$ hyunasf-tools generate experience-table --check
+src/game/src/generated/experience_table.rs: güncel (31 satır, üretilen çıktı ile aynı)
+$ hyunasf-tools generate tests-manifest --write        # tests/ altına dosya ekleyip silince
+```
+
+- Seçeneksiz: standart çıktıya yazar. `--check`: hedefle karşılaştırır (farklıysa ilk farklı satır, çıkış kodu `1`).
+  `--write`: hedefin üzerine yazar. `-o DOSYA`: başka dosyaya yazar.
+- Hedefler başka sahiplerin klasörlerinde (`src/game`, `tests/`); araç oraya yalnız `--write` ile, istenince yazar.
+- Üretilen dosyaların ilk satırı onları üreten komutu (`hyunasf-tools generate ...`) gösterir. Python betikleri
+  Rust karşılıklarının aynı çıktıyı verdiği doğrulandıktan sonra silindi (2026-12-13).
+
+Kod: `src/generators/` (`SourceGenerator` trait'i + kayıt defteri, hedef başına bir modül; ayrıştırma ve yazdırma saf),
+komut `src/commands/generate.rs`.
+
+## `protocol-gen` (paket tipleri)
+
+Ortak protokol crate'inin paket tiplerini (`src/shared/protocol/src/generated`) ve yerleşim testlerini
+(`tests/unit/shared/protocol/generated`: `layout_tests.rs`, `golden_vectors.txt`) orijinal C++ başlıklarından
+(`common/*.h`, `game/src/packet.h`) üretir. İşi `tools/protocol-gen` crate'i yapar; araç onu **kütüphane olarak** kullanır
+(kod kopyası yok). `clang++` ayrı program olarak çalıştırılır (C++ bağlanmaz); PATH'te olmalı ve `-m32` üretebilmeli.
+
+```
+$ hyunasf-tools protocol-gen                 # yalnız karşılaştırır; güncel değilse çıkış kodu 1
+clang: 431 yapı, 138 enum, 573 yerleşim; 1988 sabit doğrulandı
+dosya                                                    durum   ilk farklı satır
+src/shared/protocol/src/generated/client_to_game.rs      güncel
+...
+tests/unit/shared/protocol/generated/layout_tests.rs     güncel
+$ hyunasf-tools protocol-gen --write         # başlıklar ya da üretici kuralları değişince
+```
+
+- Durumlar: `güncel`, `farklı` (ilk farklı satırla), `yok` (üretiliyor ama depoda yok), `artık üretilmiyor` (klasörde
+  kalmış eski dosya; elle silinmeli), `yazıldı`.
+- Hedefler sunucu tarafının klasörleri; araç oraya yalnız `--write` ile yazar.
+- Eski çağrı da çalışır: `cargo run -p hyunasf-protocol-gen -- <src/Server> <çıktı> <test çıktısı>` (`src/` içinden).
+- Testler: `tests/protocol_gen_real_data.rs` üretilen dosyaların depodakilerle bayt bayt aynı olduğunu denetler
+  (orijinal kaynak ya da `clang++` yoksa atlanır).
+
+Kod: `tools/protocol-gen/src/lib.rs` (`generate_protocol` bellekte üretir, `write_protocol` yazar), komut
+`src/commands/protocol_gen.rs` (karşılaştırma saf: `compare_folder`).
 
 ## `proto`
 
@@ -358,34 +695,52 @@ API: `docs/client/formats.md` "Granny: BitKnit + animasyon".
 - `cargo run --release -p hyunasf-tools --example granny_scan [-- --list]` bütün paketlerdeki `.gr2` dosyalarını okur:
   okunamayanlar (hata türüne göre), sıkıştırma ve eğri biçimi sayıları, animasyon örneklerinin tutarlılığı (≈1 dk).
 
-## `uiscript` dökümü (arayüz yerleşimleri)
+## `uiscript-dump` (arayüz yerleşimlerinin dökümü)
 
-`tools/client-ui/dump-uiscript.py`: orijinal client'ın arayüz yerleşim betiklerini (`uiscript/*.py`,
-`locale/common/ui/*.py`, `locale/<dil>/ui/*.py`) gerçek Python ile bir kez değerlendirip dosya başına nötr bir JSON
-yazar. Rust client'ın klasik teması bu dökümden üretilecek (`docs/client/ui.md`, T1 / T2). Python betiğidir çünkü
-kaynak dosyalar veri değil Python kodudur; paketleri `hyunasf-tools pack` ile okur.
+`hyunasf-tools uiscript-dump`: orijinal client'ın arayüz yerleşim betiklerini (`uiscript/*.py`,
+`locale/common/ui/*.py`, `locale/<dil>/ui/*.py`) bir kez değerlendirip dosya başına nötr bir JSON yazar. Rust
+client'ın klasik teması bu dökümden üretilir (`classic-theme`, `docs/client/ui.md` T1 / T2). Kaynak dosyalar veri
+değil Python kodudur (`SCREEN_WIDTH - 176`, `if app.ENABLE_X:`, yardımcı işlevler, `"btn{}".format(i)`); araç onları
+kendi içindeki küçük bir Python yorumlayıcısıyla çalıştırır, Python kurulumu gerekmez. Paketleri doğrudan okur.
+
+Eski `tools/client-ui/dump-uiscript.py` betiğinin Rust karşılığıdır (kod: `tools/hyunasf-tools/src/uiscript_dump/`; betik silindi).
+Çıktısı, rapor başlığındaki üretici adı dışında betiğinkiyle bayt bayt aynıdır: gerçek paketlerdeki 165 betiğin
+dökümü, `_index.json` ve `_report.md`; `--define`, `--no-client-source`, `--source-dir`, `--include` ve `tr` / `en` /
+`br` / `ae` dilleriyle de karşılaştırıldı. Tek çalıştırma ~1 sn (debug), betik ~8 sn sürüyordu.
 
 ```sh
-tools/client-ui/dump-uiscript.py                                   # hepsi -> build/uiscript-dump
-tools/client-ui/dump-uiscript.py --output build/baska-klasor
-tools/client-ui/dump-uiscript.py --include "uiscript/inventory*.py"
-tools/client-ui/dump-uiscript.py --define app.ENABLE_WOLFMAN_CHARACTER=0 --define SCREEN_WIDTH=800
-python3 -I tools/client-ui/test_dump_uiscript.py                   # testler
+# (src/ içinde)
+cargo run --release -p hyunasf-tools -- uiscript-dump                       # hepsi -> build/uiscript-dump
+cargo run --release -p hyunasf-tools -- uiscript-dump -o ../build/baska-klasor
+cargo run --release -p hyunasf-tools -- uiscript-dump --include "uiscript/inventory*.py"
+cargo run --release -p hyunasf-tools -- uiscript-dump --define app.ENABLE_WOLFMAN_CHARACTER=0 --define SCREEN_WIDTH=800
+cargo test -p hyunasf-tools uiscript                                        # birim testleri
+cargo test -p hyunasf-tools --test uiscript_dump_real_data                  # gerçek paketlerle
 ```
 
 | Seçenek | Ne yapar |
 |---|---|
-| `--output KLASÖR` | Çıktı klasörü (varsayılan `build/uiscript-dump`; `extern/` altı olamaz) |
-| `--include KALIP` | Paket yolu kalıbı, birden çok verilebilir |
+| `-o`, `--output KLASÖR` | Çıktı klasörü (varsayılan `build/uiscript-dump`; `extern/` altı olamaz) |
+| `--include KALIP` | Paket yolu kalıbı, birden çok verilebilir (büyük/küçük harf ayırmaz) |
 | `--locale DİL` | Dil klasörü (varsayılan `tr`) |
-| `--define AD=DEĞER` | Koşullarda kullanılacak bilinen değer; dökümdeki ifadeler yine sembolik kalır |
+| `--define AD=DEĞER` | Koşullarda kullanılacak bilinen değer (tamsayı, ondalık ya da metin); dökümdeki ifadeler yine sembolik kalır |
+| `--client-source KLASÖR` | Bayrakların okunduğu client kaynağı (varsayılan `extern/Source/Gelismis_Nidavelir2/Client Src/Client Src/Client/UserInterface`) |
 | `--no-client-source` | Bayrakları client kaynağından okuma, bütün sembolik koşulları doğru say |
-| `--source-dir KLASÖR` | Paket yerine önceden çıkarılmış dosyalar |
-| `--keep-sources KLASÖR` | Paketten çıkarılan betikleri sakla |
+| `--pack-dir KLASÖR` | Paket klasörü (varsayılan `data/client/pack`) |
+| `--source-dir KLASÖR` | Paket yerine önceden çıkarılmış dosyalar (paketteki yollarla aynı düzen) |
+| `--keep-sources KLASÖR` | Okunan betikleri ve dil dosyalarını bu klasöre de yaz |
+| `--quiet` | Özet satırlarını yazma |
+
+```
+165 betik: 164 değerlendirildi, 1 değerlendirilemedi
+  değerlendirilemedi: uiscript/costumewindow1.py: IndentationError: unindent does not match any outer indentation level
+döküm: .../build/uiscript-dump
+rapor: .../build/uiscript-dump/_report.md
+```
 
 Çıktı: `uiscript/x.py` -> `<çıktı>/x.json`, diğer klasörler kendi yollarıyla (`<çıktı>/locale/common/ui/x.json`);
 `_report.md` (insan için özet: hatalar, `type` sayımları, semboller, dallar, eksik locale anahtarları) ve
-`_index.json` (aynı bilgi makine için).
+`_index.json` (aynı bilgi makine için). Önceki çalıştırmanın artık üretilmeyen dosyaları silinir.
 
 ```json
 "x": {"expression": "SCREEN_WIDTH - 176 - 200", "operator": "-", "operands": [...],
@@ -394,43 +749,92 @@ python3 -I tools/client-ui/test_dump_uiscript.py                   # testler
 "slot": [{"index": {"symbol": "item.EQUIPMENT_BODY"}, "x": 39, "y": 37, "width": 32, "height": 64}]
 ```
 
-Kurallar ve ayrıntılar (bayrakların nereden okunduğu, varsayımlar, Python 2 farkları):
-`docs/progress/agent-notes/ui-uiscript-dump.md`.
+### Değerlendirme kuralları
 
-## Klasik tema üretimi (`uiscript` dökümü -> `.ui` + `.css`)
+- `SCREEN_WIDTH` / `SCREEN_HEIGHT` sembolik kalır; üzerlerindeki işlemler ifade ağacı + doğrusal biçim olarak yazılır.
+- `uiScriptLocale.X` / `localeInfo.X` metne çevrilmez, anahtar olarak kalır; yol sabitleri (`LOCALE_UISCRIPT_PATH` ...)
+  seçilen dile göre çözülür.
+- C++ modüllerinin (`app`, `item`, `player`, `grp` ...) öznitelik ve çağrıları sembolik kalır; betiğin kendi atadığı
+  sabit (`app.X = 0`) kullanılır ve raporlanır. `utils.py`'nin yardımcı işlevleri gerçekten çalışır.
+- Sembol içeren bir koşul önce `--define`, sonra client kaynağındaki bayraklar (`Locale_inc.h` +
+  `PythonApplicationModule.cpp`, küçük bir ön işlemci geçişiyle) ile karar verilir; bilinmiyorsa doğru sayılır. Her karar
+  dayanağıyla rapora yazılır.
+- Python 2: `/` iki tamsayıda aşağı yuvarlar, `has_key` desteklenir, `except X, e:` her zaman düzeltilir; karışık
+  sekme/boşluk, `print x`, `raise X, "..."`, `<>`, `10L` yalnız dosya ayrışmazsa sırayla düzeltilir ve rapora yazılır.
+  Ayrışma hataları CPython'un iletileriyle verilir (`IndentationError`, `TabError`, `SyntaxError`).
+- Kaynak kodlaması: UTF-8, değilse Korece (cp949, sonuç tümüyle Hangul ise), değilse cp1254, son çare Latin-1.
 
-`tools/client-ui/generate-classic-theme.py`: `dump-uiscript.py` dökümündeki her ekranı Rust client'ın tema biçimine
+### Python yorumlayıcısının kapsamı
+
+`tools/hyunasf-tools/src/uiscript_dump/python/`: betiklerin kullandığı alt küme. İfadeler (bütün öncelik düzeyleri,
+zincirli karşılaştırma, koşullu ifade, `lambda`, liste/üreteç kavrayışı, dilim), deyimler (`if`/`while`/`for`/`def`/
+`try`/`import`/`global`, zincirli ve demet atama, `del`), kapanışlar, işlev öznitelikleri (`setattr(f, ...)`),
+`%` ve `str.format` biçimlendirme, `str` / `list` / `dict` / `tuple` yöntemleri ve yaygın yerleşik işlevler.
+Gerçek veride ve 21 sentetik betikte (biçimlendirme, kapanışlar, hata iletileri, dilimler, sembolik koşullar)
+CPython'la aynı sonucu verir. Bilinçli farklar (gerçek betiklerde hiç geçmez):
+
+- `class`, dekoratör, `with`, `yield`, f-string desteklenmez; dosya `NotImplementedError` ile raporlanır.
+- `dict.keys()/values()/items()` liste, `b"..."` metin döner (Python 2 anlamı; eski araç Python 3 ile çalıştığından
+  bunları "JSON'a çevrilemeyen değer" olarak yazıyordu).
+- Tamsayılar 64 bittir (taşma `OverflowError`).
+
+## `classic-theme` (klasik tema üretimi: `uiscript` dökümü -> `.ui` + `.css`)
+
+`hyunasf-tools classic-theme`: `uiscript-dump` dökümündeki her ekranı Rust client'ın tema biçimine
 (`docs/client/ui.md`) çevirir: ekran başına yapı (`<ekran>.ui`) + stil (`<ekran>.css`), tema başına bir ortak stil
 dosyası (`common.css`). Kaynak `uiscript/` ve `locale/common/ui/` dökümleridir (aynı adlı ekranda ikincisi geçerli).
 Çıktı incelenmek üzere `build/classic-theme/` altına yazılır; oyunun kullandığı `src/client/app/themes/` klasörüne araç
 dokunmaz.
 
+Eski `tools/client-ui/generate-classic-theme.py` betiğinin Rust karşılığıdır (kod: `tools/hyunasf-tools/src/classic_theme/`; betik silindi).
+Çıktısı, dosya başlıklarındaki üretici adı dışında betiğinkiyle bayt bayt aynıdır: 136 ekranın hepsi, `common.css` ve
+`--verify` dahil `_report.md` karşılaştırıldı. Depodaki üretilmiş tema dosyaları (`src/client/app/themes/classic/`) da
+entegrasyon testinde karşılaştırılır: test paketleri `uiscript-dump` ile döker, temayı bu dökümden üretir (paket ->
+döküm -> tema zincirinin tamamı). Resim boylarını paketlerden doğrudan okur (betik her resim
+için ayrı bir `pack extract` süreci açıyordu), önbellek dosyası aynı biçimdedir, iki araç onu paylaşabilir.
+
 ```sh
-# gerekirse önce: tools/client-ui/dump-uiscript.py  ve  (src/ içinde) cargo build --release -p hyunasf-tools
-tools/client-ui/generate-classic-theme.py                       # hepsi -> build/classic-theme
-tools/client-ui/generate-classic-theme.py --include "inventory*"
-tools/client-ui/generate-classic-theme.py --verify              # her ekranı interface_viewer ile de çizer
-python3 -I tools/client-ui/test_generate_classic_theme.py       # testler (55)
+# (src/ içinde) gerekirse önce: cargo run --release -p hyunasf-tools -- uiscript-dump
+cargo run --release -p hyunasf-tools -- classic-theme                      # hepsi -> build/classic-theme
+cargo run --release -p hyunasf-tools -- classic-theme --include "inventory*"
+cargo run --release -p hyunasf-tools -- classic-theme --verify             # her ekranı interface_viewer ile de çizer
+cargo test -p hyunasf-tools classic_theme                                  # testler
+```
+
+```
+136 ekran + common.css yazıldı -> build/classic-theme
+yardımcı parça: 224 kabartma çizgisi, 3 kutu çerçevesi, 6 dolgu
+karşılığı olmayan türde parça: 95, bulunamayan resim: 18
+rapor: build/classic-theme/_report.md
 ```
 
 | Seçenek | Anlamı |
 |---|---|
 | `--dump KLASÖR` | Döküm klasörü (varsayılan `build/uiscript-dump`) |
-| `--output KLASÖR` | Tema dosyalarının klasörü (varsayılan `build/classic-theme`) |
+| `--output KLASÖR`, `-o` | Tema dosyalarının klasörü (varsayılan `build/classic-theme`; `extern/` altı olamaz) |
 | `--include KALIP` | Yalnız adı (döküm adı ya da ad tablosundaki dosya adı) kalıba uyan ekranları yazar (`"inventory*"`); yinelenebilir. Rapor yalnız bu ekranları anlatır. `common.css` yine bütün ekranlardan üretilir |
 | `--names DOSYA` | Ad tablosu (varsayılan `tools/client-ui/classic-theme-names.json`) |
-| `--verify` | Her ekranı `interface_viewer` ile 1024 x 768 yüzeye çizer (`common.css` ile birlikte); sonucu (temiz / uyarılı / ayrışmadı) ve uyarıların üreticinin bulamadığı resimlerle karşılaştırmasını rapora yazar |
+| `--verify` | Her ekranı `interface_viewer` ile 1024 x 768 yüzeye çizer (`common.css` ile birlikte, aynı anda 4 ekran); sonucu (temiz / uyarılı / ayrışmadı) ve uyarıların üreticinin bulamadığı resimlerle karşılaştırmasını rapora yazar |
 | `--viewer DOSYA` | `interface_viewer` ikilisi (varsayılan `build/release/interface_viewer`) |
 | `--preview KLASÖR` | `--verify` çizimlerinin klasörü (varsayılan `build/classic-theme-preview`) |
-| `--tools-binary DOSYA`, `--pack-dir KLASÖR` | Resim boylarını paketlerden okumak için `hyunasf-tools` ve paket klasörü |
+| `--pack-dir KLASÖR` | Resim boylarının okunduğu paket klasörü (varsayılan `data/client/pack`) |
 | `--picture-cache DOSYA` | Okunan resim boylarının saklandığı dosya (varsayılan `build/classic-theme-picture-sizes.json`) |
+| `--quiet` | Özet satırlarını yazma (`--format json` özeti JSON olarak verir) |
+
+Çıkış kodu: 0 başarılı; 1 yazılamayan ekran ya da `--verify` ile ayrışmayan ekran varsa. Ad tablosu ekranlara uymuyorsa
+hiçbir dosya yazılmaz ve hata `hata: ad tablosu (<dosya>): ...` biçiminde verilir.
 
 Çıktı: `common.css`, ekran başına `<ekran>.ui` + `<ekran>.css` ve `_report.md` (sayılar, yardımcı parça sayıları,
 doğrulama sonucu, ortak dosyaya taşınan düğme görünümleri ve sınıf adı çakışmaları, ad tablosunun yaptıkları, biçimin
 karşılayamadığı türler ve özellikler, yok sayılan anahtarlar, yaklaşık yazılan konumlar, bulunamayan resimler, kimlik
 çakışmaları). Tam koşu (`--include` olmadan), çıktı klasöründe önceki koşudan kalan ve bu koşuda yazılmayan
-**üretilmiş** dosyaları siler (ilk satırında `ÜRETİLMİŞ DOSYA` yazanlar; elle yazılmış dosyaya dokunmaz). İlk koşu
-yaklaşık 10 saniye sürer (resim boyları paketlerden okunur), sonrakiler 1 saniyenin altında.
+**üretilmiş** dosyaları siler (ilk satırında `ÜRETİLMİŞ DOSYA` yazanlar; elle yazılmış dosyaya dokunmaz). Önbellek
+boşken bile koşu 1 saniyenin altındadır (betikte ilk koşu ~10 saniyeydi).
+
+Modüller (`src/classic_theme/`): `python_values` (çıktının bağlı olduğu Python davranışları: `round`, `//`, `%`,
+`repr`, doğruluk değeri, `fnmatch`), `screen_length` (ekran boyuna bağlı uzunluklar), `formatting` (sayı, pay, renk,
+kimlik), `rules` (ortak kurallar, tür tabloları), `pictures` (resim boyları + önbellek), `part`, `translator` (bir
+ekran), `render` (dosyalar, `common.css`), `names` (ad tablosu), `verify` (`interface_viewer`), `report` (`_report.md`).
 
 **Ortak stil dosyası (`common.css`).** Görüntüleyici ve oyun onu her ekranın stil dosyasından önce yükler. İçinde:
 `* { position: absolute; }`, hazır parçaların kuralları (tahta, başlık çubuğu, kapatma düğmesi, ince tahtalar, slot

@@ -1021,9 +1021,9 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
 
 Paralel (tool-developer-nu0s):
 
-- [x] **T1 `uiscript` dökümü** (2026-12-02): `tools/client-ui/dump-uiscript.py` -> `build/uiscript-dump/`
+- [x] **T1 `uiscript` dökümü** (2026-12-02; 2026-12-13'ten beri Rust): `hyunasf-tools uiscript-dump` -> `build/uiscript-dump/`
       (165 betikten 164'ü; rapor `_report.md`). Biçim ve bulgular: `docs/progress/agent-notes/ui-uiscript-dump.md`.
-- [x] **T2 Klasik tema üretimi** (2026-12-02, tool-developer-nu0s). `tools/client-ui/generate-classic-theme.py` 136
+- [x] **T2 Klasik tema üretimi** (2026-12-02, tool-developer-nu0s). `hyunasf-tools classic-theme` (2026-12-13'ten beri Rust) 136
       ekranı + `common.css` dosyasını `build/classic-theme/` altına yazıyor (127 temiz, 9'unda eksik resim uyarısı);
       ad tablosu `tools/client-ui/classic-theme-names.json`; not `docs/progress/agent-notes/ui-classic-theme.md`
       (sayfa tabloları dahil), rapor `build/classic-theme/_report.md`. **Canlı temada üretilmiş dosyalar:**

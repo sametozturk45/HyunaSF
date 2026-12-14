@@ -48,13 +48,13 @@ Varsayılan olarak atlanan testler `#[ignore = "..."]` ile işaretlidir ve neden
 
 | Araç | Ne yapar | Ne zaman çalıştır |
 |---|---|---|
-| `cargo run -p hyunasf-protocol-gen -- ../extern/legacy/server/src/Server shared/protocol/src/generated ../tests/unit/shared/protocol/generated` (`src/` dizininden) | Paket tiplerini, başlıkları, sabitleri ve golden vektörleri üretir | `extern/legacy/` başlıkları değişirse veya üretici kuralları (ör. isimlendirme) değişirse |
+| `hyunasf-tools protocol-gen --write` (yalnız denetim: `--write` olmadan; eski hali: `cargo run -p hyunasf-protocol-gen -- ../extern/legacy/server/src/Server shared/protocol/src/generated ../tests/unit/shared/protocol/generated`, `src/` içinden) | Paket tiplerini, başlıkları, sabitleri ve golden vektörleri üretir | `extern/legacy/` başlıkları değişirse veya üretici kuralları (ör. isimlendirme) değişirse |
 | `tools/crypto-oracle/generate.sh` | Şifre referans vektörlerini üretir | Şifre kodu veya oracle değişirse |
 | `tools/crypto-oracle/extract_tables.sh > src/shared/crypto/src/ciphers/tables.rs` | MARS/SEED/SHACAL-2 tablolarını Crypto++ kaynağından çıkarır | Normalde gerekmez (checked-in) |
 | `tools/crypto-oracle/interop.sh` | Rust sunucu ↔ orijinal C++ client şifresi | Şifre değişikliğinden sonra |
 | `tools/proto-tables/extract.sh > src/shared/proto/src/tables.rs` | Proto isim tablolarını `ProtoReader.cpp`'den çıkarır | `ProtoReader.cpp` değişirse (normalde gerekmez) |
 | `tools/test-db.sh` | `tests/database/` testlerini geçici MariaDB'ye karşı çalıştırır | DB servisi/repository değişikliğinden sonra |
-| `tools/gen-tests-manifest.py` | `tests/Cargo.toml` içindeki `[[test]]` girişlerini dosyalardan üretir | `tests/` altına dosya eklenince/silinince |
+| `hyunasf-tools generate tests-manifest --write` | `tests/Cargo.toml` içindeki `[[test]]` girişlerini dosyalardan üretir | `tests/` altına dosya eklenince/silinince |
 
 Üretilen dosyaları **elle düzenlemeyin**; üretici kuralını değiştirip yeniden üretin ve `diff` ile etkisini inceleyin.
 İleride bu araçlar tek bir "birleşik araçlar programı" altında toplanacak (backlog #16).

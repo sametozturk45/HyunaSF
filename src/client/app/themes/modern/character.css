@@ -62,3 +62,31 @@
 #solo-emotion-slot { columns: 6; rows: 3; cell-size: 32; gap: 4 5; align-self: center; }
 #dual-emotion-slot { columns: 6; rows: 1; cell-size: 32; gap: 4 5; align-self: center; }
 #emotion-tooltip { position: absolute; }
+
+/* Görev sayfası: liste kutuyu doldurur, sığmayan satırlar kaydırılır (kaydırma çubuğu yalnız o zaman görünür). */
+#quest-well { direction: row; grow: 1; height: 300; padding: 7; gap: 5; }
+#quest-list { grow: 1; height: 100%; }
+#quest-list .category { direction: row; align: center; gap: 8; height: 24; margin: 0 0 3 0; padding: 0 8; radius: 6; background: #1a2230; }
+#quest-list .category:hover { background: #222c3d; }
+#quest-list .category.open { background: #263247; }
+#quest-list .category .label { width: 4; height: 12; radius: 2; background: $muted; pointer: none; }
+#quest-list .category-0 .label { background: #c9504c; }
+#quest-list .category-1 .label { background: #6d7fd6; }
+#quest-list .category-2 .label { background: #c98b4c; }
+#quest-list .category-3 .label { background: #4cc9a4; }
+#quest-list .category-4 .label { background: #8bc94c; }
+#quest-list .category-5 .label { background: #9aa3b2; }
+#quest-list .category-6 .label { background: #c9b84c; }
+#quest-list .category-7 .label { background: #b06dd6; }
+#quest-list .category .title { font-size: 12; pointer: none; }
+#quest-list .category.empty .title { text-color: $muted; }
+#quest-list .quest { direction: column; gap: 3; padding: 6 8 7 20; margin: 0 0 3 0; radius: 6; }
+#quest-list .quest:hover { background: #161d2a; }
+#quest-list .quest .title { font-size: 12; text-color: $accent; pointer: none; }
+#quest-list .quest.blue .title { text-color: #6f9fd8; }
+#quest-list .quest.green .title { text-color: #83c055; }
+#quest-list .quest.golden .title { text-color: #cab62f; }
+#quest-list .quest .counter, #quest-list .quest .clock { pointer: none; }
+#quest-scroll-bar { position: flow; width: 6; height: 100%; radius: 3; background: $well; }
+#quest-scroll-bar-handle { position: absolute; left: 0; top: 0; width: 6; height: 44; radius: 3; background: #3a4558; }
+#quest-scroll-bar-handle:hover { background: #56637b; }

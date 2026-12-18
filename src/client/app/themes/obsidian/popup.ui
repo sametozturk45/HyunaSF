@@ -1,0 +1,9 @@
+// Bilgi penceresi, obsidian tema.
+window#popup-dialog.window {
+    panel.header-divider
+    text#message "@MESSAGE"
+    panel.section-divider
+    panel.button-row {
+        button#accept.chip-primary { text "@OK" }
+    }
+}

@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow};
 use hyunasf_client::events::{ItemPlace, QuickSlotContent, ServerEvent};
-use hyunasf_client::session::{PlayedCharacter, SelectPhaseInfo};
+use hyunasf_client::session::{PlayedCharacter, QUEST_INFO_BUTTON_BIT, SelectPhaseInfo};
 use hyunasf_client::transport::ServerConnection;
 use hyunasf_protocol::generated::constants::{CHAT_TYPE_TALKING, FUNC_COMBO, FUNC_MOVE, FUNC_SKILL, FUNC_WAIT};
 use tokio::net::TcpStream;
@@ -81,6 +81,16 @@ pub enum NetworkCommand {
     ClearQuickSlot { position: u8 },
     /// Game phase: let two slots of the quick slot bar change places.
     SwapQuickSlots { first: u8, second: u8 },
+    /// Game phase: the played character, standing near enough, clicked this NPC to talk to it (the quests of the
+    /// NPC answer, or it opens its shop).
+    ClickActor { vid: u32 },
+    /// Game phase: answer the page a quest's talk is at with this number (an entry of a choice, or "go on").
+    AnswerQuest { answer: u8 },
+    /// Game phase: hand the text a quest asked for to it.
+    HandQuestText { text: String },
+    /// Game phase: ask the quest the server knows by this number what it is about (a click on it in the quest
+    /// list).
+    AskAboutQuest { index: u16 },
 }
 
 /// What the network thread tells the game, in order.
@@ -269,6 +279,10 @@ async fn send_command(channel: &mut ServerConnection<TcpStream>, command: Networ
         NetworkCommand::SetQuickSlot { position, content } => channel.send_quick_slot_set(position, content).await?,
         NetworkCommand::ClearQuickSlot { position } => channel.send_quick_slot_clear(position).await?,
         NetworkCommand::SwapQuickSlots { first, second } => channel.send_quick_slot_swap(first, second).await?,
+        NetworkCommand::ClickActor { vid } => channel.send_click(vid).await?,
+        NetworkCommand::AnswerQuest { answer } => channel.send_script_answer(answer).await?,
+        NetworkCommand::HandQuestText { text } => channel.send_quest_input(&text).await?,
+        NetworkCommand::AskAboutQuest { index } => channel.send_script_button(QUEST_INFO_BUTTON_BIT | u32::from(index)).await?,
         // Only meaningful in the select phase.
         NetworkCommand::SelectCharacter { .. } => {}
     }

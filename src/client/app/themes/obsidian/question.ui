@@ -1,0 +1,10 @@
+// Evet / hayır onay penceresi, obsidian tema.
+window#question-dialog.window {
+    panel.header-divider
+    text#message "@MESSAGE"
+    panel.section-divider
+    panel.button-row {
+        button#accept.chip-primary { text "@YES" }
+        button#cancel.chip { text "@NO" }
+    }
+}

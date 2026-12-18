@@ -41,6 +41,7 @@ pub const USAGE: &str = "kullanım: hyunasf-app [--login <hesap> --password <şi
   --pointer            ekran görüntüsü kipinde görüntüden önce fareyi bu piksele getirir (ipuçlarını görmek için)
   --input              ekran görüntüsü kipinde sürenin yarısında fare / klavye adımlarını sırayla uygular; adımlar `;` ile
                        ayrılır: move:x,y  click:x,y  right-click:x,y  shift-click:x,y  type:metin  key:enter|escape|backspace
+                       wait:saniye  talk:ırk (o ırktan en yakın NPC ile konuş)  answer:n|button|close (görev penceresini yanıtla)
   --next-theme         ekran görüntüsü kipinde bir kare çizdikten sonra sıradaki temaya geçer (oyunda F6'nın yaptığı)";
 
 /// The theme the interface starts with when neither `--theme` nor the settings name one (a folder of the themes

@@ -49,6 +49,13 @@ her seferinde kontrol edilmelidir (bkz. `GD_SETUP`'taki `ENABLE_MOVE_CHANNEL` da
 | `RESULT_LOGIN_BY_KEY`: `player_index` boş ve yarışta tekrar satır geldiğinde yanıt verilmiyor | Client'ın takılması | Tek yol: `INSERT IGNORE` + yeniden oku; sonuç yoksa `LOGIN_NOT_EXIST` |
 | `SetPlay` vb. faturalama çağrıları | Ölü kod (faturalama sunucusu yok) | Taşınmadı |
 | `QUERY_SETUP`: aynı login zaten varsa yeni `CLoginData` sızıyor (`emplace` no-op) | Bellek sızıntısı | Arena modeli: sızıntı yok, davranış (mevcut kaydı yeniden kullanma) korundu |
+| `CInputMain::Refine` teklif olmadan da yükseltiyor (`m_bUnderRefine` denetlenmiyor) | Client demirciye gitmeden normal yükseltme yaptırabilir | Yanıt saklanan teklifle (hücre, eşya kimliği, tür) eşleşmeli; aksi yok sayılır (F4.20a) |
+| Yükseltme iksiri bonusu quest bayraklarında denemeler arası kalıyor; iksir yalnız deneme karara bağlanınca siliniyor | İksir seçilip deneme reddedilince iksir satılıp bonus yine kullanılabilir | Bonus tek denemelik, iksir o denemede harcanır (F4.20a) |
+| `DoRefine` (demirci): yığın hâlindeki eşya bütün yığınıyla yok olup tek bir üst seviye veriyor; parşömen yolu yığından yalnız birini alıyor | Yığın kaybı | Orijinal korundu: bugünkü veride yığılan yükseltilebilir eşyalar (ruh taşları, küme 769-771) için tarif yok, demirci onları yükseltemez. Veri değişirse karar gerekir |
+| `DoRefineWithScroll`: büyülü metal (`HYUNIRON_CHN`) için "başarısızlıkta yok et" bayrağı kuruluyor ama hiçbir dal eşyayı yok etmiyor | Büyülü metalle başarısızlıkta eşya olduğu gibi kalır | Bu sunucunun oynanışı olarak korundu |
+| `DoRefine`: bedava yükseltme hakkı (`main_quest_lv7.refine_chance`) sonraki denetimlerden (altın, sonuç eşyası) önce düşülüyor | Reddedilen denemede hak kaybolur | Korundu (oynanış) |
+| Taş sökme sökülen her sokete kırık taş parçası (28960) yazıyor; soketi boşaltan kod yorum satırında | Sökülen soket bir daha taş almaz | Orijinal korundu (oynanış; F4.20b) |
+| Bazı `LC_TEXT` metinleri kaynakta bozuk Korece (UTF-8 yerine geçen baytlar); `locale_string.txt`'te karşılığı yok | Client'a okunmaz metin gider | Yükseltmede en yakın numaralı satır (`[LS;1077]`) kullanıldı (F4.20a) |
 
 ## Item ID aralığı (`ItemIDRangeManager`) bulgusu
 

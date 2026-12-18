@@ -1,0 +1,25 @@
+// Özel envanter (kategorili ek çanta), obsidian tema.
+window#special-inventory.window {
+    panel#header {
+        text#title.window-title "Özel Envanter"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel.header-divider
+    panel#category-tabs.well {
+        button#category-books { tooltip "Beceri kitapları" }
+        button#category-stones { tooltip "Taşlar" }
+        button#category-upgrade-items { tooltip "Yükseltme eşyaları" }
+        button#category-chests { tooltip "Sandıklar" }
+        button#category-changers { tooltip "Efsun nesneleri" }
+    }
+    panel#page-tabs {
+        button#page-1.tab { text "I" }
+        button#page-2.tab { text "II" }
+        button#page-3.tab { text "III" }
+        button#page-4.tab { text "IV" }
+    }
+    panel#bag-well.well {
+        slots#bag
+    }
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+}

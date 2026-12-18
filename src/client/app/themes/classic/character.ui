@@ -1,5 +1,5 @@
 // character, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
-// Kaynak: uiscript/characterwindow.py (tools/client-ui/generate-classic-theme.py).
+// Kaynak: uiscript/characterwindow.py (hyunasf-tools classic-theme).
 window#character {
     panel#board.board {
         panel#skill-title-bar.title-bar {
@@ -242,6 +242,10 @@ window#character {
                 panel#quest-scroll-bar-handle.scroll-bar-handle
                 button#quest-scroll-bar-up.scroll-bar-up
                 button#quest-scroll-bar-down.scroll-bar-down
+            }
+            list#quest-list {
+                button#quest-category-row.category { image.label  text.title }
+                button#quest-row.quest { text.title  text.counter  text.clock  image.separator }
             }
         }
     }

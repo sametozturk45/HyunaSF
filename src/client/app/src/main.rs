@@ -285,8 +285,14 @@ fn run_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
     // Also when an emotion was asked for by a typed command (`--say /clap`).
     let emotions = scene.emotion_statistics;
     if emotions != Default::default() || scene.player_emotions_shown() > 0 {
-        println!("duygu: {} istendi · {} hedefsiz · karakter {} duygu gösterdi", emotions.emotions_asked, emotions.emotions_without_partner, scene.player_emotions_shown());
+        println!("duygu: {} istendi · {} hedefsiz · {} izin verildi · karakter {} duygu gösterdi", emotions.emotions_asked, emotions.emotions_without_partner, emotions.allowances_given, scene.player_emotions_shown());
     }
+    let quests = scene.state.quests().quests();
+    if !quests.is_empty() {
+        let listed: Vec<String> = quests.iter().map(|quest| format!("[{}] {}{}", quest.shown_category(), quest.title, if quest.counter_name.is_empty() { String::new() } else { format!(" ({}: {})", quest.counter_name, quest.counter_value) })).collect();
+        println!("görevler: {} · {}", quests.len(), listed.join(" · "));
+    }
+    println!("görev konuşması: {} · {} NPC tıklaması", client.quest_talk_summary(), scene.actor_clicks_sent);
     let ground_items = scene.ground_item_statistics;
     let lying_now: Vec<String> = scene.state.ground_items().map(|item| format!("{}{}", scene.ground_item_name(item), if item.owner_name.is_empty() { String::new() } else { format!(" ({})", item.owner_name) })).collect();
     println!("eşya: {} yerde görüldü · {} alma isteği · {} yerden kalktı · şu an yerde {}{} · yang {}", ground_items.items_seen, ground_items.pickups_requested, ground_items.items_removed, lying_now.len(), if lying_now.is_empty() { String::new() } else { format!(": {}", lying_now.join(", ")) }, scene.state.status.gold);

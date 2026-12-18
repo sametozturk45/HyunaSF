@@ -20,6 +20,9 @@
 //! | `image` | picture path | a part without `width` / `height` is as large as its picture |
 //! | `cell-size` | 1 or 2 lengths | a slot part without `width` / `height` is as large as its cells (`slots.rs`) |
 //!
+//! A `list` part always puts its rows under each other and never squeezes them: rows that do not fit reach
+//! beyond its box, where the view cuts them off and scrolls them (`list.rs`). Its row templates take no room.
+//!
 //! A `tooltip` part is always taken out of the flow and its `left` / `top` are not a place in its parent: they are
 //! its distance from the pointer when it is shown (`paint.rs`).
 //!
@@ -64,6 +67,10 @@ struct StyleReader<'style> {
     content_size: Option<[f32; 2]>,
     /// The part is a tooltip: out of the flow, placed by the pointer instead of by its style.
     is_tooltip: bool,
+    /// The part is a list: its rows stand under each other and may reach beyond its box.
+    is_list: bool,
+    /// The part is a row of a list: it keeps its height however many rows there are.
+    is_list_row: bool,
 }
 
 impl StyleReader<'_> {
@@ -171,6 +178,15 @@ impl StyleReader<'_> {
             grid_template_rows: taffy::style_helpers::evenly_sized_tracks(self.track_count("rows")),
             ..taffy::Style::default()
         };
+        if self.is_list {
+            layout_style.flex_direction = FlexDirection::Column;
+            layout_style.flex_wrap = FlexWrap::NoWrap;
+            // What does not fit is cut off, so the rows do not make the list taller than its place.
+            layout_style.overflow.y = taffy::Overflow::Hidden;
+        }
+        if self.is_list_row {
+            layout_style.flex_shrink = 0.0;
+        }
         if let Some(align_items) = self.align_items("align") {
             layout_style.align_items = align_items;
         }
@@ -196,12 +212,16 @@ pub fn compute_layout(structure: &Structure, styles: &[ComputedStyle], texts: &[
     // Children are made before their parents: the structure lists parents first, so it is walked backwards.
     let mut nodes: Vec<Option<NodeId>> = vec![None; structure.elements().len()];
     for (index, element) in structure.elements().iter().enumerate().rev() {
+        // A row template is not a part of its own: only its copies are placed.
+        if element.is_template {
+            continue;
+        }
         let style = styles.get(index).unwrap_or(&default_style);
         let cells_size = if kinds::holds_items(&element.kind) { SlotGridStyle::from_style(style).content_size() } else { None };
         // A part that is not shown takes no room: its picture is not even looked at (it may not exist).
         let shown_picture = style.text("image").filter(|_| style.keyword("display") != Some("none"));
         let content_size = cells_size.or_else(|| shown_picture.and_then(|path| content_measurer.picture_size(path)));
-        let layout_style = StyleReader { style, scale, content_size, is_tooltip: element.kind == kinds::TOOLTIP }.layout_style();
+        let layout_style = StyleReader { style, scale, content_size, is_tooltip: element.kind == kinds::TOOLTIP, is_list: element.kind == kinds::LIST, is_list_row: element.list_row.is_some() }.layout_style();
         let text = texts.get(index).and_then(|text| text.as_deref()).filter(|_| kinds::shows_text(&element.kind));
         let node = match text {
             Some(text) => tree.new_leaf_with_context(layout_style, MeasuredText { text, size_pixels: style.number("font-size").unwrap_or(DEFAULT_FONT_SIZE) * scale }),
@@ -247,7 +267,7 @@ pub fn hidden_elements(structure: &Structure, styles: &[ComputedStyle]) -> Vec<b
         let hides_itself = styles.get(index).is_some_and(|style| style.keyword("display") == Some("none"));
         // What is inside a tooltip is never a part of its own: it lends its style to the tooltip's lines.
         let is_tooltip_line_style = element.parent.is_some_and(|parent| structure.element(parent).kind == kinds::TOOLTIP);
-        hidden[index] = hides_itself || is_tooltip_line_style || element.parent.is_some_and(|parent| hidden[parent.index()]);
+        hidden[index] = hides_itself || is_tooltip_line_style || element.is_template || element.parent.is_some_and(|parent| hidden[parent.index()]);
     }
     hidden
 }

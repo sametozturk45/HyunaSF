@@ -1,0 +1,22 @@
+// Mini harita (pusula çerçeveli yuvarlak radar haritası), obsidian tema.
+window#mini-map {
+    panel#open-window {
+        panel#map-stage {
+            panel#map-ring {
+                panel#map-picture
+                image#map-bezel
+            }
+            button#scale-up-button.map-step { text "+" }
+            button#scale-down-button.map-step { text "−" }
+            button#atlas-show-button.map-step { text "M" }
+            button#mini-map-hide-button.map-step { text "×" }
+        }
+        panel#info-row.hud-box {
+            text#position-info ""
+            text#fps-info.caption ""
+        }
+    }
+    panel#close-window {
+        button#mini-map-show-button.chip-primary { text "Harita" }
+    }
+}

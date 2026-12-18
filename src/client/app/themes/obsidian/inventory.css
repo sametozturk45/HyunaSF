@@ -1,0 +1,86 @@
+/* Envanter (obsidian): simetrik ekipman düzeni ve 36px oyulmuş obsidyen çanta ızgarası. */
+#inventory { right: 18; bottom: 58; width: 224; gap: 7; padding: 12 12 13 12; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 22; }
+#header-buttons { direction: row; gap: 6; align: center; }
+
+#sort-button { width: 22; height: 22; image: "theme:obsidian/assets/icon-sort-normal.png"; }
+#sort-button:hover { image: "theme:obsidian/assets/icon-sort-hover.png"; }
+#sort-button:pressed { image: "theme:obsidian/assets/icon-sort-pressed.png"; }
+
+#equipment-tabs { direction: row; gap: 4; }
+#equipment-page-4 { display: none; }
+
+/* Ekipman silüeti ve çakışmasız 5 sütunlu yerleşim (200 x 198) */
+.doll { width: 200; height: 198; align-self: center; }
+.doll-bg { position: absolute; left: 0; top: 0; width: 200; height: 198; image: "theme:obsidian/assets/doll-silhouette.png"; pointer: none; }
+.doll slot, .doll button { position: absolute; }
+.doll slot { width: 34; height: 34; item-filter: nearest; }
+
+/* Dış sol sütun (takılar) */
+#ear   { left: 7; top: 46; }
+#neck  { left: 7; top: 84; }
+#wrist { left: 7; top: 122; }
+
+/* İç sol sütun (silah, tılsım, yüzük 1) */
+#weapon   { left: 45; top: 8; height: 102; }
+#pendant  { left: 45; top: 118; }
+#unique-1 { left: 45; top: 158; }
+
+/* Merkez gövde ekseni (miğfer, zırh, kemer, çizme) */
+#head  { left: 83; top: 8; }
+#body  { left: 83; top: 46; height: 68; }
+#belt  { left: 83; top: 118; }
+#shoes { left: 83; top: 158; }
+
+/* İç sağ sütun (kuşak, kalkan, eldiven, yüzük 2) */
+#costume-sash { left: 121; top: 8; }
+#shield       { left: 121; top: 46; }
+#glove        { left: 121; top: 84; }
+#unique-2     { left: 121; top: 158; }
+
+/* Dış sağ sütun (ok, ejderha taşı simyası, özel envanter) */
+#arrow { left: 159; top: 8; }
+#dragon-soul-button { left: 159; top: 118; width: 34; height: 34; image: "theme:obsidian/assets/icon-dragon-soul-normal.png"; }
+#dragon-soul-button:hover { image: "theme:obsidian/assets/icon-dragon-soul-hover.png"; }
+#dragon-soul-button:pressed { image: "theme:obsidian/assets/icon-dragon-soul-pressed.png"; }
+#mall-button { left: 159; top: 158; width: 34; height: 34; image: "theme:obsidian/assets/icon-special-bag-normal.png"; }
+#mall-button:hover { image: "theme:obsidian/assets/icon-special-bag-hover.png"; }
+#mall-button:pressed { image: "theme:obsidian/assets/icon-special-bag-pressed.png"; }
+
+/* Kostüm sayfası */
+#costume-weapon   { left: 45; top: 8; height: 102; }
+#costume-hair     { left: 83; top: 8; }
+#costume-body     { left: 83; top: 46; height: 68; }
+#costume-mount    { left: 121; top: 8; }
+#shining-armor-1  { left: 121; top: 46; }
+#shining-armor-2  { left: 121; top: 84; }
+#shining-weapon-1 { left: 45; top: 154; }
+#shining-weapon-2 { left: 83; top: 154; }
+#shining-weapon-3 { left: 121; top: 154; }
+
+/* Buffi sayfası */
+#buffi-weapon { left: 45; top: 8; height: 102; }
+#buffi-head   { left: 83; top: 8; }
+#buffi-body   { left: 83; top: 46; height: 68; }
+#buffi-sash   { left: 121; top: 8; }
+#buffi-ring-1 { left: 45; top: 154; }
+#buffi-ring-2 { left: 83; top: 154; }
+#buffi-ring-3 { left: 121; top: 154; }
+
+/* Çanta başlığı + sayfa sekmeleri */
+#bag-header { direction: row; justify: between; align: center; gap: 8; padding: 2 0 0 2; }
+#bag-tabs { direction: row; gap: 4; width: 144; }
+#bag-tabs .tab { height: 24; }
+
+#bag-well { width: 200; padding: 8 10; align: center; justify: center; }
+#bag {
+    columns: 5;
+    rows: 9;
+    cell-size: 36;
+    gap: 0;
+    image: "theme:obsidian/assets/slot-tile-36.png";
+    image-fit: tile;
+    item-filter: nearest;
+}
+
+.item-tooltip { position: absolute; }

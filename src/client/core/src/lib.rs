@@ -12,6 +12,8 @@ pub mod error;
 pub mod events;
 pub mod handshake;
 pub mod packet_framer;
+pub mod quest_notice;
+pub mod quest_script;
 pub mod server_packets;
 pub mod session;
 pub mod transport;

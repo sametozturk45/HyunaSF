@@ -1,5 +1,5 @@
 /* character, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
-   Kaynak: uiscript/characterwindow.py (tools/client-ui/generate-classic-theme.py).
+   Kaynak: uiscript/characterwindow.py (hyunasf-tools classic-theme).
    Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
 
 /* --- Bu ekranda birden çok düğmenin paylaştığı görünümler --- */
@@ -248,3 +248,30 @@
 #skill-6-raise:hover { image: "d:/ymir work/ui/game/windows/btn_plus_over.sub"; }
 #skill-6-raise:pressed { image: "d:/ymir work/ui/game/windows/btn_plus_down.sub"; }
 #skill-page slot { item-dim: #000000a0; }
+#quest-list { left: 13; top: 17; width: 210; height: 316; }
+#quest-list .category { margin: 0 0 3 0; width: 210; height: 17; position: flow; image: "d:/ymir work/ui/quest_re/quest_tab_01.tga"; }
+#quest-list .category .label { left: 3; top: 6; pointer: none; }
+#quest-list .category-0 .label { image: "d:/ymir work/ui/quest_re/tabcolor_1_main.tga"; }
+#quest-list .category-1 .label { image: "d:/ymir work/ui/quest_re/tabcolor_2_sub.tga"; }
+#quest-list .category-2 .label { image: "d:/ymir work/ui/quest_re/tabcolor_3_levelup.tga"; }
+#quest-list .category-3 .label { image: "d:/ymir work/ui/quest_re/tabcolor_4_event.tga"; }
+#quest-list .category-4 .label { image: "d:/ymir work/ui/quest_re/tabcolor_5_collection.tga"; }
+#quest-list .category-5 .label { image: "d:/ymir work/ui/quest_re/tabcolor_6_system.tga"; }
+#quest-list .category-6 .label { image: "d:/ymir work/ui/quest_re/tabcolor_7_scroll.tga"; }
+#quest-list .category-7 .label { image: "d:/ymir work/ui/quest_re/tabcolor_8_daily.tga"; }
+#quest-list .category .title { left: 22; top: 2; text-color: #cec6b5; pointer: none; }
+#quest-list .category:hover .title { text-color: #ffffff; }
+#quest-list .category.empty .title { text-color: #8c867b; }
+#quest-list .quest { width: 210; height: 35; position: flow; }
+#quest-list .quest.with-counter { height: 50; }
+#quest-list .quest .title { left: 20; top: 2; text-color: #cec6b5; pointer: none; }
+#quest-list .quest:hover .title { text-color: #ffffff; }
+#quest-list .quest.blue .title { text-color: #45678d; }
+#quest-list .quest.green .title { text-color: #83c055; }
+#quest-list .quest.golden .title { text-color: #cab62f; }
+#quest-list .quest .counter { left: 20; top: 17; pointer: none; }
+#quest-list .quest .clock { left: 20; top: 17; pointer: none; }
+#quest-list .quest.with-counter .clock { top: 31; }
+#quest-list .quest .separator { left: -3; top: 31; image: "d:/ymir work/ui/quest_re/quest_list_line_01.tga"; pointer: none; }
+#quest-list .quest.with-counter .separator { top: 45; }
+#quest-list .quest.last .separator { display: none; }

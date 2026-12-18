@@ -42,6 +42,8 @@ pub mod particle_effect;
 pub mod player_combat;
 pub mod player_movement;
 pub mod player_skill;
+pub mod quest_dialogue;
+pub mod quest_log;
 pub mod quick_slots;
 pub mod screens;
 pub mod skill_book;

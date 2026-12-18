@@ -122,7 +122,7 @@ fn handle_announcement(frame: &DbFrame, locations: &MapLocations, tables: &BootT
         },
         db_to_game::BOOT => match BootTables::decode(&frame.payload) {
             Ok(decoded) => {
-                info!(items = decoded.item_count(), mobs = decoded.mob_names.len(), banned_words = decoded.banned_words.len(), admins = decoded.admins.len(), skills = decoded.skills.len(), "boot tables received");
+                info!(items = decoded.item_count(), mobs = decoded.mob_names.len(), banned_words = decoded.banned_words.len(), admins = decoded.admins.len(), skills = decoded.skills.len(), refines = decoded.refines.len(), "boot tables received");
                 if let Some(range) = &decoded.item_id_range {
                     item_ids.set_range(range);
                 }

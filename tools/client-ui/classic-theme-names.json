@@ -450,6 +450,192 @@
           "declarations": {
             "item-dim": "#000000a0"
           }
+        },
+        {
+          "selector": "#quest-list",
+          "declarations": {
+            "left": "13",
+            "top": "17",
+            "width": "210",
+            "height": "316"
+          }
+        },
+        {
+          "selector": "#quest-list .category",
+          "declarations": {
+            "position": "flow",
+            "width": "210",
+            "height": "17",
+            "margin": "0 0 3 0",
+            "image": "\"d:/ymir work/ui/quest_re/quest_tab_01.tga\""
+          }
+        },
+        {
+          "selector": "#quest-list .category .label",
+          "declarations": {
+            "left": "3",
+            "top": "6",
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#quest-list .category-0 .label",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/quest_re/tabcolor_1_main.tga\""
+          }
+        },
+        {
+          "selector": "#quest-list .category-1 .label",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/quest_re/tabcolor_2_sub.tga\""
+          }
+        },
+        {
+          "selector": "#quest-list .category-2 .label",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/quest_re/tabcolor_3_levelup.tga\""
+          }
+        },
+        {
+          "selector": "#quest-list .category-3 .label",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/quest_re/tabcolor_4_event.tga\""
+          }
+        },
+        {
+          "selector": "#quest-list .category-4 .label",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/quest_re/tabcolor_5_collection.tga\""
+          }
+        },
+        {
+          "selector": "#quest-list .category-5 .label",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/quest_re/tabcolor_6_system.tga\""
+          }
+        },
+        {
+          "selector": "#quest-list .category-6 .label",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/quest_re/tabcolor_7_scroll.tga\""
+          }
+        },
+        {
+          "selector": "#quest-list .category-7 .label",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/quest_re/tabcolor_8_daily.tga\""
+          }
+        },
+        {
+          "selector": "#quest-list .category .title",
+          "declarations": {
+            "left": "22",
+            "top": "2",
+            "text-color": "#cec6b5",
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#quest-list .category:hover .title",
+          "declarations": {
+            "text-color": "#ffffff"
+          }
+        },
+        {
+          "selector": "#quest-list .category.empty .title",
+          "declarations": {
+            "text-color": "#8c867b"
+          }
+        },
+        {
+          "selector": "#quest-list .quest",
+          "declarations": {
+            "position": "flow",
+            "width": "210",
+            "height": "35"
+          }
+        },
+        {
+          "selector": "#quest-list .quest.with-counter",
+          "declarations": {
+            "height": "50"
+          }
+        },
+        {
+          "selector": "#quest-list .quest .title",
+          "declarations": {
+            "left": "20",
+            "top": "2",
+            "text-color": "#cec6b5",
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#quest-list .quest:hover .title",
+          "declarations": {
+            "text-color": "#ffffff"
+          }
+        },
+        {
+          "selector": "#quest-list .quest.blue .title",
+          "declarations": {
+            "text-color": "#45678d"
+          }
+        },
+        {
+          "selector": "#quest-list .quest.green .title",
+          "declarations": {
+            "text-color": "#83c055"
+          }
+        },
+        {
+          "selector": "#quest-list .quest.golden .title",
+          "declarations": {
+            "text-color": "#cab62f"
+          }
+        },
+        {
+          "selector": "#quest-list .quest .counter",
+          "declarations": {
+            "left": "20",
+            "top": "17",
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#quest-list .quest .clock",
+          "declarations": {
+            "left": "20",
+            "top": "17",
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#quest-list .quest.with-counter .clock",
+          "declarations": {
+            "top": "31"
+          }
+        },
+        {
+          "selector": "#quest-list .quest .separator",
+          "declarations": {
+            "left": "-3",
+            "top": "31",
+            "image": "\"d:/ymir work/ui/quest_re/quest_list_line_01.tga\"",
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#quest-list .quest.with-counter .separator",
+          "declarations": {
+            "top": "45"
+          }
+        },
+        {
+          "selector": "#quest-list .quest.last .separator",
+          "declarations": {
+            "display": "none"
+          }
         }
       ],
       "additional_parts": [
@@ -548,6 +734,69 @@
           "kind": "text",
           "classes": [
             "title"
+          ]
+        },
+        {
+          "parent": "quest-page",
+          "kind": "list",
+          "identifier": "quest-list"
+        },
+        {
+          "parent": "quest-list",
+          "kind": "button",
+          "identifier": "quest-category-row",
+          "classes": [
+            "category"
+          ]
+        },
+        {
+          "parent": "quest-category-row",
+          "kind": "image",
+          "classes": [
+            "label"
+          ]
+        },
+        {
+          "parent": "quest-category-row",
+          "kind": "text",
+          "classes": [
+            "title"
+          ]
+        },
+        {
+          "parent": "quest-list",
+          "kind": "button",
+          "identifier": "quest-row",
+          "classes": [
+            "quest"
+          ]
+        },
+        {
+          "parent": "quest-row",
+          "kind": "text",
+          "classes": [
+            "title"
+          ]
+        },
+        {
+          "parent": "quest-row",
+          "kind": "text",
+          "classes": [
+            "counter"
+          ]
+        },
+        {
+          "parent": "quest-row",
+          "kind": "text",
+          "classes": [
+            "clock"
+          ]
+        },
+        {
+          "parent": "quest-row",
+          "kind": "image",
+          "classes": [
+            "separator"
           ]
         }
       ]
@@ -1221,6 +1470,245 @@
             "width": "100%",
             "height": "100%",
             "text-align": "center center"
+          }
+        }
+      ]
+    },
+    "questdialog": {
+      "screen": "quest-dialog",
+      "centered": true,
+      "additional_parts": [
+        {
+          "parent": "board",
+          "kind": "scrollbar",
+          "identifier": "dialogue-scroll-bar",
+          "classes": [
+            "scroll-bar"
+          ]
+        },
+        {
+          "parent": "dialogue-scroll-bar",
+          "kind": "panel",
+          "classes": [
+            "scroll-bar-track"
+          ]
+        },
+        {
+          "parent": "dialogue-scroll-bar",
+          "kind": "panel",
+          "identifier": "dialogue-scroll-bar-handle",
+          "classes": [
+            "scroll-bar-handle"
+          ]
+        },
+        {
+          "parent": "dialogue-scroll-bar",
+          "kind": "button",
+          "identifier": "dialogue-scroll-bar-up",
+          "classes": [
+            "scroll-bar-up"
+          ]
+        },
+        {
+          "parent": "dialogue-scroll-bar",
+          "kind": "button",
+          "identifier": "dialogue-scroll-bar-down",
+          "classes": [
+            "scroll-bar-down"
+          ]
+        },
+        {
+          "parent": "board",
+          "kind": "list",
+          "identifier": "dialogue"
+        },
+        {
+          "parent": "dialogue",
+          "kind": "text",
+          "identifier": "dialogue-line",
+          "classes": [
+            "line"
+          ]
+        },
+        {
+          "parent": "dialogue",
+          "kind": "button",
+          "identifier": "dialogue-choice",
+          "classes": [
+            "choice",
+            "bar-button"
+          ]
+        },
+        {
+          "parent": "dialogue-choice",
+          "kind": "text",
+          "classes": [
+            "title"
+          ]
+        },
+        {
+          "parent": "board",
+          "kind": "panel",
+          "identifier": "answer-input-slot"
+        },
+        {
+          "parent": "answer-input-slot",
+          "kind": "input",
+          "identifier": "answer-input"
+        },
+        {
+          "parent": "board",
+          "kind": "button",
+          "identifier": "next",
+          "classes": [
+            "bar-button"
+          ]
+        },
+        {
+          "parent": "next",
+          "kind": "text",
+          "classes": [
+            "title"
+          ],
+          "text": "@UI_NEXT"
+        },
+        {
+          "parent": "board",
+          "kind": "button",
+          "identifier": "done",
+          "classes": [
+            "bar-button"
+          ]
+        },
+        {
+          "parent": "done",
+          "kind": "text",
+          "classes": [
+            "title"
+          ],
+          "text": "@UI_OK"
+        },
+        {
+          "parent": "board",
+          "kind": "button",
+          "identifier": "cancel",
+          "classes": [
+            "bar-button"
+          ]
+        },
+        {
+          "parent": "cancel",
+          "kind": "text",
+          "classes": [
+            "title"
+          ],
+          "text": "@UI_CANCEL"
+        }
+      ],
+      "state_rules": [
+        {
+          "selector": "#quest-dialog",
+          "declarations": {
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#dialogue-scroll-bar",
+          "declarations": {
+            "left": "331",
+            "top": "20",
+            "height": "208"
+          }
+        },
+        {
+          "selector": "#dialogue",
+          "declarations": {
+            "left": "20",
+            "top": "20",
+            "width": "310",
+            "height": "208"
+          }
+        },
+        {
+          "selector": "#dialogue .line",
+          "declarations": {
+            "position": "flow",
+            "width": "310",
+            "height": "16"
+          }
+        },
+        {
+          "selector": "#dialogue .line.centered",
+          "declarations": {
+            "text-align": "center"
+          }
+        },
+        {
+          "selector": "#dialogue .choice",
+          "declarations": {
+            "position": "flow",
+            "width": "200",
+            "height": "26",
+            "margin": "5 55 1 55"
+          }
+        },
+        {
+          "selector": "#board .bar-button",
+          "declarations": {
+            "background": "#99999940"
+          }
+        },
+        {
+          "selector": "#board .bar-button:hover",
+          "declarations": {
+            "background": "#ddddff40"
+          }
+        },
+        {
+          "selector": "#board .bar-button:pressed",
+          "declarations": {
+            "background": "#aaaacc40"
+          }
+        },
+        {
+          "selector": "#board .bar-button .title",
+          "declarations": {
+            "left": "0",
+            "top": "0",
+            "width": "100%",
+            "height": "100%",
+            "text-align": "center center",
+            "text-color": "#ffffff",
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#next, #done, #cancel",
+          "declarations": {
+            "left": "125",
+            "top": "260",
+            "width": "100",
+            "height": "26"
+          }
+        },
+        {
+          "selector": "#answer-input-slot",
+          "declarations": {
+            "left": "75",
+            "top": "236",
+            "width": "200",
+            "height": "18",
+            "background": "#000000",
+            "border-color": "#333333 #b3b3b3 #b3b3b3 #333333"
+          }
+        },
+        {
+          "selector": "#answer-input",
+          "declarations": {
+            "left": "3",
+            "top": "2",
+            "width": "194",
+            "height": "15"
           }
         }
       ]

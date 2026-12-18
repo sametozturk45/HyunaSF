@@ -8,3 +8,9 @@
 .gauge-track { height: 9; background: $surface-inset; radius: 2; border-color: $stroke; }
 #hp-gauge { width: 100%; height: 100%; radius: 2; background: #bd493e; fill-axis: horizontal; }
 #hp-texts { direction: row; justify: between; }
+
+/* Ad satırının sağındaki düğmeler: duygu izni (yalnız seçili oyuncuda görünür) ve kapatma. */
+#title-buttons { direction: row; align: center; gap: 6; }
+#emotion-allow-button { image: "d:/ymir work/ui/ingame/btn_emo_normal.tga"; }
+#emotion-allow-button:hover { image: "d:/ymir work/ui/ingame/btn_emo_over.tga"; }
+#emotion-allow-button:pressed { image: "d:/ymir work/ui/ingame/btn_emo_down.tga"; }

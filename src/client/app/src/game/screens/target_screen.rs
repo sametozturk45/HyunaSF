@@ -2,12 +2,13 @@
 //! left.
 //!
 //! This is the old client's `uitarget.py` (`TargetBoard`), as far as the client has what its parts show: the name
-//! line, the health gauge with its two texts and the button that lets go of the target. The board is there only
+//! line, the health gauge with its two texts, the button that lets go of the target and, for a selected player,
+//! the button that allows that player to show emotions for two with the played character (`emoButton`). The board is there only
 //! while somebody is selected. Until the server tells the health of the selected one (it tells it for monsters and
 //! stones, after the first hit), the gauge is hidden and the board carries no [`WITH_HEALTH_CLASS`]: the old
 //! client centres the name then and moves it to the left once the gauge appears, and a theme can do the same.
 //!
-//! The board changes nothing by itself: the button comes back as a [`TargetRequest`].
+//! The board changes nothing by itself: a button comes back as a [`TargetRequest`].
 //!
 //! Not here yet: the buttons below the board for a selected player (whisper, trade, duel, party, guild, ...), the
 //! monster information window and its button, the picture of the monster's element.
@@ -38,6 +39,9 @@ const HEALTH_BOARD_ID: &str = "hp-gauge-board";
 const HEALTH_GAUGE_ID: &str = "hp-gauge";
 const HEALTH_PERCENT_ID: &str = "hp-percent";
 const HEALTH_AMOUNT_ID: &str = "hp-amount";
+/// Allows the selected player to show emotions for two with the played character; shown for players only. A
+/// theme may leave it out.
+const EMOTION_ALLOW_BUTTON_ID: &str = "emotion-allow-button";
 /// On the board while the health of the selected one is known.
 pub const WITH_HEALTH_CLASS: &str = "with-health";
 
@@ -72,6 +76,8 @@ pub struct ShownTarget {
     pub title: String,
     /// `None` until the server has told it.
     pub health: Option<TargetHealth>,
+    /// The selected one is another player: it can be allowed to show emotions for two with the played character.
+    pub can_allow_emotion: bool,
 }
 
 /// What the user asks for on the target board.
@@ -79,6 +85,8 @@ pub struct ShownTarget {
 pub enum TargetRequest {
     /// Let go of the selected one.
     ClearTarget,
+    /// Allow the selected player to show emotions for two with the played character (`__OnEmotionAllow`).
+    AllowEmotion,
 }
 
 /// How full the gauge of this health is, from 0 to 1.
@@ -135,7 +143,11 @@ impl TargetScreen {
     pub fn handle_event(&mut self, host: &mut InterfaceHost, event: &InterfaceEvent) -> Option<TargetRequest> {
         let InterfaceEvent::ButtonClicked { screen, button } = event else { return None };
         let view = host.desktop.view((*screen == self.handle).then_some(self.handle)?)?;
-        (view.id_of(*button) == Some(CLOSE_BUTTON_ID)).then_some(TargetRequest::ClearTarget)
+        match view.id_of(*button)? {
+            CLOSE_BUTTON_ID => Some(TargetRequest::ClearTarget),
+            EMOTION_ALLOW_BUTTON_ID => Some(TargetRequest::AllowEmotion),
+            _ => None,
+        }
     }
 }
 
@@ -146,6 +158,7 @@ impl ThemedScreen for TargetScreen {
         view.set_text(NAME_ID, shown.title.clone());
         view.set_class(BOARD_ID, WITH_HEALTH_CLASS, shown.health.is_some());
         view.set_hidden(HEALTH_BOARD_ID, shown.health.is_none());
+        view.set_hidden(EMOTION_ALLOW_BUTTON_ID, !shown.can_allow_emotion);
         if let Some(health) = shown.health {
             view.set_filled_share(HEALTH_GAUGE_ID, health_share(health));
             view.set_text(HEALTH_PERCENT_ID, format!("{}%", health.percent));

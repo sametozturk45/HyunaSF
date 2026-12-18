@@ -12,6 +12,8 @@
 //! | `key:enter` `key:escape` `key:backspace` | that key goes down and up |
 //! | `key:1` ... `key:4` `key:f1` ... `key:f4` | the key of a quick slot goes down and up |
 //! | `key:i` `key:j` `key:m` `key:c` | the key of the inventory, the special inventory, the area map, the character window goes down and up |
+//! | `talk:race` | the character goes to talk to the nearest NPC of that race (a click on it) |
+//! | `answer:n` `answer:button` `answer:close` | the open page of a quest's talk is answered: a click on the entry `n` of its choice (counted from 1), on its button, or the window is closed |
 //! | `wait:seconds` | nothing is done for that long (the server's answer to the step before has time to arrive) |
 //! | `press:w` `release:w` | that key goes down, or up, and stays so (`w` `a` `s` `d` `q` `e` `space` `shift` and the keys above) |
 
@@ -21,6 +23,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use super::game_client::GameClient;
+use super::quest_dialogue::DialogueAnswer;
 
 /// The keys a `key:` step can name.
 const NAMED_KEYS: [(&str, KeyCode); 23] = [
@@ -58,6 +61,10 @@ pub enum InputStep {
     Key(KeyCode),
     /// The key goes down and stays down, or comes up.
     Hold { key: KeyCode, pressed: bool },
+    /// The user clicks the nearest NPC of this race to talk to it.
+    Talk(u32),
+    /// The user answers the open page of a quest's talk.
+    Answer(DialogueAnswer),
     /// The user waits this many seconds before the next step.
     Wait(f32),
 }
@@ -80,6 +87,12 @@ impl InputStep {
             "key" => Self::Key(named_key()?),
             "press" => Self::Hold { key: named_key()?, pressed: true },
             "release" => Self::Hold { key: named_key()?, pressed: false },
+            "talk" => Self::Talk(argument.trim().parse().with_context(|| format!("talk bir ırk numarası bekliyor: {argument}"))?),
+            "answer" => Self::Answer(match argument.trim() {
+                "button" => DialogueAnswer::Button,
+                "close" => DialogueAnswer::Close,
+                entry => DialogueAnswer::Choice(entry.parse::<usize>().ok().and_then(|entry| entry.checked_sub(1)).with_context(|| format!("answer bir seçenek numarası (1'den), `button` ya da `close` bekliyor: {argument}"))?),
+            }),
             "wait" => Self::Wait(argument.trim().parse::<f32>().ok().filter(|seconds| seconds.is_finite() && *seconds >= 0.0).with_context(|| format!("wait bir saniye sayısı bekliyor: {argument}"))?),
             other => bail!("bilinmeyen girdi adımı: {other}"),
         })
@@ -107,6 +120,10 @@ impl InputStep {
                 client.key_changed(*key, false);
             }
             Self::Hold { key, pressed } => client.key_changed(*key, *pressed),
+            Self::Talk(race) => {
+                client.talk_to_nearest(*race);
+            }
+            Self::Answer(answer) => client.answer_quest_talk(*answer),
             // Waiting is the caller's part: it keeps the game running for [`Self::wait_seconds`].
             Self::Wait(_) => {}
         }

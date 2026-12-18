@@ -13,9 +13,12 @@
 //! pointer, and put down on the next cell clicked or where the drag ends; a secondary click uses it; a click with
 //! the split key held asks for a part of its stack. An `input` part takes the keyboard when it is pressed (or when
 //! the logic gives it: [`Desktop::focus_input`]) and loses it by a press anywhere else or when its screen is hidden.
+//! A `list` part with more rows than fit is scrolled by the wheel over it ([`Desktop::scrolled`]) and by the
+//! scroll bar the logic tied to it: dragging its handle, clicking its buttons (`list.rs`).
 
 use crate::kinds;
 use crate::layout::{ContentMeasurer, LayoutRectangle};
+use crate::list::{BoundScrollBar, SCROLL_STEP};
 use crate::paint::{PaintCommand, PaintContent};
 use crate::structure::ElementId;
 use crate::view::{HitTarget, InterfaceSurface, ScreenView, TextEditKey};
@@ -104,6 +107,8 @@ enum Capture {
     Button { screen: ScreenHandle, button: ElementId },
     /// The screen follows the pointer, which was last seen at `pointer`.
     WindowDrag { screen: ScreenHandle, pointer: [f32; 2] },
+    /// The handle of a scroll bar follows the pointer, which was last seen at `pointer`.
+    ScrollHandleDrag { screen: ScreenHandle, bar: BoundScrollBar, pointer: [f32; 2] },
     /// An item was pressed at `origin`: a click picks it up, moving away drags it.
     ItemPress { from: CellAddress, origin: [f32; 2] },
     /// The carried item is put down where the button comes up.
@@ -384,7 +389,7 @@ impl Desktop {
     fn release_screen(&mut self, handle: ScreenHandle) {
         for capture in &mut self.captures {
             let belongs = match capture {
-                Capture::Button { screen, .. } | Capture::WindowDrag { screen, .. } => *screen == handle,
+                Capture::Button { screen, .. } | Capture::WindowDrag { screen, .. } | Capture::ScrollHandleDrag { screen, .. } => *screen == handle,
                 Capture::ItemPress { from: address, .. } | Capture::ItemUse { item: address } | Capture::ItemSplit { item: address } => address.screen == handle,
                 Capture::ItemDrag => self.carried.as_ref().is_some_and(|carried| carried.from.screen == handle),
                 Capture::None | Capture::Inert => false,
@@ -459,6 +464,12 @@ impl Desktop {
                 }
                 self.captures[primary] = Capture::WindowDrag { screen, pointer: position };
             }
+            (Capture::ScrollHandleDrag { screen, bar, pointer: previous }, Some(position)) => {
+                if let Some(view) = self.view_mut(screen) {
+                    view.drag_scroll_handle(bar, position[1] - previous[1]);
+                }
+                self.captures[primary] = Capture::ScrollHandleDrag { screen, bar, pointer: position };
+            }
             (Capture::ItemPress { from, origin }, Some(position)) if (position[0] - origin[0]).hypot(position[1] - origin[1]) > DRAG_START_DISTANCE => {
                 let icon = self.view(from.screen).and_then(|view| view.item_at((from.slots, from.cell))).map(|item| item.icon.clone());
                 self.set_carried(icon.map(|icon| CarriedItem { from, icon, count: None }));
@@ -473,6 +484,9 @@ impl Desktop {
     /// What a primary press on the hovered part begins: the nearest part around it that does something decides.
     fn primary_press_capture(&self, screen: ScreenHandle, target: HitTarget, pointer: [f32; 2]) -> Capture {
         let Some(view) = self.view(screen) else { return Capture::Inert };
+        if let Some(bar) = view.scroll_bar_of_handle(target.element) {
+            return Capture::ScrollHandleDrag { screen, bar, pointer };
+        }
         for element in view.structure().ancestry(target.element) {
             let kind = view.structure().element(element).kind.as_str();
             if kind == kinds::BUTTON {
@@ -535,15 +549,21 @@ impl Desktop {
         self.refresh_hover();
         match std::mem::take(&mut self.captures[button as usize]) {
             Capture::None => return false,
-            Capture::Inert | Capture::WindowDrag { .. } => {}
+            Capture::Inert | Capture::WindowDrag { .. } | Capture::ScrollHandleDrag { .. } => {}
             Capture::Button { screen, button } => {
-                let Some(view) = self.view_mut(screen) else { return true };
+                // The button may have been a part of a list row that is gone by now.
+                let Some(view) = self.view_mut(screen).filter(|view| view.contains(button)) else { return true };
                 view.set_pressed(button, false);
                 // A click needs the release on the button too (on it or on something inside it).
                 let is_released_on_button = self.hovered.is_some_and(|(hovered_screen, target)| hovered_screen == screen && self.view(screen).is_some_and(|view| view.structure().ancestry(target.element).any(|element| element == button)));
                 if is_released_on_button {
                     if self.view(screen).and_then(|view| view.id_of(button)) == Some(CLOSE_BUTTON_ID) {
                         self.hide_by_user(screen);
+                    } else if let Some((list, direction)) = self.view(screen).and_then(|view| view.scroll_button_step(button)) {
+                        // A button of a scroll bar is the interface's own: the logic hears nothing of it.
+                        if let Some(view) = self.view_mut(screen) {
+                            view.scroll_list_by(list, direction * SCROLL_STEP);
+                        }
                     } else {
                         self.events.push(InterfaceEvent::ButtonClicked { screen, button });
                     }
@@ -564,6 +584,18 @@ impl Desktop {
                     self.events.push(InterfaceEvent::ItemUsed(item));
                 }
             }
+        }
+        true
+    }
+
+    /// The wheel turned by `notches` (positive: away from the user, towards the beginning of a list). The list
+    /// under the pointer that has more rows than fit is scrolled. Returns whether a list took the wheel.
+    pub fn scrolled(&mut self, notches: f32) -> bool {
+        self.refresh_hover();
+        let Some((screen, target)) = self.hovered else { return false };
+        let Some(list) = self.view(screen).and_then(|view| view.scrolled_list_at(target.element)) else { return false };
+        if let Some(view) = self.view_mut(screen) {
+            view.scroll_list_by(list, -notches * SCROLL_STEP);
         }
         true
     }
@@ -595,7 +627,7 @@ impl Desktop {
             let [width, height] = content_measurer.picture_size(&carried.icon).unwrap_or_default().map(|side| side * surface.scale);
             // The pointer holds the item in the middle of its top cell.
             let rectangle = LayoutRectangle { left: (pointer[0] - width * 0.5).round(), top: (pointer[1] - width * 0.5).round(), width, height };
-            return vec![PaintCommand { element: carried.from.slots, rectangle, content: PaintContent::Picture { path: carried.icon.clone(), tint: [1.0; 4], frame_insets: None, tiled: false } }];
+            return vec![PaintCommand { element: carried.from.slots, rectangle, clip: None, content: PaintContent::Picture { path: carried.icon.clone(), tint: [1.0; 4], frame_insets: None, tiled: false } }];
         }
         let is_busy = self.captures.iter().any(|capture| !matches!(capture, Capture::None | Capture::Inert));
         match self.hovered.filter(|_| !is_busy).and_then(|(screen, _)| self.view(screen)) {

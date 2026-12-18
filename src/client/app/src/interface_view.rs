@@ -125,6 +125,13 @@ fn pixel_rectangle(rectangle: LayoutRectangle) -> PixelRectangle {
     PixelRectangle::from_position_and_size([rectangle.left, rectangle.top], [rectangle.width, rectangle.height])
 }
 
+/// What `rectangle` and `clip` both cover (all of `rectangle` without a clip); empty when they do not meet.
+pub fn common_area(rectangle: PixelRectangle, clip: Option<PixelRectangle>) -> PixelRectangle {
+    let Some(clip) = clip else { return rectangle };
+    let (left, top) = (rectangle.left.max(clip.left), rectangle.top.max(clip.top));
+    PixelRectangle { left, top, right: rectangle.right.min(clip.right).max(left), bottom: rectangle.bottom.min(clip.bottom).max(top) }
+}
+
 impl PreparedPaint {
     /// Loads the pictures `commands` name. `scale` is the interface scale the commands were made for.
     pub fn new(commands: Vec<PaintCommand>, scale: f32, context: &GpuContext, renderer: &Renderer, resources: &ResourceManager) -> Self {
@@ -147,30 +154,32 @@ impl PreparedPaint {
     pub fn draw<'paint>(&'paint self, draw_list: &mut DrawList<'paint>, embedded: &'paint EmbeddedContents) {
         for step in &self.steps {
             let rectangle = pixel_rectangle(step.command.rectangle);
+            // What a list cuts its rows off at; a step with a cut of its own is cut at what both leave.
+            let clip = step.command.clip.map(pixel_rectangle);
             match (&step.command.content, &step.picture) {
                 (PaintContent::Fill { color, corner_radius, edge_softness }, _) => {
-                    draw_list.draw_interface(InterfaceDrawContent::Quad(InterfaceQuad { corner_radius: *corner_radius, edge_softness: *edge_softness, ..InterfaceQuad::colored(rectangle, *color) }), None);
+                    draw_list.draw_interface(InterfaceDrawContent::Quad(InterfaceQuad { corner_radius: *corner_radius, edge_softness: *edge_softness, ..InterfaceQuad::colored(rectangle, *color) }), clip);
                 }
                 (PaintContent::Picture { tint, frame_insets, tiled, .. }, Some(picture)) => {
                     if *tiled {
-                        self.draw_tiles(draw_list, rectangle, picture, *tint);
+                        self.draw_tiles_from(draw_list, rectangle, picture, *tint, TileOrigin::TopLeft, clip);
                     } else {
                         let framed = InterfacePicture { frame_insets: *frame_insets, frame_border_scale: self.scale, ..picture.picture() };
-                        draw_list.draw_interface(InterfaceDrawContent::Quad(InterfaceQuad { picture: Some(framed), ..InterfaceQuad::colored(rectangle, *tint) }), None);
+                        draw_list.draw_interface(InterfaceDrawContent::Quad(InterfaceQuad { picture: Some(framed), ..InterfaceQuad::colored(rectangle, *tint) }), clip);
                     }
                 }
                 (PaintContent::PixelPicture { tint, frame_insets, tiled, .. }, Some(picture)) => {
                     if *tiled {
-                        self.draw_tiles(draw_list, rectangle, picture, *tint);
+                        self.draw_tiles_from(draw_list, rectangle, picture, *tint, TileOrigin::TopLeft, clip);
                     } else {
                         let framed = InterfacePicture { frame_insets: *frame_insets, frame_border_scale: self.scale, nearest: true, ..picture.picture() };
-                        draw_list.draw_interface(InterfaceDrawContent::Quad(InterfaceQuad { picture: Some(framed), ..InterfaceQuad::colored(rectangle, *tint) }), None);
+                        draw_list.draw_interface(InterfaceDrawContent::Quad(InterfaceQuad { picture: Some(framed), ..InterfaceQuad::colored(rectangle, *tint) }), clip);
                     }
                 }
-                (PaintContent::PictureTiledUpward { tint, .. }, Some(picture)) => self.draw_tiles_from(draw_list, rectangle, picture, *tint, TileOrigin::BottomLeft),
+                (PaintContent::PictureTiledUpward { tint, .. }, Some(picture)) => self.draw_tiles_from(draw_list, rectangle, picture, *tint, TileOrigin::BottomLeft, clip),
                 (PaintContent::Embedded { name, corner_radius }, _) => {
                     for piece in embedded.get(name).map(Vec::as_slice).unwrap_or_default() {
-                        draw_list.draw_interface(InterfaceDrawContent::Quad(piece.quad_inside(rectangle, *corner_radius, self.scale)), Some(rectangle));
+                        draw_list.draw_interface(InterfaceDrawContent::Quad(piece.quad_inside(rectangle, *corner_radius, self.scale)), Some(common_area(rectangle, clip)));
                     }
                 }
                 // A picture that could not be read is listed among the problems and left out.
@@ -178,21 +187,15 @@ impl PreparedPaint {
                 (PaintContent::Picture { .. }, None) => {}
                 (PaintContent::PixelPicture { .. }, None) => {}
                 (PaintContent::Text { text, size_pixels, color }, _) => {
-                    draw_list.draw_interface(InterfaceDrawContent::Text(TextDraw::new(text.clone(), [rectangle.left, rectangle.top], *size_pixels).with_color(*color)), None);
+                    draw_list.draw_interface(InterfaceDrawContent::Text(TextDraw::new(text.clone(), [rectangle.left, rectangle.top], *size_pixels).with_color(*color)), clip);
                 }
             }
         }
     }
 
-    /// Repeats `picture` at its own (scaled) size from the top left corner of `rectangle`; the tiles that reach
-    /// over the right and bottom edges are cut off there.
-    fn draw_tiles<'paint>(&'paint self, draw_list: &mut DrawList<'paint>, rectangle: PixelRectangle, picture: &'paint LoadedInterfacePicture, tint: [f32; 4]) {
-        self.draw_tiles_from(draw_list, rectangle, picture, tint, TileOrigin::TopLeft);
-    }
-
     /// Repeats `picture` at its own (scaled) size over `rectangle`, the first tile in the corner `origin` names;
-    /// the tiles that reach over the edges across from that corner are cut off there.
-    fn draw_tiles_from<'paint>(&'paint self, draw_list: &mut DrawList<'paint>, rectangle: PixelRectangle, picture: &'paint LoadedInterfacePicture, tint: [f32; 4], origin: TileOrigin) {
+    /// the tiles that reach over the edges across from that corner are cut off there, and all of them at `clip`.
+    fn draw_tiles_from<'paint>(&'paint self, draw_list: &mut DrawList<'paint>, rectangle: PixelRectangle, picture: &'paint LoadedInterfacePicture, tint: [f32; 4], origin: TileOrigin, clip: Option<PixelRectangle>) {
         let [tile_width, tile_height] = picture.size().map(|side| side * self.scale);
         if tile_width <= 0.0 || tile_height <= 0.0 {
             return;
@@ -201,7 +204,7 @@ impl PreparedPaint {
             let mut left = rectangle.left;
             while left < rectangle.right {
                 let tile = PixelRectangle::from_position_and_size([left, top], [tile_width, tile_height]);
-                draw_list.draw_interface(InterfaceDrawContent::Quad(InterfaceQuad { picture: Some(picture.picture()), ..InterfaceQuad::colored(tile, tint) }), Some(rectangle));
+                draw_list.draw_interface(InterfaceDrawContent::Quad(InterfaceQuad { picture: Some(picture.picture()), ..InterfaceQuad::colored(tile, tint) }), Some(common_area(rectangle, clip)));
                 left += tile_width;
             }
         }

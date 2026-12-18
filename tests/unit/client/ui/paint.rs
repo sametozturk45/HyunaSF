@@ -44,7 +44,7 @@ impl Sample {
     }
 
     fn input(&self, scale: f32) -> PaintInput<'_> {
-        PaintInput { structure: &self.structure, styles: &self.styles, rectangles: &self.rectangles, hidden: &self.hidden, texts: &self.texts, slot_items: &self.slot_items, first_shown_cells: &[], hovered_cell: None, carried_cell: None, caret: None, scale }
+        PaintInput { structure: &self.structure, styles: &self.styles, rectangles: &self.rectangles, hidden: &self.hidden, texts: &self.texts, text_colors: &[], slot_items: &self.slot_items, first_shown_cells: &[], clips: &[], hovered_cell: None, carried_cell: None, caret: None, scale }
     }
 }
 

@@ -30,3 +30,9 @@
 #close-button { left: 395; top: -2; image: "d:/ymir work/ui/ingame/btn_target_close_normal.tga"; }
 #close-button:hover { image: "d:/ymir work/ui/ingame/btn_target_close_over.tga"; }
 #close-button:pressed { image: "d:/ymir work/ui/ingame/btn_target_close_down.tga"; }
+
+/* Duygu izni düğmesi (emoButton), yalnız seçili oyuncuda görünür. Orijinalde tahtanın altındaki oyuncu düğmeleri
+   kutusunun sağ üstündedir (sağdan 20, kutunun 12 üstünde); o kutu henüz olmadığından tahtanın sağında durur. */
+#emotion-allow-button { left: 362; top: 22; image: "d:/ymir work/ui/ingame/btn_emo_normal.tga"; }
+#emotion-allow-button:hover { image: "d:/ymir work/ui/ingame/btn_emo_over.tga"; }
+#emotion-allow-button:pressed { image: "d:/ymir work/ui/ingame/btn_emo_down.tga"; }

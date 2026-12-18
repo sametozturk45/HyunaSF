@@ -39,6 +39,7 @@ pub mod player_character;
 pub mod point_types;
 pub mod quest;
 pub mod quickslots;
+pub mod refine;
 pub mod service_config;
 pub mod shop;
 pub mod skill_casting;

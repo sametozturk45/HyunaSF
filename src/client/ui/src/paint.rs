@@ -93,6 +93,9 @@ pub struct PaintCommand {
     /// In physical pixels.
     pub rectangle: LayoutRectangle,
     pub content: PaintContent,
+    /// The box the step is cut off at (the parts of a list's rows are cut off at their list); `None` for a step
+    /// that is drawn whole.
+    pub clip: Option<LayoutRectangle>,
 }
 
 /// A cell of a slot part.
@@ -107,9 +110,13 @@ pub struct PaintInput<'screen> {
     /// See [`crate::layout::hidden_elements`].
     pub hidden: &'screen [bool],
     pub texts: &'screen [Option<String>],
+    /// The color a list row gave a part's text; a part without one has the color of its style.
+    pub text_colors: &'screen [Option<[f32; 4]>],
     pub slot_items: &'screen [Vec<SlotItem>],
     /// The cell each slot part shows in its top left corner; a part shows the cells from there on.
     pub first_shown_cells: &'screen [usize],
+    /// The box each part is cut off at, if any (see [`PaintCommand::clip`]).
+    pub clips: &'screen [Option<LayoutRectangle>],
     /// The cell under the pointer.
     pub hovered_cell: Option<SlotCell>,
     /// The cell whose item the user carries at the pointer.
@@ -150,7 +157,7 @@ struct Painter<'screen, 'measurer> {
 
 impl Painter<'_, '_> {
     fn push(&mut self, element: ElementId, rectangle: LayoutRectangle, content: PaintContent) {
-        self.commands.push(PaintCommand { element, rectangle, content });
+        self.commands.push(PaintCommand { element, rectangle, content, clip: None });
     }
 
     /// Size of the picture at `path` on the surface; nothing for a missing picture.
@@ -372,7 +379,7 @@ impl Painter<'_, '_> {
     /// rectangle that is smaller than it: centered on a rectangle without width it is centered on a point.
     fn paint_text(&mut self, element: ElementId, style: &ComputedStyle, rectangle: LayoutRectangle, text: &str, opacity: f32) {
         let (size_pixels, place) = (self.font_size(style), self.text_place(style, rectangle, text));
-        self.push(element, place, PaintContent::Text { text: text.to_owned(), size_pixels, color: faded(style.color("text-color").unwrap_or(WHITE), opacity) });
+        self.push(element, place, PaintContent::Text { text: text.to_owned(), size_pixels, color: faded(self.input.text_colors.get(element.index()).copied().flatten().or(style.color("text-color")).unwrap_or(WHITE), opacity) });
     }
 
     /// The caret of an `input` part: a thin line as high as the letters, before the `caret`th character of
@@ -416,8 +423,17 @@ pub fn paint_commands(input: &PaintInput<'_>, content_measurer: &dyn ContentMeas
         if input.hidden.get(index).copied().unwrap_or(false) || element.kind == kinds::TOOLTIP {
             continue;
         }
+        let clip = input.clips.get(index).copied().flatten();
+        // A row that is scrolled out of its list altogether is not drawn at all.
+        if clip.is_some_and(|clip| rectangle.top >= clip.top + clip.height || rectangle.top + rectangle.height <= clip.top) {
+            continue;
+        }
         let text = input.texts.get(index).and_then(|text| text.as_deref()).filter(|_| kinds::shows_text(&element.kind) || kinds::takes_text(&element.kind));
+        let first_command = painter.commands.len();
         painter.paint_element(index, rectangle, text);
+        for command in &mut painter.commands[first_command..] {
+            command.clip = clip;
+        }
     }
     painter.commands
 }

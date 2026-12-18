@@ -1,0 +1,44 @@
+// Görev çubuğu (modern MMORPG alt aksiyon çubuğu), obsidian tema.
+window#task-bar {
+    panel#bar-body.hud-box {
+        panel#bar-top {
+            panel#gauges {
+                panel.gauge-row {
+                    text.gauge-tag.hp-tag "HP"
+                    panel.gauge-track { panel#hp-gauge  tooltip "@TASKBAR_HP" }
+                }
+                panel.gauge-row {
+                    text.gauge-tag.sp-tag "SP"
+                    panel.gauge-track { panel#sp-gauge  tooltip "@TASKBAR_SP" }
+                }
+            }
+            panel.v-sep
+            panel#quick-slots-wrap {
+                slots#quick-slot-1 {
+                    text.key-label.key-1 "1"  text.key-label.key-2 "2"  text.key-label.key-3 "3"  text.key-label.key-4 "4"
+                }
+                panel#quick-page {
+                    button#quick-page-up-button.page-step { text "‹" tooltip "@TASKBAR_PREV_QUICKSLOT" }
+                    text#quick-page-number "1"
+                    button#quick-page-down-button.page-step { text "›" tooltip "@TASKBAR_NEXT_QUICKSLOT" }
+                }
+                slots#quick-slot-2 {
+                    text.key-label.key-1 "F1"  text.key-label.key-2 "F2"  text.key-label.key-3 "F3"  text.key-label.key-4 "F4"
+                }
+            }
+            panel.v-sep
+            panel#menu-buttons {
+                button#character-button.hud-btn { text "Karakter" tooltip "@TASKBAR_CHARACTER" }
+                button#inventory-button.hud-btn { text "Envanter" tooltip "@TASKBAR_INVENTORY" }
+            }
+        }
+        panel#exp-gauges {
+            panel.exp-track { panel#exp-gauge-01 }
+            panel.exp-track { panel#exp-gauge-02 }
+            panel.exp-track { panel#exp-gauge-03 }
+            panel.exp-track { panel#exp-gauge-04 }
+            tooltip "@TASKBAR_EXP"
+        }
+    }
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+}

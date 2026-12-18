@@ -9,6 +9,8 @@ use hyunasf_protocol::generated::tables::{ItemPos, PlayerItemAttribute, Quickslo
 use hyunasf_protocol::wire::WireCodec;
 
 use crate::error::ClientResult;
+use crate::quest_notice::QuestNotice;
+use crate::quest_script::QuestScript;
 
 /// Sockets and bonuses an item carries (`ITEM_SOCKET_MAX_NUM`, `ITEM_ATTRIBUTE_MAX_NUM` of this server).
 pub const ITEM_SOCKET_COUNT: usize = 6;
@@ -138,6 +140,10 @@ pub enum ServerEvent {
     },
     CharacterMoved(Move),
     Chat(ChatMessage),
+    /// A quest of the played character's quest list came, changed or went.
+    QuestChanged(QuestNotice),
+    /// A quest says something to the played character: a page of a talk, or commands without a window.
+    QuestTalked(QuestScript),
     /// The health of the monster this client targets (after a hit).
     TargetUpdated {
         vid: u32,
@@ -301,6 +307,8 @@ pub fn decode_server_packet(bytes: Bytes) -> ClientResult<ServerEvent> {
             let text_bytes = text_bytes.strip_suffix(&[0]).unwrap_or(text_bytes);
             ServerEvent::Chat(ChatMessage { kind: head.kind, speaker_vid: head.id, text: String::from_utf8_lossy(text_bytes).into_owned() })
         }
+        header::QUEST_INFO => ServerEvent::QuestChanged(QuestNotice::decode(&bytes)?),
+        header::SCRIPT => ServerEvent::QuestTalked(QuestScript::decode(&bytes)?),
         other => ServerEvent::Other { header: other, bytes },
     })
 }

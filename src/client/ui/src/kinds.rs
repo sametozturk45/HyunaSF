@@ -12,6 +12,10 @@ pub const SLOTS: &str = "slots";
 /// A hint shown at the pointer while its parent is under it. It takes no room in the layout.
 pub const TOOLTIP: &str = "tooltip";
 
+/// A part whose rows the screen's logic names; what the structure file writes inside it are row templates
+/// (`list.rs`).
+pub const LIST: &str = "list";
+
 /// A line of text the user types into while it has the keyboard. Its size comes from its style, not from its text.
 pub const INPUT: &str = "input";
 

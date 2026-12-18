@@ -176,7 +176,8 @@ impl MobGroups {
             let Some(leader_vnum) = block.value_of("leader").and_then(|fields| fields.get(1).and_then(|field| field.parse::<u32>().ok())) else { continue };
             let mut members = vec![leader_vnum];
             members.extend(block.numbered_values().filter_map(|fields| fields.get(1).and_then(|field| field.parse::<u32>().ok())));
-            self.groups.insert(group_vnum, members);
+            // The original keeps the first definition of a repeated vnum (`CMobManager::LoadGroup` uses `emplace`).
+            self.groups.entry(group_vnum).or_insert(members);
         }
     }
 
@@ -185,7 +186,8 @@ impl MobGroups {
         for block in blocks(text) {
             let Some(group_group_vnum) = block.value_of("vnum").and_then(|fields| fields.first().and_then(|field| field.parse().ok())) else { continue };
             let choices = block.numbered_values().filter_map(|fields| fields.first().and_then(|field| field.parse::<u32>().ok())).collect();
-            self.group_groups.insert(group_group_vnum, choices);
+            // Same rule as groups: a repeated vnum keeps its first definition (`CMobManager::LoadGroupGroup`).
+            self.group_groups.entry(group_group_vnum).or_insert(choices);
         }
     }
 

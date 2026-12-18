@@ -418,3 +418,109 @@ kurallar, izinler), `commands.rs` (`ActEmotion`, `AllowEmotion`), `world.rs` (`p
   durur (orijinaldeki gibi; VID yeniden kullanılmaz).
 - **Taşınmayan:** Korece komut adları, evli çiftin izinsiz öpüşmesi ve düğün haritası istisnası (evlilik yok),
   binekteyken ret (binek yok), arena reddi, savaş bileti görevi (`ENABLE_BATTLE_PASS`).
+
+## F4.20a — eşya yükseltme: demirci ve yükseltme parşömenleri (2026-12-17)
+
+Kaynak: `char_item.cpp` (`RefineInformation`, `DoRefine`, `DoRefineWithScroll`, `RefineItem`, demircilerin
+`CanReceiveItem` / `ReceiveItem` dalları), `input_main.cpp` (`CInputMain::Refine`), `item_manager.cpp`
+(`CopyAllAttrTo`, `m_map_ItemRefineFrom`), `refine.cpp` (`ENABLE_FEATURES_REFINE_SYSTEM`: yükseltme iksirleri). Kod:
+`refine.rs` (saf kural), `boot_tables.rs` (`refines`, `refined_from`), `connection.rs` (`on_item_given_to_blacksmith`,
+`offer_refine`, `on_refine`, `on_item_use_to_item` içindeki parşömen dalı). Testler: `tests/unit/game/refine.rs`,
+`tests/inventory/refine.rs`.
+
+Akış iki adımdır. **Teklif:** oyuncu eşyayı demirciye verir (`CG_ITEM_GIVE`) ya da yükseltme parşömenini eşyanın
+üstüne koyar (`CG_ITEM_USE_TO_ITEM`); sunucu tarifi `GC_REFINE_INFORMATION` (119) ile yollar ve teklifi bağlantıda
+saklar (`RefineWindow`: hücre, eşya kimliği, tür, parşömenin hücresi ve kimliği). **Yanıt:** client `CG_REFINE` ile
+cevap verir; malzeme, altın ve zar o zaman karar verir. Tür 255 pencereyi kapatır.
+
+- **Demirciler** (`blacksmith_answer`): köy demircisi 20016 (`refine_set` < 500), özel demirci 20091 (`refine_set`
+  >= 500), lonca demircileri 20044 / 20045 / 20046 (silah; gövde-kalkan-kask; diğer zırhlar) ve şeytan kulesi
+  demircileri 20074-20076 (yalnız altınla, `REFINE_TYPE_MONEY_ONLY`). Almadığı eşyada demirci sessiz kalır; aldığı
+  ama yükseltemediğinde `[LS;1002]`. Eşya 2000 birimden (yaklaşık uzaklık) uzaktan verilmez. Demirci olmayan NPC'ye
+  verilen eşya eskisi gibi quest'e (`TakeItem`) gider.
+- **Teklif** (`offer`): sonraki seviyesi olmayan eşya ve tarifi bulunmayan küme `[LS;1002]`; şeytan kulesi hakkı
+  bitmişse `[LS;1067]`; yükseltilebilen bir parşömen yalnız başka bir parşömenle (`[LS;1077]`, `[LS;1096]`).
+  `main_quest_lv7.refine_chance` bayrağı varken bedava (ücret 0), ama yalnız kullanım seviyesi 20'yi geçmeyen
+  silahlara (`[LS;1003]`).
+- **Demircide yükseltme** (`DoRefine`): boş yer şartı (`ENABLE_STONES_STACKFIX`, "No stack."), altın (`[LS;67]`),
+  malzemeler (`[LS;1035]`; altınla yükseltmede ve bedava yükseltmede istenmez). Şans tarifin `prob`'u; altınla
+  yükseltmede zar 10 puan kötü. Başarı: yeni seviye aynı hücreye gelir; başarısızlık: **eşya yok olur**. Her iki
+  durumda ücret ödenir, `RefineSuceeded` / `RefineFailed` komut satırı gider.
+- **Parşömenle yükseltme** (`DoRefineWithScroll`, parşömen türü `values[0]`): kutsama (0, tarifin şansı), büyülü
+  metal (1, tarifin şansı, başarısızlıkta geri düşmez), ejderha tanrısı (2) ve demirci el kitabı (4) seviyeye göre
+  kendi şans tabloları, savaş tanrısı (3, %100, +4'e kadar, `[LS;1056]`), not parşömeni (5, %100, yalnız `values[1]`
+  seviyesinde, `[LS;162]`), kara ejderha (6, %80, +4 ruh taşları, `refine_set` 702). Bilinmeyen türler tarifin
+  şansını kullanır. Parşömen her denemede biter. Başarısızlıkta eşya bir alt seviyeye iner (`refined_from`); büyülü
+  metalde ya da alt seviyesi olmayan eşyada olduğu gibi kalır. Yığın hâlindeki ruh taşlarından (28000-29000) yalnız
+  biri yükseltilir ve boş bir yere gider. +4 taşlar (28430-28443) yalnız 71056 ile.
+- **Taşınanlar:** yeni eşya eskisinin efsunlarını ve soketlerini alır (`carried_sockets`): takı ve kemer bütün
+  soketlerini; diğerleri, ilk boş sokete kadar her soket için bir boş soket, sonra takılı taşlar sırayla (kırık taş
+  parçası düşer, "daha iyi" boş soket 2 sıradan boş sokete döner). Görünüm (`look`) taşınmaz (orijinaldeki gibi).
+  Yeni eşya yeni kimlik alır ve envanterde vurgulanır.
+- **Otomatik devam:** client "devam" isterse (`byReopen`, `refine.auto_refine` quest bayrağında saklanır) ve eşyanın
+  bir sonraki seviyesi varsa pencere yeniden açılır; parşömenle yükseltmede ayrıca parşömen kalmış olmalı ve pencere
+  türü ne olursa olsun `REFINE_TYPE_SCROLL` olarak döner (orijinaldeki gibi). Aksi hâlde `GC_REFINE_CLOSE`.
+- **Yükseltme iksirleri** (56001 / 56002 / 56003: +5 / +10 / +15 puan): seçilen iksir envanterde olmalı
+  ("refine_cannot_find_item"), toplam 100'ü geçemez ("refine_overflow"), ruh taşlarına kullanılmaz. Bu iki metin
+  orijinalde de çevirisiz anahtardır.
+
+**Orijinalden bilinçli farklar (karar kullanıcının, öneri bu):**
+
+1. Yanıt teklifle eşleşmelidir (aynı hücre, aynı eşya kimliği, aynı tür, parşömen aynı yerde). Orijinal `CG_REFINE`'ı
+   teklif olmadan da işliyordu: client demirciye gitmeden, istediği hücre için normal yükseltme yaptırabiliyordu.
+2. İksirler yalnız seçildikleri denemeye sayılır ve deneme karara bağlanınca harcanır. Orijinal bonusu quest
+   bayraklarında denemeler arasında tutuyordu: iksir seçilip deneme reddedilirse (altın yok) iksir satılıp bonus
+   sonra yine kullanılabiliyordu. "refine_already_is_increased" satırı bu yüzden yok.
+3. Kaynağında Korece metni bozuk olan iki satırın (`LC_TEXT`, çevirisi yok) yerine `[LS;1077]` gönderilir: kara
+   ejderha parşömeni yanlış eşyada, +4 taşa başka parşömen. Parşömen isteyen parşömende orijinal bozuk satır +
+   `[LS;1096]` yolluyordu; yalnız `[LS;1096]` gider. (Varsayım.)
+
+**Taşınmayanlar:** lonca demircisi ücreti ve lonca payı (lonca yok; ücret hep tarifinki), acıma sayacı
+(`LIMIT_PITTY_REFINE`; veride bu sınırı taşıyan eşya yok, orijinal sayacı yerel dosyada tutuyordu), `update_refine_time`
+olay bayrağı (olay bayrakları yok), yükseltme logları, battle pass ve başarımlar, kuşak (acce) yükseltmesi, taş sökme
+(`USE_DETACHMENT`, F4.20b), efsun (F4.20c). Açık pencere sırasında başka eşya işlemlerinin engellenmesi
+(`m_bUnderRefine`) taşınmadı; eşya kimliği denetimi aynı korumayı sağlar.
+
+**Doğrulama:** birim testleri (24) ve iki uçtan uca test (Rust client çekirdeğiyle: demirciye ver → teklif → yanıt
+→ `RefineSuceeded`, yeni eşya, pencere kapanır; teklifsiz yanıt hiçbir şey yapmaz). **Doğrulanmadı:** canlıda, gerçek
+pencerede. Rust client'ta yükseltme penceresi yok (Client Geliştirici'nin işi); özgün (Wine) client ile denenebilir.
+
+## F4.20b — taş sökme (2026-12-17)
+
+Kaynak: `char_item.cpp` (`UseItemEx` `USE_DETACHMENT` dalı, `RefineItem` içindeki sökme kısmı, `AutoGiveItem`).
+Kod: `stone_setting.rs` (`is_stone_remover`, `take_stones_out`, `TakenStones`), `player_character.rs`
+(`remove_stones`, `auto_give_item`), `inventory.rs` (`ItemChange::to_ground`), `ground_items.rs`
+(`GroundDrop::ownership_ms`, `AUTO_GIVE_*`), `connection.rs` (`apply_item_change` içinde yere bırakma). Testler:
+`tests/unit/game/stone_setting.rs`, `tests/unit/game/player_character.rs`, `tests/inventory/stones.rs`.
+
+- Taş sökücü (`ITEM_USE` / `USE_DETACHMENT`, veride 25100) bir eşyanın üstüne konunca, eşya yükseltilebilir bayrağı
+  (`ITEM_FLAG_REFINEABLE`) taşıyorsa ilk üç soketteki her taş geri verilir ve **o sokete kırık taş parçası
+  (28960) yazılır** (orijinaldeki gibi; orijinalin yorum satırına alınmış kodu soketi boşaltırdı). Böylece sökülen
+  soket yeni taş almaz. Taş yoksa `[LS;1108]`, sökücü kalır; bayrağı olmayan eşyada hiçbir şey olmaz. Her sökmede
+  bir sökücü biter.
+- Giyili eşyadan da sökülür (`__ACCESSORY_AND_ITEM_EQUIP_CHANGE__` açık); eşyanın bonusları yenilenir ve puanlar
+  client'a yeniden gider. +4 ruh taşlarına (28430-28443) sökücü kullanılmaz (`[LS;1077]`, F4.20a'daki varsayımla aynı).
+- **Otomatik verme** (`auto_give_item`, orijinal `AutoGiveItem`): eşya envantere (varsa yığınına) girer ve client'a
+  `DropInfo <vnum> <adet>` komut satırı gider; yer yoksa oyuncunun ayağının dibine düşer, 5 dakika kalır, 1 dakika
+  (atılamayan eşyada 5 dakika) yalnız onundur. Bu yol yeni; seviye hediyesi ve quest'in verdiği eşyalar hâlâ eski
+  yoldan gidiyor (yer yoksa verilmiyor), bkz. bulgular.
+- **Taşınmayan:** kuşak (acce) efsun temizleme / geri çevirme eşyaları (`ACCE_CLEAN_ATTR_VALUE0`, 39046, 90000;
+  kuşak sistemi yok), eşya logları.
+
+**Doğrulama:** birim testleri (sökme kuralı; envanterde ve giyili eşyada sökme, yığına ekleme, dolu envanterde yere
+düşme, taşsız eşya, bayraksız eşya) ve uçtan uca test (GM `/item` ile kılıç, sökücü kılıca: `[LS;1108]`).
+**Doğrulanmadı:** canlıda; yere düşme yolu bağlantı üzerinden sınanmadı (yalnız birim testinde `to_ground`).
+
+## Düzeltmeler — 2026-12-18 (kullanıcı geri bildirimi)
+
+- **Yeni eşyaların soketleri** (`inventory::new_item`, orijinal `CreateItem` → `AlterToSocketItem`): yeni yaratılan
+  her eşya, tablosundaki `gain_socket_pct` sayısı kadar (adına rağmen bir sayı; en çok 6) boş soketle doğar. Önceden
+  bütün yeni eşyalar soketsiz doğuyordu, bu yüzden silahlara taş takılamıyordu ("[LS;431]", boş yer yok). Yeni eşya
+  yaratan yollar: GM `/item`, seviye hediyesi, dükkân, quest `pc.give_item2`, canavar düşürmesinin yerden alınması,
+  yükseltmenin yeni seviyesi (`refine::carried_sockets` artık yeni eşyanın soketlerinin üstüne yazar). Oyuncunun
+  attığı ve geri aldığı eşya kendi soketleriyle gelir. **Düzeltmeden önce yaratılmış eşyalar soketsiz kalır**
+  (veritabanında; yeniden yaratılmaları gerekir). Testler: `tests/unit/game/inventory.rs`, `tests/inventory/stones.rs`.
+- **Sohbette Türkçe harfler** (`chat.rs`): sunucu oyuncunun yazdığını UTF-8 sanıp çözüyordu; özgün client'ın
+  windows-1254 harfleri (ş, ğ, ı, ...) herkese "?" olarak gidiyordu. Artık konuşma, konuşanın adı ve yerden alınan
+  eşyanın adı (`[LS;444;ad]`) orijinaldeki gibi bayt olarak iletilir (`chat_packet_bytes`, `speech_line`). Quest'in
+  `chat` / `notice` fonksiyonlarındaki aynı dönüşüm kaldı ama bugünkü quest verisinde ASCII dışı bayt yok.

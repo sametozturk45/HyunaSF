@@ -25,7 +25,7 @@ impl WalkableSurface {
     pub fn place(attribute_data: &AttributeData, model_matrix: Mat4) -> Option<Self> {
         let corners: Vec<Vec3> = attribute_data.height_meshes.iter().flat_map(|mesh| &mesh.vertices).map(|vertex| model_matrix.transform_point3(Vec3::from(*vertex))).collect();
         // A list that does not end on a whole triangle loses its last corners, as in the old client's loop.
-        let triangles: Vec<[Vec3; 3]> = corners.chunks_exact(3).map(|triangle| [triangle[0], triangle[1], triangle[2]]).collect();
+        let triangles: Vec<[Vec3; 3]> = corners.as_chunks::<3>().0.to_vec();
         (!triangles.is_empty()).then(|| Self { center: model_matrix.w_axis.truncate().truncate(), radius: attribute_data.maximum_radius(), triangles })
     }
 

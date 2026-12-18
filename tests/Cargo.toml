@@ -121,6 +121,14 @@ name = "inventory_items"
 path = "inventory/items.rs"
 
 [[test]]
+name = "inventory_refine"
+path = "inventory/refine.rs"
+
+[[test]]
+name = "inventory_stones"
+path = "inventory/stones.rs"
+
+[[test]]
 name = "modules_client_server_packet_table"
 path = "modules/client/server_packet_table.rs"
 

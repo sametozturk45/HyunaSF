@@ -7,6 +7,7 @@ use hyunasf_client::events::SkillRank;
 use hyunasf_ui::TooltipLine;
 
 use super::*;
+use crate::game::screens::character_quest_page::ListedQuest;
 use crate::game::screens::character_skill_page::{ShownSkill, ShownSkillGroup};
 use crate::game::skill_book::ShownSkillRank;
 use crate::game::character_status::ValueSpan;
@@ -39,7 +40,7 @@ fn character_window(theme_name: &str) -> (InterfaceHost, CharacterScreen) {
 
 fn sheet(stat_points: i64) -> CharacterSheet {
     let status = PlayerStatus { level: 12, experience: 400, next_experience: 1000, hit_points: 700, maximum_hit_points: 770, spell_points: 250, maximum_spell_points: 300, moving_speed: 100, attack_speed: 110, casting_speed: 120, strength: 9, vitality: 8, dexterity: 7, intelligence: 6, stat_points, magic_defence_grade: 14, ..PlayerStatus::default() };
-    CharacterSheet { name: "Cabbar".into(), guild_name: String::new(), race: Some(PlayerRace::SuraMale), status, battle: BattleValues { attack: ValueSpan { minimum: 30, maximum: 45 }, magic_attack: ValueSpan { minimum: 20, maximum: 20 }, defence: 17, evade_rate: 4 }, skills: SkillSheet::default(), emotions: Vec::new() }
+    CharacterSheet { name: "Cabbar".into(), guild_name: String::new(), race: Some(PlayerRace::SuraMale), status, battle: BattleValues { attack: ValueSpan { minimum: 30, maximum: 45 }, magic_attack: ValueSpan { minimum: 20, maximum: 20 }, defence: 17, evade_rate: 4 }, skills: SkillSheet::default(), emotions: Vec::new(), quests: QuestSheet::default() }
 }
 
 fn text(host: &InterfaceHost, character: &CharacterScreen, id: &str) -> String {
@@ -346,4 +347,73 @@ fn an_emotion_carried_elsewhere_is_known_by_its_cell() {
     let support_skills = view.structure().find("support-skills").unwrap();
     assert_eq!(character.emotion_at(&host, CellAddress { screen: character.handle, slots: support_skills, cell: 0 }), None);
     assert_eq!(character.skill_at(&host, CellAddress { screen: character.handle, slots: alone, cell: 0 }), None);
+}
+
+/// The quest page's sheet: `count` quests of the first group and one of the second.
+fn sheet_with_quests(count: u16) -> CharacterSheet {
+    let listed = |index: u16, category: u16| ListedQuest { index, category, title: format!("Görev {index}"), color_class: None, counter: "Kurt: 3".into(), clock: "Zaman yok.".into() };
+    let quests = (0..count).map(|index| listed(index, 0)).chain([listed(500, 1)]).collect();
+    CharacterSheet { quests: QuestSheet { category_names: vec!["Genel".into(), "Yan".into()], quests }, ..sheet(0) }
+}
+
+/// The parts that are rows of the quest list, in their order.
+fn quest_rows(host: &InterfaceHost, character: &CharacterScreen) -> Vec<hyunasf_ui::ElementId> {
+    let view = host.desktop.view(character.handle).unwrap();
+    let list = view.structure().find("quest-list").unwrap();
+    view.structure().element(list).children.iter().copied().filter(|child| view.structure().element(*child).list_row.is_some()).collect()
+}
+
+fn click_row(host: &mut InterfaceHost, character: &mut CharacterScreen, row: usize) -> Option<CharacterRequest> {
+    let button = quest_rows(host, character)[row];
+    character.handle_event(host, &InterfaceEvent::ButtonClicked { screen: character.handle, button })
+}
+
+#[test]
+fn the_quest_page_lists_the_groups_and_opens_one_at_a_time() {
+    for theme_name in THEME_NAMES {
+        let (mut host, mut character) = character_window(theme_name);
+        character.set_sheet(&mut host, sheet_with_quests(2));
+        click(&mut host, &mut character, "page-button-4");
+        assert_eq!(quest_rows(&host, &character).len(), 8, "{theme_name}: a row for each group");
+        // The first group opens: its two quests follow it. A click on a quest asks for its window.
+        assert_eq!(click_row(&mut host, &mut character, 0), None, "{theme_name}");
+        assert_eq!(quest_rows(&host, &character).len(), 10, "{theme_name}");
+        assert_eq!(click_row(&mut host, &mut character, 2), Some(CharacterRequest::OpenQuest(1)), "{theme_name}");
+        // The second group opens instead (it is the fourth row now); a click on it again closes it.
+        click_row(&mut host, &mut character, 3);
+        assert_eq!(quest_rows(&host, &character).len(), 9, "{theme_name}");
+        assert_eq!(click_row(&mut host, &mut character, 2), Some(CharacterRequest::OpenQuest(500)), "{theme_name}");
+        click_row(&mut host, &mut character, 1);
+        assert_eq!(quest_rows(&host, &character).len(), 8, "{theme_name}");
+        // A group without quests stays closed.
+        click_row(&mut host, &mut character, 5);
+        assert_eq!(quest_rows(&host, &character).len(), 8, "{theme_name}");
+    }
+}
+
+#[test]
+fn many_quests_are_scrolled_and_few_need_no_scroll_bar() {
+    for theme_name in THEME_NAMES {
+        let (mut host, mut character) = character_window(theme_name);
+        character.set_sheet(&mut host, sheet_with_quests(2));
+        click(&mut host, &mut character, "page-button-4");
+        // The rows of the groups alone fit: there is nothing to scroll and no scroll bar.
+        assert!(!is_visible(&mut host, &character, "quest-scroll-bar-handle"), "{theme_name}");
+        assert_eq!(host.desktop.view(character.handle).unwrap().list_scroll("quest-list").maximum, 0.0, "{theme_name}");
+
+        click_row(&mut host, &mut character, 0);
+        character.set_sheet(&mut host, sheet_with_quests(30));
+        host.desktop.layout(SURFACE, &RoughSizes);
+        let view = host.desktop.view_mut(character.handle).unwrap();
+        let scroll = view.list_scroll("quest-list");
+        assert!(scroll.maximum > 0.0 && scroll.offset == 0.0, "{theme_name}: {scroll:?}");
+        assert!(is_visible(&mut host, &character, "quest-scroll-bar-handle"), "{theme_name}");
+        let view = host.desktop.view_mut(character.handle).unwrap();
+        // Scrolled to the end, the last group's row is inside the list's box.
+        view.set_list_scroll("quest-list", f32::MAX);
+        host.desktop.layout(SURFACE, &RoughSizes);
+        let view = host.desktop.view(character.handle).unwrap();
+        let (list_box, last_row) = (view.rectangle(view.structure().find("quest-list").unwrap()), view.rectangle(*quest_rows(&host, &character).last().unwrap()));
+        assert!(last_row.top >= list_box.top && last_row.top + last_row.height <= list_box.top + list_box.height + 1.0, "{theme_name}: {last_row:?} in {list_box:?}");
+    }
 }

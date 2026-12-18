@@ -186,8 +186,8 @@ fn register_items(lua: &Lua, context: &Rc<RefCell<QuestContext>>) {
             let vnum = number_argument(&arguments, 0) as u32;
             let count = arguments.get(1).and_then(Value::to_number).map_or(1, |count| count.max(1.0) as u32);
             let given = with_player(&give_context, move |access| {
-                let template = hyunasf_protocol::generated::tables::PlayerItem { vnum, count, ..Default::default() };
                 let tables = access.tables.clone();
+                let template = crate::inventory::new_item(vnum, count, tables.as_deref());
                 let item_ids = Arc::clone(&access.item_ids);
                 match access.character.receive_item(template, &item_ids, tables.as_deref()) {
                     Ok((packets, saves)) => {

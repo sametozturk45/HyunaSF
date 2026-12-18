@@ -52,3 +52,26 @@ fn other_command_lines_are_no_emotions() {
     assert_eq!(shown_emotion("clap nobody 0"), None);
     assert_eq!(shown_emotion(""), None);
 }
+
+#[test]
+fn the_parts_of_an_emotion_for_two_are_the_motions_made_for_the_other_ones_job() {
+    use hyunasf_assets::formats::motion::player_motion_table::PlayerRace;
+    // Both kiss; the one who asked for a slap hits, the other one is hurt.
+    let kiss = motions_for_two(51).unwrap();
+    assert_eq!((kiss.of_asker(PlayerRace::ShamanFemale), kiss.of_partner(PlayerRace::WarriorMale)), (motion_name::KISS_WITH_WARRIOR + 3, motion_name::KISS_WITH_WARRIOR));
+    let french_kiss = motions_for_two(52).unwrap();
+    assert_eq!((french_kiss.of_asker(PlayerRace::AssassinMale), french_kiss.of_partner(PlayerRace::SuraFemale)), (motion_name::FRENCH_KISS_WITH_WARRIOR + 1, motion_name::FRENCH_KISS_WITH_WARRIOR + 2));
+    let slap = motions_for_two(53).unwrap();
+    assert_eq!((slap.of_asker(PlayerRace::WolfmanMale), slap.of_partner(PlayerRace::WolfmanMale)), (motion_name::SLAP_HIT_WITH_WARRIOR + 4, motion_name::SLAP_HURT_WITH_WARRIOR + 4));
+    // Every emotion for two has its motions, no emotion shown alone has.
+    assert!(EMOTIONS.iter().all(|emotion| motions_for_two(emotion.index).is_some() == emotion.is_for_two()));
+}
+
+#[test]
+fn the_asker_meets_its_partner_a_metre_in_front_of_it() {
+    assert_eq!(meeting_place(Vec2::new(0.0, 0.0), Vec2::new(400.0, 0.0)), Vec2::new(300.0, 0.0));
+    // From nearer than that it steps back to the same distance.
+    assert_eq!(meeting_place(Vec2::new(0.0, 30.0), Vec2::new(0.0, 0.0)), Vec2::new(0.0, 100.0));
+    // Two on the same spot stay there.
+    assert_eq!(meeting_place(Vec2::new(5.0, 5.0), Vec2::new(5.0, 5.0)), Vec2::new(5.0, 5.0));
+}

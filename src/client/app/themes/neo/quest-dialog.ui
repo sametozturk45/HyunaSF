@@ -1,0 +1,22 @@
+// quest-dialog (görev konuşma penceresi), neo tema. Kimlikler: `dialogue` (satır şablonları: `line`, `choice`),
+// `next`, `done`, `cancel`, `answer-input`; isteğe bağlı `answer-input-slot`, `dialogue-scroll-bar`.
+panel#quest-dialog-placement {
+    window#quest-dialog.window {
+        panel#dialogue-well {
+            list#dialogue {
+                text#dialogue-line.line
+                button#dialogue-choice.choice {
+                    panel.marker
+                    text.title
+                }
+            }
+            panel#dialogue-scroll-bar { panel#dialogue-scroll-bar-handle }
+        }
+        panel#answer-input-slot { input#answer-input }
+        panel.button-row {
+            button#next.chip { text "@UI_NEXT" }
+            button#done.chip { text "@UI_OK" }
+            button#cancel.chip { text "@UI_CANCEL" }
+        }
+    }
+}

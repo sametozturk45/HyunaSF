@@ -1,0 +1,66 @@
+/* Görev çubuğu (obsidian): alt ortada yüzen aksiyon barı, metalik can/enerji çubukları ve tam genişlikte EXP şeridi. */
+#task-bar { position: absolute; left: 0; right: 0; bottom: 12; direction: row; justify: center; pointer: none; }
+#bar-body { direction: column; gap: 7; padding: 9 13 8 13; }
+#bar-top { direction: row; align: center; gap: 11; }
+
+.v-sep { width: 1; height: 34; background: #2c3547; pointer: none; }
+
+/* Can ve enerji göstergeleri */
+#gauges { direction: column; gap: 6; width: 138; }
+.gauge-row { direction: row; align: center; gap: 6; }
+.gauge-tag { width: 18; font-size: 9; text-align: end; }
+.hp-tag { text-color: #f08a84; }
+.sp-tag { text-color: #7eb8f5; }
+.gauge-track { width: auto; grow: 1; height: 14; padding: 1; image: "theme:obsidian/assets/gauge-track.png"; frame: 5 4 5 4; }
+#hp-gauge, #sp-gauge { width: 100%; height: 100%; image-fit: tile; fill-axis: horizontal; }
+#hp-gauge { image: "theme:obsidian/assets/gauge-hp.png"; }
+#sp-gauge { image: "theme:obsidian/assets/gauge-sp.png"; }
+
+/* Hızlı erişim slotları (2x4 36px hücre) ve sayfa seçici ortada */
+#quick-slots-wrap { direction: row; align: center; gap: 8; }
+#quick-slot-1, #quick-slot-2 {
+    columns: 4;
+    rows: 1;
+    cell-size: 36;
+    gap: 0;
+    image: "theme:obsidian/assets/slot-tile-36.png";
+    image-fit: tile;
+    item-filter: nearest;
+}
+
+.key-label { position: absolute; top: 3; font-size: 9; text-color: $gold-bright; }
+.key-1 { left: 4; }
+.key-2 { left: 40; }
+.key-3 { left: 76; }
+.key-4 { left: 112; }
+
+#quick-page { width: auto; height: auto; direction: row; align: center; gap: 3; padding: 3 4; image: "theme:obsidian/assets/well-frame.png"; frame: 8 8 8 8; }
+.page-step { width: 18; height: 24; justify: center; align: center; image: "theme:obsidian/assets/btn-default.png"; frame: 8 8 8 8; }
+.page-step text { font-size: 12; text-color: $text; }
+.page-step:hover { image: "theme:obsidian/assets/btn-hover.png"; }
+.page-step:hover text { text-color: $gold-bright; }
+.page-step:pressed { image: "theme:obsidian/assets/btn-pressed.png"; }
+.page-step:pressed text { text-color: #0e1118; }
+#quick-page-number { min-width: 14; text-align: center; font-size: 12; text-color: $gold-bright; }
+
+/* Hızlı erişim pencere düğmeleri */
+#menu-buttons { direction: row; align: center; gap: 6; }
+.hud-btn { width: auto; min-width: 68; height: 32; padding: 4 10; justify: center; align: center; image: "theme:obsidian/assets/btn-default.png"; frame: 8 8 8 8; }
+.hud-btn text { font-size: 11; text-color: $text; }
+.hud-btn:hover { image: "theme:obsidian/assets/btn-hover.png"; }
+.hud-btn:hover text { text-color: $gold-bright; }
+.hud-btn:pressed { image: "theme:obsidian/assets/btn-pressed.png"; }
+.hud-btn:pressed text { text-color: #0e1118; }
+
+/* Tam genişlik 4 parçalı altın tecrübe çubuğu */
+#exp-gauges { direction: row; gap: 4; height: 6; width: 100%; }
+.exp-track { grow: 1; basis: 0; height: 100%; padding: 1; background: #07090e; border-color: #273042; }
+#exp-gauge-01, #exp-gauge-02, #exp-gauge-03, #exp-gauge-04 {
+    width: 100%;
+    height: 100%;
+    image: "theme:obsidian/assets/gauge-exp.png";
+    image-fit: tile;
+    fill-axis: horizontal;
+}
+
+.item-tooltip { position: absolute; }

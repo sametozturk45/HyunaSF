@@ -10,7 +10,8 @@ use std::collections::HashSet;
 
 use anyhow::{Context, Result};
 use glam::Vec2;
-use hyunasf_client::events::{ItemPlace, QuickSlotContent};
+use hyunasf_client::events::{ItemPlace, QuickSlotContent, ServerEvent};
+use hyunasf_client::quest_script::QuestScript;
 use hyunasf_client::session::SelectPhaseInfo;
 use hyunasf_protocol::generated::constants::INVENTORY;
 use hyunasf_render::{FrameOutcome, GpuContext, TextDraw};
@@ -23,6 +24,7 @@ use super::game_options::GameOptions;
 use super::game_scene::{GameScene, PlayerIntent};
 use super::network::{Credentials, NetworkCommand, NetworkEvent, NetworkLink, ServerAddress};
 use super::player_movement::MovementIntent;
+use super::quest_dialogue::{DialogueAnswer, DialogueReply};
 use super::quick_slots::QUICK_SLOTS_PER_PAGE;
 use super::screens::ThemedScreen;
 use super::screens::dialog_screen::{DialogAnswer, DialogScreen, POPUP};
@@ -36,6 +38,7 @@ use super::screens::area_map_screen::{AreaMapScreen, MAP_CONTENT_NAME as AREA_MA
 use super::screens::character_screen::{CharacterRequest, CharacterScreen};
 use super::screens::mini_map_screen::{MAP_CONTENT_NAME, MiniMapRequest, MiniMapScreen};
 use super::screens::money_screen::MoneyScreen;
+use super::screens::quest_dialog_screen::QuestDialogScreen;
 use super::screens::target_screen::{TargetRequest, TargetScreen};
 use super::screens::task_bar_screen::{TaskBarGauges, TaskBarRequest, TaskBarScreen};
 use crate::interface_host::InterfaceHost;
@@ -185,6 +188,20 @@ pub enum Screen {
     Playing,
 }
 
+/// What happened with the talks of quests, counted for runs without a window.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct QuestTalkStatistics {
+    /// Pages that opened the quest window, and pages that only carried commands.
+    pub pages_shown: u32,
+    pub pages_without_window: u32,
+    /// Pages the client could not read.
+    pub pages_refused: u32,
+    /// Answers the player gave (every one closes the window).
+    pub answers_given: u32,
+    /// The last page that was shown, in one line.
+    pub last_page: String,
+}
+
 pub struct GameClient {
     scene: GameScene,
     address: ServerAddress,
@@ -241,6 +258,10 @@ pub struct GameClient {
     item_use_question: Option<ItemUseQuestion>,
     /// Tells the player something that needs no answer; `None` like the inventory.
     popup: Option<DialogScreen>,
+    /// The window quests talk to the player in; `None` when the theme's screen could not be read.
+    quest_dialog: Option<QuestDialogScreen>,
+    /// What the quests said in this session, for runs without a window.
+    quest_talk_statistics: QuestTalkStatistics,
     /// The interface scale the player asked for; `None` follows the monitor's scale factor.
     interface_scale: Option<f32>,
     /// The monitor's scale factor as of the last frame drawn.
@@ -288,6 +309,7 @@ impl GameClient {
         let item_split_question = ItemSplitQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let item_use_question = ItemUseQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let popup = DialogScreen::open(&mut interface, &POPUP).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let quest_dialog = QuestDialogScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let mut client = Self {
             scene,
             address: options.address.clone(),
@@ -320,6 +342,8 @@ impl GameClient {
             item_split_question,
             item_use_question,
             popup,
+            quest_dialog,
+            quest_talk_statistics: QuestTalkStatistics::default(),
             interface_scale: options.interface_scale.or(settings.interface_scale),
             monitor_scale_factor: 1.0,
             theme_library,
@@ -416,7 +440,15 @@ impl GameClient {
                     self.say(chat_line);
                 }
             }
+            // The quest answers with a page of its talk, which opens the quest window.
+            CharacterRequest::OpenQuest(index) => self.send(NetworkCommand::AskAboutQuest { index }),
         }
+    }
+
+    /// Sends the played character to talk to the nearest NPC of the race `race` (scripted runs). Returns whether
+    /// one is in sight.
+    pub fn talk_to_nearest(&mut self, race: u32) -> bool {
+        self.scene.talk_to_nearest(race)
     }
 
     /// Uses the skill `vnum` on whoever is selected; with nobody selected the nearest opponent is selected first
@@ -498,9 +530,12 @@ impl GameClient {
         if self.popup.is_none() {
             self.popup = DialogScreen::open(&mut self.interface, &POPUP).ok();
         }
+        if self.quest_dialog.is_none() {
+            self.quest_dialog = QuestDialogScreen::open(&mut self.interface).ok();
+        }
         // A screen opened only now knows no items yet.
         self.shown_items_revision = None;
-        let screens: [Option<&dyn ThemedScreen>; 12] = [
+        let screens: [Option<&dyn ThemedScreen>; 13] = [
             self.area_map.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.mini_map.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.task_bar.as_ref().map(|screen| screen as &dyn ThemedScreen),
@@ -513,6 +548,7 @@ impl GameClient {
             self.money.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.item_drop_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.popup.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.quest_dialog.as_ref().map(|screen| screen as &dyn ThemedScreen),
         ];
         for screen in screens.into_iter().flatten() {
             screen.refresh(&mut self.interface);
@@ -612,8 +648,15 @@ impl GameClient {
             if let Some(MiniMapRequest::ToggleAreaMap) = self.mini_map.as_mut().and_then(|mini_map| mini_map.handle_event(&mut self.interface, &event)) {
                 self.toggle_area_map();
             }
-            if let Some(TargetRequest::ClearTarget) = self.target_board.as_mut().and_then(|target_board| target_board.handle_event(&mut self.interface, &event)) {
-                self.scene.clear_target();
+            match self.target_board.as_mut().and_then(|target_board| target_board.handle_event(&mut self.interface, &event)) {
+                Some(TargetRequest::ClearTarget) => self.scene.clear_target(),
+                // The server is told with a chat command, as the old client's script tells it.
+                Some(TargetRequest::AllowEmotion) => {
+                    if let Some(chat_line) = self.scene.emotion_allowance_line() {
+                        self.say(chat_line);
+                    }
+                }
+                None => {}
             }
             let dropped = self.item_drop_question.as_mut().and_then(|question| question.handle_event(&mut self.interface, &event));
             let used_on_item = self.item_use_question.as_mut().and_then(|question| question.handle_event(&mut self.interface, &event));
@@ -627,6 +670,9 @@ impl GameClient {
             // A popup's only answer closes it; nobody waits for it.
             if let Some(popup) = &self.popup {
                 popup.handle_event(&mut self.interface, &event);
+            }
+            if let Some(replies) = self.quest_dialog.as_mut().and_then(|dialog| dialog.handle_event(&mut self.interface, &event)) {
+                self.send_quest_replies(replies);
             }
         }
     }
@@ -788,7 +834,7 @@ impl GameClient {
     pub fn target_board_summary(&self) -> String {
         let Some(target_board) = &self.target_board else { return "hedef tahtası açılamadı".to_owned() };
         match target_board.shown() {
-            Some(shown) => format!("{}{}", shown.title, shown.health.map_or_else(|| " · can bilinmiyor".to_owned(), |health| format!(" · can %{} ({} / {})", health.percent, health.hit_points, health.maximum_hit_points))),
+            Some(shown) => format!("{}{}{}", shown.title, if shown.can_allow_emotion { " · duygu izni düğmesi" } else { "" }, shown.health.map_or_else(|| " · can bilinmiyor".to_owned(), |health| format!(" · can %{} ({} / {})", health.percent, health.hit_points, health.maximum_hit_points))),
             None => "kimse seçili değil".to_owned(),
         }
     }
@@ -801,6 +847,55 @@ impl GameClient {
         task_bar.set_sheet(&mut self.interface, sheet);
         let status = &self.scene.state.status;
         task_bar.set_gauges(&mut self.interface, TaskBarGauges::of_points(status.hit_points, status.maximum_hit_points, status.spell_points, status.maximum_spell_points).with_experience(status.experience, status.next_experience));
+    }
+
+    /// A quest said something (`GC_SCRIPT`): a page with a window opens the quest window, replacing the page that
+    /// was open; a page the client cannot read is dropped, as the old client drops it.
+    fn show_quest_talk(&mut self, script: &QuestScript) {
+        let page = match self.scene.read_quest_talk(script) {
+            Ok(page) => page,
+            Err(error) => {
+                eprintln!("görev: sayfa okunamadı ({error})");
+                self.quest_talk_statistics.pages_refused += 1;
+                return;
+            }
+        };
+        if !page.opens_window() {
+            self.quest_talk_statistics.pages_without_window += 1;
+            return;
+        }
+        self.quest_talk_statistics.pages_shown += 1;
+        self.quest_talk_statistics.last_page = page.summary();
+        if let Some(dialog) = &mut self.quest_dialog {
+            dialog.show(&mut self.interface, page);
+        }
+    }
+
+    /// Tells the server what the player answered a page of a quest's talk with.
+    fn send_quest_replies(&mut self, replies: Vec<DialogueReply>) {
+        self.quest_talk_statistics.answers_given += 1;
+        for reply in replies {
+            self.send(match reply {
+                DialogueReply::ScriptAnswer(answer) => NetworkCommand::AnswerQuest { answer },
+                DialogueReply::Text(text) => NetworkCommand::HandQuestText { text },
+            });
+        }
+    }
+
+    /// Answers the open page of a quest's talk as the user would (a click on its button, on an entry of its
+    /// choice, or closing the window). Nothing happens while no page is open.
+    pub fn answer_quest_talk(&mut self, answer: DialogueAnswer) {
+        if let Some(replies) = self.quest_dialog.as_mut().and_then(|dialog| dialog.answer(&mut self.interface, answer)) {
+            self.send_quest_replies(replies);
+        }
+    }
+
+    /// The talks of quests in one line, for runs without a window.
+    pub fn quest_talk_summary(&self) -> String {
+        let statistics = &self.quest_talk_statistics;
+        let open_page = self.quest_dialog.as_ref().and_then(QuestDialogScreen::page).map_or_else(|| "pencere kapalı".to_owned(), |page| format!("pencere açık: {}", page.summary()));
+        let last_page = if statistics.last_page.is_empty() { String::new() } else { format!(" · son sayfa: {}", statistics.last_page) };
+        format!("{} sayfa gösterildi · {} penceresiz · {} okunamadı · {} yanıt · {open_page}{last_page}", statistics.pages_shown, statistics.pages_without_window, statistics.pages_refused, statistics.answers_given)
     }
 
     /// Tells the player the text of `text_key` in a popup that an OK button closes.
@@ -974,8 +1069,13 @@ impl GameClient {
                 Ok(()) => self.screen = Screen::Playing,
                 Err(error) => self.end_session(format!("{error:#}")),
             },
+            NetworkEvent::Server(ServerEvent::QuestTalked(script)) => self.show_quest_talk(&script),
             NetworkEvent::Server(event) => self.scene.handle_server_event(event),
             NetworkEvent::Warping => {
+                // A talk does not come along to another place: the server drops it with the connection.
+                if let Some(dialog) = &mut self.quest_dialog {
+                    dialog.withdraw(&mut self.interface);
+                }
                 let character_name = self.scene.state.player().map_or_else(String::new, |player| player.name.clone());
                 self.chat_input = None;
                 self.screen = Screen::Loading { character_name };
@@ -1127,6 +1227,8 @@ impl GameClient {
                     let text = self.chat_input.take().unwrap_or_default();
                     self.say(text);
                 }
+                // The Enter key presses the button of the quest window before it opens the chat line.
+                (None, KeyCode::Enter | KeyCode::NumpadEnter) if self.quest_dialog.as_ref().is_some_and(QuestDialogScreen::takes_enter_key) => self.answer_quest_talk(DialogueAnswer::Button),
                 (None, KeyCode::Enter | KeyCode::NumpadEnter) => self.chat_input = Some(String::new()),
                 // The interface first: a carried item is let go, else the topmost window closes.
                 (None, KeyCode::Escape) if self.interface.desktop.escape_pressed() => {}
@@ -1232,8 +1334,8 @@ impl GameClient {
 
     /// The mouse wheel turned by `notches` (positive: away from the player, which zooms in).
     pub fn scrolled(&mut self, notches: f32) {
-        // Over a window the wheel is the window's (lists will scroll with it), not the camera's.
-        if self.screen == Screen::Playing && self.interface.desktop.holds_pointer() {
+        // Over a window the wheel is the window's (a list scrolls with it), not the camera's.
+        if self.screen == Screen::Playing && (self.interface.desktop.scrolled(notches) || self.interface.desktop.holds_pointer()) {
             return;
         }
         self.scene.zoom_camera(notches * CAMERA_ZOOM_STEPS_PER_NOTCH);

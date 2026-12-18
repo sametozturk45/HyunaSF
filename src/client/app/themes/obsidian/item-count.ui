@@ -1,0 +1,16 @@
+// Adet seçme penceresi, obsidian tema.
+window#item-count-dialog.window {
+    panel#header {
+        text#title.window-title "@PICK_MONEY_TITLE"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel.header-divider
+    panel#count-row.well {
+        input#count
+        text#count-limit "/ 999999"
+    }
+    panel.button-row {
+        button#accept.chip-primary { text "@OK" }
+        button#cancel.chip { text "@CANCEL" }
+    }
+}

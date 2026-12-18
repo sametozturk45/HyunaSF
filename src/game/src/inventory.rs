@@ -210,6 +210,17 @@ pub fn slot_of_client_cell(cell: &ItemPos) -> Option<Slot> {
     }
 }
 
+/// A brand-new item of `vnum` (original `ITEM_MANAGER::CreateItem` for an item that did not exist before): it opens
+/// as many free sockets as its table says (`gain_socket_pct` is a count despite its name; original
+/// `AlterToSocketItem`, at most six). Items that come back as they were (dropped and picked up again, moved) keep
+/// their own sockets and do not go through here.
+pub fn new_item(vnum: u32, count: u32, tables: Option<&BootTables>) -> PlayerItem {
+    let mut item = PlayerItem { vnum, count, ..PlayerItem::default() };
+    let free_sockets = tables.and_then(|tables| tables.item(vnum)).map_or(0, |proto| usize::from(proto.gain_socket_pct)).min(item.sockets.len());
+    item.sockets[..free_sockets].fill(1);
+    item
+}
+
 /// Original `packet_item_set`: an item appears in a cell.
 pub fn item_set_packet(item: &PlayerItem, tables: Option<&BootTables>) -> ItemSet {
     let proto = tables.and_then(|tables| tables.item(item.vnum));
@@ -254,6 +265,9 @@ pub struct ItemChange {
     pub destroys: Vec<u32>,
     /// Effects everybody in sight sees on the character (potion sparkles, ...).
     pub shown_to_all: Vec<Vec<u8>>,
+    /// New items that did not fit into the inventory: they fall at the character's feet and belong to it for a
+    /// while (original `AutoGiveItem` -> `AddToGround`).
+    pub to_ground: Vec<PlayerItem>,
 }
 
 #[cfg(test)]

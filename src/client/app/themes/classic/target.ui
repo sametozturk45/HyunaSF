@@ -1,4 +1,4 @@
-// Hedef tahtası (seçili canavarın adı ve canı), klasik tema. ELLE YAZILMIŞ: orijinal client bu pencereyi bir
+// Hedef tahtası (seçili canavarın adı ve canı, seçili oyuncu için duygu izni düğmesi), klasik tema. ELLE YAZILMIŞ: orijinal client bu pencereyi bir
 // uiscript dosyasından değil kodla kurar (root/uitarget.py, TargetBoard), üretici bu dosyaya dokunmaz.
 // Kimlikler: docs/client/ui.md, "Hedef tahtası (U8f)".
 window#target-board {
@@ -10,5 +10,6 @@ window#target-board {
         text#hp-percent ""
         text#hp-amount ""
     }
+    button#emotion-allow-button { tooltip "@TARGET_BUTTON_EMOTION_ALLOW" }
     button#close-button
 }

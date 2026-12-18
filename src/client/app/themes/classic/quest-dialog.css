@@ -1,0 +1,23 @@
+/* quest-dialog, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: uiscript/questdialog.py (hyunasf-tools classic-theme).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* --- quest-dialog --- */
+
+#quest-dialog { left: 50%; top: 50%; margin: -225 0 0 -400; width: 800; height: 450; }
+#board { left: 225; top: 75; width: 350; height: 300; }
+
+/* Ekran mantığının parçalara verdiği sınıflar (orijinalde Python başka resim yükler ya da parçayı taşır). */
+#quest-dialog { pointer: none; }
+#dialogue-scroll-bar { left: 331; top: 20; height: 208; }
+#dialogue { left: 20; top: 20; width: 310; height: 208; }
+#dialogue .line { width: 310; height: 16; position: flow; }
+#dialogue .line.centered { text-align: center; }
+#dialogue .choice { margin: 5 55 1 55; width: 200; height: 26; position: flow; }
+#board .bar-button { background: #99999940; }
+#board .bar-button:hover { background: #ddddff40; }
+#board .bar-button:pressed { background: #aaaacc40; }
+#board .bar-button .title { left: 0; top: 0; width: 100%; height: 100%; text-align: center center; text-color: #ffffff; pointer: none; }
+#next, #done, #cancel { left: 125; top: 260; width: 100; height: 26; }
+#answer-input-slot { left: 75; top: 236; width: 200; height: 18; background: #000000; border-color: #333333 #b3b3b3 #b3b3b3 #333333; }
+#answer-input { left: 3; top: 2; width: 194; height: 15; }

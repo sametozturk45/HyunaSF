@@ -1,0 +1,20 @@
+// Hedef tahtası (seçili canavar / oyuncu adı ve can göstergesi), obsidian tema.
+window#target-board {
+    panel#target-body.hud-box {
+        panel#title-row {
+            text#name ""
+            panel#title-buttons {
+                button#emotion-allow-button { tooltip "@TARGET_BUTTON_EMOTION_ALLOW" }
+                button#close-button.close-button
+            }
+        }
+        panel#hp-gauge-board {
+            panel.header-divider
+            panel.gauge-track { panel#hp-gauge }
+            panel#hp-texts {
+                text#hp-amount.caption ""
+                text#hp-percent ""
+            }
+        }
+    }
+}

@@ -9,8 +9,11 @@ use hyunasf_client::events::{ItemPlace, ItemProperties, ServerEvent, SkillRank};
 use hyunasf_client::session::PlayedCharacter;
 use hyunasf_protocol::generated::constants::{CHAR_TYPE_MONSTER, CHAR_TYPE_NPC, CHAR_TYPE_PC, CHAR_TYPE_STONE, CHAR_TYPE_WARP, CHAT_TYPE_COMMAND, CHAT_TYPE_INFO, FUNC_ATTACK, FUNC_COMBO, FUNC_MOB_SKILL, FUNC_MOVE, FUNC_SKILL};
 use hyunasf_assets::formats::motion::motion_names::{MotionName, motion_name};
+use hyunasf_assets::formats::motion::player_motion_table::PlayerRace;
 
-use super::emotions::{ShownEmotion, shown_emotion};
+use super::emotions::{MEETING_DELAY_SECONDS, MEETING_DISTANCE, MeetingForEmotion, ShownEmotion, meeting_place, motions_for_two, shown_emotion};
+use super::player_movement::run_speed;
+use super::quest_log::QuestLog;
 use super::quick_slots::QuickSlotTable;
 
 /// Degrees per unit of the rotation byte of move packets.
@@ -151,7 +154,7 @@ pub struct AttackCue {
     pub sequence: u32,
 }
 
-/// The latest emotion an actor started to show alone. `sequence` grows with every emotion, so whoever animates
+/// The latest emotion an actor started to show. `sequence` grows with every emotion, so whoever animates
 /// the actor can tell a new one from the one it already plays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EmotionCue {
@@ -386,6 +389,10 @@ pub struct WorldState {
     new_item_places: Vec<ItemPlace>,
     /// What the slots of the quick slot bar point at.
     quick_slots: QuickSlotTable,
+    /// The quests of the played character's quest list.
+    quests: QuestLog,
+    /// The emotions for two that were announced and are not shown yet (see [`Self::advance_meetings`]).
+    meetings_for_emotion: Vec<MeetingForEmotion>,
 }
 
 impl WorldState {
@@ -444,6 +451,11 @@ impl WorldState {
     /// The items the played character carries and wears, in no particular order.
     pub fn owned_items(&self) -> impl Iterator<Item = &OwnedItem> {
         self.owned_items.values()
+    }
+
+    /// The quests of the played character's quest list.
+    pub fn quests(&self) -> &QuestLog {
+        &self.quests
     }
 
     /// What the slots of the played character's quick slot bar point at.
@@ -575,13 +587,15 @@ impl WorldState {
             }
             ServerEvent::CharacterRemoved { vid } => {
                 self.actors.remove(&vid);
+                self.meetings_for_emotion.retain(|meeting| !meeting.involves(vid));
                 if self.target.is_some_and(|target| target.vid == vid) {
                     self.target = None;
                 }
             }
             ServerEvent::CharacterMoved(movement) => {
-                // The played character moves by the client's own hand.
-                if Some(movement.vid) == self.player_vid() {
+                // The played character moves by the client's own hand. Whoever is meeting somebody for an emotion
+                // listens to nothing else until the emotion is shown (`CInstanceBase::__IsEnableTCPProcess`).
+                if Some(movement.vid) == self.player_vid() || self.is_meeting_for_emotion(movement.vid) {
                     return;
                 }
                 if let Some(actor) = self.actors.get_mut(&movement.vid) {
@@ -630,15 +644,17 @@ impl WorldState {
                 }
             }
             // Commands are not talk. The ones this client acts on: a character shows an emotion alone
-            // (`CInstanceBase::ActEmotion`). An emotion for two is not played yet; the others are for the old
+            // (`CInstanceBase::ActEmotion`) or with another one (`ActDualEmotion`); the others are for the old
             // client's interface (closing its windows and the like).
-            ServerEvent::Chat(message) if u32::from(message.kind) == CHAT_TYPE_COMMAND => {
-                if let Some(ShownEmotion::Alone { vid, motion_name }) = shown_emotion(&message.text)
-                    && let Some(actor) = self.actors.get_mut(&vid)
-                {
-                    actor.begin_emotion(motion_name);
+            ServerEvent::Chat(message) if u32::from(message.kind) == CHAT_TYPE_COMMAND => match shown_emotion(&message.text) {
+                Some(ShownEmotion::Alone { vid, motion_name }) => {
+                    if let Some(actor) = self.actors.get_mut(&vid) {
+                        actor.begin_emotion(motion_name);
+                    }
                 }
-            }
+                Some(ShownEmotion::ForTwo { index, vid, partner_vid }) => self.begin_meeting_for_emotion(index, vid, partner_vid, now),
+                None => {}
+            },
             ServerEvent::Chat(message) => self.push_chat_line(ChatLine { kind: message.kind, text: message.text, received_at: now }),
             ServerEvent::GroundItemAdded { vid, vnum, x, y } => {
                 self.ground_items.insert(vid, GroundItem { vid, vnum, position: Vec2::new(x as f32, y as f32), owner_name: String::new(), appeared_at: now });
@@ -670,6 +686,7 @@ impl WorldState {
                     item.owner_name = owner_name;
                 }
             }
+            ServerEvent::QuestChanged(notice) => self.quests.apply(notice, now),
             ServerEvent::SkillRanks(skill_ranks) => self.skill_ranks = skill_ranks,
             ServerEvent::QuickSlotSet { position, content } => {
                 self.quick_slots.set(position, Some(content));
@@ -695,8 +712,91 @@ impl WorldState {
         }
     }
 
+    /// Whether `vid` is on its way to show an emotion for two, or waited for by the one who is: until the emotion
+    /// is shown neither walks by itself (`CInstanceBase::__DisableChangingTCPState`).
+    pub fn is_meeting_for_emotion(&self, vid: u32) -> bool {
+        self.meetings_for_emotion.iter().any(|meeting| meeting.involves(vid))
+    }
+
+    /// The server announced that `asker_vid` shows the emotion for two with the number `index` with
+    /// `partner_vid` (`CInstanceBase::ActDualEmotion`): both stop, and a moment later the asker walks up to its
+    /// partner ([`Self::advance_meetings`]). Nothing happens when one of them is not in sight, is no player or is
+    /// meeting somebody already.
+    fn begin_meeting_for_emotion(&mut self, index: u8, asker_vid: u32, partner_vid: u32, now: f64) {
+        let Some(motions) = motions_for_two(index) else { return };
+        let is_free = |vid: u32| !self.is_meeting_for_emotion(vid) && self.actors.get(&vid).is_some_and(|actor| !actor.is_dead && PlayerRace::from_vnum(actor.race).is_some());
+        if asker_vid == partner_vid || !is_free(asker_vid) || !is_free(partner_vid) {
+            return;
+        }
+        let place = meeting_place(self.actors[&asker_vid].position, self.actors[&partner_vid].position);
+        for vid in [asker_vid, partner_vid] {
+            if let Some(actor) = self.actors.get_mut(&vid) {
+                actor.movement = None;
+            }
+        }
+        self.meetings_for_emotion.push(MeetingForEmotion { motions, asker_vid, partner_vid, place, starts_at: now + MEETING_DELAY_SECONDS, is_walking: false });
+    }
+
+    /// Leads those who asked for an emotion for two to their partners, and shows the emotion of those who have
+    /// arrived (`FUNC_EMOTION` of `CInstanceBase::StateProcess`): an asker further than [`MEETING_DISTANCE`] from
+    /// its place runs there first. A meeting ends without the emotion when one of the two is gone or dead.
+    fn advance_meetings(&mut self, now: f64) {
+        let mut meetings = std::mem::take(&mut self.meetings_for_emotion);
+        meetings.retain_mut(|meeting| {
+            let is_there = |vid: u32| self.actors.get(&vid).is_some_and(|actor| !actor.is_dead);
+            if !is_there(meeting.asker_vid) || !is_there(meeting.partner_vid) {
+                return false;
+            }
+            if now < meeting.starts_at {
+                return true;
+            }
+            let Some(asker) = self.actors.get_mut(&meeting.asker_vid) else { return false };
+            if let Some(walk) = asker.movement.filter(|_| meeting.is_walking) {
+                let (position, arrived) = walk.position_at(now);
+                asker.position = position;
+                if !arrived {
+                    return true;
+                }
+            } else if !meeting.is_walking && asker.position.distance(meeting.place) > MEETING_DISTANCE {
+                let duration_seconds = f64::from(asker.position.distance(meeting.place) / run_speed(f32::from(asker.moving_speed)));
+                asker.facing_degrees = facing_of_direction(meeting.place - asker.position);
+                asker.movement = Some(ActorMovement { from: asker.position, to: meeting.place, started_at: now, duration_seconds });
+                meeting.is_walking = true;
+                return true;
+            }
+            self.show_emotion_for_two(meeting);
+            false
+        });
+        self.meetings_for_emotion = meetings;
+    }
+
+    /// The asker of `meeting` stands at its place: the two turn to each other and each plays its part, the motion
+    /// made for the other one's job (`CInstanceBase::__ProcessFunctionEmotion`).
+    fn show_emotion_for_two(&mut self, meeting: &MeetingForEmotion) {
+        let race_and_position = |vid: u32| self.actors.get(&vid).and_then(|actor| Some((PlayerRace::from_vnum(actor.race)?, actor.position)));
+        let (Some((asker_race, _)), Some((partner_race, partner_position))) = (race_and_position(meeting.asker_vid), race_and_position(meeting.partner_vid)) else {
+            return;
+        };
+        let parts = [
+            (meeting.asker_vid, meeting.place, partner_position, meeting.motions.of_asker(partner_race)),
+            (meeting.partner_vid, partner_position, meeting.place, meeting.motions.of_partner(asker_race)),
+        ];
+        for (vid, position, other_position, motion_name) in parts {
+            if let Some(actor) = self.actors.get_mut(&vid) {
+                actor.position = position;
+                actor.movement = None;
+                // Two on the same spot keep looking where they looked.
+                if other_position != position {
+                    actor.facing_degrees = facing_of_direction(other_position - position);
+                }
+                actor.begin_emotion(motion_name);
+            }
+        }
+    }
+
     /// Moves every walking actor to where it is at `now` and forgets the hit numbers that have floated away.
     pub fn advance(&mut self, now: f64) {
+        self.advance_meetings(now);
         while self.damage_numbers.front().is_some_and(|number| now - number.shown_at > DAMAGE_NUMBER_SECONDS) {
             self.damage_numbers.pop_front();
         }

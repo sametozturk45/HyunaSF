@@ -68,3 +68,14 @@ fn about_three_in_ten_stones_hold() {
     let held = (0..10_000).filter(|_| stone_holds(&mut random)).count();
     assert!((2_800..=3_200).contains(&held), "{held} of 10000");
 }
+
+#[test]
+fn a_remover_takes_every_set_stone_and_leaves_a_broken_piece_in_its_socket() {
+    use hyunasf_protocol::generated::constants::ITEM_FLAG_REFINEABLE;
+    let refinable = ItemTable { flags: ITEM_FLAG_REFINEABLE, ..ItemTable::default() };
+    let broken = BROKEN_STONE_VNUM as i32;
+    let target = PlayerItem { sockets: [WEAPON_STONE as i32, broken, 1, 5, 0, 0], ..PlayerItem::default() };
+    assert_eq!(take_stones_out(&target, &refinable), Ok(Some(TakenStones { stones: vec![WEAPON_STONE], sockets: [broken, broken, 1, 5, 0, 0] })), "the sockets after the stones' three are left alone");
+    assert_eq!(take_stones_out(&PlayerItem { sockets: [broken, 1, 2, 0, 0, 0], ..PlayerItem::default() }, &refinable), Err(NO_STONES_LINE));
+    assert_eq!(take_stones_out(&target, &ItemTable::default()), Ok(None), "only refinable items give stones");
+}

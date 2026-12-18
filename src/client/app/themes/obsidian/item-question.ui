@@ -1,0 +1,11 @@
+// Eşya bırakma / yok etme sorusu, obsidian tema.
+window#question-dialog.window {
+    panel.header-divider
+    text#message "@MESSAGE"
+    panel.section-divider
+    panel.button-row {
+        button#accept.chip-primary { text "@YES" }
+        button#destroy.chip-danger { text "@DESTROY" }
+        button#cancel.chip { text "@NO" }
+    }
+}

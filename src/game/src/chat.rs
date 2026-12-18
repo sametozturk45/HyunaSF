@@ -2,6 +2,10 @@
 //! `do_cmd`, `timed_event`).
 //!
 //! Pure logic only: what a text means and what a countdown does. The connection performs the effects.
+//!
+//! What players say is passed on as the bytes they sent, like the original did: the old client writes Turkish
+//! letters in windows-1254, and decoding them as UTF-8 here turned every such letter into a replacement character
+//! for everybody (fixed 2026-12-18). Only commands are read as text.
 
 use hyunasf_protocol::generated::game_to_client::Chat;
 use hyunasf_protocol::generated::headers::game_to_client;
@@ -62,33 +66,41 @@ pub enum ChatInput {
     Exit(ExitCommand),
     /// A line starting with `/` that no command handles (yet).
     UnknownCommand(String),
-    /// Something to say aloud.
-    Speech(String),
+    /// Something to say aloud, as the bytes the client sent.
+    Speech(Vec<u8>),
 }
 
 /// Interprets the text of a chat packet (the bytes after the fixed part, usually ending in a zero byte).
 pub fn interpret_chat_text(raw: &[u8]) -> ChatInput {
     let end = raw.iter().position(|&byte| byte == 0).unwrap_or(raw.len());
-    let text = String::from_utf8_lossy(&raw[..end]).into_owned();
+    let text = &raw[..end];
     // The original treated a lone slash as ordinary speech (`buflen > 1`).
-    match text.strip_prefix('/').filter(|command| !command.is_empty()) {
-        Some(command) => ExitCommand::parse(command).map_or_else(|| ChatInput::UnknownCommand(command.to_string()), ChatInput::Exit),
-        None => ChatInput::Speech(text),
+    match text.strip_prefix(b"/").filter(|command| !command.is_empty()) {
+        Some(command) => {
+            let command = String::from_utf8_lossy(command);
+            ExitCommand::parse(&command).map_or_else(|| ChatInput::UnknownCommand(command.into_owned()), ChatInput::Exit)
+        }
+        None => ChatInput::Speech(text.to_vec()),
     }
 }
 
 /// Builds a `GC_CHAT` packet: the fixed part followed by the text (no terminator, like the original).
 pub fn chat_packet(kind: u8, speaker_vid: u32, empire: u8, text: &str) -> Vec<u8> {
+    chat_packet_bytes(kind, speaker_vid, empire, text.as_bytes())
+}
+
+/// [`chat_packet`] for a text that is passed on as bytes (what players said, names from the database).
+pub fn chat_packet_bytes(kind: u8, speaker_vid: u32, empire: u8, text: &[u8]) -> Vec<u8> {
     let total_size = (<Chat as WireCodec>::WIRE_SIZE + text.len()) as u16;
     let fixed = Chat { header: game_to_client::CHAT, size: total_size, kind, id: speaker_vid, empire, can_format: false, country: FixedCString::default() };
     let mut packet = fixed.to_wire_bytes();
-    packet.extend_from_slice(text.as_bytes());
+    packet.extend_from_slice(text);
     packet
 }
 
-/// The line other players read for ordinary speech (original: `"%s : %s"`).
-pub fn speech_line(speaker_name: &str, message: &str) -> String {
-    format!("{speaker_name} : {message}")
+/// The line other players read for ordinary speech (original: `"%s : %s"`), name and message as bytes.
+pub fn speech_line(speaker_name: &[u8], message: &[u8]) -> Vec<u8> {
+    [speaker_name, b" : ", message].concat()
 }
 
 /// What one second of the exit countdown means.

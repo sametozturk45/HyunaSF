@@ -1,0 +1,21 @@
+// Görev konuşma penceresi (NPC diyaloğu), obsidian tema.
+window#quest-dialog.window {
+    panel.header-divider
+    panel#dialogue-well.well {
+        list#dialogue {
+            text#dialogue-line.line
+            button#dialogue-choice.choice {
+                panel.choice-pip
+                text.title
+            }
+        }
+        panel#dialogue-scroll-bar { panel#dialogue-scroll-bar-handle }
+    }
+    panel#answer-input-slot { input#answer-input }
+    panel.section-divider
+    panel.button-row {
+        button#next.chip-primary { text "@UI_NEXT" }
+        button#done.chip-primary { text "@UI_OK" }
+        button#cancel.chip { text "@UI_CANCEL" }
+    }
+}

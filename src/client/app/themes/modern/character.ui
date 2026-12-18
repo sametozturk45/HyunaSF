@@ -154,5 +154,14 @@ window#character.window {
         panel#dual-emotions.well { slots#dual-emotion-slot }
         tooltip#emotion-tooltip.item-tooltip { text.title }
     }
-    panel#quest-page.page
+    panel#quest-page.page {
+        // Görev listesi: içindekiler satır şablonlarıdır (kategori ve görev), satırları ekran mantığı verir.
+        panel#quest-well.well {
+            list#quest-list {
+                button#quest-category-row.category { panel.label  text.title }
+                button#quest-row.quest { text.title  text.counter.caption  text.clock.caption }
+            }
+            panel#quest-scroll-bar { panel#quest-scroll-bar-handle }
+        }
+    }
 }

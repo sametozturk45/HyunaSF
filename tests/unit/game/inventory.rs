@@ -117,3 +117,14 @@ fn other_windows_are_not_shown_at_login() {
     assert_eq!(inventory.len(), 1);
     assert!(inventory.item_set_packets(None).is_empty());
 }
+
+#[test]
+fn a_new_item_opens_the_free_sockets_its_table_gives() {
+    let mut tables = tables_knowing(&[19, 27001]);
+    tables.items.get_mut(&19).unwrap().gain_socket_pct = 3;
+    assert_eq!(new_item(19, 1, Some(&tables)).sockets, [1, 1, 1, 0, 0, 0]);
+    assert_eq!(new_item(27001, 5, Some(&tables)).sockets, [0; 6], "a potion has none");
+    tables.items.get_mut(&19).unwrap().gain_socket_pct = 9;
+    assert_eq!(new_item(19, 1, Some(&tables)).sockets, [1; 6], "never more than six");
+    assert_eq!(new_item(19, 1, None).sockets, [0; 6]);
+}

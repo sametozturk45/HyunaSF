@@ -1,0 +1,6 @@
+/* Büyük harita (obsidian): mini haritanın solunda açılır, pencere harita resmine göre boyutlanır. */
+#area-map { top: 14; right: 204; gap: 8; padding: 14; }
+#header { direction: row; align: center; justify: between; gap: 14; min-height: 22; drag: window; }
+#map-well { padding: 6; }
+#area-map-picture { radius: 2; background: #070a10; content: area-map; }
+#pointed-place { left: 12; top: 14; padding: 5 9; }

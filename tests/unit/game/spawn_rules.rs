@@ -46,6 +46,17 @@ fn groups_list_the_leader_first_and_group_groups_their_choices() {
     assert_eq!(groups.group_count(), 1);
 }
 
+/// A vnum defined twice keeps its first definition, as the original server does.
+#[test]
+fn repeated_group_vnums_keep_the_first_definition() {
+    let mut groups = MobGroups::default();
+    groups.parse_groups("Group\tFirst\n{\n\tLeader\tWolf\t102\n\tVnum\t103\n}\nGroup\tSecond\n{\n\tLeader\tBoar\t108\n\tVnum\t103\n}\n");
+    groups.parse_group_groups("Group\tfirst\n{\n\tVnum\t101\n\t1\t101\t1\n}\nGroup\tsecond\n{\n\tVnum\t101\n\t1\t171\t1\n}\n");
+    assert_eq!(groups.members_of(103), Some(&[102][..]));
+    assert_eq!(groups.choices_of(101), Some(&[101][..]));
+    assert_eq!(groups.group_count(), 1);
+}
+
 #[test]
 fn durations_combine_units() {
     assert_eq!(parse_duration_seconds("1000s"), Some(1000));

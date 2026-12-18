@@ -102,7 +102,9 @@ Quest scripts: the existing compiled `object/` tree is used now; a Rust port of 
     changed parts (category from `questcategory.txt`), sent when the script ends.
   * State change at script end runs the `leave`, `enter` and `letter` events of the no-target scripts (original `PC::EndRunning`).
   * `Login` command at enter-game: `login` event (pages suppressed, scripts must not wait) then `letter` event (rebuilds the quest list).
-    `CG_SCRIPT_BUTTON` runs the `button` event of the clicked quest.
+    `CG_SCRIPT_BUTTON` runs the `button` event of the clicked quest. With the highest bit of the index set (a click on the quest in the
+    quest list) it runs the quest's `info` event instead (`QuestRuntime::info`, 2026-12-15): never in place of a
+    running dialogue, and only for a quest the player is in.
   * Natives: `chat/syschat/notice/big_notice/cmdchat`, `pc.get_map_index/getx/gety`, `get_time`, `q.set_state`/`set_state`.
   * Seen in logs (to write next): `horse.set_level`, `find_npc_by_vnum`, `d.regen_file`, `guild.get_any_war`, `pc.warp`, `target.*`.
 * Next: Q5 events (kill, levelup, timers, use/take/pick, logout), then Q6 starter quests with the Wine client.

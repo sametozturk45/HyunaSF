@@ -156,7 +156,7 @@ pub fn emotion_kind(command: &str) -> Option<&'static EmotionKind> {
 }
 
 /// The original's cheap distance (`DISTANCE_APPROX`): close to the real one, without a square root.
-fn approximate_distance(delta_x: i32, delta_y: i32) -> i32 {
+pub fn approximate_distance(delta_x: i32, delta_y: i32) -> i32 {
     let (delta_x, delta_y) = (i64::from(delta_x).abs(), i64::from(delta_y).abs());
     let (shorter, longer) = (delta_x.min(delta_y), delta_x.max(delta_y));
     let mut approximation = longer * 1007 + shorter * 441;

@@ -1,0 +1,16 @@
+/* Adet penceresi (obsidian). */
+#item-count-dialog { left: 50%; top: 50%; margin: -78 0 0 -118; width: 236; gap: 10; padding: 12 14 14 14; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 22; }
+#count-row { direction: row; align: center; justify: center; gap: 8; padding: 9 10; }
+#count {
+    width: 92;
+    height: 28;
+    padding: 5 8;
+    image: "theme:obsidian/assets/input-default.png";
+    frame: 6 6 6 6;
+    text-color: $text-bright;
+    caret-color: $gold-bright;
+    font-size: 12;
+}
+#count:focus { image: "theme:obsidian/assets/input-focus.png"; }
+#count-limit { font-size: 11; text-color: $muted; }

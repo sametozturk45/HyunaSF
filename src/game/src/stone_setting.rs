@@ -4,8 +4,12 @@
 //!
 //! A socket's number says what it holds: 0 nothing (no socket), 1 a free socket, 2 a free socket for the better
 //! stones, anything above the vnum of the stone in it.
+//!
+//! Taking the stones out again (original `RefineItem`, `USE_DETACHMENT`): a stone remover used on an item gives
+//! every set stone back; each emptied socket keeps a broken piece, as in the original (its commented-out code would
+//! have freed the socket), so the socket cannot take a new stone.
 
-use hyunasf_protocol::generated::constants::{ITEM_ARMOR, ITEM_METIN, ITEM_STONES_MAX_NUM, ITEM_WEAPON, WEARABLE_BODY, WEARABLE_WEAPON};
+use hyunasf_protocol::generated::constants::{ITEM_ARMOR, ITEM_FLAG_REFINEABLE, ITEM_METIN, ITEM_STONES_MAX_NUM, ITEM_USE, ITEM_WEAPON, USE_DETACHMENT, WEARABLE_BODY, WEARABLE_WEAPON};
 use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem};
 
 use crate::boot_tables::BootTables;
@@ -28,6 +32,7 @@ pub const NOT_FOR_WEAPONS_LINE: &str = "[LS;428]";
 pub const SET_LINE: &str = "[LS;429]";
 pub const BROKEN_LINE: &str = "[LS;430]";
 pub const NO_FREE_SOCKET_LINE: &str = "[LS;431]";
+pub const NO_STONES_LINE: &str = "[LS;1108]";
 
 pub fn is_stone(proto: &ItemTable) -> bool {
     u32::from(proto.kind) == ITEM_METIN
@@ -48,6 +53,39 @@ pub fn socket_for_stone(stone: &ItemTable, target: &PlayerItem, target_proto: &I
     }
     let needed = stone.values[NEEDED_SOCKET_VALUE_INDEX];
     sockets.iter().position(|socket| (1..=HIGHEST_FREE_SOCKET_NUMBER).contains(socket) && *socket >= needed).ok_or(NO_FREE_SOCKET_LINE)
+}
+
+/// Is this item a stone remover (original `ITEM_USE` / `USE_DETACHMENT`)?
+pub fn is_stone_remover(proto: &ItemTable) -> bool {
+    u32::from(proto.kind) == ITEM_USE && u32::from(proto.sub_type) == USE_DETACHMENT
+}
+
+/// The stones a remover took out of an item, and the item's sockets afterwards.
+#[derive(Debug, PartialEq, Eq)]
+pub struct TakenStones {
+    pub stones: Vec<u32>,
+    pub sockets: [i32; 6],
+}
+
+/// Original `RefineItem` for a stone remover: the stones set into an item (only items with the refinable flag
+/// count) and its sockets afterwards. `Ok(None)`: not an item stones come out of (nothing is said); `Err`: it has
+/// no stones.
+pub fn take_stones_out(target: &PlayerItem, target_proto: &ItemTable) -> Result<Option<TakenStones>, &'static str> {
+    if target_proto.flags & ITEM_FLAG_REFINEABLE == 0 {
+        return Ok(None);
+    }
+    let mut sockets = target.sockets;
+    let mut stones = Vec::new();
+    for socket in &mut sockets[..ITEM_STONES_MAX_NUM as usize] {
+        if *socket > HIGHEST_FREE_SOCKET_NUMBER && *socket != BROKEN_STONE_VNUM as i32 {
+            stones.push(*socket as u32);
+            *socket = BROKEN_STONE_VNUM as i32;
+        }
+    }
+    if stones.is_empty() {
+        return Err(NO_STONES_LINE);
+    }
+    Ok(Some(TakenStones { stones, sockets }))
 }
 
 /// Whether a try to set a stone works this time.

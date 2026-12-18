@@ -636,7 +636,7 @@ fn a_stone_put_on_a_carried_weapon_is_used_up_and_fills_a_socket_or_breaks() {
     for _ in 0..40 {
         let mut character = warrior();
         character.inventory.load(vec![PlayerItem { sockets: [1, 1, 0, 0, 0, 0], ..carried(1, 0, 19) }, carried(2, 1, 28030)], Some(&tables));
-        let change = character.use_item_on_item(&cell(1), &cell(0), Some(&tables), &mut random);
+        let change = character.use_item_on_item(&cell(1), &cell(0), Some(&tables), &ItemIdAllocator::default(), &mut random);
         let socket = character.inventory.get((WINDOW_INVENTORY, 0)).unwrap().sockets[0];
         match (change.info_line, socket) {
             (Some(SET_LINE), 28030) => held += 1,
@@ -650,16 +650,61 @@ fn a_stone_put_on_a_carried_weapon_is_used_up_and_fills_a_socket_or_breaks() {
     // A sword without a free socket keeps the stone; so does a worn one, and a stone on itself does nothing.
     let mut character = warrior();
     character.inventory.load(vec![PlayerItem { sockets: [28031, 28032, 0, 0, 0, 0], ..carried(1, 0, 19) }, carried(2, 1, 28030), PlayerItem { window: WINDOW_EQUIPMENT, pos: u16::from(equipment::WEAR_WEAPON), sockets: [1, 1, 1, 0, 0, 0], ..carried(3, 0, 19) }], Some(&tables));
-    let refused = character.use_item_on_item(&cell(1), &cell(0), Some(&tables), &mut random);
+    let refused = character.use_item_on_item(&cell(1), &cell(0), Some(&tables), &ItemIdAllocator::default(), &mut random);
     assert_eq!((refused.info_line, refused.packets.len(), refused.destroys.len()), (Some(NO_FREE_SOCKET_LINE), 0, 0));
     let worn_cell = inventory::client_cell((WINDOW_EQUIPMENT, u16::from(equipment::WEAR_WEAPON)));
-    let on_worn = character.use_item_on_item(&cell(1), &worn_cell, Some(&tables), &mut random);
-    let on_itself = character.use_item_on_item(&cell(1), &cell(1), Some(&tables), &mut random);
-    let sword_on_stone = character.use_item_on_item(&cell(0), &cell(1), Some(&tables), &mut random);
+    let on_worn = character.use_item_on_item(&cell(1), &worn_cell, Some(&tables), &ItemIdAllocator::default(), &mut random);
+    let on_itself = character.use_item_on_item(&cell(1), &cell(1), Some(&tables), &ItemIdAllocator::default(), &mut random);
+    let sword_on_stone = character.use_item_on_item(&cell(0), &cell(1), Some(&tables), &ItemIdAllocator::default(), &mut random);
     for nothing in [on_worn, on_itself, sword_on_stone] {
         assert!(nothing.info_line.is_none() && nothing.packets.is_empty() && nothing.saves.is_empty() && nothing.destroys.is_empty());
     }
     assert!(character.inventory.get((WINDOW_INVENTORY, 1)).is_some());
+}
+
+#[test]
+fn a_stone_remover_gives_the_stones_back_and_leaves_broken_pieces() {
+    use hyunasf_protocol::generated::constants::{ITEM_FLAG_REFINEABLE, ITEM_FLAG_STACKABLE, ITEM_METIN, ITEM_USE, ITEM_WEAPON, USE_DETACHMENT, WEARABLE_WEAPON};
+    use hyunasf_protocol::generated::tables::{ItemIDRangeTable, ItemTable, PlayerItem};
+    use crate::stone_setting::{BROKEN_STONE_VNUM, NO_STONES_LINE};
+    let sword = ItemTable { vnum: 19, size: 2, kind: ITEM_WEAPON as u8, wear_flags: WEARABLE_WEAPON, flags: ITEM_FLAG_REFINEABLE, ..ItemTable::default() };
+    let plain_sword = ItemTable { vnum: 29, flags: 0, ..sword.clone() };
+    let stone = |vnum| ItemTable { vnum, size: 1, kind: ITEM_METIN as u8, flags: ITEM_FLAG_STACKABLE, ..ItemTable::default() };
+    let remover = ItemTable { vnum: 25100, size: 1, kind: ITEM_USE as u8, sub_type: USE_DETACHMENT as u8, flags: ITEM_FLAG_STACKABLE, ..ItemTable::default() };
+    let tables = BootTables { items: [(19, sword), (29, plain_sword), (28030, stone(28030)), (28031, stone(28031)), (BROKEN_STONE_VNUM, stone(BROKEN_STONE_VNUM)), (25100, remover)].into(), ..BootTables::default() };
+    let ids = ItemIdAllocator::default();
+    ids.set_range(&ItemIDRangeTable { min: 500, max: 599, usable_item_id_min: 500 });
+    let carried = |id, pos, vnum, count| PlayerItem { id, window: WINDOW_INVENTORY, pos, vnum, count, ..PlayerItem::default() };
+    let cell = |cell| ItemPos { window_type: WINDOW_INVENTORY, cell };
+    let mut random = fastrand::Rng::with_seed(1);
+
+    let mut character = warrior();
+    let stoned = [28030, BROKEN_STONE_VNUM as i32, 28031, 0, 0, 0];
+    character.inventory.load(vec![PlayerItem { sockets: stoned, ..carried(1, 0, 19, 1) }, carried(2, 2, 25100, 2), carried(3, 3, 28030, 4)], Some(&tables));
+    let change = character.use_item_on_item(&cell(2), &cell(0), Some(&tables), &ids, &mut random);
+    let broken = BROKEN_STONE_VNUM as i32;
+    assert_eq!(character.inventory.get((WINDOW_INVENTORY, 0)).unwrap().sockets, [broken, broken, broken, 0, 0, 0]);
+    assert_eq!(character.inventory.count_of(28030), 5, "the stone joins its stack");
+    assert_eq!(character.inventory.count_of(28031), 1);
+    assert_eq!(character.inventory.count_of(25100), 1, "one remover is used up");
+    assert!(change.to_ground.is_empty());
+
+    // Nothing to take out: a line, and the remover stays. An item without the refinable flag: silence.
+    let again = character.use_item_on_item(&cell(2), &cell(0), Some(&tables), &ids, &mut random);
+    assert_eq!((again.info_line, character.inventory.count_of(25100)), (Some(NO_STONES_LINE), 1));
+    character.inventory.put(PlayerItem { sockets: stoned, ..carried(9, 10, 29, 1) });
+    let plain = character.use_item_on_item(&cell(2), &cell(10), Some(&tables), &ids, &mut random);
+    assert!(plain.info_line.is_none() && plain.packets.is_empty());
+
+    // A worn sword gives its stones too; with the inventory full they fall to the ground, still the character's.
+    let mut worn = warrior();
+    let filler = (0..180u16).filter(|pos| *pos != 1).map(|pos| carried(100 + u32::from(pos), pos, 25100, 1));
+    let sword_cell = u16::from(equipment::WEAR_WEAPON);
+    worn.inventory.load(filler.chain([carried(1, 1, 25100, 1), PlayerItem { window: WINDOW_EQUIPMENT, pos: sword_cell, sockets: stoned, ..carried(2, 0, 19, 1) }]).collect(), Some(&tables));
+    let worn_cell = inventory::client_cell((WINDOW_EQUIPMENT, sword_cell));
+    let change = worn.use_item_on_item(&cell(1), &worn_cell, Some(&tables), &ItemIdAllocator::default(), &mut random);
+    assert_eq!(change.to_ground.iter().map(|item| (item.vnum, item.count)).collect::<Vec<_>>(), [(28030, 1), (28031, 1)]);
+    assert_eq!(worn.inventory.get((WINDOW_EQUIPMENT, sword_cell)).unwrap().sockets[0], BROKEN_STONE_VNUM as i32);
 }
 
 #[test]

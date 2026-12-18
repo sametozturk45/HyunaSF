@@ -1,0 +1,218 @@
+/* Obsidian tema: modern karanlık-fantastik MMORPG arayüzü (obsidyen cam, dövme altın ve çelik kenarlıklar). */
+$obsidian: #0d1018f5;
+$well: #080b10e8;
+$surface: #151a25;
+$surface-hi: #1f2636;
+$line: #343e52;
+$gold: #e6c478;
+$gold-bright: #f7dfa0;
+$gold-dim: #9e8149;
+$text: #e2e7f0;
+$text-bright: #f5f7fb;
+$muted: #8a96aa;
+$crimson: #e66b6b;
+$emerald: #7ed4a2;
+$azure: #6fb2f2;
+
+/* Ana pencereler ve HUD kapsayıcıları */
+.window {
+    position: absolute;
+    width: auto;
+    height: auto;
+    direction: column;
+    gap: 10;
+    padding: 14 14 14 14;
+    image: "theme:obsidian/assets/window-frame.png";
+    frame: 18 18 18 18;
+    radius: 5;
+    shadow: #020408cc 20 0 6;
+    drag: window;
+}
+
+.hud-box {
+    width: auto;
+    height: auto;
+    image: "theme:obsidian/assets/hud-frame.png";
+    frame: 14 14 14 14;
+    radius: 4;
+    shadow: #020408c4 18 0 5;
+}
+
+.well {
+    width: auto;
+    height: auto;
+    image: "theme:obsidian/assets/well-frame.png";
+    frame: 8 8 8 8;
+}
+
+.header-divider {
+    width: 100%;
+    height: 3;
+    image: "theme:obsidian/assets/header-divider.png";
+    pointer: none;
+}
+
+.section-divider {
+    width: 100%;
+    height: 1;
+    image: "theme:obsidian/assets/section-divider.png";
+    pointer: none;
+}
+
+/* Tipografi */
+text { font-size: 12; text-color: $text; pointer: none; }
+.window-title { font-size: 14; text-color: $gold-bright; }
+.section-label { font-size: 10; text-color: $gold-dim; }
+.caption { font-size: 10; text-color: $muted; }
+
+/* Düğmeler */
+.chip {
+    width: auto;
+    min-width: 74;
+    height: 28;
+    padding: 4 14;
+    justify: center;
+    align: center;
+    image: "theme:obsidian/assets/btn-default.png";
+    frame: 8 8 8 8;
+}
+.chip text { font-size: 11; text-color: $text; }
+.chip:hover { image: "theme:obsidian/assets/btn-hover.png"; }
+.chip:hover text { text-color: $gold-bright; }
+.chip:pressed { image: "theme:obsidian/assets/btn-pressed.png"; }
+.chip:pressed text { text-color: #0e1118; }
+.chip:disabled { opacity: 0.42; }
+
+.chip-primary {
+    width: auto;
+    min-width: 74;
+    height: 28;
+    padding: 4 14;
+    justify: center;
+    align: center;
+    image: "theme:obsidian/assets/btn-primary-default.png";
+    frame: 8 8 8 8;
+}
+.chip-primary text { font-size: 11; text-color: $gold-bright; }
+.chip-primary:hover { image: "theme:obsidian/assets/btn-primary-hover.png"; }
+.chip-primary:hover text { text-color: #fff6dc; }
+.chip-primary:pressed { image: "theme:obsidian/assets/btn-primary-pressed.png"; }
+.chip-primary:pressed text { text-color: #0e1118; }
+.chip-primary:disabled { opacity: 0.42; }
+
+.chip-danger {
+    width: auto;
+    min-width: 74;
+    height: 28;
+    padding: 4 14;
+    justify: center;
+    align: center;
+    image: "theme:obsidian/assets/btn-danger-default.png";
+    frame: 8 8 8 8;
+}
+.chip-danger text { font-size: 11; text-color: #f7b7bc; }
+.chip-danger:hover { image: "theme:obsidian/assets/btn-danger-hover.png"; }
+.chip-danger:hover text { text-color: #ffe2e4; }
+.chip-danger:pressed { image: "theme:obsidian/assets/btn-danger-pressed.png"; }
+.chip-danger:pressed text { text-color: #ffffff; }
+.chip-danger:disabled { opacity: 0.42; }
+
+/* Sekmeler */
+.tab {
+    width: auto;
+    grow: 1;
+    basis: 0;
+    min-width: 0;
+    height: 27;
+    justify: center;
+    align: center;
+    image: "theme:obsidian/assets/tab-default.png";
+    frame: 8 8 8 8;
+}
+.tab:hover { image: "theme:obsidian/assets/tab-hover.png"; }
+.tab:pressed { image: "theme:obsidian/assets/tab-selected.png"; }
+.tab:selected { image: "theme:obsidian/assets/tab-selected.png"; }
+.tab text { font-size: 11; text-color: $muted; }
+.tab:hover text { text-color: $text; }
+.tab:selected text { text-color: $gold-bright; }
+
+.button-row { direction: row; justify: center; gap: 8; }
+
+/* Pencere başlık ikon düğmeleri */
+.close-button { width: 22; height: 22; image: "theme:obsidian/assets/icon-close-normal.png"; }
+.close-button:hover { image: "theme:obsidian/assets/icon-close-hover.png"; }
+.close-button:pressed { image: "theme:obsidian/assets/icon-close-pressed.png"; }
+
+.raise-button { width: 18; height: 18; image: "theme:obsidian/assets/icon-plus-normal.png"; }
+.raise-button:hover { image: "theme:obsidian/assets/icon-plus-hover.png"; }
+.raise-button:pressed { image: "theme:obsidian/assets/icon-plus-pressed.png"; }
+
+/* Eşya ve beceri yuvaları */
+slot, slots {
+    cell-highlight: #e6c4783a;
+    item-mark: "theme:obsidian/assets/item-mark.png";
+    item-dim: #06080eb8;
+    item-rest: #05070cc4;
+    font-size: 11;
+    text-color: #ffffff;
+}
+slot {
+    width: 34;
+    height: 34;
+    image: "theme:obsidian/assets/slot-equip.png";
+    frame: 6 6 6 6;
+}
+
+/* İpuçları (Tooltips) */
+tooltip {
+    left: 0;
+    top: 22;
+    padding: 7 11;
+    image: "theme:obsidian/assets/tooltip-frame.png";
+    frame: 14 14 14 14;
+    radius: 4;
+    shadow: #000000b8 14 0 4;
+    text-color: $text-bright;
+}
+
+.item-tooltip {
+    min-width: 204;
+    padding: 12 13 10 13;
+    line-height: 17;
+    gap: 6;
+    text-align: center;
+    image: "theme:obsidian/assets/tooltip-frame.png";
+    frame: 14 14 14 14;
+    radius: 4;
+    shadow: #000000cc 18 0 5;
+    text-color: #cfd8e6;
+}
+.item-tooltip .title { font-size: 13; text-color: #f6e7c4; }
+.item-tooltip .special-title { font-size: 13; text-color: #ffd670; }
+.item-tooltip .description, .item-tooltip .normal { text-color: #c8d2e2; }
+.item-tooltip .condition { text-color: #d6bc7c; }
+.item-tooltip .positive, .item-tooltip .bonus { text-color: #82d9a4; }
+.item-tooltip .rare-bonus { text-color: #aef0c4; }
+.item-tooltip .negative, .item-tooltip .disabled { text-color: #f08285; }
+.item-tooltip .look-title { text-color: #93bce8; }
+.item-tooltip .look-name { text-color: #cfe082; }
+.item-tooltip .socket {
+    image: "d:/ymir work/ui/game/windows/metin_slot_silver.sub";
+    left: 0;
+    top: 0;
+    padding: 2 0 1 40;
+    height: 35;
+    line-height: 16;
+    text-align: start;
+    text-color: #cfd8e6;
+}
+.item-tooltip .gold-socket {
+    image: "d:/ymir work/ui/game/windows/metin_slot_gold.sub";
+    left: 0;
+    top: 0;
+    padding: 2 0 1 40;
+    height: 35;
+    line-height: 16;
+    text-align: start;
+    text-color: #cfd8e6;
+}

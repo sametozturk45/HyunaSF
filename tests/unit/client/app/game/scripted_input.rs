@@ -48,3 +48,13 @@ fn the_keys_of_the_windows_can_be_named() {
     let steps = parse_input_script("key:c;key:i;key:j;key:m").unwrap();
     assert_eq!(steps, [InputStep::Key(KeyCode::KeyC), InputStep::Key(KeyCode::KeyI), InputStep::Key(KeyCode::KeyJ), InputStep::Key(KeyCode::KeyM)]);
 }
+
+#[test]
+fn talking_to_somebody_and_answering_a_quest_are_steps() {
+    let steps = parse_input_script("talk:9006;answer:2;answer:button;answer:close").unwrap();
+    assert_eq!(steps, [InputStep::Talk(9006), InputStep::Answer(DialogueAnswer::Choice(1)), InputStep::Answer(DialogueAnswer::Button), InputStep::Answer(DialogueAnswer::Close)]);
+    // The entries of a choice are counted from one, as the player sees them.
+    for script in ["talk:old woman", "answer:0", "answer:yes", "answer:-1"] {
+        assert!(parse_input_script(script).is_err(), "{script}");
+    }
+}

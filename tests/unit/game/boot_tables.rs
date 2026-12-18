@@ -24,8 +24,9 @@ fn boot_packet(items: &[ItemTable], mobs: &[MobTable], banwords: &[BanwordTable]
     };
     section::<ShopTable>(&mut packet, &[]); // shops
     section(&mut packet, &[SkillTable { vnum: 1, max_level: 20, ..SkillTable::default() }]);
-    for _ in 0..4 {
-        skipped(&mut packet); // refines and the attribute tables
+    section(&mut packet, &[RefineTable { id: 7, material_count: 0, cost: 600, prob: 90, ..RefineTable::default() }]);
+    for _ in 0..3 {
+        skipped(&mut packet); // the attribute tables
     }
     section(&mut packet, banwords);
     for _ in 0..3 {
@@ -62,11 +63,21 @@ fn the_used_tables_are_read_and_the_rest_is_stepped_over() {
     assert_eq!(tables.item(11).unwrap().vnum, 11);
     assert!(tables.mob_names.contains("wolf"));
     assert_eq!(tables.skills.get(&1).map(|skill| skill.max_level), Some(20), "the skill table is read");
+    assert_eq!(tables.refines.get(&7).map(|refine| (refine.cost, refine.prob)), Some((600, 90)), "the refine recipes are read");
     assert_eq!(tables.banned_words, ["badword"]);
     assert_eq!(tables.admins.len(), 1);
     assert_eq!(tables.admins[0].account.to_text_lossy(), "hyuna");
     let range = tables.item_id_range.unwrap();
     assert_eq!((range.min, range.max, range.usable_item_id_min), (100, 199, 120), "the working range, not the spare one");
+}
+
+#[test]
+fn a_refined_item_knows_the_first_item_it_comes_from() {
+    let refining = |vnum: u32, refined_vnum: u32| ItemTable { refined_vnum, ..item(vnum, 0) };
+    let tables = BootTables::decode(&boot_packet(&[refining(10, 11), refining(11, 12), refining(20, 11)], &[], &[], &[])).unwrap();
+    assert_eq!(tables.refined_from.get(&11), Some(&10), "two items refine into 11: the first in table order counts");
+    assert_eq!(tables.refined_from.get(&12), Some(&11));
+    assert_eq!(tables.refined_from.get(&10), None);
 }
 
 #[test]

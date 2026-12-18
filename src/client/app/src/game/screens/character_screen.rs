@@ -3,7 +3,7 @@
 //! This is the old client's character window (`uicharacternew.py` loads `CharacterWindow.py`; that is the one in
 //! use because the client is built with `ENABLE_CONQUEROR_UI`). It has four pages: status, skills, emotions and
 //! quests. The status page is this file's, the skill page is [`super::character_skill_page`]'s, the emotion
-//! page is [`super::character_emotion_page`]'s; the quest page can be opened and shows what its theme files draw.
+//! page is [`super::character_emotion_page`]'s, the quest page is [`super::character_quest_page`]'s.
 //!
 //! The status page shows the character's name and face, level and experience, the four stats with a button each
 //! to spend a stat point on, and the fighting numbers ([`BattleValues`]). A click on such a button comes back as
@@ -19,6 +19,7 @@ use hyunasf_ui::{CellAddress, InterfaceEvent, ScreenHandle, ScreenRole, ScreenVi
 
 use super::ThemedScreen;
 use super::character_emotion_page::{self, ListedEmotion};
+use super::character_quest_page::{self, QuestPageRow, QuestSheet};
 use super::character_skill_page::{self, SkillPageClick, SkillSheet};
 use crate::game::character_status::BattleValues;
 use crate::game::world_state::PlayerStatus;
@@ -181,6 +182,8 @@ pub struct CharacterSheet {
     pub skills: SkillSheet,
     /// What the emotion page shows.
     pub emotions: Vec<ListedEmotion>,
+    /// What the quest page shows.
+    pub quests: QuestSheet,
 }
 
 /// What the user asks for on the character window.
@@ -194,6 +197,8 @@ pub enum CharacterRequest {
     UseSkill(u32),
     /// Show the emotion with this number ([`crate::game::emotions`]).
     ShowEmotion(u8),
+    /// Open the window of the quest the server knows by this number.
+    OpenQuest(u16),
 }
 
 pub struct CharacterScreen {
@@ -201,6 +206,8 @@ pub struct CharacterScreen {
     page: CharacterPage,
     /// The skill group a character without one is looking at, counted from 0.
     looked_at_skill_group: usize,
+    /// The group of the quest page that is open.
+    open_quest_category: Option<u16>,
     sheet: CharacterSheet,
 }
 
@@ -216,7 +223,7 @@ impl CharacterScreen {
         let contract = Self::contract();
         let handle = host.open_screen(contract.screen_name, &contract.required_ids, ScreenRole::Window)?;
         host.desktop.set_shown(handle, false);
-        let screen = Self { handle, page: CharacterPage::default(), looked_at_skill_group: 0, sheet: CharacterSheet::default() };
+        let screen = Self { handle, page: CharacterPage::default(), looked_at_skill_group: 0, open_quest_category: None, sheet: CharacterSheet::default() };
         screen.refresh(host);
         Ok(screen)
     }
@@ -270,6 +277,16 @@ impl CharacterScreen {
         let InterfaceEvent::ButtonClicked { screen, button } = event else { return None };
         if *screen != self.handle {
             return None;
+        }
+        // A row of the quest page: a group opens or closes, a quest asks for its window.
+        match host.desktop.view(self.handle).and_then(|view| character_quest_page::row_of(view, *button, &self.sheet.quests, self.open_quest_category)) {
+            Some(QuestPageRow::Category(category)) => {
+                self.open_quest_category = character_quest_page::open_category_after_click(category, &self.sheet.quests, self.open_quest_category);
+                self.refresh(host);
+                return None;
+            }
+            Some(QuestPageRow::Quest(index)) => return Some(CharacterRequest::OpenQuest(index)),
+            None => {}
         }
         let id = host.desktop.view(self.handle).and_then(|view| view.id_of(*button)).map(str::to_owned)?;
         if let Some(page) = PAGE_BUTTON_IDS.iter().position(|button_id| *button_id == id) {
@@ -343,6 +360,7 @@ impl ThemedScreen for CharacterScreen {
         self.write_numbers(view);
         character_skill_page::write(view, &self.sheet.skills, self.looked_at_skill_group);
         character_emotion_page::write(view, &self.sheet.emotions);
+        character_quest_page::write(view, &self.sheet.quests, self.open_quest_category);
     }
 }
 

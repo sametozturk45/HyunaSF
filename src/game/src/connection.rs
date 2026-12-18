@@ -15,9 +15,9 @@ use bytes::Bytes;
 use hyunasf_common::login::{is_valid_login, normalize_login};
 use hyunasf_crypto::CipherRole;
 use hyunasf_protocol::db_frame::DbFrame;
-use hyunasf_protocol::generated::client_to_game::{Empire as ClientEmpire, Chat as ClientChat, Handshake as ClientHandshake, ItemMove, ItemUse, ItemUseToItem, Login2, Attack as ClientAttack, UseSkill as ClientUseSkill, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, ItemDestroy, ItemDrop, ItemDrop2, ItemPickup as ClientItemPickup, Target as ClientTarget, Move as ClientMove, Login3, OnClick, PlayerCreate, PlayerDelete, PlayerSelect, GiveItem, QuestInputString, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, ScriptSelectItem, SellRenewal};
+use hyunasf_protocol::generated::client_to_game::{Empire as ClientEmpire, Chat as ClientChat, Handshake as ClientHandshake, ItemMove, ItemUse, ItemUseToItem, Login2, Attack as ClientAttack, UseSkill as ClientUseSkill, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, ItemDestroy, ItemDrop, ItemDrop2, ItemPickup as ClientItemPickup, Target as ClientTarget, Move as ClientMove, Login3, OnClick, PlayerCreate, PlayerDelete, PlayerSelect, GiveItem, QuestInputString, Refine as ClientRefine, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, ScriptSelectItem, SellRenewal};
 use hyunasf_protocol::generated::common_packets::{KeyAgreement, KeyAgreementCompleted};
-use hyunasf_protocol::generated::constants::{EMPIRE_MAX_NUM, PHASE_AUTH, PHASE_CLOSE, PHASE_GAME, PHASE_HANDSHAKE, PHASE_LOADING, PHASE_LOGIN, PHASE_SELECT, PLAYER_PER_ACCOUNT};
+use hyunasf_protocol::generated::constants::{ITEM_ANTIFLAG_DROP, EMPIRE_MAX_NUM, PHASE_AUTH, PHASE_CLOSE, PHASE_GAME, PHASE_HANDSHAKE, PHASE_LOADING, PHASE_LOGIN, PHASE_SELECT, PLAYER_PER_ACCOUNT};
 use hyunasf_protocol::generated::db_to_game::CreateSuccess;
 use hyunasf_protocol::generated::game_to_client::{FlyTargeting as ServerFlyTargeting, AuthSuccess, Channel, Move as ServerMove, Warp, CreateFailure, Empire, Handshake as ServerHandshake, LoginFailure, LoginSuccess, Phase, PlayerCreateSuccess, Time};
 use hyunasf_protocol::generated::game_to_db::{AuthLogin, LoginByKey};
@@ -34,7 +34,7 @@ use crate::combat;
 use crate::skill_casting::{self, SkillVictim};
 use crate::drop_tables::{self, GOLD_ITEM_VNUM};
 use crate::experience;
-use crate::ground_items::{GroundDrop, Owner, PLAYER_DROP_LIFETIME_MS};
+use crate::ground_items::{GroundDrop, Owner, AUTO_GIVE_LIFETIME_MS, AUTO_GIVE_OWNERSHIP_MS, AUTO_GIVE_UNDROPPABLE_OWNERSHIP_MS, PLAYER_DROP_LIFETIME_MS};
 use crate::commands::CommandContext;
 use crate::chat::{self, ChatInput, CountdownStep, ExitCommand, ExitCountdown};
 use crate::client_stream::{ClientPacket, ClientStream, StreamError};
@@ -45,6 +45,7 @@ use crate::population::KillReport;
 use crate::quest::context::QuestItem;
 use crate::quest::host::QuestCommand;
 use crate::quest::player_link::{ConnectionRequest, PlayerAccess, PlayerLink, PlayerTask};
+use crate::refine::{self, BlacksmithAnswer, RefineRequest, RefineWindow};
 use crate::shop::{self, NpcShop};
 use crate::player_character::PlayerCharacter;
 use crate::world::{self, PlayerEvent, WorldMember};
@@ -63,6 +64,8 @@ const HIT_POINT_RECOVERY_PERCENT: i64 = 2;
 /// How far (world units, on each axis) from a monster a melee hit still counts.
 /// A script answer above this number means "next" instead of an entry of a choice (original `CInputMain::ScriptAnswer`).
 const QUEST_NEXT_ANSWER: u8 = 250;
+/// Set in the index of a script button when the click was on a quest of the quest list, which asks what the quest is about.
+const QUEST_INFO_BUTTON_BIT: u32 = 0x8000_0000;
 const ATTACK_REACH_UNITS: i32 = 800;
 /// How often a character in the game is stored (original `save_idle_event`: five minutes).
 pub const SAVE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
@@ -144,6 +147,8 @@ pub struct ClientConnection<S> {
     quest_tasks: Option<tokio::sync::mpsc::UnboundedReceiver<PlayerTask>>,
     /// The NPC shop the player has open, and the shopkeeper it belongs to.
     open_shop: Option<OpenShop>,
+    /// The refine the server offered and waits an answer for (see [`crate::refine`]).
+    open_refine: Option<RefineWindow>,
     /// Client time of the last step (the pace of a walk comes from the time between steps).
     last_move_time: Option<u32>,
     /// Random numbers of this connection's fights (damage rolls).
@@ -186,6 +191,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             world_inbox: None,
             player_events: None,
             open_shop: None,
+            open_refine: None,
             quest_link: None,
             quest_tasks: None,
             last_move_time: None,
@@ -320,6 +326,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             (ConnectionPhase::Game, client_to_game::QUICKSLOT_DEL) => self.on_quickslot_delete(&packet).await?,
             (ConnectionPhase::Game, client_to_game::QUICKSLOT_SWAP) => self.on_quickslot_swap(&packet).await?,
             (ConnectionPhase::Game, client_to_game::ITEM_GIVE) => self.on_item_give(&packet).await?,
+            (ConnectionPhase::Game, client_to_game::REFINE) => self.on_refine(&packet).await?,
             (ConnectionPhase::Game, client_to_game::SCRIPT_BUTTON) => self.on_script_button(&packet).await?,
             (ConnectionPhase::Game, client_to_game::SHOP) => self.on_shop_request(&packet).await?,
             (ConnectionPhase::Game, client_to_game::SELL_RENEWAL) => self.on_sell_renewal(&packet).await?,
@@ -586,6 +593,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let Some(character) = &self.character else { return Ok(()) };
         let npc_vnum = self.context.population.lock().expect("population poisoned").vnum_of(request.target_vid);
         let slot = inventory::slot_of_client_cell(&request.item_pos).filter(|slot| slot.0 == inventory::WINDOW_INVENTORY);
+        // The blacksmiths refine instead of handing the item to the quests (original `CHARACTER::ReceiveItem`).
+        let proto = slot.and_then(|slot| character.inventory.get(slot)).and_then(|item| tables.as_deref()?.item(item.vnum));
+        if let (Some(npc_vnum), Some(slot), Some(proto)) = (npc_vnum, slot, proto) {
+            let answer = refine::blacksmith_answer(npc_vnum, proto);
+            if answer != BlacksmithAnswer::NotABlacksmith {
+                return self.on_item_given_to_blacksmith(request.target_vid, slot.1, answer).await;
+            }
+        }
         let item = slot.and_then(|slot| character.inventory.get(slot)).map(|item| QuestItem::from_item(item, tables.as_deref().and_then(|tables| tables.item(item.vnum))));
         match (npc_vnum, item) {
             (Some(npc_vnum), Some(item)) => {
@@ -597,12 +612,66 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         }
     }
 
+    /// Original `CanReceiveItem` + `ReceiveItem` for a blacksmith: the refine window opens (or a line says why not).
+    async fn on_item_given_to_blacksmith(&mut self, npc_vid: u32, cell: u16, answer: BlacksmithAnswer) -> Result<(), StreamError> {
+        let (Some(character), Some(tables)) = (&self.character, self.context.tables.current()) else { return Ok(()) };
+        // Nothing is handed over from afar (original `TOO_LONG_DISTANCE_EXCHANGE_BUG_FIX`).
+        let npc_position = self.context.population.lock().expect("population poisoned").position_of(npc_vid);
+        let (x, y, _) = character.position();
+        if npc_position.is_none_or(|(npc_x, npc_y)| crate::emotions::approximate_distance(npc_x - x, npc_y - y) > refine::HANDING_DISTANCE_UNITS) {
+            return Ok(());
+        }
+        match answer {
+            BlacksmithAnswer::NotABlacksmith | BlacksmithAnswer::Ignores => Ok(()),
+            BlacksmithAnswer::Refuses(line) => self.send_info(line).await,
+            BlacksmithAnswer::Offers(kind) => self.offer_refine(refine::offer(character, cell, kind, None, &tables)).await,
+        }
+    }
+
+    /// Sends the offer of a refine and remembers it, or the line that says why there is none.
+    async fn offer_refine(&mut self, offer: refine::RefineOffer) -> Result<(), StreamError> {
+        match offer {
+            Ok((packet, window)) => {
+                self.open_refine = Some(window);
+                self.stream.send(&packet).await
+            }
+            Err(Some(line)) => self.send_info(line).await,
+            Err(None) => Ok(()),
+        }
+    }
+
+    /// Original `CInputMain::Refine`: the answer to a refine offer (or its cancel).
+    async fn on_refine(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
+        let Ok(request) = ClientRefine::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        // Whatever the answer says, the offer is answered (original `ClearRefineMode`).
+        let window = self.open_refine.take();
+        if self.open_shop.is_some() {
+            return self.send_info(refine::OTHER_WINDOW_LINE).await;
+        }
+        let (Some(window), Some(character), Some(tables)) = (window, &mut self.character, self.context.tables.current()) else { return Ok(()) };
+        if request.kind == refine::CANCEL_KIND {
+            return Ok(());
+        }
+        let refine_request = RefineRequest { cell: request.pos, kind: request.kind, potions: [request.low > 0, request.medium > 0, request.extra > 0], potion_total: request.total, reopen: request.reopen != 0 };
+        let outcome = refine::answer(character, &window, &refine_request, &self.context.item_ids, &tables, &mut self.random);
+        self.open_refine = outcome.reopened;
+        self.apply_item_change(outcome.change).await?;
+        self.save_character();
+        Ok(())
+    }
+
     /// Original `CInputMain::ItemUseToItem`: an item is put down on another one to be used on it.
     async fn on_item_use_to_item(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = ItemUseToItem::decode(&mut &packet.bytes[..]) else { return self.close().await };
         let tables = self.context.tables.current();
+        // A refine scroll opens the refine window for the item it is put on (original `UseItemEx` `USE_TUNING`).
+        if let (Some(character), Some(tables)) = (&self.character, tables.as_deref())
+            && let Some(offer) = refine::scroll_offer(character, &request.cell, &request.target_cell, tables)
+        {
+            return self.offer_refine(offer).await;
+        }
         let Some(character) = &mut self.character else { return Ok(()) };
-        let change = character.use_item_on_item(&request.cell, &request.target_cell, tables.as_deref(), &mut self.random);
+        let change = character.use_item_on_item(&request.cell, &request.target_cell, tables.as_deref(), &self.context.item_ids, &mut self.random);
         self.apply_item_change(change).await
     }
 
@@ -631,6 +700,17 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             self.stream.send(&packet).await?;
         }
         if let Some(character) = &self.character {
+            // New items without room fall at the character's feet, its own for a while (original `AutoGiveItem`).
+            let (x, y, _) = character.position();
+            let map_index = self.context.regions.map_index_at(x, y);
+            let tables = self.context.tables.current();
+            for item in &change.to_ground {
+                let undroppable = tables.as_deref().and_then(|tables| tables.item(item.vnum)).is_some_and(|proto| proto.anti_flags & ITEM_ANTIFLAG_DROP != 0);
+                let owner = Owner { player_id: character.player_id(), name: character.name() };
+                let ownership_ms = if undroppable { AUTO_GIVE_UNDROPPABLE_OWNERSHIP_MS } else { AUTO_GIVE_OWNERSHIP_MS };
+                let drop = GroundDrop { lifetime_ms: AUTO_GIVE_LIFETIME_MS, ownership_ms, ..GroundDrop::new(map_index, (x, y), item.vnum, item.count, Some(owner), false) };
+                self.context.ground_items.lock().expect("ground items poisoned").drop_item(&self.context.world, self.context.next_vid(), drop, now_ms());
+            }
             // Items used up are deleted for good (`GD_ITEM_DESTROY`: item id and player id).
             for item_id in &change.destroys {
                 let mut payload = bytes::BytesMut::new();
@@ -799,8 +879,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             // Ordinary talk reaches everyone on the same map; with one connection per core that is the speaker.
             ChatInput::Speech(message) if request.kind == chat::CHAT_TYPE_TALKING => {
                 let Some(character) = &self.character else { return Ok(()) };
-                let line = chat::speech_line(&character.name(), &message);
-                let packet = chat::chat_packet(chat::CHAT_TYPE_TALKING, character.vid(), character.empire(), &line);
+                let line = chat::speech_line(character.table().name.as_bytes(), &message);
+                let packet = chat::chat_packet_bytes(chat::CHAT_TYPE_TALKING, character.vid(), character.empire(), &line);
                 match &self.world_member {
                     // Everybody on the map hears it, the speaker too.
                     Some(member) => {
@@ -1011,10 +1091,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         Ok(())
     }
 
-    /// The player clicked the letter of a quest in the quest list.
+    /// The player clicked the letter of a quest, or a quest of the quest list.
     async fn on_script_button(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = ScriptButton::decode(&mut &packet.bytes[..]) else { return self.close().await };
-        self.quest_command(|link| QuestCommand::Button { link, quest_index: request.idx });
+        // The quest list asks about a quest with the same packet, the highest bit set (original `CInputMain::ScriptButton`).
+        if request.idx & QUEST_INFO_BUTTON_BIT != 0 {
+            self.quest_command(|link| QuestCommand::Info { link, quest_index: request.idx & !QUEST_INFO_BUTTON_BIT });
+        } else {
+            self.quest_command(|link| QuestCommand::Button { link, quest_index: request.idx });
+        }
         Ok(())
     }
 
@@ -1432,17 +1517,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             return self.stream.send(&points).await;
         }
         // An item a player threw away comes back as it was (sockets, attributes), a monster's drop is new.
-        let template = item.original.clone().map(|original| PlayerItem { count: item.count, ..original }).unwrap_or(PlayerItem { vnum: item.vnum, count: item.count, ..PlayerItem::default() });
+        let template = item.original.clone().map(|original| PlayerItem { count: item.count, ..original }).unwrap_or_else(|| inventory::new_item(item.vnum, item.count, tables.as_deref()));
         match character.receive_item(template, &self.context.item_ids, tables.as_deref()) {
             Ok((packets, saves)) => {
                 self.context.ground_items.lock().expect("ground items poisoned").remove(&self.context.world, item.vid);
-                let name = tables.as_deref().and_then(|tables| tables.item(item.vnum)).map(|proto| proto.locale_name.to_text_lossy()).unwrap_or_default();
+                // The name goes out as the bytes of the item table (windows-1254 Turkish), not decoded.
+                let name = tables.as_deref().and_then(|tables| tables.item(item.vnum)).map(|proto| proto.locale_name.as_bytes().to_vec()).unwrap_or_default();
                 let picked = saves.last().map(|stored| QuestItem::from_item(stored, tables.as_deref().and_then(|tables| tables.item(stored.vnum))));
                 self.apply_item_change(ItemChange { packets, saves, ..ItemChange::default() }).await?;
                 if let Some(item) = picked {
                     self.quest_command(|link| QuestCommand::PickItem { link, item });
                 }
-                self.send_info(&format!("[LS;444;{name}]")).await
+                let empire = self.character.as_ref().map_or(0, PlayerCharacter::empire);
+                self.stream.send(&chat::chat_packet_bytes(chat::CHAT_TYPE_INFO, 0, empire, &[b"[LS;444;".as_slice(), &name, b"]"].concat())).await
             }
             // The inventory is full: the item stays where it is.
             Err(_) => self.send_info("[LS;445]").await,

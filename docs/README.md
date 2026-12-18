@@ -17,6 +17,7 @@ Belgeler konu klasörlerine ayrılmıştır:
 | [game/](game/) | Game/auth servisi (faz 4) |
 | [client/](client/) | Client: Wine, sunucu adresi, düzeltme paketi |
 | [progress/](progress/) | Durum, kararlar, sıradaki işler |
+| [plans/](plans/) | Görev tahtası bittikten sonraki aşamaların planları (sosyal sistemler, veritabanı geçişi, quest fonksiyonları, kalan sistemler) |
 | [reference/](reference/) | Orijinal kaynakta bulunan tuhaflıklar, riskler |
 | [presentation/](presentation/) | Projeyi anlatan özet |
 
@@ -24,6 +25,7 @@ Belgeler konu klasörlerine ayrılmıştır:
 |---|---|
 | Projenin özeti | [presentation/overview.md](presentation/overview.md) |
 | Projenin şu anki durumu, kararlar, sıradaki işler | [progress/progress.md](progress/progress.md) |
+| Görev tahtası bitince ne yapılacak | [plans/README.md](plans/README.md) |
 | Bileşenler, katmanlar, tasarım desenleri | [architecture/overview.md](architecture/overview.md) |
 | Geliştirme ortamı, komutlar, araçlar, katkı kuralları, dizin düzeni | [setup/development.md](setup/development.md) |
 | Docker, compose, config, MariaDB tohum verisi | [setup/infrastructure.md](setup/infrastructure.md) |
@@ -44,6 +46,7 @@ Belgeler konu klasörlerine ayrılmıştır:
 | Faz 4: game/auth servisi ve oyun akışı | [game/phase4-game-service.md](game/phase4-game-service.md) |
 | Faz 4: Wine ile client, sunucu adresi, düzeltme paketi | [client/phase4-wine-client.md](client/phase4-wine-client.md) |
 | Orijinal kaynakta bulunan tuhaflıklar, riskler, güvenlik notları | [reference/legacy-findings.md](reference/legacy-findings.md) |
+| Client'ın Türkçe metin dosyalarının onarımı (yöntem, sınırlar) | [reference/turkish-locale.md](reference/turkish-locale.md) |
 
 ## Hızlı başlangıç
 

@@ -34,6 +34,8 @@ pub enum QuestCommand {
     Login { link: PlayerLink },
     /// The player clicked the letter of a quest in the quest list.
     Button { link: PlayerLink, quest_index: u32 },
+    /// The player clicked a quest of the quest list to read about it.
+    Info { link: PlayerLink, quest_index: u32 },
     /// The player killed a monster of this race.
     Kill { link: PlayerLink, monster_vnum: u32 },
     /// The player used a quest item (double click).
@@ -131,6 +133,7 @@ fn serve(mut runtime: QuestRuntime, commands: mpsc::Receiver<QuestCommand>) {
             QuestCommand::SelectItem { link, cell } => runtime.select_item(&link, cell),
             QuestCommand::Login { link } => runtime.login(&link),
             QuestCommand::Button { link, quest_index } => runtime.button(&link, quest_index),
+            QuestCommand::Info { link, quest_index } => runtime.info(&link, quest_index),
             QuestCommand::Kill { link, monster_vnum } => runtime.kill(&link, monster_vnum),
             QuestCommand::UseItem { link, item } => runtime.use_item(&link, item),
             QuestCommand::TakeItem { link, npc_vid, npc_vnum, item } => runtime.take_item(&link, npc_vid, npc_vnum, item),

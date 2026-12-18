@@ -247,14 +247,79 @@ impl PlayerCharacter {
 
     /// Original `UseItemEx` with a target (`ITEM_USE_TO_ITEM`: an item is put down on another one). So far only
     /// spirit stones do something: see [`Self::set_stone`]. Everything else is left as it is.
-    pub fn use_item_on_item(&mut self, cell: &ItemPos, target_cell: &ItemPos, tables: Option<&BootTables>, random: &mut fastrand::Rng) -> ItemChange {
+    pub fn use_item_on_item(&mut self, cell: &ItemPos, target_cell: &ItemPos, tables: Option<&BootTables>, item_ids: &ItemIdAllocator, random: &mut fastrand::Rng) -> ItemChange {
         let (Some(used), Some(target), Some(tables)) = (inventory::slot_of_client_cell(cell), inventory::slot_of_client_cell(target_cell), tables) else { return ItemChange::default() };
         if used == target || self.vitals.is_dead() {
             return ItemChange::default();
         }
         match self.inventory.get(used).and_then(|item| tables.item(item.vnum)) {
             Some(proto) if crate::stone_setting::is_stone(proto) => self.set_stone(used, target, tables, random),
+            Some(proto) if crate::stone_setting::is_stone_remover(proto) => self.remove_stones(used, target, tables, item_ids),
             _ => ItemChange::default(),
+        }
+    }
+
+    /// Takes the stones out of the item at `target_slot` with the stone remover at `remover_slot` (original
+    /// `UseItemEx` `USE_DETACHMENT` + `RefineItem`). The stones come back like a gift (`AutoGiveItem`), one remover
+    /// is used up. A worn item gives its stones too (original `__ACCESSORY_AND_ITEM_EQUIP_CHANGE__`); its bonuses
+    /// follow.
+    fn remove_stones(&mut self, remover_slot: Slot, target_slot: Slot, tables: &BootTables, item_ids: &ItemIdAllocator) -> ItemChange {
+        use crate::stone_setting::{TakenStones, take_stones_out};
+        if remover_slot.0 != WINDOW_INVENTORY || !matches!(target_slot.0, WINDOW_INVENTORY | WINDOW_EQUIPMENT) {
+            return ItemChange::default();
+        }
+        let (Some(remover), Some(target)) = (self.inventory.get(remover_slot).cloned(), self.inventory.get(target_slot).cloned()) else { return ItemChange::default() };
+        let Some(target_proto) = tables.item(target.vnum) else { return ItemChange::default() };
+        // The +4 stones take one scroll only, and nothing else (the original's line is a broken Korean text; the
+        // nearest numbered line is used, as for the refine).
+        if crate::refine::BLACK_DRAGON_STONES.contains(&target.vnum) {
+            return ItemChange { info_line: Some(crate::refine::NOT_THIS_WAY_LINE), ..ItemChange::default() };
+        }
+        let TakenStones { stones, sockets } = match take_stones_out(&target, target_proto) {
+            Ok(Some(taken)) => taken,
+            Ok(None) => return ItemChange::default(),
+            Err(line) => return ItemChange { info_line: Some(line), ..ItemChange::default() },
+        };
+        let mut change = ItemChange::default();
+        for stone in stones {
+            let given = self.auto_give_item(stone, 1, item_ids, Some(tables));
+            change.packets.extend(given.packets);
+            change.saves.extend(given.saves);
+            change.to_ground.extend(given.to_ground);
+        }
+        let mut target = self.inventory.take(target_slot).expect("the target was just found");
+        target.sockets = sockets;
+        change.packets.push(inventory::item_set_packet(&target, Some(tables)).to_wire_bytes());
+        self.inventory.put(target.clone());
+        change.saves.push(target);
+        if target_slot.0 == WINDOW_EQUIPMENT {
+            self.refresh_parts(Some(tables));
+            change.packets.push(self.points_packet().to_wire_bytes());
+        }
+        let used = self.set_item_count(remover_slot.1, remover.count.saturating_sub(1), Some(tables));
+        change.packets.extend(used.packets);
+        change.saves.extend(used.saves);
+        change.destroys.extend(used.destroys);
+        change
+    }
+
+    /// Original `AutoGiveItem`: a new item goes into the inventory (onto a stack when it can; the client is told
+    /// with a `DropInfo` line); when there is no room it falls at the character's feet ([`ItemChange::to_ground`]).
+    /// An item the table does not know is not given.
+    pub fn auto_give_item(&mut self, vnum: u32, count: u32, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> ItemChange {
+        if tables.and_then(|tables| tables.item(vnum)).is_none() {
+            tracing::warn!(vnum, "an item the item table does not know is not given");
+            return ItemChange::default();
+        }
+        match self.give_new_item(vnum, count, item_ids, tables) {
+            Ok((mut packets, saves)) => {
+                packets.push(crate::chat::chat_packet(crate::chat::CHAT_TYPE_COMMAND, 0, self.empire(), &format!("DropInfo {vnum} {count}")));
+                ItemChange { packets, saves, ..ItemChange::default() }
+            }
+            Err(reason) => {
+                tracing::debug!(vnum, reason, "a given item falls to the ground");
+                ItemChange { to_ground: vec![PlayerItem { vnum, count, owner: self.player_id(), ..PlayerItem::default() }], ..ItemChange::default() }
+            }
         }
     }
 
@@ -1328,7 +1393,7 @@ impl PlayerCharacter {
     /// has room, otherwise they take the first free place. Returns the packets for the client and the items to
     /// store, or why it did not work.
     pub fn give_new_item(&mut self, vnum: u32, count: u32, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> Result<(Vec<Vec<u8>>, Vec<PlayerItem>), &'static str> {
-        self.receive_item(PlayerItem { vnum, count, ..PlayerItem::default() }, item_ids, tables)
+        self.receive_item(inventory::new_item(vnum, count, tables), item_ids, tables)
     }
 
     /// Takes an item into the inventory (what a pickup does): stackable items without special values join a

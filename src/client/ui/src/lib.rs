@@ -12,6 +12,7 @@
 pub mod desktop;
 pub mod kinds;
 pub mod layout;
+pub mod list;
 pub mod paint;
 mod scanner;
 pub mod slots;
@@ -23,6 +24,7 @@ pub mod view;
 
 pub use desktop::{CLOSE_BUTTON_ID, CarriedItem, CellAddress, Desktop, InterfaceEvent, PointerButton, ScreenHandle, ScreenRole};
 pub use layout::{ContentMeasurer, LayoutRectangle, compute_layout};
+pub use list::{ListRow, ListScroll, ScrollBarParts};
 pub use paint::{PaintCommand, PaintContent, PaintInput, paint_commands};
 pub use scanner::ThemeError;
 pub use slots::{SlotItem, TooltipEntry, TooltipLine};

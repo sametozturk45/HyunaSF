@@ -16,7 +16,11 @@
 //! * `mark=id:cell`: makes the item in that cell stand out (a new item, one that is switched on);
 //! * `rest=id:cell:share`: lays the cover of a resting item over that share (0 to 1) of the item in that cell;
 //! * `carry=id:cell`: picks the item in that cell up (it follows the pointer);
-//! * `text=id:text`: shows a text in a part.
+//! * `text=id:text`: shows a text in a part;
+//! * `hide=id`: takes a part away (the pages of a window that are not the open one);
+//! * `row=list:template[:classes[:texts]]`: adds a row to a list part: a copy of the template with that first
+//!   class, with the classes `a,b` and the texts `part class=text;part class=text`;
+//! * `scroll=list:offset`: scrolls a list part by that many theme pixels.
 
 use std::path::PathBuf;
 
@@ -29,11 +33,12 @@ use hyunasf_app::screenshot::write_png;
 use hyunasf_assets::client_pack::PackCollection;
 use hyunasf_assets::formats::interface_texts::InterfaceTexts;
 use hyunasf_render::{Camera, CameraPose, DirectionalLight, DrawList, FrameOutcome, FrameView, GpuContext, PerspectiveProjection, Renderer, SurfaceSize, WORLD_UP};
-use hyunasf_ui::{InterfaceSurface, PointerButton, ScreenHandle, ScreenRole, SlotItem, TooltipLine};
+use hyunasf_ui::{InterfaceSurface, ListRow, PointerButton, ScreenHandle, ScreenRole, SlotItem, TooltipLine};
 
 const USAGE: &str = "kullanım: interface_viewer <tema klasörü> <ekran> <çıktı.png> [genişlik yükseklik [ölçek [kelime ...]]]
   kelimeler: selected=kimlik  disabled=kimlik  hover=kimlik  pressed=kimlik  pointer=x,y  text=kimlik:metin
-             item=kimlik:hücre:yükseklik:ikon[:adet[:ipucu]]  carry=kimlik:hücre  mark=kimlik:hücre  rest=kimlik:hücre:pay";
+             item=kimlik:hücre:yükseklik:ikon[:adet[:ipucu]]  carry=kimlik:hücre  mark=kimlik:hücre  rest=kimlik:hücre:pay
+             hide=kimlik  row=liste:şablon[:sınıf,sınıf[:parça=metin;parça=metin]]  scroll=liste:uzaklık";
 /// The locale folder the `@KEY` texts are read from.
 const INTERFACE_LANGUAGE: &str = "tr";
 const DEFAULT_SURFACE_SIZE: (u32, u32) = (480, 640);
@@ -48,6 +53,11 @@ struct Staging {
     selected: Vec<String>,
     disabled: Vec<String>,
     texts: Vec<(String, String)>,
+    hidden: Vec<String>,
+    /// (list part, row), in the order of the words.
+    rows: Vec<(String, ListRow)>,
+    /// (list part, theme pixels)
+    scrolls: Vec<(String, f32)>,
     /// The part whose middle the pointer is on.
     hovered: Option<String>,
     pointer: Option<[f32; 2]>,
@@ -76,6 +86,24 @@ impl Staging {
                 "text" => {
                     let (id, text) = value.split_once(':').ok_or_else(|| anyhow!("'text=kimlik:metin' bekleniyordu: '{word}'"))?;
                     staging.texts.push((id.to_owned(), text.to_owned()));
+                }
+                "hide" => staging.hidden.push(value.to_owned()),
+                "row" => {
+                    let fields: Vec<&str> = value.splitn(4, ':').collect();
+                    let [list, template, rest @ ..] = fields.as_slice() else { bail!("'row=liste:şablon[:sınıflar[:metinler]]' bekleniyordu: '{word}'") };
+                    let mut row = ListRow::new(*template);
+                    for class in rest.first().into_iter().flat_map(|classes| classes.split(',')).filter(|class| !class.is_empty()) {
+                        row = row.with_class(class, true);
+                    }
+                    for text in rest.get(1).into_iter().flat_map(|texts| texts.split(';')) {
+                        let (part_class, text) = text.split_once('=').ok_or_else(|| anyhow!("'parça=metin' bekleniyordu: '{text}' ('{word}')"))?;
+                        row = row.with_text(part_class, text);
+                    }
+                    staging.rows.push(((*list).to_owned(), row));
+                }
+                "scroll" => {
+                    let (list, distance) = value.split_once(':').ok_or_else(|| anyhow!("'scroll=liste:uzaklık' bekleniyordu: '{word}'"))?;
+                    staging.scrolls.push((list.to_owned(), number(distance)?));
                 }
                 "item" => {
                     let fields: Vec<&str> = value.splitn(6, ':').collect();
@@ -151,6 +179,14 @@ fn main() -> Result<()> {
         staging.selected.iter().for_each(|id| view.set_selected(id, true));
         staging.disabled.iter().for_each(|id| view.set_disabled(id, true));
         staging.texts.iter().for_each(|(id, text)| view.set_text(id, text.clone()));
+        staging.hidden.iter().for_each(|id| view.set_hidden(id, true));
+        let mut lists: Vec<&String> = staging.rows.iter().map(|(list, _)| list).collect();
+        lists.sort();
+        lists.dedup();
+        for list in lists {
+            view.set_list_rows(list, staging.rows.iter().filter(|(row_list, _)| row_list == list).map(|(_, row)| row.clone()).collect());
+        }
+        staging.scrolls.iter().for_each(|(list, distance)| view.set_list_scroll(list, *distance));
     }
     // The pointer needs to know where the parts are: lay out, act, lay out again inside `prepare_frame`.
     host.layout(surface, &context, &mut renderer, &resources);

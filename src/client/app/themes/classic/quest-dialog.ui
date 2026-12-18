@@ -1,0 +1,22 @@
+// quest-dialog, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/questdialog.py (hyunasf-tools classic-theme).
+window#quest-dialog {
+    panel#board.thin-board {
+        scrollbar#dialogue-scroll-bar.scroll-bar {
+            panel.scroll-bar-track
+            panel#dialogue-scroll-bar-handle.scroll-bar-handle
+            button#dialogue-scroll-bar-up.scroll-bar-up
+            button#dialogue-scroll-bar-down.scroll-bar-down
+        }
+        list#dialogue {
+            text#dialogue-line.line
+            button#dialogue-choice.choice.bar-button { text.title }
+        }
+        panel#answer-input-slot {
+            input#answer-input
+        }
+        button#next.bar-button { text.title "@UI_NEXT" }
+        button#done.bar-button { text.title "@UI_OK" }
+        button#cancel.bar-button { text.title "@UI_CANCEL" }
+    }
+}

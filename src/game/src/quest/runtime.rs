@@ -237,6 +237,27 @@ impl QuestRuntime {
         self.end_turn(link, session);
     }
 
+    /// `CG_SCRIPT_BUTTON` with the info bit: the player clicked a quest of the quest list and wants to read about
+    /// it (original `CQuestManager::QuestInfo` + `NPC::OnInfo`). Unlike a click on a quest's letter this never
+    /// replaces a dialogue that is still running, and only a quest the player is in answers.
+    pub fn info(&mut self, link: &PlayerLink, quest_index: u32) {
+        let mut session = self.take_session(link);
+        if session.running.is_some() {
+            debug!(player = link.player_id(), "a dialogue is running: the quest info has to wait");
+            self.end_turn(link, session);
+            return;
+        }
+        // The registry borrow must end before a script runs (scripts borrow the same context).
+        let quest_name = self.engine.registry().quest_name(quest_index).map(str::to_string);
+        if let (Some((true, states)), Some(quest_name)) = (self.player_states(link), quest_name) {
+            match states.get(&quest_name).copied() {
+                Some(state) => self.run_event_script(&mut session, link, QuestEvent::Info, &quest_name, state),
+                None => warn!(player = link.player_id(), quest_index, "quest info of a quest the player is not in"),
+            }
+        }
+        self.end_turn(link, session);
+    }
+
     /// The player left the game: whatever was running for them is dropped.
     pub fn disconnect(&mut self, player_id: u32) {
         self.sessions.remove(&player_id);

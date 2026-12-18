@@ -85,7 +85,7 @@ pub struct AttackClip {
     pub clip: MotionClip,
 }
 
-/// One emotion an actor can show alone.
+/// One motion of an emotion an actor can show, alone or with another player.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EmotionClip {
     /// The motion number the emotion is known by (`CLAP`, `DANCE_1`...).
@@ -93,10 +93,11 @@ pub struct EmotionClip {
     pub clip: MotionClip,
 }
 
-/// Whether `name` is the motion of an emotion a character shows alone (the motions `CInstanceBase::ActEmotion`
-/// is called with).
-fn is_emotion_shown_alone(name: MotionName) -> bool {
-    matches!(name, motion_name::CLAP..=motion_name::CHEERS_2 | motion_name::DIG | motion_name::DANCE_1..=motion_name::DANCE_6 | motion_name::CONGRATULATION..=motion_name::JOY)
+/// Whether `name` is the motion of an emotion: one a character shows alone (the motions
+/// `CInstanceBase::ActEmotion` is called with) or its part of one shown with another player (the kisses and the
+/// slap, one motion per job of the other one; they lie between the cheers and the digging).
+fn is_emotion_motion(name: MotionName) -> bool {
+    matches!(name, motion_name::CLAP..=motion_name::DIG | motion_name::DANCE_1..=motion_name::DANCE_6 | motion_name::CONGRATULATION..=motion_name::JOY)
 }
 
 /// The motions the client needs to show an actor standing, moving and fighting.
@@ -113,7 +114,7 @@ pub struct ActorMotions {
     pub attacks: Vec<AttackClip>,
     /// Players: the motions of their skills, every grade of every skill the held weapon's motion set has.
     pub skills: Vec<AttackClip>,
-    /// Players: the motions of the emotions they show alone.
+    /// Players: the motions of their emotions, those shown alone and their parts of those for two.
     pub emotions: Vec<EmotionClip>,
 }
 
@@ -144,7 +145,7 @@ impl ActorMotions {
     /// weapon), falling back to the general mode for motions the mode does not have; `read_motion` loads a `.msa`
     /// path. `combo_steps` are the motion numbers of the combo to fight with; without them (monsters) every
     /// loadable variant of the normal attack is taken. With `with_skills` (players) every skill motion and every
-    /// motion of an emotion shown alone is taken too.
+    /// motion of an emotion is taken too.
     fn from_registrations(registrations: &[MotionRegistration], mode: MotionMode, combo_steps: &[MotionName], with_skills: bool, mut read_motion: impl FnMut(&str) -> Option<MotionData>) -> Self {
         let mut first_loadable = |name: MotionName| [mode, MotionMode::General].into_iter().find_map(|mode| registrations.iter().filter(|registration| registration.mode == mode && registration.name == name).find_map(|registration| read_motion(&registration.motion_file))).map(|motion| MotionClip::from_motion_data(&motion));
         let (wait, walk, run) = (first_loadable(motion_name::WAIT), first_loadable(motion_name::WALK), first_loadable(motion_name::RUN));
@@ -153,7 +154,7 @@ impl ActorMotions {
         skill_names.sort_unstable();
         skill_names.dedup();
         let skills = skill_names.into_iter().filter_map(|motion_name| first_loadable(motion_name).map(|clip| AttackClip { motion_name, clip })).collect();
-        let mut emotion_names: Vec<MotionName> = registrations.iter().map(|registration| registration.name).filter(|name| with_skills && is_emotion_shown_alone(*name)).collect();
+        let mut emotion_names: Vec<MotionName> = registrations.iter().map(|registration| registration.name).filter(|name| with_skills && is_emotion_motion(*name)).collect();
         emotion_names.sort_unstable();
         emotion_names.dedup();
         let emotions = emotion_names.into_iter().filter_map(|motion_name| first_loadable(motion_name).map(|clip| EmotionClip { motion_name, clip })).collect();

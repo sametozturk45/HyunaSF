@@ -1,0 +1,42 @@
+/* Özel envanter (obsidian): ana envanterin solunda, aynı obsidyen dilinde kategorili çanta. */
+#special-inventory { right: 252; bottom: 58; width: 224; gap: 8; padding: 12 12 13 12; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 22; }
+
+#category-tabs { direction: row; justify: between; align: center; padding: 5 6; }
+#category-tabs button { width: 34; height: 34; }
+
+#category-books { image: "theme:obsidian/assets/icon-cat-books-normal.png"; }
+#category-books:hover { image: "theme:obsidian/assets/icon-cat-books-hover.png"; }
+#category-books:pressed, #category-books:selected { image: "theme:obsidian/assets/icon-cat-books-selected.png"; }
+
+#category-stones { image: "theme:obsidian/assets/icon-cat-stones-normal.png"; }
+#category-stones:hover { image: "theme:obsidian/assets/icon-cat-stones-hover.png"; }
+#category-stones:pressed, #category-stones:selected { image: "theme:obsidian/assets/icon-cat-stones-selected.png"; }
+
+#category-upgrade-items { image: "theme:obsidian/assets/icon-cat-upgrade-normal.png"; }
+#category-upgrade-items:hover { image: "theme:obsidian/assets/icon-cat-upgrade-hover.png"; }
+#category-upgrade-items:pressed, #category-upgrade-items:selected { image: "theme:obsidian/assets/icon-cat-upgrade-selected.png"; }
+
+#category-chests { image: "theme:obsidian/assets/icon-cat-chests-normal.png"; }
+#category-chests:hover { image: "theme:obsidian/assets/icon-cat-chests-hover.png"; }
+#category-chests:pressed, #category-chests:selected { image: "theme:obsidian/assets/icon-cat-chests-selected.png"; }
+
+#category-changers { image: "theme:obsidian/assets/icon-cat-changers-normal.png"; }
+#category-changers:hover { image: "theme:obsidian/assets/icon-cat-changers-hover.png"; }
+#category-changers:pressed, #category-changers:selected { image: "theme:obsidian/assets/icon-cat-changers-selected.png"; }
+
+#page-tabs { direction: row; gap: 4; }
+#page-tabs .tab { height: 24; }
+
+#bag-well { padding: 7 8; align: center; justify: center; }
+#bag {
+    columns: 5;
+    rows: 9;
+    cell-size: 36;
+    gap: 0;
+    image: "theme:obsidian/assets/slot-tile-36.png";
+    image-fit: tile;
+    item-filter: nearest;
+}
+
+.item-tooltip { position: absolute; }

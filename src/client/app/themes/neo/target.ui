@@ -5,7 +5,10 @@ window#target-board {
     panel#target-body {
         panel#title-row {
             text#name ""
-            button#close-button.close-button
+            panel#title-buttons {
+                button#emotion-allow-button { tooltip "@TARGET_BUTTON_EMOTION_ALLOW" }
+                button#close-button.close-button
+            }
         }
         panel#hp-gauge-board {
             panel.gauge-track { panel#hp-gauge }

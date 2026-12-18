@@ -8,7 +8,7 @@ use hyunasf_protocol::generated::common_packets::ShopItem;
 use hyunasf_protocol::generated::constants::{ITEM_ANTIFLAG_SELL, ITEM_FLAG_COUNT_PER_1GOLD};
 use hyunasf_protocol::generated::game_to_client::ShopStart;
 use hyunasf_protocol::generated::headers::game_to_client;
-use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem, ShopTable};
+use hyunasf_protocol::generated::tables::{ItemTable, ShopTable};
 use hyunasf_protocol::generated::game_to_client::Shop;
 use hyunasf_protocol::wire::WireCodec;
 
@@ -140,7 +140,7 @@ pub fn buy(character: &mut PlayerCharacter, slot: ShopSlot, item_ids: &ItemIdAll
     if tables.item(slot.vnum).is_none() {
         return Err(answer::SOLD_OUT);
     }
-    let template = PlayerItem { vnum: slot.vnum, count: u32::try_from(slot.count).unwrap_or(1), ..PlayerItem::default() };
+    let template = inventory::new_item(slot.vnum, u32::try_from(slot.count).unwrap_or(1), Some(tables));
     let (packets, saves) = character.receive_item(template, item_ids, Some(tables)).map_err(|_| answer::INVENTORY_FULL)?;
     character.add_gold(-slot.price);
     let mut change = ItemChange { packets, saves, ..ItemChange::default() };

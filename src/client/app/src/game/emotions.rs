@@ -10,10 +10,16 @@
 //! An emotion is known by its number: the cell of the emotion page it lies in and what a quick slot points at.
 //! The numbers from [`FIRST_EMOTION_FOR_TWO`] on are the emotions shown with another player.
 
+use glam::Vec2;
 use hyunasf_assets::formats::motion::motion_names::{MotionName, motion_name};
+use hyunasf_assets::formats::motion::player_motion_table::{PlayerJob, PlayerRace};
 
 /// The first number of the emotions that are shown with another player (`slotIdx > 50`).
 pub const FIRST_EMOTION_FOR_TWO: u8 = 51;
+
+/// The chat command that allows a player to show emotions for two with the one who says it; the player's vid
+/// follows (`uitarget.py`, `__OnEmotionAllow`).
+pub const ALLOW_EMOTION_COMMAND: &str = "/emotion_allow";
 
 /// The text that tells the player to select somebody first (`locale_game.txt`).
 pub const CHOOSE_PARTNER_TEXT_KEY: &str = "EMOTION_CHOOSE_ONE";
@@ -97,6 +103,86 @@ fn motion_shown_alone(command: &str) -> Option<MotionName> {
             let feeling = || FEELINGS.iter().zip(0..).find(|(feeling, _)| **feeling == command).map(|(_, offset)| motion_name::CONGRATULATION + offset);
             dance.or_else(feeling)
         }
+    }
+}
+
+/// The motions the two characters of an emotion for two play. Each has one motion per job of the other one, so
+/// the bodies fit each other: the motion played is the first one plus the other's job number
+/// (`CInstanceBase::__ProcessFunctionEmotion`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MotionsForTwo {
+    /// The first motion of the one who asked for the emotion.
+    pub asker_with_warrior: MotionName,
+    /// The first motion of the one the emotion is shown with.
+    pub partner_with_warrior: MotionName,
+}
+
+impl MotionsForTwo {
+    /// The motion the one who asked plays with a partner of `partner_race`.
+    pub fn of_asker(&self, partner_race: PlayerRace) -> MotionName {
+        self.asker_with_warrior + job_number(partner_race.job())
+    }
+
+    /// The motion the partner plays with an asker of `asker_race`.
+    pub fn of_partner(&self, asker_race: PlayerRace) -> MotionName {
+        self.partner_with_warrior + job_number(asker_race.job())
+    }
+}
+
+/// The number a job has among the motions for two (`RaceToJob`).
+fn job_number(job: PlayerJob) -> MotionName {
+    match job {
+        PlayerJob::Warrior => 0,
+        PlayerJob::Assassin => 1,
+        PlayerJob::Sura => 2,
+        PlayerJob::Shaman => 3,
+        PlayerJob::Wolfman => 4,
+    }
+}
+
+/// The motions of the emotion for two with the number `index` (`ServerCommand`: both kiss; the one who asked
+/// for a slap hits and the other one is hurt). `None` for an emotion shown alone.
+pub fn motions_for_two(index: u8) -> Option<MotionsForTwo> {
+    let (asker_with_warrior, partner_with_warrior) = match emotion_of(index)?.command {
+        "kiss" => (motion_name::KISS_WITH_WARRIOR, motion_name::KISS_WITH_WARRIOR),
+        "french_kiss" => (motion_name::FRENCH_KISS_WITH_WARRIOR, motion_name::FRENCH_KISS_WITH_WARRIOR),
+        "slap" => (motion_name::SLAP_HIT_WITH_WARRIOR, motion_name::SLAP_HURT_WITH_WARRIOR),
+        _ => return None,
+    };
+    Some(MotionsForTwo { asker_with_warrior, partner_with_warrior })
+}
+
+/// How far from its partner the one who asked for an emotion for two stands to show it, in centimetres
+/// (`c_fEmotionDistance`).
+pub const MEETING_DISTANCE: f32 = 100.0;
+/// Seconds between the server's word and the first step towards the partner (`ActDualEmotion` queues the walk
+/// half a second ahead).
+pub const MEETING_DELAY_SECONDS: f64 = 0.5;
+
+/// Where the one who asked stands to show an emotion for two: [`MEETING_DISTANCE`] from the partner, on the side
+/// it comes from (`ActDualEmotion`). Two characters on the same spot have no such side; the asker stays there.
+pub fn meeting_place(asker_position: Vec2, partner_position: Vec2) -> Vec2 {
+    partner_position + (asker_position - partner_position).normalize_or_zero() * MEETING_DISTANCE
+}
+
+/// An emotion for two the server has announced and that is not shown yet: the one who asked first walks up to
+/// its partner.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MeetingForEmotion {
+    pub motions: MotionsForTwo,
+    pub asker_vid: u32,
+    pub partner_vid: u32,
+    /// Where the asker goes (see [`meeting_place`]).
+    pub place: Vec2,
+    /// When the asker sets off (seconds on the world's clock).
+    pub starts_at: f64,
+    /// The asker is on its way.
+    pub is_walking: bool,
+}
+
+impl MeetingForEmotion {
+    pub fn involves(&self, vid: u32) -> bool {
+        self.asker_vid == vid || self.partner_vid == vid
     }
 }
 

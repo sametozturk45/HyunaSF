@@ -21,6 +21,12 @@ const OWNERSHIP_MS: u32 = 30_000;
 pub const MONSTER_DROP_LIFETIME_MS: u32 = 60_000;
 /// How long an item or gold a player threw away stays on the ground.
 pub const PLAYER_DROP_LIFETIME_MS: u32 = 5_000;
+/// An item given to a player whose inventory is full falls at its feet (original `AutoGiveItem`): it stays five
+/// minutes (`ITEM_DESTROY_TIME_AUTOGIVE`) and belongs to the player for one minute, five for items that cannot be
+/// dropped.
+pub const AUTO_GIVE_LIFETIME_MS: u32 = 300_000;
+pub const AUTO_GIVE_OWNERSHIP_MS: u32 = 60_000;
+pub const AUTO_GIVE_UNDROPPABLE_OWNERSHIP_MS: u32 = 300_000;
 /// How close a player has to be to take an item (original `DistanceValid`).
 pub const PICKUP_DISTANCE_UNITS: f32 = 900.0;
 
@@ -59,12 +65,14 @@ pub struct GroundDrop {
     pub original: Option<PlayerItem>,
     /// Milliseconds until the drop vanishes.
     pub lifetime_ms: u32,
+    /// Milliseconds the drop belongs to its owner.
+    pub ownership_ms: u32,
 }
 
 impl GroundDrop {
     /// A drop of a monster: new items that may belong to the killer, or gold.
     pub fn new(map_index: i32, position: (i32, i32), vnum: u32, count: u32, owner: Option<Owner>, is_gold: bool) -> Self {
-        Self { map_index, position, vnum, count, owner, is_gold, original: None, lifetime_ms: MONSTER_DROP_LIFETIME_MS }
+        Self { map_index, position, vnum, count, owner, is_gold, original: None, lifetime_ms: MONSTER_DROP_LIFETIME_MS, ownership_ms: OWNERSHIP_MS }
     }
 }
 
@@ -95,7 +103,7 @@ impl GroundItems {
             y: drop.position.1,
             owner: drop.owner,
             original: drop.original,
-            ownership_ends_at_ms: now_ms + OWNERSHIP_MS,
+            ownership_ends_at_ms: now_ms + drop.ownership_ms,
             destroy_at_ms: now_ms + drop.lifetime_ms,
         };
         world.spawn_object(vid, item.map_index, item.x, item.y, appearance_packets(&item), ItemGroundDel { header: game_to_client::ITEM_GROUND_DEL, vid }.to_wire_bytes());

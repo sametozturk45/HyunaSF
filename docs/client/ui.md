@@ -1,6 +1,6 @@
 # Arayüz (Rust client)
 
-Durum: **U1-U5 bitti (2026-12-02); envanter penceresi oyunda açılıyor (`I`), tema oyun açıkken değişiyor (`F6`), eşya ipucu renkli ve çok satırlı (soket taşları, kalan süre, türlerin kendi satırları dahil), eşya yere atılıyor / yok ediliyor (ilk soru penceresi), metin kutusu + klavye odağı var, yığın bölme ve yeni eşya işareti çalışıyor, taş takma çalışıyor (eşyayı eşyaya kullanmanın diğer türleri sunucuda yok, bkz. U6d); modern tema ve ayar dosyası var (U7, 2026-12-06), karakter penceresinin durum ve beceri sayfaları var (U8a, U8b, 2026-12-06), beceri sayfadan sağ tıkla kullanılıyor (U8c-1, 2026-12-06), görev çubuğu, hedef tahtası, mini harita ve büyük harita var (U8e-U8g, 2026-12-06), beceri ipucu seviyenin sayılarını gösteriyor ve dinlenen beceri sayfada da kararıyor (U8c-2a, 2026-12-08), özel envanter penceresi var (U8h, 2026-12-08), açık beceri işaretleniyor (U8c-2b-1, 2026-12-11), duygu sayfası çalışıyor (U8d-1, 2026-12-11); sırada U8'in devamı.** Bu belge kararların ve görevlerin tek kaynağıdır; yeni sohbet
+Durum: **U1-U5 bitti (2026-12-02); envanter penceresi oyunda açılıyor (`I`), tema oyun açıkken değişiyor (`F6`), eşya ipucu renkli ve çok satırlı (soket taşları, kalan süre, türlerin kendi satırları dahil), eşya yere atılıyor / yok ediliyor (ilk soru penceresi), metin kutusu + klavye odağı var, yığın bölme ve yeni eşya işareti çalışıyor, taş takma çalışıyor (eşyayı eşyaya kullanmanın diğer türleri sunucuda yok, bkz. U6d); modern tema ve ayar dosyası var (U7, 2026-12-06), karakter penceresinin durum ve beceri sayfaları var (U8a, U8b, 2026-12-06), beceri sayfadan sağ tıkla kullanılıyor (U8c-1, 2026-12-06), görev çubuğu, hedef tahtası, mini harita ve büyük harita var (U8e-U8g, 2026-12-06), beceri ipucu seviyenin sayılarını gösteriyor ve dinlenen beceri sayfada da kararıyor (U8c-2a, 2026-12-08), özel envanter penceresi var (U8h, 2026-12-08), açık beceri işaretleniyor (U8c-2b-1, 2026-12-11), duygu sayfası çalışıyor (U8d-1, 2026-12-11), ikili duygular oynuyor ve hedef tahtasında duygu izni düğmesi var (U8d-1b, 2026-12-14), arayüz kitinde liste + kaydırma var ve görev sayfası görevleri gösteriyor (U8d-2a/b, 2026-12-14), görev konuşma penceresi çalışıyor ve NPC'ye tıklayınca konuşma açılıyor (U8d-2c, 2026-12-15); sırada haritaların kalanı (U8g-3b) ya da görev penceresinin kalanları (resimler, eşya seçimi, mektuplar).** Bu belge kararların ve görevlerin tek kaynağıdır; yeni sohbet
 buradan devam eder.
 
 ## Kararlar (kullanıcı, 2026-12-01)
@@ -57,6 +57,8 @@ window#inventory {
   (`image#equipment { slot#a slot#b tooltip#hint }`). İmleç bir eşyanın üzerindeyse yazı eşyadan gelir.
 * Kimliği `close` olan düğme penceresini kapatır (ekran mantığına sorulmaz).
 * Kimlik dosyada tektir (ekran mantığı parçayı onunla bulur). `@` ile başlayan yazı çeviri tablosu anahtarıdır.
+* `list`, satırlarını ekran mantığının verdiği parçadır; içine yazılanlar parça değil **satır şablonudur**
+  (bkz. "Listeler ve kaydırma").
 * Ekran mantığı ihtiyaç duyduğu kimlikleri ilan eder (`ScreenContract`); eksiği olan tema yüklenirken reddedilir
   (`load_checked_screen_view`), her tema x her ekran bir testle denetlenir (bkz. "Tema yöneticisi").
 
@@ -192,6 +194,46 @@ Fare özellikleri (`desktop.rs`):
   Tema klasörü: `HYUNASF_THEMES_DIR` ya da `<depo>/src/client/app/themes`; başlangıç teması `classic` (`--theme <ad>`).
 * Arayüz ölçeği: `--interface-scale <n>`; verilmezse ekranın ölçeği. Oyunda `Ctrl +` / `Ctrl -` 0,25'lik adımlarla
   (0,5 .. 4) değiştirir, `Ctrl 0` ekranın ölçeğine döner. Seçim ayar dosyasına yazılır (bkz. "Modern tema ve ayar dosyası (U7)"); ayar penceresi henüz yok.
+
+## Listeler ve kaydırma (U8d-2b, 2026-12-14; `src/client/ui/src/list.rs`)
+
+Satır sayısı veriye bağlı olan her şey (görev listesi; ileride sohbet, dükkan, lonca) `list` parçasıdır.
+
+```text
+list#quest-list {
+    button#quest-category-row.category { text.title }
+    button#quest-row.quest { text.title  text.counter  text.clock }
+}
+```
+
+* **Şablonlar.** `list` içine yazılan her parça bir satır şablonudur: kendisi hiç gösterilmez, yer kaplamaz,
+  **ilk sınıfı** adıdır. Şablonun kimliği olabilir (üretici tablosu üst parçayı kimlikle bulur); kopyalarının
+  kimliği olmaz.
+* **Satırlar.** Mantık listeye satırlarını verir (`ScreenView::set_list_rows(id, Vec<ListRow>)`;
+  `ListRow::new("quest").with_text("title", ...).with_class("open", true)`): hangi şablon, hangi alt parçada
+  (sınıfıyla) hangi yazı, satırda hangi ek sınıflar. Her satır şablonunun gerçek bir kopyası olur; stil dosyası
+  onu her parça gibi biçimler (`#quest-list .quest.with-counter .clock`, `:hover`), düğme olan satır tıklanır.
+  Adı verilmeyen alt parça şablonundaki yazıyı (çevrilmiş hâliyle) korur; listede olmayan bir şablonu
+  isteyen satır atlanır. Aynı türde satırlar aynı sırada kalıp yalnız yazıları değişirse parçalar yerinde
+  güncellenir (imleç / basılı düğme durumu bozulmaz); yoksa satır parçaları yeniden kurulur.
+* **Satırın kendi yazı rengi.** İçerik rengini kendisi taşıyorsa (görev konuşmasının satırları) mantık satırın bir
+  parçasına renk verir (`ListRow::with_text_color("line", [r, g, b, a])`); bu renk parçanın stilindeki
+  `text-color` değerinin yerine geçer. Renk verilmeyen parça stilindeki renktedir.
+* **Tıklama.** Satır düğmeyse `ButtonClicked` gelir; hangi satır olduğu `ScreenView::list_row_of(parça)` ile
+  (liste kimliği, satır numarası), satırın neresine basıldığı `is_inside_class` ile öğrenilir.
+* **Düzen.** Liste satırlarını hep alt alta dizer ve hiç sıkıştırmaz; satırın kendi içi stil dosyasına aittir.
+  Listenin boyu stilinden gelir (sabit yükseklik ya da `grow`); satırlar sığmazsa kutunun dışına taşar.
+* **Kırpma ve kaydırma.** Taşan satırlar listenin kutusunda kesilir (`PaintCommand::clip`; çizimde GPU kesme
+  dikdörtgeni), kutunun dışındaki satır tıklanamaz. Liste tekerlekle (`Desktop::scrolled`; adım 30 tema pikseli)
+  ve mantığın bağladığı kaydırma çubuğuyla kayar. Ne kadar kaydığı: `ScreenView::list_scroll(id)`.
+* **Kaydırma çubuğu.** Mantık çubuğun parçalarını kimlikleriyle listeye bağlar
+  (`bind_scroll_bar(liste, ScrollBarParts { bar, handle, up_button, down_button })`); gerisi kitindir: tutamak
+  iki düğmenin (yoksa çubuğun uçlarının) arasında listenin konumunu gösterir ve sürüklenir, düğmeler bir adım
+  kaydırır (ekran mantığına olay gitmez), her şey sığıyorsa çubuk hiç gösterilmez. Tutamağın boyu stilden
+  gelir (orijinaldeki gibi içerikle orantılı değildir). Çubuğu olmayan temada liste tekerlekle kayar.
+* **Bilinen sınırlar:** satır parçaları dosyadaki bütün parçalardan sonra çizilir (listeyle üst üste binen,
+  dosyada listeden sonra yazılmış bir parça satırların altında kalır); satır içinde `input` ve eşya hücresi
+  denenmedi; yatay liste yok; klavyeyle kaydırma yok.
 
 ## Tema yöneticisi (U5)
 
@@ -635,13 +677,129 @@ Kaynak: `uicharacternew.py` (`__SetEmotionSlot`, `__ClickEmotionSlot`, `__OverIn
   duygu hücresi `55,421`, ilk ikili hücre `55,566`; çıktı satırı `duygu: N istendi · N hedefsiz · karakter N
   duygu gösterdi` (`--say "/dance3"` ile de).
 
-**Taşınmadı / bilinen farklar:** bir oyuncuyla gösterilen duyguların **oynatılması** (iki karakterin yaklaşıp
-birbirine dönmesi, `ActDualEmotion`; komut gider, sunucu yayar, bu client oynatmaz: U8d-1b); izin vermenin arayüzü
-(orijinalde hedef tahtasındaki düğme `/emotion_allow` yollar; hedef tahtasında oyuncu düğmeleri henüz yok);
-öpüşürken yeni duygu istememe (`IsActingEmotion`, yalnız öpücük hareketlerine bakar); `Ctrl` + tık ile boş slota
+### İkili duygular (U8d-1b, 2026-12-14)
+
+Kaynak: `InstanceBaseMotion.cpp` (`ActDualEmotion`), `InstanceBase.cpp` (`StateProcess` içinde `FUNC_EMOTION`,
+`__ProcessFunctionEmotion`, `__IsEnableTCPProcess`), `PythonPlayer.cpp` (`StartEmotionProcess`), `uitarget.py`
+(`emoButton`).
+
+* **İzin.** Sunucu ikili duyguyu ancak hedef önceden izin verdiyse yayar. İzin hedef tahtasındaki duygu düğmesiyle
+  verilir (bkz. "Hedef tahtası"): öpülecek / tokatlanacak oyuncu, isteyen oyuncuyu seçip düğmeye basar.
+* **Buluşma** (`game/emotions.rs`: `MeetingForEmotion`, `meeting_place`, `motions_for_two`; `world_state.rs`:
+  `begin_meeting_for_emotion`, `advance_meetings`, `show_emotion_for_two`). Sunucunun satırı (`kiss <vid> <hedef
+  vid>`) gelince ikisi de durur; yarım saniye sonra (`MEETING_DELAY_SECONDS`) isteyen, hedefin 100 birim önündeki
+  noktaya (`MEETING_DISTANCE`, geldiği taraftan) koşar; noktaya 100 birimden yakınsa doğrudan oraya konur. Varınca
+  ikisi birbirine döner ve her biri **ötekinin mesleğine göre** hareketini oynar (`ilk hareket + meslek numarası`):
+  öpücüklerde ikisi de aynı kümeyi, tokatta isteyen `SLAP_HIT`, hedef `SLAP_HURT` kümesini. Hareketler oyuncu
+  görünümüyle yüklenir (`actor_catalog.rs`, `is_emotion_motion`).
+* **Kilit.** Buluşma sürerken ikisi de sunucunun yürüme paketlerini dinlemez (`is_meeting_for_emotion`); oynanan
+  karakter ikisinden biriyse girdisi yok sayılır, peşine düştüğü rakip ve almaya gittiği eşya bırakılır
+  (`GameScene::intent_while_meeting`). Oynanan karakteri de dünya durumu yürütür; `PlayerMovement` her karede ondan
+  beslenir (`place`). Biri görüşten çıkar ya da ölürse buluşma hareketsiz biter; buluşması süren biriyle ikinci
+  bir buluşma başlamaz.
+* **Orijinalden fark (bilerek):** oynanan karakter buluşma başlarken yürüyorsa sunucuya durduğunu, hareket
+  başlayınca da durduğu yeri bildirir (`PlayerMovement::stop` / `standing_report`). Orijinal client hiçbir şey
+  bildirmez; sunucu karakterin yerini bir sonraki yürüyüşe kadar eski yerinde sanar.
+* **Başsız doğrulama.** Çıktı satırı `duygu: N istendi · N hedefsiz · N izin verildi · karakter N duygu gösterdi`;
+  `hedef tahtası:` satırı oyuncu seçiliyken `· duygu izni düğmesi` yazar.
+
+**Taşınmadı / bilinen farklar:** öpüşürken yeni duygu istememe (`IsActingEmotion`, yalnız öpücük hareketlerine bakar); `Ctrl` + tık ile boş slota
 ekleme; üçüncü ızgara (`special-emotion-slot`; orijinalde de hep boş); duygu sesleri ve efektleri (hareket
 olayları çalınmıyor); evli çiftin izinsiz öpüşmesi ve düğün haritası istisnası (sunucuda evlilik yok); binekteyken
 ret (binek yok).
+
+## Görev sayfası (U8d-2, 2026-12-14)
+
+Kaynak: `uicharacternew.py` (`ENABLE_QUEST_RENEWAL`: `__LoadQuestCategory`, `LoadCategory`, `ToggleCategory`,
+`GetQuestProperties`), `PythonQuest.cpp`, `RecvQuestInfoPacket`.
+
+* **Veri.** Sunucunun `GC_QUEST_INFO` paketi (`hyunasf-client` `quest_notice.rs`) -> `game/quest_log.rs`
+  (`QuestLog`, saf) -> `QuestSheet::of` (sayfanın gösterdiği: başlık, sayaç `ad: değer`, saat metni).
+* **Sayfa** (`game/screens/character_quest_page.rs`): tek liste (`quest-list`). Sekiz kategori için birer satır
+  (`category` şablonu; `Ad (görev sayısı)`), açık kategorinin altında görevleri (`quest` şablonu: `title`,
+  `counter`, `clock`). Kategoriye tıklamak onu açar, açık olanı kapatır (aynı anda yalnız biri açıktır; görevi
+  olmayan kategori açılmaz). Görev satırına tıklamak `CharacterRequest::OpenQuest(numara)` verir: sunucuya
+  görevin ne olduğu sorulur (`CG_SCRIPT_BUTTON`, en üst bit açık; sunucuda görevin `info` olayı) ve yanıtı görev
+  penceresinde açılır ("Görev penceresi (U8d-2c)"). Başlık, saat adı ve sayaç adı sunucudan numaralı gelebilir
+  (`[LC;38]`); client kendi dilindeki metni yazar.
+* **Satır sınıfları:** kategori satırında `category-0` ... `category-7`, `open`, `empty`; görev satırında
+  `with-counter`, `last` (kategorisinin son görevi: ayırıcı çizgi yok) ve başlığın rengi `blue` / `green` /
+  `golden` (başlığın başındaki `*` / `&` / `~` işareti; işaret gösterilmez).
+* **Saat metni:** saati olmayan görev `QUEST_UNLIMITED_TIME`; süresi dolan `QUEST_TIMEOVER`; yoksa
+  `<saat adı> : 2Dk. 5Sn.` (sıfır olan birim yazılmaz). Saat saniyede bir yenilenir (karakter sayfası her
+  karede hesaplanır, değişince yazılır).
+* **Kaydırma:** satırlar sığmazsa liste kayar; çubuk `quest-scroll-bar` (+ `-handle`, `-up`, `-down`).
+* **Temalar:** klasik temada parçalar ve kuralları üretici tablosundadır
+  (`tools/client-ui/classic-theme-names.json`, `character` ekranı: `additional_parts` + `state_rules`; resimler
+  `ui/quest_re/`); modern temada elle yazıldı; `neo` temada liste yok.
+* **Başsız / önizleme.** Oyunda çıktı satırı `görevler: N · [kategori] başlık (sayaç: değer)`. Önizleme:
+  `interface_viewer <tema> character out.png 420 520 1 hide=status-page hide=skill-page hide=emotion-page
+  selected=page-button-4 "row=quest-list:category:category-0,open:title=Genel (1)"
+  "row=quest-list:quest:with-counter:title=Kurt Avı;counter=Kurt: 3;clock=Zaman sınırı yok."` (önizlemede ekran
+  mantığı yoktur: kaydırma çubuğu bağlanmaz, hep görünür).
+* **Taşınmadı / bilinen farklar:** soldaki görev mektubu simgeleri ve yeni görev
+  işareti (`quest_new.tga`); kategori satırındaki aç / kapa oku; tıklanmış görevin işaretli kalması
+  (`questClicked`); orijinaldeki sabit satır ölçüleri yerine ölçüler temadan gelir.
+
+## Görev penceresi (U8d-2c, 2026-12-15)
+
+Kaynak: `PythonEventManager.cpp` (`ProcessEventSet`), `EterLib/parser.cpp` (`script::Group`), `uiquest.py`
+(`QuestDialog`), `PythonLocale.cpp` (`FormatString`), `RecvScriptPacket`; NPC tıklaması `PythonPlayerInput.cpp`
+(`__OnPressActor`, `__ReserveProcess_ClickActor`).
+
+* **Paket.** Sunucunun `GC_SCRIPT` paketi (`hyunasf-client` `quest_script.rs`): görünüm numarası (`skin`: 0 penceresiz,
+  1 normal, 2 sinema, 3 parşömen) + sayfanın metni. Metin baytları burada çözülmez; `GameScene::read_quest_talk`
+  UTF-8 değilse dilin kod sayfasıyla (`tr`: windows-1254) çözer.
+* **Numaralı metinler.** Sayfa ayrıştırılmadan **önce** sunucunun numarayla yazdıkları yazılır (metinler sayfa
+  işaretlerini kendileri taşır): `[MN;vnum]` canavar adı, `[IN;vnum]` eşya adı (`quest_dialogue::write_out_names`),
+  `[LS;no]` `locale_string.txt`, `[LC;no]` `locale_quest.txt` (`hyunasf_assets` `server_texts.rs`:
+  `ServerTexts::translate`, genel yardımcı `replace_marks`). Bilinmeyen numara olduğu gibi kalır. Aynı çeviri
+  sohbet satırlarına ve görev listesinin başlık / saat / sayaç adlarına da uygulanır.
+* **Ayrıştırma** (`quest_script::parse_script`): sayfa harf dizileri ve `[AD arg;değer|arg;değer]` komutları
+  olarak okunur; `/` ile başlayan ad bitiş komutudur. Orijinalin sınırları korunur (etiket 1024, argüman adı 32,
+  değeri 64 harf; kapanmayan etiket): sınırı aşan sayfa orijinaldeki gibi **hiç gösterilmez**.
+* **Sayfa** (`game/quest_dialogue.rs`, saf; `DialoguePage::read`): satırlar (yazı, renk, ortalı mı), düğme
+  (`[NEXT]` ileri, `[DONE]` tamam, `[CONFIRM_WAIT]` iptal), seçenekler (`[QUESTION]`), metin isteği (`[INPUT]`).
+  Satır `[ENTER]` ile ya da 60. harfte (parşömende 36.) biter; satırın rengi **son yazılan harfin** rengidir
+  (`[COLOR]` / `[COLOR256]`; `say_title` böyle çalışır), `[ITEM value;vnum]` eşya adını kırmızı, `[MOB value;vnum]`
+  canavar adını satırın renginde yazar. Yanıtın sunucuya ne dediği de buradadır (`replies_to`): seçenek ->
+  `CG_SCRIPT_ANSWER` sıra numarası (0'dan), ileri / iptal -> 254, tamam -> hiçbir şey; metin isteyen sayfa
+  kapanırken yazılanı (en çok 30 harf) `CG_QUEST_INPUT_STRING` ile yollar; pencereyi kapatmak (`Esc`) düğmeye
+  basmaktır, düğme yoksa **son seçeneği** seçer (orijinaldeki gibi).
+* **Pencere** (`game/screens/quest_dialog_screen.rs`, ekran `quest-dialog`): tek liste (`dialogue`); satır şablonları
+  `line` (metin satırı; ortalıysa `centered` sınıfı, görev renklendirdiyse kendi yazı rengi) ve `choice` (düğme,
+  `title` yazısı). Liste satırlardan sonra seçenekleri taşır. Düğmeler `next` `done` `cancel` (sayfanınki
+  görünür), metin kutusu `answer-input` (isteğe bağlı sarmalayıcı `answer-input-slot`; yalnız metin isteyen
+  sayfada görünür ve klavyeyi alır), kaydırma çubuğu `dialogue-scroll-bar` (+ `-handle`, `-up`, `-down`). Her
+  yanıt pencereyi kapatır; konuşma sürüyorsa sunucu sonraki sayfayı yollar ve pencere yeniden açılır. `Enter`,
+  seçeneği olmayan sayfanın düğmesine basar (sohbet satırını açmadan önce). Yeni sayfa açık sayfanın yerini alır;
+  ışınlanmada pencere yanıtsız kapanır.
+* **NPC ile konuşma.** NPC'ye tıklamak onu hedef yapar ve karakteri yanına yürütür; 500 birim içine girince sunucuya
+  `CG_ON_CLICK` gider (`GameScene::advance_actor_click`; başka emir, dövüş ya da yerden eşya alma işi iptal eder).
+  Sunucu NPC'nin görevlerini (sohbet menüsü) ya da dükkânını yanıtlar.
+* **Sunucu.** `CG_SCRIPT_BUTTON` numarasının en üst biti açıksa görevin `info` olayı çalışır
+  (`quest::runtime::QuestRuntime::info`, orijinal `CQuestManager::QuestInfo`): süren bir konuşmanın yerini almaz ve
+  yalnız oyuncunun içinde olduğu görev yanıtlar.
+* **Temalar:** klasik temada parçalar ve kuralları üretici tablosundadır (`questdialog` ekranı: `additional_parts`
+  + `state_rules`; ölçüler orijinalden: tahta 350 x 300, satır aralığı 16, seçenek 200 x 26, düğme 100 x 26, çubuk
+  düğme renkleri); modern ve neo temada elle yazıldı.
+* **Başsız / önizleme.** Girdi adımları `talk:<ırk>` (o ırktan en yakın NPC'ye tıkla), `answer:<n>` (n. seçenek,
+  1'den), `answer:button`, `answer:close`. Çıktı satırı `görev konuşması: N sayfa gösterildi · N penceresiz ·
+  N okunamadı · N yanıt · pencere açık: <sayfa> · son sayfa: <sayfa> · N NPC tıklaması`. Önizleme:
+  `interface_viewer <tema> quest-dialog out.png 820 470 1 hide=next hide=cancel hide=answer-input-slot
+  "row=dialogue:line::line=Selam" "row=dialogue:choice::title=Kapat"`.
+
+**Taşınmadı / bilinen farklar:** yazının harf harf gelmesi (`[DELAY]`, `[SLEEP]`, `[WAIT]`; sayfa bütün gösterilir);
+resimler (`[IMAGE]`, `[INSERT_IMAGE]` yalnız altındaki yazıyı gösterir, `[LEFTIMAGE]` `[TOPIMAGE]` `[BGIMAGE]`
+`[TITLE_IMAGE]`); `[WINDOW_SIZE]` (sayfada okunur, pencere boyu temadan gelir); sinema ve parşömen görünümleri
+(normal pencerede gösterilir), perde ve kararma (`[FADE_*]`, `[WHITE_*]`), kamera komutları, harita işaretleri
+(`[ADDMAPSIGNAL]`...), zindan sonucu; onay bekleme sayacı (`[CONFIRM_WAIT]` yalnız iptal düğmesi) ve
+`GC_QUEST_CONFIRM`; eşya seçme penceresi (`[SELECT_ITEM]`) ve görev mektubu simgeleri (`[QUESTBUTTON]`; ikisi de
+sayfanın etkileri olarak okunur, gösterilmez); seçeneklerde sekizerli sayfalama (liste kaydırılır) ve ok tuşlarıyla
+seçim; pencere açıkken diğer pencerelerin gizlenmesi ve arayüzün kilitlenmesi; düğme son satırın hemen altında
+değil temanın koyduğu yerdedir; `[SN;]` beceri adı ve `[LOX;]` bilgi yarışması metinleri; NPC'ye dönüp bakma.
+`locale/tr/locale_quest.txt` paketin içinde Türkçe harfleri bozuk taşıyor ("falcy", "syfyrla"): veri sorunu,
+client olduğu gibi gösterir.
 
 ## Beceriyi kullanma (U8c-1)
 
@@ -737,6 +895,12 @@ kurduğu için klasik tema dosyaları (`themes/classic/target.*`) **elle yazılm
   biçiminde yazar. Can bilinince kök parça `with-health` sınıfını alır: klasik temada ad ortadan sola geçer
   (orijinaldeki gibi).
 * **Kapatma düğmesi** (`close-button`): hedefi bırakır (`TargetRequest::ClearTarget`; `Esc` ile aynı).
+* **Duygu izni düğmesi** (`emotion-allow-button`, isteğe bağlı; U8d-1b): yalnız başka bir oyuncu seçiliyken görünür
+  (`ShownTarget::can_allow_emotion`), tıklanınca `/emotion_allow <vid>` gider (`TargetRequest::AllowEmotion`,
+  `GameScene::emotion_allowance_line`; orijinalde `emoButton` / `__OnEmotionAllow`). Resimleri
+  `ui/ingame/btn_emo_*.tga`, ipucu `TARGET_BUTTON_EMOTION_ALLOW`. Orijinalde düğme tahtanın altındaki oyuncu
+  düğmeleri kutusunun sağ üstündedir; o kutu olmadığı için klasik temada tahtanın sağında, modern / `neo` temada
+  ad satırında kapatma düğmesinin yanında durur.
 * **Başsız doğrulama.** Çıktı satırı `hedef tahtası: <ad satırı> · can %N (kalan / toplam)`; `--attack` ile bir
   canavar seçilir. Tema önizleme: `interface_viewer <tema> target out.png 520 90 1 "text=name:..."`.
 * **Yok / bilinen farklar:** seçili oyuncunun düğmeleri (fısıltı, ticaret, düello, grup, lonca...; o sistemlerin
@@ -853,7 +1017,8 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
       çeviri anahtarı kancası. Oyunda `I` envanteri açar / kapatır (şimdilik boş; sekmeler ve taşıma çalışır).
       Araç: `interface_viewer <tema klasörü> <ekran> <çıktı.png> [en boy [ölçek [kelime ...]]]`; kelimeler
       `selected=` `disabled=` `hover=` `pressed=` `pointer=x,y` `text=kimlik:metin`
-      `item=kimlik:hücre:yükseklik:ikon[:adet[:ipucu]]` `carry=kimlik:hücre`.
+      `item=kimlik:hücre:yükseklik:ikon[:adet[:ipucu]]` `carry=kimlik:hücre`; 2026-12-14'ten beri ayrıca
+      `hide=kimlik` `row=liste:şablon[:sınıf,sınıf[:parça=metin;parça=metin]]` `scroll=liste:uzaklık`.
       Doğrulama: 32 birim testi (`hyunasf-ui`), `interface_viewer` çıktıları (çerçeve, sekme, eşya, ipucu, taşınan
       eşya, 1x ve 2x), başsız oyun görüntüsü (`--inventory`). **Doğrulanmadı:** gerçek pencerede fare (taşıma,
       tıklamanın dünyaya geçmemesi `game_client.rs` içindeki bağlantıyla; mantığı `desktop.rs` testlerinde).
@@ -1014,9 +1179,44 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
         `--say "/dance3"` ile dans; 0 uyarı. `neo` temada tek başına ve eşli duygular için altın çerçeveli iki
         grup ve envanterle eşleşen hücre görünümü eklendi. **Doğrulanmadı:** gerçek pencerede; başka oyuncunun
         duygusunun görünmesi ve ikili duyguların sunucu akışı (ikinci oyuncu gerekiyor; yalnız birim testlerinde).
-  - [ ] **U8d-1b İkili duyguların oynatılması** (öpücük, tokat: iki karakter yaklaşır, birbirine döner, eşli
-        hareketi oynar) + hedef tahtasında izin düğmesi.
-  - [ ] **U8d-2 Görev sayfası** (sunucu `QUEST_INFO` yolluyor; client paketi okumuyor, sayfa temanın çizdiğini
+  - [x] **U8d-1b İkili duyguların oynatılması** (2026-12-14; öpücük, tokat: iki karakter yaklaşır, birbirine
+        döner, eşli hareketi oynar) + hedef tahtasında izin düğmesi (üç temada). Ayrıntı: "İkili duygular
+        (U8d-1b)". Doğrulama: `cargo test --workspace` 1762 test (`hyunasf-app` 325), clippy temiz.
+        Düğme üç temada `interface_viewer` ile görüldü. **Doğrulanmadı:** canlı oyunda ve gerçek pencerede
+        (iki oyuncu gerekiyor; yalnız birim testlerinde).
+  - [x] **U8d-2a Görev listesi verisi** (2026-12-14): client `GC_QUEST_INFO` paketini okuyor
+        (`hyunasf-client` `quest_notice.rs`: bit kümesinin duyurduğu parçalar sırayla; `ServerEvent::QuestChanged`)
+        ve görev listesini tutuyor (`game/quest_log.rs`, saf; `WorldState::quests`). Kurallar orijinaldeki gibi
+        (`RecvQuestInfoPacket`, `CPythonQuest`): başlayan görev listenin sonuna yeniden yazılır, değişiklik yalnız
+        söylenen parçaları değiştirir (boş yazı hiçbir şeyi değiştirmez), bilinmeyen görevin değişikliği onu
+        listeye koyar, biten görev silinir; kategori 99 parşömen grubudur (6); saat ayarlandığı andan geriye
+        sayar. **Bilerek fark:** orijinal, başlayan görevin kategorisini hiç atamaz (ilklenmemiş bellek); burada
+        paketin kategorisi alınır. Başsız çıktı satırı: `görevler: N · [kategori] başlık (sayaç: değer) · ...`.
+        Doğrulama: birim testleri (`hyunasf-client` 16, `hyunasf-app` 329). **Doğrulanmadı:** canlıda.
+        Not: paket parça bitleri sunucuda (`game/src/quest/quest_info.rs`) ve client'ta ayrı ayrı tanımlı;
+        ortak yeri `hyunasf-protocol` olabilir (öneri, karar kullanıcının).
+  - [x] **U8d-2b Görev sayfası** (2026-12-14; kullanıcı kararı: kite genel liste parçası, seçenek A). Kite
+        `list` türü, satır şablonları, kırpma, kaydırma ve kaydırma çubuğu geldi ("Listeler ve kaydırma");
+        görev sayfası bunun ilk kullanıcısı ("Görev sayfası (U8d-2)"). Klasik (üretici tablosu üzerinden) ve
+        modern temada var; `neo` temada liste yok (sayfa temanın çizdiğini gösterir; Arayüz Tasarımcısı'na
+        devredildi). Önizleme aracına `hide=` `row=` `scroll=` kelimeleri eklendi. Doğrulama:
+        `cargo test --workspace` 1779 test (`hyunasf-ui` 60, `hyunasf-app` 334), clippy temiz, klasik tema
+        üreticinin çıktısıyla aynı, iki temada `interface_viewer` çıktısı. **Doğrulanmadı:** canlı oyunda ve
+        gerçek pencerede (tekerlek, tutamak sürükleme yalnız testlerde). Görev satırına tıklamak henüz bir şey
+        yapmaz (U8d-2c).
+  - [x] **U8d-2c Görev penceresi** (2026-12-15): `GC_SCRIPT` konuşma penceresi üç temada; görev satırına
+        tıklamak görevi sorar, NPC'ye tıklamak konuşmayı başlatır (`CG_ON_CLICK`), yanıtlar sunucuya gider
+        (`CG_SCRIPT_ANSWER`, `CG_QUEST_INPUT_STRING`), numaralı metinler (`[LC;]`, `[LS;]`, `[MN;]`, `[IN;]`)
+        yazılır. Kite satır başına yazı rengi geldi. Sunucuda `info` olayı eklendi. Ayrıntı: "Görev penceresi
+        (U8d-2c)". Doğrulama: `cargo test --workspace` 1802 test, clippy temiz, klasik tema üreticinin çıktısıyla
+        aynı, üç temada `interface_viewer` çıktısı; **canlı** (başsız, HyunaShaman, c1): Yaşlı Kadın'a (9006)
+        `talk:9006` -> dört seçenekli pencere, `answer:1` -> başlıklı metin sayfası + tamam, `answer:3` ve `Esc`
+        (son seçenek) sunucuya gitti. **Doğrulanmadı:** gerçek pencerede fareyle; metin isteyen sayfa (`[INPUT]`) ve
+        görev listesinden `info` canlıda (denenen karakterin listesinde görev yok; yalnız birim testlerinde).
+  - [ ] **U8d-2d Görev penceresinin kalanları** (karar bekliyor, öncelik kullanıcının): resimler ve eşya
+        simgeleri (`[INSERT_IMAGE]`), eşya seçme penceresi (`[SELECT_ITEM]`), görev mektubu simgeleri
+        (`[QUESTBUTTON]`), onay sayacı, `[WINDOW_SIZE]`, harf harf yazım.
+  - [ ] ~~U8d-2 Görev sayfası~~ (yukarıdaki üç parçaya bölündü; eski not: sunucu `QUEST_INFO` yolluyor; client paketi okumuyor, sayfa temanın çizdiğini
         gösteriyor; kaydırma çubuğu ve görev penceresi de gerekiyor).
 
 Paralel (tool-developer-nu0s):
@@ -1061,7 +1261,7 @@ Mini harita (`mini-map`): `open-window`, `close-window`, `map-picture` (haritan�
 zorunlu; `position-info`, `fps-info` isteğe bağlı.
 
 Hedef tahtası (`target`, elle yazılmış): kök `target-board` (can bilinince `with-health` sınıfı), `name`,
-`close-button` zorunlu; `hp-gauge-board`, `hp-gauge`, `hp-percent`, `hp-amount` isteğe bağlı. Görev çubuğunda
+`close-button` zorunlu; `hp-gauge-board`, `hp-gauge`, `hp-percent`, `hp-amount`, `emotion-allow-button` isteğe bağlı. Görev çubuğunda
 isteğe bağlı tecrübe göstergeleri: `exp-gauge-01` ... `exp-gauge-04`.
 
 **Para paneli (kullanıcı tasarımı, 2026-12-02).** Yang ve won envanterin içinde değil, ekranın sağ altında ayrı bir
@@ -1086,11 +1286,19 @@ Karakter penceresi (`character`, kaynak `characterwindow`, üretilmiş): sayfa d
 `remaining-experience` `hit-points` `spell-points` `attack` `defence` `magic-attack` `magic-defence` `moving-speed`
 `attack-speed` `casting-speed` `evade-rate` `stat-points`; statüler `vitality` `intelligence` `strength` `dexterity` ve
 düğmeleri `…-plus`; `face`; duygu ızgaraları `solo-emotion-slot` `dual-emotion-slot` (ipuçları için sayfada bir
-`tooltip` parçası: `emotion-tooltip`). Bunlar sözleşmededir. Temanın bırakabilecekleri: sayfa başına `page-tab-1..4` ve
+`tooltip` parçası: `emotion-tooltip`). Bunlar sözleşmededir. Görev sayfası (hepsi bırakılabilir; liste yoksa sayfa
+temanın çizdiğini gösterir): liste `quest-list`, satır şablonları `category` (`title` yazısı) ve `quest` (`title`
+`counter` `clock` yazıları), kaydırma çubuğu `quest-scroll-bar` `quest-scroll-bar-handle` `quest-scroll-bar-up`
+`quest-scroll-bar-down`; satır sınıfları "Görev sayfası (U8d-2)" bölümünde. Temanın bırakabilecekleri: sayfa başına `page-tab-1..4` ve
 `status-title-bar` `skill-title-bar` `emotion-title-bar` `quest-title-bar` (sayfasıyla görünür), ek kapatma düğmeleri
 `skill-close` `emotion-close` `quest-close`, `guild-name` `guild-name-slot` `character-name-slot`, `stat-points-label`,
 `…-minus` düğmeleri. Sınıflar: `face` üzerinde ırk (`warrior-male` ... `wolfman-male`), `character-name-slot` üzerinde
 `without-guild`.
+
+Görev penceresi (`quest-dialog`, kaynak `questdialog`, klasikte üretilmiş): liste `dialogue` (satır şablonları `line`
+ve `choice`; `choice` içinde `title` yazısı), düğmeler `next` `done` `cancel`, metin kutusu `answer-input`; bunlar
+sözleşmededir. Temanın bırakabilecekleri: `answer-input-slot`, kaydırma çubuğu `dialogue-scroll-bar`
+`dialogue-scroll-bar-handle` `dialogue-scroll-bar-up` `dialogue-scroll-bar-down`. Satır sınıfı: `centered`.
 
 Beceri sayfası (aynı ekranda, sözleşmede): satır başına üç kademe slotu `skill-1..6-normal` / `-master` /
 `-grand-master` ve puan düğmesi `skill-1..6-raise`; `support-skills` (6 x 2 hücre), `skill-points`, grup düğmeleri

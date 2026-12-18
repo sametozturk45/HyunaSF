@@ -1,0 +1,11 @@
+// Para paneli (Won + Yang), obsidian tema.
+window#money-panel.hud-box {
+    panel.currency-group {
+        image#cheque-icon { tooltip "Won" }
+        panel#cheque-slot.amount.well { text#cheque "0" }
+    }
+    panel.currency-group.yang-group {
+        image#money-icon { tooltip "Yang" }
+        panel#money-slot.amount.well { text#money "0" }
+    }
+}

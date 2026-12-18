@@ -1,6 +1,6 @@
 # İlerleme ve kararlar
 
-Son güncelleme: 2026-12-11 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
+Son güncelleme: 2026-12-17 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
 
 ## Faz durumu
 
@@ -76,6 +76,8 @@ Kalite kapıları: `cargo clippy --workspace --all-targets` **sıfır uyarı**; 
 | Kanallar ayrı konteyner grupları (profil + `extends` + env override) | Sunucu bölme ve kanal bağımsızlığı |
 | SQL'e değer gömme yok, hepsi bind parametresi | Orijinaldeki SQL enjeksiyonunu kapatmak |
 | Bağlantı charset'i `LOCALE` (latin1), isimler ham bayt | Client'ın beklediği bayt biçimi |
+| Bozuk Türkçe metin dosyaları (client paketi, `locale/tr`) araç yazılmadan doğrudan düzeltilir, `hyunasf_ui` paketiyle gelir (2026-12-18) | Kullanıcı kararı; `docs/reference/turkish-locale.md` |
+| Özel envanter `K` tuşuyla ve kendi düğmesiyle açılır; envanterdeki market deposu düğmesi kendi işine döner (2026-12-18) | Kullanıcı kararı, orijinalden bilinçli sapma (orijinalde `J` + market deposu düğmesi, `K` üretim); Client Geliştirici'nin işi |
 
 ## Açık konular ve riskler
 
@@ -186,9 +188,104 @@ kopyada compose bağlamaları çözülüyor; yığın yeni yollarla kalktı (db:
 ve hareketleri yükledi); testler yeşil. Ayrıntı `docs/setup/extern.md` "Oyun verisi (`data/`)".
 Kullanıcı kararları: depo herkese açık kalır (topluluk projesi); paketler düz git'e girer (LFS / Release yok).
 
-**Sıradaki (öneri sırası):** U8d-2 (görev sayfası: client `QUEST_INFO` paketini okumalı, kaydırma çubuğu ve görev
-penceresi gerekiyor; büyük iş, önce kapsam konuşulmalı), U8d-1b (ikili duyguların oynatılması + hedef tahtasında
-izin düğmesi), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2
+**2026-12-14 (U8d-1b, commit'lenmedi):** ikili duygular (öpücük, Fransız öpücüğü, tokat) oynuyor: isteyen hedefin
+100 birim önüne koşar, ikisi birbirine döner, her biri ötekinin mesleğine göre hareketini oynar; buluşma sürerken
+ikisi de kilitli. Hedef tahtasına duygu izni düğmesi geldi (yalnız oyuncu seçiliyken; `/emotion_allow <vid>`), üç
+temada. Ayrıntı `docs/client/ui.md` "İkili duygular (U8d-1b)". Yalnız client değişti (release client yeniden
+kuruldu). Aynı gün sunucuda `spawn_rules::MobGroups` tekrarlanan grup `Vnum`'unda orijinal gibi ilk tanımı tutar
+oldu (araçların bulduğu fark; Docker yığını channel-1 yeniden kuruldu). **Doğrulanmadı:** ikili duygular canlıda
+(iki oyuncu gerekiyor; düğme temalarda yalnız önizleme aracıyla görüldü). 13 Aralık'taki araç portları da hâlâ commit'lenmedi
+(bkz. "Açık riskler ve backlog").
+
+**2026-12-14 (U8d-2a, commit'lenmedi):** client `GC_QUEST_INFO` paketini okuyor ve görev listesini tutuyor
+(`quest_notice.rs`, `game/quest_log.rs`); sayfa henüz göstermiyor. Ayrıntı `docs/client/ui.md` görev listesi
+"U8d-2a". Yalnız client değişti.
+
+**2026-12-14 (U8d-2b, commit'lenmedi):** kullanıcı kararı: arayüz kitine genel liste parçası (seçenek A).
+`hyunasf-ui`'ye `list` türü geldi: temada satır şablonları, satırları ekran mantığı verir, kit dizer / kırpar /
+kaydırır (tekerlek, kaydırma çubuğu); çizimde kırpma `PaintCommand::clip`. Görev sayfası bunun ilk kullanıcısı:
+sekiz kategori, açık kategorinin görevleri (başlık, sayaç, saat). Klasik tema üretici tablosundan, modern tema
+elle; `neo` teması Arayüz Tasarımcısı'na devredildi. Ayrıntı `docs/client/ui.md` "Listeler ve kaydırma" ve
+"Görev sayfası (U8d-2)". Yalnız client ve araç tablosu değişti. **Doğrulanmadı:** canlıda / gerçek pencerede.
+
+**2026-12-15 (U8d-2c, commit'lenmedi):** görev konuşma penceresi çalışıyor. Client `GC_SCRIPT` paketini okuyor
+(`quest_script.rs`: paket + işaret dili ayrıştırıcısı), sayfayı saf bir modele çeviriyor (`game/quest_dialogue.rs`:
+satırlar, renk, düğme, seçenekler, metin isteği, yanıtın sunucuya ne dediği) ve üç temada pencerede gösteriyor
+(`screens/quest_dialog_screen.rs`, ekran `quest-dialog`). Yanıtlar sunucuya gidiyor (`CG_SCRIPT_ANSWER`,
+`CG_QUEST_INPUT_STRING`), görev listesindeki satıra tıklamak görevi soruyor (`CG_SCRIPT_BUTTON` + bilgi biti),
+**NPC'ye tıklamak karakteri yanına yürütüp konuşmayı başlatıyor** (`CG_ON_CLICK`; canlı deneme için gerekti).
+Sunucunun numaralı metinleri (`[LC;]` görev metinleri, `[LS;]`, `[MN;]`, `[IN;]`) yazılıyor; görev listesinin
+başlıkları da. Arayüz kitinde liste satırına kendi yazı rengi geldi (`ListRow::with_text_color`). Sunucuda
+`CG_SCRIPT_BUTTON` bilgi biti görevin `info` olayını çalıştırıyor (`QuestRuntime::info`). Ayrıntı
+`docs/client/ui.md` "Görev penceresi (U8d-2c)". Release client ve Docker yığını (channel-1) yeniden kuruldu.
+Canlı (başsız): Yaşlı Kadın (9006) ile konuşma, seçenek, sonraki sayfa, `Esc`. **Doğrulanmadı:** gerçek pencerede;
+`[INPUT]` ve görev listesinden `info` canlıda.
+
+**2026-12-17 (F4.20a, commit'lenmedi):** sunucuda eşya yükseltme. Eşyayı demirciye vermek (20016, 20091, lonca ve
+şeytan kulesi demircileri) ya da yükseltme parşömenini eşyanın üstüne koymak yükseltme penceresini açıyor
+(`GC_REFINE_INFORMATION`), client'ın yanıtı (`CG_REFINE`) malzemeyi, altını ve zarı işletiyor: başarıda üst seviye aynı
+hücreye gelir (taşlar ve efsunlar taşınır), demircide başarısızlıkta eşya yok olur, parşömende bir alt seviyeye iner
+(büyülü metalde olduğu gibi kalır). Bütün parşömen türleri, şeytan kulesi (yalnız altın), bedava yükseltme hakkı,
+yükseltme iksirleri ve otomatik devam var. Kural `src/game/src/refine.rs`, açılış tablolarına tarifler eklendi
+(`BootTables::refines`, `refined_from`; canlıda 405 tarif). Ayrıntı `docs/game/phase4-game-service.md` "F4.20a".
+Birim (24) ve uçtan uca (2) testler yeşil, clippy sıfır uyarı, `cargo test --workspace` yeşil. Docker yığını
+(channel-1) yeniden kuruldu. **Doğrulanmadı:** canlıda, gerçek pencerede; Rust client'ta yükseltme penceresi yok
+(Client Geliştirici: `GC_REFINE_INFORMATION` / `GC_REFINE_CLOSE` / `RefineSuceeded` satırı ve `CG_REFINE`), özgün
+(Wine) client ile denenebilir. Araç isteği (`tools-requests.md`, `refine_proto.prob`) için kural artık
+`refine.rs`'te; efsun kısmı F4.20c'yi bekliyor.
+
+**2026-12-17 (F4.20b, commit'lenmedi):** taş sökme. Taş sökücü (25100) bir eşyanın üstüne konunca takılı taşlar
+geri verilir, soketlerine kırık taş parçası yazılır (orijinaldeki gibi), sökücü biter; giyili eşyadan da sökülür.
+Geri verilen taş envanterde yer yoksa oyuncunun ayağına düşer ve bir süre onundur: bunun için genel bir "otomatik
+verme" yolu geldi (`PlayerCharacter::auto_give_item`, `ItemChange::to_ground`). Ayrıntı `phase4-game-service.md`
+"F4.20b". Birim ve uçtan uca testler yeşil, clippy sıfır uyarı, `cargo test --workspace` yeşil; Docker yığını
+(channel-1) yeniden kuruldu. **Doğrulanmadı:** canlıda; yere düşme yolu bağlantı üzerinden.
+**Bulgu (karar kullanıcının):** seviye hediyesi iksirleri ve quest'in verdiği eşyalar (`pc.give_item2`) envanter
+doluyken hiç verilmiyor; orijinal ikisini de `AutoGiveItem` ile yere bırakıyordu. Öneri: ikisi de yeni
+`auto_give_item` yoluna geçsin.
+
+**2026-12-18 (kullanıcı geri bildirimi, commit'lenmedi):** (1) silahlara taş takılamıyordu: yeni yaratılan eşyalar
+soketsiz doğuyordu; artık tablolarındaki soket sayısıyla doğuyor (`inventory::new_item`; ayrıntı
+`phase4-game-service.md` "Düzeltmeler — 2026-12-18"). Eski eşyalar soketsiz kalır. (2) Sunucu sohbeti UTF-8 sanıp
+Türkçe harfleri bozuyordu; artık baytlar olduğu gibi iletiliyor. Ama client'ta görülen Türkçe bozukluğun asıl kaynağı
+**veri**: client paketindeki `locale/tr/locale_string.txt`, `locale_game.txt`, `locale_quest.txt` hiç Türkçe harf
+içermiyor, harfler dönüştürülmüş ("Bu ebya mevcut deoil" = "Bu eşya mevcut değil"; ş→b, ı→y, ğ→o); özgün client de
+aynısını gösterir; dönüşüm geri alınamaz (b/y/o gerçek harf de olabilir). (3) Özel envanterin tuşu: orijinal client'ta
+(`game.py`, `uikeychange.py`, `Locale_inc.h`) özel envanter `J` ve envanterdeki "market deposu" düğmesiyle açılır
+(`ENABLE_INVENTORY_EXTEND`), `K` üretim penceresidir (`CRAFTING_SYSTEM`); Rust client orijinali izliyor. Testler yeşil
+(1833), clippy sıfır uyarı; Docker yığını yeniden kuruldu. **Doğrulanmadı:** canlıda taş takma, sohbet.
+**Kullanıcıdan bekleyenler:** client'ın sunucu metinlerini (sohbet, adlar) windows-1254 ile okuyup yazması (önceki
+bulgu, Client Geliştirici). Türkçe metinler ve özel envanter tuşu 2026-12-18'de karara bağlandı (aşağıda).
+
+**2026-12-18 (Türkçe metinler, commit'lenmedi):** client paketindeki Türkçe metinler onarıldı (kullanıcı kararı:
+doğrudan düzelt). `locale_string.txt` ve `locale_quest.txt` neredeyse tamamen, `itemdesc.txt`, `locale_game.txt`,
+`locale_interface.txt` birkaç yüz satır; düzeltilmiş dosyalar `tools/client-ui/pack/locale/tr/`, `hyunasf_ui` paketi
+yeniden kuruldu (özgün client'ın paket klasörüne `tools/install-client-ui-pack.sh` ile ve `data/client/pack`'e
+kopya). Yöntem, sınırlar ve sayılar `docs/reference/turkish-locale.md`. Doğrulama: otomatik bütünlük denetimi
+(anahtar, işaretleme, harf dönüşümleri), `cargo test --workspace` yeşil, Rust client'ta canlı (sunucu mesajları
+doğru Türkçe). **Doğrulanmadı:** özgün (Wine) client'ta; görev penceresi canlıda (NPC'ye yürüme başsız denemede
+tamamlanmadı). Release client ve Docker yığını değişmedi (yalnız veri).
+**Devir (Client Geliştirici):** kullanıcı kararı 2026-12-18, özel envanter `K` tuşuyla ve envanter penceresinde
+kendi düğmesiyle açılacak; market deposu düğmesi (`mall-button`) özel envanteri açmayı bırakacak
+(`src/client/app/src/game/game_client.rs` `SPECIAL_INVENTORY_KEY`, `screens/inventory_screen.rs`
+`SPECIAL_INVENTORY_BUTTON_ID`, temalar). Neo / obsidian temaları Arayüz Tasarımcısı'nın.
+
+**Bulgular ve kararlar (F4.20a, karar kullanıcının):** (1) Orijinal `CG_REFINE`'ı teklif olmadan da işliyordu
+(demirciye gitmeden yükseltme); Rust yanıtı yalnız saklanan teklifle eşleşirse işliyor. (2) Yükseltme iksiri bonusu
+orijinalde denemeler arasında quest bayrağında kalıyordu (iksir satılıp bonus kullanılabiliyordu); Rust'ta bonus tek
+denemelik. (3) Bozuk Korece `LC_TEXT` satırları yerine `[LS;1077]` (varsayım). (4) Demircide yığın hâlindeki eşya
+bütün yığınıyla gidiyor (orijinal korundu; bugünkü veride bu eşyaların tarifi yok). Ayrıntı ve öneriler
+`phase4-game-service.md` F4.20a ve `legacy-findings.md`.
+
+**Bulgular (karar kullanıcının):** (1) sunucudan gelen düz metinler (sohbet, görev başlığı, karakter adları)
+client'ta hâlâ UTF-8 diye okunuyor (`String::from_utf8_lossy`); sunucunun `translate.lua` metinleri windows-1254,
+yani numarasız Türkçe metinlerde harfler bozulur. Görev sayfası metni kod sayfasıyla çözülüyor; aynı çözümün tek
+bir yerden bütün sunucu metinlerine uygulanması önerilir. (2) `locale/tr/locale_quest.txt` paketin içinde Türkçe
+harfleri bozuk ("falcy", "syfyrla"): veri sorunu. (3) Paket parça bitleri gibi, `QUEST_NEXT_ANSWER` (254 / 250) ve
+bilgi biti de sunucu ve client'ta ayrı ayrı tanımlı; ortak yeri `hyunasf-protocol` olabilir.
+
+**Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** F4.20c efsun ekleme / değiştirme, sonra Q6, F4.12b kalanları, araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
+kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2
 (at / buffi sayfaları; önce karar: binek ve yardımcı client'ta / sunucuda yokken bu sayfalar yalnız gösterim olur).
 
 **Kullanıcıdan bekleyenler:** 6-8 Aralık işlerinin gerçek pencerede denenmesi; F4.17a hasar testi; eşyadan gelen
@@ -445,7 +542,8 @@ Hafıza notu: eski C++ kaynağını (`extern/legacy`) okumak yerine port edilmi�
 - **Araçlar: `data-check` + `map-info` (2026-12-13):** locale veri dosyalarının satır numaralı denetimi (drop, grup, sandık, dükkan,
   cube/blend, balık, sunucu metinleri, translate.lua anahtarları, haritalar) + harita özeti; ToolKit Denetimler sayfasında da var.
   Gerçek veride 1004 hata (≈990'ı `metin2_map_sungzi_desert_01`: grupları / canavarları eksik). Rust ile orijinal arasında
-  grup tekrarı farkı bulundu → `docs/progress/tools-requests.md`.
+  grup tekrarı farkı bulundu → `docs/progress/tools-requests.md`. **2026-12-14: fark giderildi** (`spawn_rules::MobGroups`
+  artık orijinal gibi tekrarlanan `Vnum`'un ilk tanımını tutuyor; gerçek veride 4 grup + 1 grup grubu etkilenir).
 - **Araçlar: `packet-table` + `packet-dump` + `generate` (2026-12-13):** paket başlık tablosu (CG 86 / GC 133 başlık) ve
   şifresiz paket baytlarını alan alan çözen döküm (CG 84, GC 110 başlık üretilmiş tiplerle; boyutlar testle doğrulanır).
   `generate experience-table|client-packet-table|tests-manifest`: üç `tools/gen-*.py` betiğinin Rust karşılığı, depodaki

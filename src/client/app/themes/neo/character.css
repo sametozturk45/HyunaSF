@@ -65,12 +65,54 @@ window#character.window { background: #00000000; frame-fill: "theme:neo/assets/b
 #dual-emotion-slot { columns: 6; rows: 1; cell-size: 32; gap: 4 5; align-self: center; background: #17131080; cell-background: #38291e; cell-border-color: #765a3b; cell-radius: 2; item-filter: nearest; item-dim: #000000a0; }
 #emotion-tooltip { position: absolute; }
 .feature-card { direction: row; align: center; gap: 12; min-height: 118; padding: 12; background: #00000000; radius: 8; border-color: $stroke; frame-corners: "d:/ymir work/ui/pattern/board_corner_lefttop.tga" "d:/ymir work/ui/pattern/board_corner_righttop.tga" "d:/ymir work/ui/pattern/board_corner_rightbottom.tga" "d:/ymir work/ui/pattern/board_corner_leftbottom.tga"; frame-edges: "d:/ymir work/ui/pattern/board_line_top.tga" "d:/ymir work/ui/pattern/board_line_right.tga" "d:/ymir work/ui/pattern/board_line_bottom.tga" "d:/ymir work/ui/pattern/board_line_left.tga"; frame-fill: "theme:neo/assets/board-content-seamless.png"; }
-#emotion-art, #quest-art { width: 68; height: 92; image: "theme:neo/assets/character.png"; }
-#emotion-copy, #quest-copy { direction: column; gap: 7; grow: 1; }
-#emotion-heading, #quest-heading { font-size: 17; text-color: #f0d7ac; }
-#emotion-description, #quest-description { text-color: $copy; line-height: 16; }
+#emotion-art { width: 68; height: 92; image: "theme:neo/assets/character.png"; }
+#emotion-copy { direction: column; gap: 7; grow: 1; }
+#emotion-heading { font-size: 17; text-color: #f0d7ac; }
+#emotion-description { text-color: $copy; line-height: 16; }
 .section-title { font-size: 10; text-color: $mint; }
-#emotion-collection, #quest-summary { direction: column; gap: 8; padding: 11; }
-.quest-stat { direction: row; justify: between; align: center; min-height: 31; padding: 0 9; background: #2b211a; radius: 4; border-color: #59432f; }
-.hint, .value { text-color: $muted; font-size: 10; }
-#quest-empty-note { padding: 8 2 2 2; text-color: $muted; line-height: 16; }
+#emotion-collection { direction: column; gap: 8; padding: 11; }
+
+#quest-well { direction: row; height: 308; padding: 8; gap: 6; background: #211912b8; radius: 6; border-color: #59432f; }
+#quest-list { grow: 1; height: 100%; }
+#quest-list .category { direction: row; align: center; gap: 8; height: 27; margin: 0 0 4 0; padding: 0 9; background: #302319; radius: 4; border-color: #59432f; }
+#quest-list .category:hover { background: #403025; border-color: #8f693f; }
+#quest-list .category.open { background: #49321f; border-color: #a67a45; }
+#quest-list .category.open:hover { background: #533b26; }
+#quest-list .category:pressed { background: #261b14; }
+#quest-list .category.empty { background: #241b15; border-color: #473528; }
+#quest-list .category .title { grow: 1; }
+#quest-list .category.open .title { text-color: $mint; }
+#quest-list .category.empty .title { text-color: $muted; }
+#quest-list .category .marker { width: 4; height: 13; shrink: 0; radius: 2; background: $muted; pointer: none; }
+#quest-list .category-0 .marker { background: #d48570; }
+#quest-list .category-1 .marker { background: #aa9acd; }
+#quest-list .category-2 .marker { background: #d59a62; }
+#quest-list .category-3 .marker { background: #79b8a6; }
+#quest-list .category-4 .marker { background: #a0b876; }
+#quest-list .category-5 .marker { background: #93abbf; }
+#quest-list .category-6 .marker { background: #d7b969; }
+#quest-list .category-7 .marker { background: #c792ab; }
+#quest-list .category.empty .marker { opacity: 0.45; }
+#quest-list .category .toggle { width: 9; height: 9; shrink: 0; pointer: none; }
+#quest-list .toggle panel { position: absolute; background: $mint; pointer: none; }
+#quest-list .toggle .horizontal { left: 0; top: 4; width: 9; height: 1; }
+#quest-list .toggle .vertical { left: 4; top: 0; width: 1; height: 9; }
+#quest-list .category.open .vertical, #quest-list .category.empty .toggle { display: none; }
+
+#quest-list .quest { direction: column; gap: 3; margin: 0 0 2 0; padding: 5 9 4 28; radius: 4; }
+#quest-list .quest:hover { background: #35271c; }
+#quest-list .quest:pressed { background: #46331f; }
+#quest-list .quest .title { text-color: #f0d7ac; }
+#quest-list .quest.blue .title { text-color: #99bfea; }
+#quest-list .quest.green .title { text-color: #a9cf85; }
+#quest-list .quest.golden .title { text-color: #edc56f; }
+#quest-list .quest .counter, #quest-list .quest .clock { font-size: 11; }
+#quest-list .quest .counter { display: none; text-color: #d8c3a1; }
+#quest-list .quest.with-counter .counter { display: flex; }
+#quest-list .quest .clock { text-color: $muted; }
+#quest-list .quest .separator { height: 1; margin: 3 0 0 0; background: #513c2a; pointer: none; }
+#quest-list .quest.last .separator { display: none; }
+
+#quest-scroll-bar { width: 8; height: 100%; radius: 4; background: $surface-inset; border-color: #473528; }
+#quest-scroll-bar-handle { position: absolute; left: 0; top: 0; width: 8; height: 42; radius: 4; background: #977044; }
+#quest-scroll-bar-handle:hover { background: $mint; }

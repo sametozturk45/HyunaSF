@@ -262,9 +262,88 @@ fn a_command_line_about_an_emotion_makes_its_actor_show_it() {
     world.apply(command("clap 7 0"), 0.0);
     world.apply(command("dance2 7 0"), 0.0);
     assert_eq!(world.actor(7).unwrap().emotion_cue, Some(EmotionCue { motion_name: motion_name::DANCE_1 + 1, sequence: 3 }));
-    // Somebody out of sight, and an emotion for two (not played yet), change nothing; none of it is talk.
+    // Somebody out of sight, and an emotion for two with somebody out of sight, change nothing; none of it is talk.
     world.apply(command("clap 99 0"), 0.0);
     world.apply(command("kiss 7 8"), 0.0);
     assert_eq!(world.actor(7).unwrap().emotion_cue.map(|cue| cue.sequence), Some(3));
     assert_eq!(world.chat_lines().count(), 0);
+}
+
+/// A player of `race` standing at a place.
+fn added_player(vid: u32, race: u32, x: i32, y: i32) -> ServerEvent {
+    ServerEvent::CharacterAdded(CharacterAdd { header: 1, vid, angle: 90.0, x, y, z: 0, kind: CHAR_TYPE_PC as u8, race_num: race, moving_speed: 100, attack_speed: 100, state_flag: 0, affect_flag: [0; 2] })
+}
+
+fn command(text: &str) -> ServerEvent {
+    ServerEvent::Chat(hyunasf_client::events::ChatMessage { kind: CHAT_TYPE_COMMAND as u8, speaker_vid: 0, text: text.into() })
+}
+
+#[test]
+fn an_emotion_for_two_leads_the_asker_to_its_partner_and_both_play_their_part() {
+    let mut world = WorldState::default();
+    // A sura (race 2) asks a shaman (race 3) standing 550 cm north of it.
+    world.apply(added_player(7, 2, 1000, 1000), 0.0);
+    world.apply(added_player(8, 3, 1000, 1550), 0.0);
+    world.apply(command("slap 7 8"), 10.0);
+    assert!(world.is_meeting_for_emotion(7) && world.is_meeting_for_emotion(8));
+    assert!(!world.is_meeting_for_emotion(9));
+
+    // Half a second passes before the first step; meanwhile neither follows a move packet.
+    world.advance(10.4);
+    world.apply(moved(8, FUNC_MOVE, 5000, 5000, 1000), 10.4);
+    assert_eq!(world.actor(7).unwrap().movement, None);
+    assert_eq!(world.actor(8).unwrap().movement, None);
+
+    // The asker runs to the place 100 cm in front of its partner (450 cm at 450 cm a second).
+    world.advance(10.5);
+    let walk = world.actor(7).unwrap().movement.expect("the asker walks");
+    assert_eq!((walk.to, walk.duration_seconds), (Vec2::new(1000.0, 1450.0), 1.0));
+    world.advance(11.0);
+    assert_eq!(world.actor(7).unwrap().position, Vec2::new(1000.0, 1225.0));
+    assert_eq!(world.actor(7).unwrap().emotion_cue, None);
+
+    // There the two turn to each other and play the motion made for the other one's job.
+    world.advance(11.5);
+    let (asker, partner) = (world.actor(7).unwrap(), world.actor(8).unwrap());
+    assert_eq!((asker.position, asker.movement, asker.facing_degrees), (Vec2::new(1000.0, 1450.0), None, facing_of_direction(Vec2::Y)));
+    assert_eq!((partner.position, partner.facing_degrees), (Vec2::new(1000.0, 1550.0), facing_of_direction(Vec2::NEG_Y)));
+    assert_eq!(asker.emotion_cue.map(|cue| cue.motion_name), Some(motion_name::SLAP_HIT_WITH_WARRIOR + 3));
+    assert_eq!(partner.emotion_cue.map(|cue| cue.motion_name), Some(motion_name::SLAP_HURT_WITH_WARRIOR + 2));
+    assert!(!world.is_meeting_for_emotion(7) && !world.is_meeting_for_emotion(8));
+
+    // Afterwards both walk again as they are told.
+    world.apply(moved(8, FUNC_MOVE, 5000, 5000, 1000), 12.0);
+    assert!(world.actor(8).unwrap().is_moving());
+}
+
+#[test]
+fn an_asker_near_its_place_is_put_there_and_a_meeting_ends_with_either_one() {
+    let mut world = WorldState::default();
+    world.begin(player(7));
+    world.apply(added_player(7, 0, 0, 0), 0.0);
+    world.apply(added_player(8, 1, 150, 0), 0.0);
+    // The played character is led like anybody else: 50 cm from its place it is put there at once.
+    world.apply(command("kiss 7 8"), 0.0);
+    world.advance(0.5);
+    let asker = world.actor(7).unwrap();
+    assert_eq!((asker.position, asker.movement), (Vec2::new(50.0, 0.0), None));
+    assert_eq!(asker.emotion_cue.map(|cue| cue.motion_name), Some(motion_name::KISS_WITH_WARRIOR + 1));
+    assert_eq!(world.actor(8).unwrap().emotion_cue.map(|cue| cue.motion_name), Some(motion_name::KISS_WITH_WARRIOR));
+
+    // While a meeting lasts a second one with either of the two is not begun.
+    world.apply(added_player(9, 2, 0, 900), 1.0);
+    world.apply(command("french_kiss 8 7"), 1.0);
+    world.apply(command("slap 9 7"), 1.0);
+    assert!(world.is_meeting_for_emotion(8) && !world.is_meeting_for_emotion(9));
+    // The partner leaves: the meeting is over and nothing more is played.
+    world.apply(ServerEvent::CharacterRemoved { vid: 7 }, 1.2);
+    world.advance(2.0);
+    assert!(!world.is_meeting_for_emotion(8));
+    assert_eq!(world.actor(8).unwrap().emotion_cue.map(|cue| cue.sequence), Some(1));
+
+    // Monsters and oneself are nobody to show an emotion with.
+    world.apply(added(20, CHAR_TYPE_MONSTER, 0, 0), 2.0);
+    world.apply(command("kiss 8 20"), 2.0);
+    world.apply(command("kiss 8 8"), 2.0);
+    assert!(!world.is_meeting_for_emotion(8));
 }

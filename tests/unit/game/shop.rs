@@ -1,7 +1,7 @@
 //! Unit tests of `src/game/src/shop.rs`; compiled into that module as its `tests` child.
 
 use super::*;
-use hyunasf_protocol::generated::tables::{PlayerTable, ShopItemTable};
+use hyunasf_protocol::generated::tables::{PlayerItem, PlayerTable, ShopItemTable};
 
 fn item(vnum: u32, size: u8, gold: u32) -> ItemTable {
     ItemTable { vnum, size, gold, shop_buy_price: gold, ..ItemTable::default() }

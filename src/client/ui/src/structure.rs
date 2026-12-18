@@ -15,6 +15,8 @@
 
 use std::collections::HashMap;
 
+use crate::kinds;
+use crate::list::ListRow;
 use crate::scanner::{Scanner, ThemeError};
 
 /// A part's place in its [`Structure`].
@@ -38,6 +40,21 @@ pub struct Element {
     pub text: Option<String>,
     pub parent: Option<ElementId>,
     pub children: Vec<ElementId>,
+    /// The part is a row template of a list, or inside one: it is never shown itself, rows are copies of it.
+    pub is_template: bool,
+    /// For a row of a list (a copy of a template): its number among the list's rows.
+    pub list_row: Option<usize>,
+}
+
+/// A part that came from a row template: what the copy was made of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CopiedPart {
+    /// The part of the template this one is a copy of.
+    pub source: ElementId,
+    /// The text the row gives the part; `None` when it keeps its template's.
+    pub text: Option<String>,
+    /// The color the row gives the part's text; `None` when its style decides.
+    pub text_color: Option<[u8; 4]>,
 }
 
 /// The parts of one screen.
@@ -46,6 +63,10 @@ pub struct Structure {
     elements: Vec<Element>,
     roots: Vec<ElementId>,
     ids: HashMap<String, ElementId>,
+    /// How many parts the file has; the rows of the lists follow them in [`Self::elements`].
+    written_count: usize,
+    /// The rows of each list that has any, by the list's place.
+    list_rows: std::collections::BTreeMap<usize, Vec<ListRow>>,
 }
 
 impl Structure {
@@ -55,6 +76,7 @@ impl Structure {
         loop {
             scanner.skip_blank();
             if scanner.is_at_end() {
+                structure.written_count = structure.elements.len();
                 return Ok(structure);
             }
             let root = structure.parse_element(&mut scanner, None)?;
@@ -65,7 +87,9 @@ impl Structure {
     fn parse_element(&mut self, scanner: &mut Scanner<'_>, parent: Option<ElementId>) -> Result<ElementId, ThemeError> {
         let kind = scanner.name("parça türü")?.to_owned();
         let element_id = ElementId(self.elements.len());
-        let mut element = Element { kind, id: None, classes: Vec::new(), text: None, parent, children: Vec::new() };
+        // What stands inside a list is a row template, and so is everything inside that.
+        let is_template = parent.is_some_and(|parent| self.elements[parent.0].is_template || self.elements[parent.0].kind == kinds::LIST);
+        let mut element = Element { kind, id: None, classes: Vec::new(), text: None, parent, children: Vec::new(), is_template, list_row: None };
         if scanner.accept('#') {
             let id = scanner.name("kimlik")?.to_owned();
             if self.ids.insert(id.clone(), element_id).is_some() {
@@ -119,6 +143,63 @@ impl Structure {
             _ => return false,
         }
         true
+    }
+
+    /// How many parts the structure file has. The parts after them in [`Self::elements`] are the rows of the
+    /// lists, which come and go.
+    pub fn written_count(&self) -> usize {
+        self.written_count
+    }
+
+    /// The rows the list `list` has right now.
+    pub fn list_rows(&self, list: ElementId) -> &[ListRow] {
+        self.list_rows.get(&list.0).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// Gives the list `list` these rows, replacing the ones it had: every row becomes a copy of the template
+    /// whose first class is the row's `template` (a row naming no template of the list is left out). The rows of
+    /// all lists are made anew, so the places of row parts handed out before are void. Returns what each part
+    /// after the written ones is a copy of, in their order.
+    pub fn set_list_rows(&mut self, list: ElementId, rows: Vec<ListRow>) -> Vec<CopiedPart> {
+        self.list_rows.insert(list.0, rows);
+        self.elements.truncate(self.written_count);
+        let written_count = self.written_count;
+        for element in &mut self.elements {
+            element.children.retain(|child| child.0 < written_count);
+        }
+        let mut copied_parts = Vec::new();
+        let lists: Vec<(usize, Vec<ListRow>)> = self.list_rows.iter().map(|(list, rows)| (*list, rows.clone())).collect();
+        for (list, rows) in lists {
+            let templates: Vec<ElementId> = self.elements[list].children.clone();
+            let shown_rows = rows.iter().filter_map(|row| Some((row, templates.iter().copied().find(|template| self.elements[template.0].classes.first() == Some(&row.template))?)));
+            for (row_number, (row, template)) in shown_rows.collect::<Vec<_>>().into_iter().enumerate() {
+                let copy = self.copy_template(template, ElementId(list), row, &mut copied_parts);
+                self.elements[copy.0].list_row = Some(row_number);
+                self.elements[copy.0].classes.extend(row.classes.iter().cloned());
+                self.elements[list].children.push(copy);
+            }
+        }
+        copied_parts
+    }
+
+    /// Copies the template part `source` and everything inside it for `row`, as a part inside `parent`.
+    fn copy_template(&mut self, source: ElementId, parent: ElementId, row: &ListRow, copied_parts: &mut Vec<CopiedPart>) -> ElementId {
+        let template = self.elements[source.0].clone();
+        let copy = ElementId(self.elements.len());
+        let text = row.texts.iter().find(|(part_class, _)| template.classes.contains(part_class)).map(|(_, text)| text.clone());
+        let text_color = row.text_colors.iter().find(|(part_class, _)| template.classes.contains(part_class)).map(|(_, color)| *color);
+        copied_parts.push(CopiedPart { source, text, text_color });
+        self.elements.push(Element { id: None, parent: Some(parent), children: Vec::new(), is_template: false, list_row: None, ..template.clone() });
+        for child in template.children {
+            let child_copy = self.copy_template(child, copy, row, copied_parts);
+            self.elements[copy.0].children.push(child_copy);
+        }
+        copy
+    }
+
+    /// The list and the number of the row `element_id` is, or is inside of; `None` for a part of no row.
+    pub fn list_row_of(&self, element_id: ElementId) -> Option<(ElementId, usize)> {
+        self.ancestry(element_id).find_map(|element| Some((self.element(element).parent?, self.element(element).list_row?)))
     }
 
     pub fn roots(&self) -> &[ElementId] {

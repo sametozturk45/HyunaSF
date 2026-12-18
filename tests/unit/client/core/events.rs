@@ -48,7 +48,7 @@ fn owned_item_packets_are_decoded() {
     attr[1] = PlayerItemAttribute { kind: 9, value: -5 };
     let set = ItemSet { header: header::ITEM_SET, cell: place.to_wire(), vnum: 19, count: 3, sockets: properties.sockets, attr: attr.clone(), look: 12019, ..ItemSet::default() }.to_wire_bytes();
     assert_eq!(decode_server_packet(Bytes::from(set)).unwrap(), ServerEvent::ItemPlaced { place, vnum: 19, properties, is_new: false });
-    let update = ItemUpdate { header: header::ITEM_UPDATE, cell: place.to_wire(), count: 3, sockets: properties.sockets, attr, look: 12019, ..ItemUpdate::default() }.to_wire_bytes();
+    let update = ItemUpdate { header: header::ITEM_UPDATE, cell: place.to_wire(), count: 3, sockets: properties.sockets, attr, look: 12019 }.to_wire_bytes();
     assert_eq!(decode_server_packet(Bytes::from(update)).unwrap(), ServerEvent::ItemChanged { place, properties });
     let removed = ItemDelDeprecated { header: header::ITEM_DEL, cell: place.to_wire(), ..ItemDelDeprecated::default() }.to_wire_bytes();
     assert_eq!(decode_server_packet(Bytes::from(removed)).unwrap(), ServerEvent::ItemRemoved { place });
@@ -87,4 +87,13 @@ fn quick_slot_packets_say_what_a_slot_points_at() {
     // What the client asks for goes out the way it came in.
     assert_eq!(QuickSlotContent::Skill { skill_slot: 2 }.to_wire(), Quickslot { kind: QUICKSLOT_TYPE_SKILL as u8, pos: 2 });
     assert_eq!(QuickSlotContent::Item { cell: 44 }.to_wire(), Quickslot { kind: QUICKSLOT_TYPE_ITEM as u8, pos: 44 });
+}
+
+#[test]
+fn a_script_packet_is_what_a_quest_says() {
+    // header, size (6 + 11), skin 1, text length 11, then the page.
+    let mut packet = vec![header::SCRIPT, 17, 0, 1, 11, 0];
+    packet.extend_from_slice(b"Selam[DONE]");
+    let event = decode_server_packet(Bytes::from(packet)).unwrap();
+    assert_eq!(event, ServerEvent::QuestTalked(QuestScript { skin: 1, text: b"Selam[DONE]".to_vec() }));
 }

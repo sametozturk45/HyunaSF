@@ -4,6 +4,7 @@
 
 pub mod area_map_screen;
 pub mod character_emotion_page;
+pub mod character_quest_page;
 pub mod character_screen;
 pub mod character_skill_page;
 pub mod count_dialog;
@@ -15,6 +16,7 @@ pub mod item_split_question;
 pub mod item_use_question;
 pub mod mini_map_screen;
 pub mod money_screen;
+pub mod quest_dialog_screen;
 pub mod special_inventory_screen;
 pub mod target_screen;
 pub mod task_bar_screen;
@@ -33,7 +35,7 @@ pub trait ThemedScreen {
 /// holds every theme of the repository to them.
 pub fn screen_contracts() -> Vec<ScreenContract> {
     let dialogs = dialog_screen::DIALOG_KINDS.into_iter().map(dialog_screen::DialogScreen::contract);
-    [inventory_screen::InventoryScreen::contract(), special_inventory_screen::SpecialInventoryScreen::contract(), money_screen::MoneyScreen::contract(), count_dialog::CountDialog::contract(), character_screen::CharacterScreen::contract(), task_bar_screen::TaskBarScreen::contract(), target_screen::TargetScreen::contract(), mini_map_screen::MiniMapScreen::contract(), area_map_screen::AreaMapScreen::contract()].into_iter().chain(dialogs).collect()
+    [inventory_screen::InventoryScreen::contract(), special_inventory_screen::SpecialInventoryScreen::contract(), money_screen::MoneyScreen::contract(), count_dialog::CountDialog::contract(), character_screen::CharacterScreen::contract(), task_bar_screen::TaskBarScreen::contract(), target_screen::TargetScreen::contract(), mini_map_screen::MiniMapScreen::contract(), area_map_screen::AreaMapScreen::contract(), quest_dialog_screen::QuestDialogScreen::contract()].into_iter().chain(dialogs).collect()
 }
 
 #[cfg(test)]

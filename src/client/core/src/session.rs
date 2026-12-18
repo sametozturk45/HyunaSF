@@ -2,7 +2,7 @@
 //!
 //! Each function drives one connection that already finished the handshake ([`crate::handshake`]).
 
-use hyunasf_protocol::generated::client_to_game::{Attack as ClientAttack, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, UseSkill as ClientUseSkill, Chat as ClientChat, Empire as ClientEmpire, EnterGame, ItemDestroy, ItemDrop2, ItemMove, ItemPickup, ItemUse, ItemUseToItem, Login2, Login3, Move as ClientMove, PlayerCreate, PlayerSelect, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, Target as ClientTarget};
+use hyunasf_protocol::generated::client_to_game::{Attack as ClientAttack, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, UseSkill as ClientUseSkill, Chat as ClientChat, Empire as ClientEmpire, EnterGame, ItemDestroy, ItemDrop2, ItemMove, ItemPickup, ItemUse, ItemUseToItem, Login2, Login3, Move as ClientMove, OnClick, PlayerCreate, PlayerSelect, QuestInputString, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, Target as ClientTarget};
 use hyunasf_protocol::generated::headers::game_to_client as server_header;
 use hyunasf_protocol::generated::constants::{PHASE_AUTH, PHASE_GAME, PHASE_LOADING, PHASE_LOGIN};
 use hyunasf_protocol::generated::headers::client_to_game as header;
@@ -23,6 +23,13 @@ const DEFAULT_STARTING_PET: u32 = 53_348;
 const DEFAULT_STARTING_COSTUME_ARMOR: u32 = 49_007;
 const DEFAULT_STARTING_COSTUME_HAIR: u32 = 49_008;
 const DEFAULT_STARTING_COSTUME_WEAPON: u32 = 40_192;
+
+/// The answer to a page of a quest's talk that means "go on" instead of an entry of a choice (the old client's
+/// script sends 254; the server takes everything above 250 for it).
+pub const QUEST_NEXT_ANSWER: u8 = 254;
+/// Set in the index of a script button when the click was on a quest of the quest list: the quest then tells what
+/// it is about instead of doing what its letter does (`event.QuestButtonClick(-2147483648 + index)`).
+pub const QUEST_INFO_BUTTON_BIT: u32 = 0x8000_0000;
 
 /// A character slot of the select phase.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -255,5 +262,28 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ServerConnection<S> {
     /// Game phase: throws the item at `place` away for good (`SendItemDestroyPacket`).
     pub async fn send_item_destroy(&mut self, place: ItemPlace) -> ClientResult<()> {
         self.send(&ItemDestroy { header: header::ITEM_DESTROY, cell: place.to_wire() }.to_wire_bytes()).await
+    }
+
+    /// Game phase: tells the server that the played character clicked the character `vid` to talk to it
+    /// (`SendOnClickPacket`): the quests of an NPC answer with a page of their talk, a shopkeeper opens its shop.
+    pub async fn send_click(&mut self, vid: u32) -> ClientResult<()> {
+        self.send(&OnClick { header: header::ON_CLICK, vid }.to_wire_bytes()).await
+    }
+
+    /// Game phase: answers the page of a quest's talk (`SendScriptAnswerPacket`): the number of the chosen entry
+    /// of a choice counted from zero, or [`QUEST_NEXT_ANSWER`] for "go on".
+    pub async fn send_script_answer(&mut self, answer: u8) -> ClientResult<()> {
+        self.send(&ScriptAnswer { header: header::SCRIPT_ANSWER, answer }.to_wire_bytes()).await
+    }
+
+    /// Game phase: clicks the button of a quest (`SendScriptButtonPacket`): the number the server knows the quest
+    /// by, with [`QUEST_INFO_BUTTON_BIT`] set when the click was on the quest in the quest list.
+    pub async fn send_script_button(&mut self, index: u32) -> ClientResult<()> {
+        self.send(&ScriptButton { header: header::SCRIPT_BUTTON, idx: index }.to_wire_bytes()).await
+    }
+
+    /// Game phase: hands the text a quest asked for to it (`SendQuestInputStringPacket`).
+    pub async fn send_quest_input(&mut self, text: &str) -> ClientResult<()> {
+        self.send(&QuestInputString { header: header::QUEST_INPUT_STRING, msg: FixedCString::from_text(text) }.to_wire_bytes()).await
     }
 }

@@ -1,5 +1,5 @@
 //! The tables the db service sends once at boot (`DG_BOOT`, original `CInputDB::Boot`), as far as this service
-//! uses them: items, monster names, banned words and the game masters.
+//! uses them: items, monster names, refine recipes, banned words and the game masters.
 //!
 //! Layout (see the db service's `boot_packet`): `u32 total_size | u8 version | sections | u16 0xFFFF`, every
 //! section `u16 element_size | u16 element_count | elements`. The element size is checked against the size this
@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
 use bytes::Buf;
-use hyunasf_protocol::generated::tables::{AdminInfo, BanwordTable, ItemIDRangeTable, ItemTable, MobTable, ShopTable, SkillTable};
+use hyunasf_protocol::generated::tables::{AdminInfo, BanwordTable, ItemIDRangeTable, ItemTable, MobTable, RefineTable, ShopTable, SkillTable};
 use hyunasf_protocol::wire::{WireCodec, WireError};
 use thiserror::Error;
 
@@ -35,6 +35,11 @@ pub struct BootTables {
     pub items: HashMap<u32, ItemTable>,
     /// Items that stand for a whole range of vnums (original `dwVnumRange`: refine levels of one item).
     pub item_ranges: Vec<(u32, u32)>,
+    /// Refine recipes by id (original `CRefineManager`, `refine_proto`); an item names its recipe in `refine_set`.
+    pub refines: HashMap<u32, RefineTable>,
+    /// The item a refined item comes from, by the refined vnum (original `m_map_ItemRefineFrom`): where a failed
+    /// scroll refine sends an item back to.
+    pub refined_from: HashMap<u32, u32>,
     /// The NPC shops by shop vnum, and which shop an NPC keeps.
     pub shops: HashMap<u32, ShopTable>,
     pub shop_by_npc: HashMap<u32, u32>,
@@ -80,8 +85,9 @@ impl BootTables {
         let items: Vec<ItemTable> = read_section(&mut input, "items")?;
         let shops: Vec<ShopTable> = read_section(&mut input, "shops")?;
         let skills: Vec<SkillTable> = read_section(&mut input, "skills")?;
-        // Refines, item / rare / costume attributes: not used here.
-        for section in ["refines", "item attributes", "rare attributes", "costume attributes"] {
+        let refines: Vec<RefineTable> = read_section(&mut input, "refines")?;
+        // Item / rare / costume attributes: not used here.
+        for section in ["item attributes", "rare attributes", "costume attributes"] {
             skip_section(&mut input, section, 1)?;
         }
         let banwords: Vec<BanwordTable> = read_section(&mut input, "banwords")?;
@@ -110,6 +116,12 @@ impl BootTables {
         let mob_names = mobs.iter().map(|mob| mob.name.to_text_lossy().to_lowercase()).collect();
         let banned_words = banwords.iter().map(|word| word.word.to_text_lossy().to_lowercase()).filter(|word| !word.is_empty()).collect();
         let item_ranges = items.iter().filter(|item| item.vnum_range > 0).map(|item| (item.vnum, item.vnum_range)).collect();
+        // When two items refine into the same one, the first in table order counts (original `emplace`).
+        let mut refined_from = HashMap::new();
+        for item in items.iter().filter(|item| item.refined_vnum != 0) {
+            refined_from.entry(item.refined_vnum).or_insert(item.vnum);
+        }
+        let refines = refines.into_iter().map(|refine| (refine.id, refine)).collect();
         let items = items.into_iter().map(|item| (item.vnum, item)).collect();
         let mobs = mobs.into_iter().map(|mob| (mob.vnum, mob)).collect();
         let skills = skills.into_iter().map(|skill| (skill.vnum, skill)).collect();
@@ -119,7 +131,7 @@ impl BootTables {
             shop_by_npc.entry(shop.npc_vnum).or_insert(shop.vnum);
         }
         let shops = shops.into_iter().map(|shop| (shop.vnum, shop)).collect();
-        Ok(Self { items, item_ranges, shops, shop_by_npc, skills, mobs, mob_names, banned_words, admins, item_id_range: Some(item_id_range) })
+        Ok(Self { items, item_ranges, refines, refined_from, shops, shop_by_npc, skills, mobs, mob_names, banned_words, admins, item_id_range: Some(item_id_range) })
     }
 }
 

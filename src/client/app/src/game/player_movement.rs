@@ -75,6 +75,26 @@ impl PlayerMovement {
         self.is_moving = false;
     }
 
+    /// Stops the character where it is. Returns what to tell the server: that it stopped, when it was walking.
+    pub fn stop(&mut self, now: f64) -> Option<MovementReport> {
+        self.destination = None;
+        std::mem::take(&mut self.is_moving).then(|| self.standing_report(now))
+    }
+
+    /// Puts the character somewhere else without a report (something other than the player's hand moves it: it
+    /// is led to its partner for an emotion). It stands there.
+    pub fn place(&mut self, position: Vec2, facing_degrees: f32) {
+        self.halt();
+        self.position = position;
+        self.facing_degrees = facing_degrees;
+    }
+
+    /// What tells the server where the character stands now.
+    pub fn standing_report(&mut self, now: f64) -> MovementReport {
+        self.last_report_at = now;
+        self.report(false)
+    }
+
     /// Moves the character by `step` without a report, when it may stand there (a swing carries it forward; the
     /// packet of the next swing tells the server where it is). Returns whether it moved.
     pub fn carry(&mut self, step: Vec2, may_stand_at: impl Fn(Vec2) -> bool) -> bool {
@@ -134,13 +154,7 @@ impl PlayerMovement {
                     self.report(true)
                 })
             }
-            None => {
-                self.destination = None;
-                std::mem::take(&mut self.is_moving).then(|| {
-                    self.last_report_at = now;
-                    self.report(false)
-                })
-            }
+            None => self.stop(now),
         }
     }
 }

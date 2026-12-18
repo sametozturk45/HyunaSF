@@ -91,19 +91,21 @@ window#character.window {
         tooltip#emotion-tooltip.item-tooltip { text.title }
     }
     panel#quest-page.page {
-        panel#quest-feature.feature-card {
-            image#quest-art
-            panel#quest-copy {
-                text#quest-kicker.caption "MACERA GÜNLÜĞÜ"
-                text#quest-heading "Görevler"
-                text#quest-description "Görevlerin, hedeflerin ve yolculuğundaki önemli notlar bu sayfada toplanır."
+        panel#quest-well {
+            list#quest-list {
+                button.category {
+                    panel.marker
+                    text.title
+                    panel.toggle { panel.horizontal  panel.vertical }
+                }
+                button.quest {
+                    text.title
+                    text.counter
+                    text.clock
+                    panel.separator
+                }
             }
-        }
-        panel#quest-summary.well {
-            text#quest-summary-title.section-title "YOLCULUK"
-            panel.quest-stat { text "Takip edilen" text#tracked-quest-count.value "0 görev" }
-            panel.quest-stat { text "Tamamlanan" text#completed-quest-count.value "0 görev" }
-            text#quest-empty-note "Şu anda takip edilen görev yok. Yeni bir maceraya hazır olduğunda görevlerin burada belirecek."
+            panel#quest-scroll-bar { panel#quest-scroll-bar-handle }
         }
     }
 }

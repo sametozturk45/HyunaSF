@@ -1,0 +1,54 @@
+/* Görev konuşma penceresi (obsidian): ekran ortasında okunaklı RPG diyalog penceresi. */
+#quest-dialog {
+    left: 50%;
+    top: 50%;
+    margin: -182 0 0 -230;
+    width: 460;
+    height: 364;
+    padding: 16 18 14 18;
+    gap: 10;
+}
+
+#dialogue-well { direction: row; grow: 1; min-height: 0; padding: 12 10 12 14; gap: 8; }
+#dialogue { grow: 1; height: 100%; }
+
+#dialogue .line { height: 19; font-size: 12; text-color: $text; }
+#dialogue .line.centered { text-align: center; text-color: $gold-bright; }
+
+#dialogue .choice {
+    width: auto;
+    direction: row;
+    align: center;
+    justify: start;
+    gap: 10;
+    height: 32;
+    margin: 6 24 0 24;
+    padding: 0 14;
+    image: "theme:obsidian/assets/btn-default.png";
+    frame: 8 8 8 8;
+}
+#dialogue .choice .choice-pip { width: 5; height: 5; radius: 2; background: $gold-dim; pointer: none; }
+#dialogue .choice .title { font-size: 12; text-color: $text; pointer: none; }
+#dialogue .choice:hover { image: "theme:obsidian/assets/btn-primary-hover.png"; }
+#dialogue .choice:hover .choice-pip { background: $gold-bright; }
+#dialogue .choice:hover .title { text-color: $gold-bright; }
+#dialogue .choice:pressed { image: "theme:obsidian/assets/btn-primary-pressed.png"; }
+#dialogue .choice:pressed .choice-pip { background: #0e1118; }
+#dialogue .choice:pressed .title { text-color: #0e1118; }
+
+#dialogue-scroll-bar { width: 6; height: 100%; radius: 3; background: #0a0d14; }
+#dialogue-scroll-bar-handle { position: absolute; left: 0; top: 0; width: 6; height: 44; radius: 3; background: #5a4b32; }
+#dialogue-scroll-bar-handle:hover { background: $gold; }
+
+#answer-input-slot { direction: row; justify: center; padding: 2 0; }
+#answer-input {
+    width: 280;
+    height: 28;
+    padding: 5 10;
+    image: "theme:obsidian/assets/input-default.png";
+    frame: 6 6 6 6;
+    text-color: $text-bright;
+    caret-color: $gold-bright;
+    font-size: 12;
+}
+#answer-input:focus { image: "theme:obsidian/assets/input-focus.png"; }

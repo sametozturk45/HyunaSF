@@ -36,7 +36,7 @@ fn rank_texts() -> InterfaceTexts {
 }
 
 fn wild_dog(health: Option<TargetHealth>) -> Option<ShownTarget> {
-    Some(ShownTarget { title: "Lv.1 (1.Seviye) Yabani Köpek".to_owned(), health })
+    Some(ShownTarget { title: "Lv.1 (1.Seviye) Yabani Köpek".to_owned(), health, can_allow_emotion: false })
 }
 
 /// The width of the part `id`, after a layout.
@@ -109,6 +109,21 @@ fn the_close_button_lets_go_of_the_target() {
         let handle = target_board.handle;
         assert_eq!(target_board.handle_event(&mut host, &InterfaceEvent::ButtonClicked { screen: handle, button: close_button }), Some(TargetRequest::ClearTarget), "{theme_name}");
         assert_eq!(target_board.handle_event(&mut host, &InterfaceEvent::ButtonClicked { screen: handle, button: name }), None, "{theme_name}");
+    }
+}
+
+#[test]
+fn a_selected_player_can_be_allowed_to_show_emotions_for_two() {
+    for theme_name in THEME_NAMES {
+        let (mut host, mut target_board) = target_board(theme_name);
+        // A monster has no such button to click.
+        target_board.set_target(&mut host, wild_dog(None));
+        assert_eq!(width_of(&mut host, &target_board, EMOTION_ALLOW_BUTTON_ID), 0.0, "{theme_name}");
+        target_board.set_target(&mut host, Some(ShownTarget { title: player_title("Cabbar", 12), health: None, can_allow_emotion: true }));
+        assert!(width_of(&mut host, &target_board, EMOTION_ALLOW_BUTTON_ID) > 0.0, "{theme_name}");
+        let button = host.desktop.view(target_board.handle).unwrap().structure().find(EMOTION_ALLOW_BUTTON_ID).unwrap();
+        let handle = target_board.handle;
+        assert_eq!(target_board.handle_event(&mut host, &InterfaceEvent::ButtonClicked { screen: handle, button }), Some(TargetRequest::AllowEmotion), "{theme_name}");
     }
 }
 

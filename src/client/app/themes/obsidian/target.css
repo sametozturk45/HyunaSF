@@ -1,0 +1,19 @@
+/* Hedef tahtası (obsidian): ekranın üst ortasında belirgin savaş başlığı ve kızıl can çubuğu. */
+#target-board { position: absolute; left: 0; right: 0; top: 14; direction: row; justify: center; pointer: none; }
+#target-body { direction: column; gap: 7; width: 340; padding: 10 14 10 14; }
+
+#title-row { direction: row; align: center; justify: between; gap: 8; min-height: 22; }
+#name { grow: 1; font-size: 13; text-color: $gold-bright; text-align: center; }
+#target-board.with-health #name { text-align: start; }
+
+#title-buttons { direction: row; align: center; gap: 5; }
+#emotion-allow-button { width: 22; height: 22; image: "theme:obsidian/assets/icon-emo-normal.png"; }
+#emotion-allow-button:hover { image: "theme:obsidian/assets/icon-emo-hover.png"; }
+#emotion-allow-button:pressed { image: "theme:obsidian/assets/icon-emo-pressed.png"; }
+
+#hp-gauge-board { direction: column; gap: 5; }
+.gauge-track { width: 100%; height: 16; padding: 1; image: "theme:obsidian/assets/gauge-track.png"; frame: 5 4 5 4; }
+#hp-gauge { width: 100%; height: 100%; image: "theme:obsidian/assets/gauge-target-hp.png"; image-fit: tile; fill-axis: horizontal; }
+#hp-texts { direction: row; justify: between; align: center; padding: 0 2; }
+#hp-amount { font-size: 10; text-color: $text; }
+#hp-percent { font-size: 11; text-color: $gold-bright; }

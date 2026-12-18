@@ -75,3 +75,18 @@ fn a_carried_character_moves_without_a_report_unless_the_place_is_refused() {
     assert!(!movement.carry(Vec2::new(0.0, 40.0), |_| false));
     assert_eq!(movement.position, Vec2::new(0.0, 40.0));
 }
+
+#[test]
+fn a_character_led_by_something_else_stops_is_placed_and_reports_where_it_stands() {
+    let mut movement = PlayerMovement::new(Vec2::new(1000.0, 1000.0), 0.0);
+    // Standing still there is nothing to tell; a walking character reports that it stopped, once.
+    assert_eq!(movement.stop(0.0), None);
+    movement.advance(0.1, MovementIntent { direction: Vec2::ZERO, new_destination: Some(Vec2::new(2000.0, 1000.0)) }, SPEED, 0.1, open_ground);
+    assert_eq!(movement.stop(0.2), Some(MovementReport::Stopped { x: 1045, y: 1000, rotation: 18 }));
+    assert_eq!((movement.is_moving(), movement.destination(), movement.stop(0.3)), (false, None, None));
+    // Placed elsewhere it stands there, says nothing by itself and reports the place when asked.
+    movement.place(Vec2::new(1500.0, 1200.0), 180.0);
+    assert_eq!((movement.position, movement.is_moving()), (Vec2::new(1500.0, 1200.0), false));
+    assert_eq!(movement.advance(0.1, MovementIntent::default(), SPEED, 0.4, open_ground), None);
+    assert_eq!(movement.standing_report(0.5), MovementReport::Stopped { x: 1500, y: 1200, rotation: 36 });
+}

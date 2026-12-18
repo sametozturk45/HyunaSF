@@ -4,7 +4,10 @@
 //! The logic names parts by their ids and never sees a position; a name the theme does not have is ignored here
 //! (themes are checked against the ids a screen needs when they are loaded, see [`Structure::missing_ids`]).
 
+use std::collections::HashMap;
+
 use crate::kinds;
+use crate::list::{BoundScrollBar, ListRow, ListScroll, ScrollBarParts};
 use crate::layout::{ContentMeasurer, LayoutRectangle, compute_layout, hidden_elements};
 use crate::paint::{PaintCommand, PaintInput, SlotCell, paint_commands, tooltip_commands};
 use crate::slots::{SlotGridStyle, SlotItem, TooltipLine};
@@ -69,6 +72,8 @@ pub struct ScreenView {
     /// By [`ElementId::index`], like everything below.
     states: Vec<ElementState>,
     texts: Vec<Option<String>>,
+    /// The color a list row gave a part's text ([`ListRow::with_text_color`]); `None` leaves it to the style.
+    text_colors: Vec<Option<[f32; 4]>>,
     slot_items: Vec<Vec<SlotItem>>,
     /// The cell each slot part shows in its top left corner ([`Self::set_first_shown_cell`]).
     first_shown_cells: Vec<usize>,
@@ -94,6 +99,14 @@ pub struct ScreenView {
     hidden: Vec<bool>,
     /// On the surface, the user's drag included.
     rectangles: Vec<LayoutRectangle>,
+    /// How far the user scrolled each list, in theme pixels ([`Self::set_list_scroll`]).
+    list_scroll_offsets: HashMap<ElementId, f32>,
+    /// How far each list with rows is scrolled and can be, as of the last [`Self::layout`].
+    list_scrolls: HashMap<ElementId, ListScroll>,
+    /// The scroll bars the logic tied to lists ([`Self::bind_scroll_bar`]).
+    scroll_bars: Vec<BoundScrollBar>,
+    /// The box each part is cut off at, for the parts of list rows: their list's.
+    clips: Vec<Option<LayoutRectangle>>,
     /// Something the layout depends on changed since [`Self::layout`] ran.
     is_layout_stale: bool,
     revision: u64,
@@ -105,6 +118,7 @@ impl ScreenView {
         Self {
             states: vec![ElementState::default(); count],
             texts: structure.texts(),
+            text_colors: vec![None; count],
             slot_items: vec![Vec::new(); count],
             first_shown_cells: vec![0; count],
             input_rules: vec![InputRule::default(); count],
@@ -121,6 +135,10 @@ impl ScreenView {
             styles: Vec::new(),
             hidden: vec![false; count],
             rectangles: vec![LayoutRectangle::default(); count],
+            list_scroll_offsets: HashMap::new(),
+            list_scrolls: HashMap::new(),
+            scroll_bars: Vec::new(),
+            clips: vec![None; count],
             is_layout_stale: true,
             revision: 0,
             structure,
@@ -392,6 +410,207 @@ impl ScreenView {
         SlotGridStyle::from_style(self.styles.get(slots.index())?).item_covering(&self.slot_items[slots.index()], cell)
     }
 
+    /// Gives the list `id` these rows, replacing the ones it had ([`ListRow`]). Rows that are the same sorts of
+    /// rows in the same order as before only change what they show: whatever the pointer is doing on them goes on.
+    pub fn set_list_rows(&mut self, id: &str, rows: Vec<ListRow>) {
+        let Some(list) = self.structure.find(id).filter(|list| self.structure.element(*list).kind == kinds::LIST) else { return };
+        let previous = self.structure.list_rows(list);
+        if previous == rows {
+            return;
+        }
+        let keeps_shape = previous.len() == rows.len() && previous.iter().zip(&rows).all(|(previous, row)| previous.template == row.template);
+        let written_count = self.structure.written_count();
+        if !keeps_shape {
+            // The parts of the rows will be other parts: nothing known about the old ones holds.
+            self.set_hovered(None);
+        }
+        let copied_parts = self.structure.set_list_rows(list, rows);
+        let count = written_count + copied_parts.len();
+        if !keeps_shape {
+            self.focused_input = self.focused_input.filter(|input| input.index() < written_count);
+            self.carried_cell = self.carried_cell.filter(|(slots, _)| slots.index() < written_count);
+            self.resize_parts(written_count);
+            self.resize_parts(count);
+        }
+        for (index, part) in copied_parts.into_iter().enumerate() {
+            // A part the row does not name shows its template's text, translated like every written text.
+            self.texts[written_count + index] = part.text.or_else(|| self.texts[part.source.index()].clone());
+            self.text_colors[written_count + index] = part.text_color.map(|color| color.map(|channel| f32::from(channel) / 255.0));
+        }
+        self.touch();
+    }
+
+    /// Makes room in everything kept by part for `count` parts; new parts start like parts of a fresh screen.
+    fn resize_parts(&mut self, count: usize) {
+        self.states.resize(count, ElementState::default());
+        self.texts.resize(count, None);
+        self.text_colors.resize(count, None);
+        self.slot_items.resize(count, Vec::new());
+        self.first_shown_cells.resize(count, 0);
+        self.input_rules.resize(count, InputRule::default());
+        self.hidden_by_logic.resize(count, false);
+        self.filled_shares.resize(count, 1.0);
+        self.content_sizes.resize(count, None);
+        self.styles.resize(count, ComputedStyle::default());
+        self.hidden.resize(count, false);
+        self.rectangles.resize(count, LayoutRectangle::default());
+        self.clips.resize(count, None);
+    }
+
+    /// Whether `element` is a part of this screen as it is now (the parts of list rows come and go).
+    pub fn contains(&self, element: ElementId) -> bool {
+        element.index() < self.structure.elements().len()
+    }
+
+    /// The id of the list and the number of the row `element` is, or is inside of: how the logic learns which
+    /// row a clicked part belongs to. `None` for a part of no row.
+    pub fn list_row_of(&self, element: ElementId) -> Option<(&str, usize)> {
+        let (list, row) = self.contains(element).then(|| self.structure.list_row_of(element)).flatten()?;
+        Some((self.id_of(list)?, row))
+    }
+
+    /// Whether the row part `element`, or a part it is inside of up to its row, has the class `class`: how the
+    /// logic tells what of a row was clicked.
+    pub fn is_inside_class(&self, element: ElementId, class: &str) -> bool {
+        self.contains(element) && self.structure.ancestry(element).take_while(|part| self.structure.element(*part).kind != kinds::LIST).any(|part| self.structure.element(part).classes.iter().any(|existing| existing == class))
+    }
+
+    /// Ties the scroll bar with these parts to the list `list_id`: from then on the bar shows how far the list
+    /// is scrolled and scrolls it ([`ScrollBarParts`]). A theme without the bar or its handle has no scroll bar;
+    /// the wheel scrolls the list all the same.
+    pub fn bind_scroll_bar(&mut self, list_id: &str, parts: ScrollBarParts<'_>) {
+        let find = |id: &str| self.structure.find(id);
+        let (Some(list), Some(bar), Some(handle)) = (find(list_id), find(parts.bar), find(parts.handle)) else { return };
+        let bound = BoundScrollBar { list, bar, handle, up_button: parts.up_button.and_then(find), down_button: parts.down_button.and_then(find) };
+        if self.scroll_bars.contains(&bound) {
+            return;
+        }
+        self.scroll_bars.retain(|existing| existing.bar != bar);
+        self.scroll_bars.push(bound);
+        self.touch();
+    }
+
+    /// How far the list `id` is scrolled and can be, as of the last [`Self::layout`].
+    pub fn list_scroll(&self, id: &str) -> ListScroll {
+        self.structure.find(id).and_then(|list| self.list_scrolls.get(&list)).copied().unwrap_or_default()
+    }
+
+    /// Scrolls the list `id` so that `offset` theme pixels of its rows are above its box (as far as the rows go).
+    pub fn set_list_scroll(&mut self, id: &str, offset: f32) {
+        if let Some(list) = self.structure.find(id) {
+            self.scroll_list_to(list, offset);
+        }
+    }
+
+    fn scroll_list_to(&mut self, list: ElementId, offset: f32) {
+        let scale = self.surface.map_or(1.0, |surface| surface.scale);
+        let maximum = self.list_scrolls.get(&list).map_or(f32::MAX, |scroll| scroll.maximum / scale);
+        let offset = if offset.is_finite() { offset.clamp(0.0, maximum) } else { 0.0 };
+        if self.list_scroll_offsets.get(&list).copied().unwrap_or(0.0) != offset {
+            self.list_scroll_offsets.insert(list, offset);
+            self.touch();
+        }
+    }
+
+    /// Scrolls `list` by `distance` theme pixels, towards its end for a positive one.
+    pub(crate) fn scroll_list_by(&mut self, list: ElementId, distance: f32) {
+        self.scroll_list_to(list, self.list_scroll_offsets.get(&list).copied().unwrap_or(0.0) + distance);
+    }
+
+    /// The list a turn of the wheel over `element` scrolls: the nearest list around it, or the list of the
+    /// nearest scroll bar around it. Only a list that has something to scroll takes the wheel.
+    pub(crate) fn scrolled_list_at(&self, element: ElementId) -> Option<ElementId> {
+        if !self.contains(element) {
+            return None;
+        }
+        let list = self.structure.ancestry(element).find_map(|part| if self.structure.element(part).kind == kinds::LIST { Some(part) } else { self.scroll_bars.iter().find(|bar| bar.bar == part).map(|bar| bar.list) })?;
+        self.list_scrolls.get(&list).is_some_and(|scroll| scroll.maximum > 0.0).then_some(list)
+    }
+
+    /// The scroll bar whose handle `element` is, or is inside of.
+    pub(crate) fn scroll_bar_of_handle(&self, element: ElementId) -> Option<BoundScrollBar> {
+        self.contains(element).then(|| self.structure.ancestry(element).find_map(|part| self.scroll_bars.iter().copied().find(|bar| bar.handle == part))).flatten()
+    }
+
+    /// The list the button `button` scrolls by a step, and the direction of the step (1 towards the end).
+    pub(crate) fn scroll_button_step(&self, button: ElementId) -> Option<(ElementId, f32)> {
+        self.scroll_bars.iter().find_map(|bar| if bar.up_button == Some(button) { Some((bar.list, -1.0)) } else if bar.down_button == Some(button) { Some((bar.list, 1.0)) } else { None })
+    }
+
+    /// Where the handle of `bar` may be: the top and the bottom of its way, in physical pixels.
+    fn handle_way(&self, bar: BoundScrollBar) -> (f32, f32) {
+        let bar_box = self.rectangles[bar.bar.index()];
+        let top = bar.up_button.map(|button| self.rectangles[button.index()]).map_or(bar_box.top, |button| button.top + button.height);
+        let bottom = bar.down_button.map(|button| self.rectangles[button.index()]).map_or(bar_box.top + bar_box.height, |button| button.top);
+        (top, bottom)
+    }
+
+    /// The handle of `bar` was dragged `distance` physical pixels along the bar: its list follows.
+    pub(crate) fn drag_scroll_handle(&mut self, bar: BoundScrollBar, distance: f32) {
+        let (Some(scroll), Some(surface)) = (self.list_scrolls.get(&bar.list).copied(), self.surface) else { return };
+        let (top, bottom) = self.handle_way(bar);
+        let free_way = bottom - top - self.rectangles[bar.handle.index()].height;
+        if free_way > 0.0 && surface.scale > 0.0 {
+            self.scroll_list_by(bar.list, distance / free_way * scroll.maximum / surface.scale);
+        }
+    }
+
+    /// Moves `element` and everything inside it down by `distance` physical pixels.
+    fn shift_down(&mut self, element: ElementId, distance: f32) {
+        for index in element.index()..self.rectangles.len() {
+            if self.structure.ancestry(ElementId(index)).any(|part| part == element) {
+                self.rectangles[index].top += distance;
+            }
+        }
+    }
+
+    /// Scrolls the rows of the lists that were just placed, notes where they are cut off, and puts the handles
+    /// of the scroll bars where their lists are (a bar whose list has nothing to scroll is not shown).
+    fn place_list_rows(&mut self, scale: f32) {
+        let count = self.structure.elements().len();
+        self.clips = vec![None; count];
+        self.list_scrolls.clear();
+        let written_count = self.structure.written_count();
+        let owners: Vec<Option<ElementId>> = (written_count..count).map(|index| self.structure.list_row_of(ElementId(index)).map(|(list, _)| list)).collect();
+        // How far below each list's box its last row ends.
+        for (index, owner) in (written_count..count).zip(&owners) {
+            let Some(list) = owner.filter(|list| !self.hidden[list.index()] && self.structure.element(ElementId(index)).list_row.is_some()) else { continue };
+            let (row, list_box) = (self.rectangles[index], self.rectangles[list.index()]);
+            let overhang = (row.top + row.height - (list_box.top + list_box.height)).max(0.0);
+            let scroll = self.list_scrolls.entry(list).or_default();
+            scroll.maximum = scroll.maximum.max(overhang.ceil());
+        }
+        for (list, scroll) in &mut self.list_scrolls {
+            scroll.offset = (self.list_scroll_offsets.get(list).copied().unwrap_or(0.0) * scale).round().clamp(0.0, scroll.maximum);
+            // What the user scrolled beyond the rows that are left is forgotten.
+            if scale > 0.0 {
+                self.list_scroll_offsets.insert(*list, scroll.offset / scale);
+            }
+        }
+        for (index, owner) in (written_count..count).zip(&owners) {
+            let Some(list) = owner else { continue };
+            self.rectangles[index].top -= self.list_scrolls.get(list).map_or(0.0, |scroll| scroll.offset);
+            self.clips[index] = Some(self.rectangles[list.index()]);
+        }
+        for bar in self.scroll_bars.clone() {
+            let scroll = self.list_scrolls.get(&bar.list).copied().unwrap_or_default();
+            if scroll.maximum <= 0.0 {
+                for index in bar.bar.index()..count {
+                    if self.structure.ancestry(ElementId(index)).any(|part| part == bar.bar) {
+                        // Like a part with `display: none`: not shown, and without a place.
+                        self.hidden[index] = true;
+                        self.rectangles[index] = LayoutRectangle::default();
+                    }
+                }
+                continue;
+            }
+            let (top, bottom) = self.handle_way(bar);
+            let handle = self.rectangles[bar.handle.index()];
+            let handle_top = top + ((bottom - top - handle.height).max(0.0) * scroll.share()).round();
+            self.shift_down(bar.handle, handle_top - handle.top);
+        }
+    }
+
     /// How far the user dragged the screen, in theme pixels. Screen logic keeps this across theme changes.
     pub fn offset(&self) -> [f32; 2] {
         self.offset
@@ -456,6 +675,7 @@ impl ScreenView {
             }
         }
         self.surface = Some(surface);
+        self.place_list_rows(surface.scale);
         self.is_layout_stale = false;
         self.revision += 1;
     }
@@ -517,7 +737,7 @@ impl ScreenView {
 
     fn paint_input(&self) -> Option<PaintInput<'_>> {
         let hovered_cell = self.hovered.and_then(|target| Some((target.element, target.cell?)));
-        Some(PaintInput { structure: &self.structure, styles: &self.styles, rectangles: &self.rectangles, hidden: &self.hidden, texts: &self.texts, slot_items: &self.slot_items, first_shown_cells: &self.first_shown_cells, hovered_cell, carried_cell: self.carried_cell, caret: self.focused_input.filter(|_| self.is_caret_shown).map(|input| (input, self.caret)), scale: self.surface?.scale })
+        Some(PaintInput { structure: &self.structure, styles: &self.styles, rectangles: &self.rectangles, hidden: &self.hidden, texts: &self.texts, text_colors: &self.text_colors, slot_items: &self.slot_items, first_shown_cells: &self.first_shown_cells, clips: &self.clips, hovered_cell, carried_cell: self.carried_cell, caret: self.focused_input.filter(|_| self.is_caret_shown).map(|input| (input, self.caret)), scale: self.surface?.scale })
     }
 
     /// The screen's drawing steps, back to front, as of the last [`Self::layout`].

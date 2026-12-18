@@ -19,7 +19,10 @@ use hyunasf_assets::formats::server_texts::ServerTexts;
 use hyunasf_assets::formats::motion::motion_names::motion_name;
 use hyunasf_assets::formats::skill_catalog::{SkillAttributes, SkillCatalog};
 use hyunasf_assets::formats::motion::player_motion_table::{PlayerJob, PlayerRace};
+use hyunasf_assets::formats::code_page::{CodePage, TextEncoding};
 use hyunasf_client::events::{ChatMessage, ItemPlace, QuickSlotContent, ServerEvent};
+use hyunasf_client::quest_notice::QuestNotice;
+use hyunasf_client::quest_script::{QuestScript, ScriptSyntaxError, parse_script};
 use hyunasf_client::session::PlayedCharacter;
 use hyunasf_render::{Camera, DirectionalLight, DrawList, FrameOutcome, FrameView, GpuContext, OrbitCameraController, PerspectiveProjection, PixelRectangle, Renderer, TextDraw};
 use hyunasf_ui::{InterfaceSurface, TooltipLine};
@@ -27,10 +30,11 @@ use hyunasf_ui::{InterfaceSurface, TooltipLine};
 use hyunasf_protocol::generated::constants::{INVENTORY, INVENTORY_MAX_NUM, WEAR_WEAPON};
 use super::actor_animation::{ActorAnimator, ActorSignals, MotionRequest};
 use super::area_map::{AreaMapView, AreaMark, PLAYER_MARK_PICTURE_PATH as AREA_MAP_PLAYER_MARK_PICTURE_PATH, area_mark, area_picture_paths, is_player_mark_shown};
+use super::quest_dialogue::{DialogueNames, DialoguePage, write_out_names};
 use super::actor_catalog::{ActorAssets, ActorCatalog, ActorMotions, CLIENT_LANGUAGE, MotionClip, PlayerLook};
 use super::atlas::{ATLAS_FILE, AtlasEntry, MapAtlas};
 use super::character_status::{BattleValues, WeaponPower, skill_formula_values};
-use super::emotions::{CHOOSE_PARTNER_TEXT_KEY, EMOTIONS, Emotion, emotion_of};
+use super::emotions::{ALLOW_EMOTION_COMMAND, CHOOSE_PARTNER_TEXT_KEY, EMOTIONS, Emotion, emotion_of};
 use super::ground_item_pose::{GroundItemPose, REST_HEIGHT_ABOVE_GROUND};
 use super::item_on_item::effect_on_items;
 use super::item_tooltip::{TooltipCatalog, TooltipViewer, is_switched_on, item_tooltip_lines, line_class};
@@ -42,6 +46,7 @@ use super::particle_effect::EffectInstance;
 use super::player_skill::{PlayerSkill, ReservedSkill, ReservedTarget, SkillCast, SkillSituation};
 use super::skill_use::{SelectedActor, SkillAim, SkillCooldowns, SkillFormulaValues, SkillRefusal, SkillUser, check_usable, choose_aim};
 use super::screens::character_emotion_page::ListedEmotion;
+use super::screens::character_quest_page::QuestSheet;
 use super::screens::character_screen::CharacterSheet;
 use super::screens::character_skill_page::{ShownSkill, ShownSkillGroup, SkillSheet};
 use super::quick_slots::position_of;
@@ -127,6 +132,9 @@ const GROUND_ITEM_OWNER_COLOR: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
 const GROUND_ITEM_PICK_MARGIN: f32 = 10.0;
 /// A clicked item is picked up once the character stands this close to it (`c_fClickDistance`), centimetres.
 const GROUND_ITEM_CLICK_DISTANCE: f32 = 300.0;
+/// How near the played character has to be to somebody it wants to talk to before the server is told of the click
+/// (`CInstanceBase::NEW_IsClickableDistanceDestInstance` for an NPC).
+const NPC_CLICK_DISTANCE: f32 = 500.0;
 /// The pick up key reaches items this far away (`CPythonPlayer::__GetPickableDistance`; the server allows the
 /// same), centimetres.
 const GROUND_ITEM_PICKUP_DISTANCE: f32 = 900.0;
@@ -205,6 +213,8 @@ pub struct EmotionStatistics {
     pub emotions_asked: u32,
     /// Emotions for two that had nobody to be shown with.
     pub emotions_without_partner: u32,
+    /// Players that were allowed to show emotions for two with the played character.
+    pub allowances_given: u32,
 }
 
 /// How a skill that is playing reaches those it hurts.
@@ -429,6 +439,10 @@ pub struct GameScene {
     ground_item_name_boxes: Vec<(u32, [f32; 4])>,
     /// The ground item the character is walking up to in order to pick it up.
     reserved_ground_item: Option<u32>,
+    /// The NPC the played character was sent to talk to: it walks up to it, then the server is told of the click.
+    reserved_actor_click: Option<u32>,
+    /// How many clicks on NPCs the server was told of (for automated checks).
+    pub actor_clicks_sent: u32,
     /// Ground items the server was already asked for by [`Self::pick_up_reachable_items`].
     requested_ground_items: HashSet<u32>,
     pub ground_item_statistics: GroundItemStatistics,
@@ -452,6 +466,16 @@ impl TooltipCatalog for ClientTables<'_> {
 
     fn monster_name(&self, vnum: u32) -> Option<&str> {
         self.monster_names.get(vnum)
+    }
+}
+
+impl DialogueNames for ClientTables<'_> {
+    fn item_name(&self, vnum: u32) -> Option<String> {
+        self.actor_catalog.item(vnum).map(|entry| entry.name.clone()).filter(|name| !name.is_empty())
+    }
+
+    fn monster_name(&self, vnum: u32) -> Option<String> {
+        self.monster_names.get(vnum).map(str::to_owned)
     }
 }
 
@@ -512,6 +536,8 @@ impl GameScene {
             ground_item_visuals: HashMap::new(),
             ground_item_name_boxes: Vec::new(),
             reserved_ground_item: None,
+            reserved_actor_click: None,
+            actor_clicks_sent: 0,
             requested_ground_items: HashSet::new(),
             ground_item_statistics: GroundItemStatistics::default(),
             problems: catalog_problems,
@@ -598,6 +624,11 @@ impl GameScene {
         // The server names many of its lines by number; the player reads them in the client's language.
         let event = match event {
             ServerEvent::Chat(message) => ServerEvent::Chat(ChatMessage { text: self.server_texts.translate(&message.text), ..message }),
+            // The texts of a quest of the quest list are numbered, too (`RecvQuestInfoPacket`).
+            ServerEvent::QuestChanged(notice) => {
+                let translate = |text: Option<String>| text.map(|text| self.server_texts.translate(&text));
+                ServerEvent::QuestChanged(QuestNotice { title: translate(notice.title), clock_name: translate(notice.clock_name), counter_name: translate(notice.counter_name), ..notice })
+            }
             other => other,
         };
         // The server's own idea of where the played character first stands and looks.
@@ -849,7 +880,7 @@ impl GameScene {
             ActorKind::NonPlayer => name,
             _ => monster_title(&name, self.monster_names.standing(actor.race), texts),
         };
-        Some(ShownTarget { title, health: target.health })
+        Some(ShownTarget { title, health: target.health, can_allow_emotion: actor.kind == ActorKind::Player })
     }
 
     /// What the slots of the quick slot bar's `page` show, first slot first.
@@ -913,6 +944,16 @@ impl GameScene {
         chat_line
     }
 
+    /// The chat line that allows the selected player to show emotions for two with the played character (the
+    /// button on the target board); `None` when no other player is selected.
+    pub fn emotion_allowance_line(&mut self) -> Option<String> {
+        let player_vid = self.state.player_vid();
+        let selected_player = self.state.target().and_then(|target| self.state.actor(target.vid)).filter(|actor| actor.kind == ActorKind::Player && Some(actor.vid) != player_vid)?;
+        let chat_line = format!("{ALLOW_EMOTION_COMMAND} {}", selected_player.vid);
+        self.emotion_statistics.allowances_given += 1;
+        Some(chat_line)
+    }
+
     /// How many emotions the played character has shown since it came into sight (scripted runs print it).
     pub fn player_emotions_shown(&self) -> u32 {
         self.state.player_actor().and_then(|player| player.emotion_cue).map_or(0, |cue| cue.sequence)
@@ -922,7 +963,7 @@ impl GameScene {
     /// the weapon in its hand ([`BattleValues`]). The guild's name is not known to the client yet.
     pub fn character_sheet(&self, texts: &InterfaceTexts) -> CharacterSheet {
         let (race, weapon, status) = (self.player_race(), self.held_weapon_power(), self.state.status);
-        CharacterSheet { name: self.state.player().map(|player| player.name.clone()).unwrap_or_default(), guild_name: String::new(), race, status, battle: BattleValues::of(&status, race, weapon), skills: self.skill_sheet(race, texts), emotions: EMOTIONS.iter().map(|emotion| Self::listed_emotion(emotion, texts)).collect() }
+        CharacterSheet { name: self.state.player().map(|player| player.name.clone()).unwrap_or_default(), guild_name: String::new(), race, status, battle: BattleValues::of(&status, race, weapon), skills: self.skill_sheet(race, texts), emotions: EMOTIONS.iter().map(|emotion| Self::listed_emotion(emotion, texts)).collect(), quests: QuestSheet::of(self.state.quests(), self.now(), texts) }
     }
 
     /// What the skill page shows: the skills of the character's skill group (of every group of its job while it
@@ -958,6 +999,17 @@ impl GameScene {
         format!("{name} · seviye {} · güç {} · canlılık {} · çeviklik {} · zeka {} · boş puan {} · saldırı {} · savunma {} · büyü saldırısı {} · kaçınma {} · beceri grubu {} · beceri puanı {} · beceriler [{}]", status.level, status.strength, status.vitality, status.dexterity, status.intelligence, status.stat_points, battle.attack.text(), battle.defence, battle.magic_attack.text(), battle.evade_rate, skills.chosen_group, skills.skill_points, trained_skills.join(", "))
     }
 
+    /// Reads the page of a quest's talk the server sent (`GC_SCRIPT`): its text is in the code page of the
+    /// client's language unless it is UTF-8, and the names it writes by number come from the client's tables.
+    pub fn read_quest_talk(&self, script: &QuestScript) -> Result<DialoguePage, ScriptSyntaxError> {
+        let text = TextEncoding::detect([script.text.as_slice()], CodePage::for_language_code(CLIENT_LANGUAGE)).decode(&script.text);
+        let names = ClientTables { actor_catalog: &self.actor_catalog, monster_names: &self.monster_names };
+        // What the server wrote by number is written out before the page is taken apart: the texts carry the
+        // page's markup themselves (`RecvScriptPacket`).
+        let text = self.server_texts.translate(&write_out_names(&text, &names));
+        Ok(DialoguePage::read(script.skin, &parse_script(&text)?, &names))
+    }
+
     /// The name shown for the item `vnum` (see [`Self::item_display_name`]).
     pub fn item_name(&self, vnum: u32) -> String {
         Self::item_display_name(&self.actor_catalog, vnum)
@@ -973,6 +1025,7 @@ impl GameScene {
     pub fn choose_ground_item(&mut self, vid: u32) {
         if self.state.ground_item(vid).is_some() && !self.is_player_dead() {
             self.combat.stop_pursuing();
+            self.reserved_actor_click = None;
             self.reserved_ground_item = Some(vid);
         }
     }
@@ -1062,15 +1115,65 @@ impl GameScene {
             return;
         };
         let is_opponent = actor.kind.is_attackable() && !actor.is_dead;
+        let is_talked_to = actor.kind == ActorKind::NonPlayer;
         if self.state.target().map(|target| target.vid) != Some(vid) {
             self.state.select_target(Some(vid));
             self.outgoing_commands.push(NetworkCommand::SelectTarget { vid });
         }
+        // A click on an NPC is a wish to talk to it (`CPythonPlayer::__OnPressActor`).
+        self.reserved_actor_click = (is_talked_to && !self.is_player_dead()).then_some(vid);
         if is_opponent {
             self.combat.pursue(vid);
             self.skill.cancel_reserved();
             self.reserved_ground_item = None;
+        } else if self.reserved_actor_click.is_some() {
+            self.combat.stop_pursuing();
+            self.skill.cancel_reserved();
+            self.reserved_ground_item = None;
         }
+    }
+
+    /// Sends the played character to talk to the nearest NPC of the race `race` in sight (scripted runs: there
+    /// is no pointer to click it with). Returns whether there is one.
+    pub fn talk_to_nearest(&mut self, race: u32) -> bool {
+        let Some(position) = self.player_position() else { return false };
+        let nearest = self.state.actors().filter(|actor| actor.kind == ActorKind::NonPlayer && actor.race == race).min_by(|first, second| first.position.distance(position).total_cmp(&second.position.distance(position))).map(|actor| actor.vid);
+        if let Some(vid) = nearest {
+            self.choose_actor(vid);
+        }
+        nearest.is_some()
+    }
+
+    /// Walks the played character up to the NPC it was sent to talk to and tells the server of the click there
+    /// (`CPythonPlayer::__ReserveProcess_ClickActor`); says how the character may move meanwhile. Any other
+    /// order (`intent`, a fight, an item to pick up) calls the errand off.
+    fn advance_actor_click(&mut self, intent: &PlayerIntent, movement_intent: MovementIntent) -> MovementIntent {
+        let Some(vid) = self.reserved_actor_click else {
+            return movement_intent;
+        };
+        let has_other_order = intent.movement.direction != Vec2::ZERO || intent.movement.new_destination.is_some() || intent.attack_held || intent.held_opponent.is_some() || self.combat.pursued_vid().is_some() || self.reserved_ground_item.is_some();
+        if has_other_order || self.is_player_dead() {
+            self.reserved_actor_click = None;
+            return movement_intent;
+        }
+        let (Some(actor_position), Some(position)) = (self.state.actor(vid).map(|actor| actor.position), self.player_position()) else {
+            // The NPC went out of sight: the character does not keep walking there.
+            self.reserved_actor_click = None;
+            if let Some(movement) = &mut self.movement {
+                movement.clear_destination();
+            }
+            return MovementIntent::default();
+        };
+        if position.distance(actor_position) > NPC_CLICK_DISTANCE {
+            return MovementIntent { direction: Vec2::ZERO, new_destination: Some(actor_position) };
+        }
+        self.reserved_actor_click = None;
+        if let Some(movement) = &mut self.movement {
+            movement.clear_destination();
+        }
+        self.actor_clicks_sent += 1;
+        self.outgoing_commands.push(NetworkCommand::ClickActor { vid });
+        MovementIntent::default()
     }
 
     /// Selects the nearest opponent without sending the character at it (scripted runs).
@@ -1453,31 +1556,61 @@ impl GameScene {
     /// what the server has to be told, in order.
     pub fn update(&mut self, context: &GpuContext, elapsed_seconds: f32, intent: PlayerIntent) -> Vec<NetworkCommand> {
         let now = self.now();
+        let intent = if self.is_player_meeting_for_emotion() { self.intent_while_meeting() } else { intent };
         // While a skill's motion plays the character swings at nobody.
         let movement_intent = if self.skill.is_casting() { intent.movement } else { self.advance_combat(elapsed_seconds, &intent) };
         let movement_intent = self.advance_skill(elapsed_seconds, &intent, movement_intent);
         let movement_intent = self.advance_item_pickup(&intent, movement_intent);
+        let movement_intent = self.advance_actor_click(&intent, movement_intent);
         let report = self.advance_movement(context, elapsed_seconds, movement_intent, now);
         let mut commands = std::mem::take(&mut self.outgoing_commands);
         commands.extend(report.map(NetworkCommand::ReportMovement));
         commands
     }
 
+    /// Whether the played character is on its way to show an emotion for two, or waited for by the one who is.
+    fn is_player_meeting_for_emotion(&self) -> bool {
+        self.state.player_vid().is_some_and(|vid| self.state.is_meeting_for_emotion(vid))
+    }
+
+    /// What the played character does while it meets somebody for an emotion: nothing by the player's hand, and
+    /// what it was about to do is called off (`CPythonPlayer::StartEmotionProcess`).
+    fn intent_while_meeting(&mut self) -> PlayerIntent {
+        self.combat.stop_pursuing();
+        self.reserved_ground_item = None;
+        PlayerIntent::default()
+    }
+
     /// Walks the played character, moves everybody else and animates what is near.
     fn advance_movement(&mut self, context: &GpuContext, elapsed_seconds: f32, intent: MovementIntent, now: f64) -> Option<MovementReport> {
+        let is_meeting = self.is_player_meeting_for_emotion();
         let (Some(map), Some(movement)) = (&mut self.map, &mut self.movement) else {
             return None;
         };
-        let speed = run_speed(if self.state.status.moving_speed > 0 { self.state.status.moving_speed as f32 } else { super::player_movement::NORMAL_MOVING_SPEED });
-        let report = movement.advance(elapsed_seconds, intent, speed, now, |position| map.world.is_walkable(map.entry.to_map_position(position)));
-        // A step turns the character at once; only a swing that stands still is turned into.
-        if let Some(turn) = &mut self.swing_turn {
-            turn.advance(elapsed_seconds);
-        }
-        self.swing_turn = self.swing_turn.filter(|turn| !turn.is_finished() && !movement.is_moving());
-        let drawn_facing_degrees = self.swing_turn.map_or(movement.facing_degrees, |turn| turn.facing_degrees());
-        self.state.place_player_actor(movement.position, drawn_facing_degrees, movement.is_moving());
-        self.state.advance(now);
+        let report = if is_meeting {
+            // The world leads the character to its partner; the player's hand rests. The server hears that the
+            // character stopped, and where it stands once the emotion is shown.
+            let report = movement.stop(now);
+            self.swing_turn = None;
+            self.state.advance(now);
+            if let Some(actor) = self.state.player_actor() {
+                movement.place(actor.position, actor.facing_degrees);
+            }
+            let is_shown = !self.state.player_vid().is_some_and(|vid| self.state.is_meeting_for_emotion(vid));
+            if is_shown { Some(movement.standing_report(now)) } else { report }
+        } else {
+            let speed = run_speed(if self.state.status.moving_speed > 0 { self.state.status.moving_speed as f32 } else { super::player_movement::NORMAL_MOVING_SPEED });
+            let report = movement.advance(elapsed_seconds, intent, speed, now, |position| map.world.is_walkable(map.entry.to_map_position(position)));
+            // A step turns the character at once; only a swing that stands still is turned into.
+            if let Some(turn) = &mut self.swing_turn {
+                turn.advance(elapsed_seconds);
+            }
+            self.swing_turn = self.swing_turn.filter(|turn| !turn.is_finished() && !movement.is_moving());
+            let drawn_facing_degrees = self.swing_turn.map_or(movement.facing_degrees, |turn| turn.facing_degrees());
+            self.state.place_player_actor(movement.position, drawn_facing_degrees, movement.is_moving());
+            self.state.advance(now);
+            report
+        };
         map.world.focus_on(context, &self.renderer, &self.resources, map.entry.to_map_position(movement.position));
         let player_position = movement.position;
         self.follow_player();

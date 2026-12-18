@@ -14,7 +14,7 @@
 //! it; so does one that is switched on.
 //!
 //! The carried cells behind the bag's pages belong to the special inventory
-//! ([`super::special_inventory_screen`]), which the window's storage button opens. What the two windows have in
+//! ([`super::special_inventory_screen`]), which the window's special inventory button opens. What the two windows have in
 //! common, and what the user's doings with items mean, is in [`super::item_cells`].
 
 use anyhow::Result;
@@ -37,8 +37,10 @@ const EQUIPMENT_PAGE_BUTTON_IDS: [&str; 3] = ["equipment-page-1", "equipment-pag
 const EQUIPMENT_PAGE_PANEL_IDS: [&str; 3] = ["equipment-panel", "costume-panel", "buffi-panel"];
 const NEVER_SHOWN_PANEL_ID: &str = "pendants-panel";
 const BAG_ID: &str = "bag";
-/// Opens and closes the special inventory (`ClickMallButton`). A theme may leave it out.
-const SPECIAL_INVENTORY_BUTTON_ID: &str = "mall-button";
+/// Opens and closes the special inventory. A theme may leave it out. The old client opened it with the item mall's
+/// storage button (`ClickMallButton`); here it has a button of its own (the user's choice, 2026-12-18), and the mall
+/// button (`mall-button`) is left to the item mall's storage, which this client does not have yet: it does nothing.
+const SPECIAL_INVENTORY_BUTTON_ID: &str = "special-inventory-button";
 /// Cells of one page of the bag, and how many carried cells the bag's pages have together; the ones behind them
 /// are the special inventory's.
 const BAG_PAGE_CELL_COUNT: u16 = INVENTORY_PAGE_SIZE as u16;

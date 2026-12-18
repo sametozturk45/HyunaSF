@@ -161,6 +161,38 @@
           "classes": [
             "gold-socket"
           ]
+        },
+        {
+          "parent": "inventory",
+          "kind": "button",
+          "identifier": "special-inventory-button"
+        },
+        {
+          "parent": "special-inventory-button",
+          "kind": "tooltip",
+          "text": "Özel Envanter"
+        }
+      ],
+      "state_rules": [
+        {
+          "selector": "#special-inventory-button",
+          "declarations": {
+            "left": "0",
+            "top": "128",
+            "image": "\"d:/ymir work/ui/game/inventory/storage_button_01.tga\""
+          }
+        },
+        {
+          "selector": "#special-inventory-button:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/inventory/storage_button_02.tga\""
+          }
+        },
+        {
+          "selector": "#special-inventory-button:pressed",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/inventory/storage_button_03.tga\""
+          }
         }
       ]
     },

@@ -19,6 +19,7 @@ use hyunasf_ui::{CellAddress, InterfaceSurface, PointerButton, TextEditKey};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
+use super::chat_history::ChatHistory;
 use super::frame_rate_counter::FrameRateCounter;
 use super::game_options::GameOptions;
 use super::game_scene::{GameScene, PlayerIntent};
@@ -92,8 +93,9 @@ const INVENTORY_KEY: KeyCode = KeyCode::KeyI;
 /// Pieces of the mini map wider than this (in the map window's units) are pictures of map blocks, the others
 /// marks: how a run without a window counts them apart.
 const MINI_MAP_LARGEST_MARK_SIDE: f32 = 16.0;
-/// Opens and closes the special inventory (the old client's default key).
-const SPECIAL_INVENTORY_KEY: KeyCode = KeyCode::KeyJ;
+/// Opens and closes the special inventory. The old client's default is `J` (and `K` its crafting window, which this
+/// client does not have); the user chose `K` (2026-12-18), and `J` does nothing.
+const SPECIAL_INVENTORY_KEY: KeyCode = KeyCode::KeyK;
 /// Shows and hides the character window.
 const CHARACTER_KEY: KeyCode = KeyCode::KeyC;
 /// Shows and hides the area map (the large picture of the whole map).
@@ -231,6 +233,8 @@ pub struct GameClient {
     pending_destination: Option<Vec2>,
     /// The chat line being typed, while the chat input is open.
     chat_input: Option<String>,
+    /// The lines sent from the chat input, for its up and down arrows; forgotten on a warp and a new session.
+    chat_history: ChatHistory,
     frame_rate_counter: FrameRateCounter,
     /// The themed screens over the world.
     interface: InterfaceHost,
@@ -328,6 +332,7 @@ impl GameClient {
             pending_ground_click: None,
             pending_destination: None,
             chat_input: None,
+            chat_history: ChatHistory::default(),
             frame_rate_counter: FrameRateCounter::default(),
             interface,
             inventory,
@@ -393,8 +398,8 @@ impl GameClient {
         }
     }
 
-    /// Shows the special inventory when it is hidden, hides it when it is shown (its key, and the storage button
-    /// of the inventory window).
+    /// Shows the special inventory when it is hidden, hides it when it is shown (its key, and its button in the
+    /// inventory window).
     pub fn toggle_special_inventory(&mut self) {
         if let Some(special_inventory) = &self.special_inventory {
             special_inventory.toggle(&mut self.interface);
@@ -1054,6 +1059,7 @@ impl GameClient {
     fn end_session(&mut self, reason: String) {
         self.link = None;
         self.chat_input = None;
+        self.chat_history.clear();
         self.held_opponent = None;
         self.screen = Screen::Login(LoginForm::new(Some(reason)));
     }
@@ -1066,7 +1072,11 @@ impl GameClient {
                 None => self.screen = Screen::CharacterSelection { select, selected: 0 },
             },
             NetworkEvent::CharacterSelected(character) => match self.scene.enter_world(context, character) {
-                Ok(()) => self.screen = Screen::Playing,
+                Ok(()) => {
+                    // Another character (back through the character list) does not inherit the lines of the last one.
+                    self.chat_history.clear();
+                    self.screen = Screen::Playing;
+                }
                 Err(error) => self.end_session(format!("{error:#}")),
             },
             NetworkEvent::Server(ServerEvent::QuestTalked(script)) => self.show_quest_talk(&script),
@@ -1078,6 +1088,7 @@ impl GameClient {
                 }
                 let character_name = self.scene.state.player().map_or_else(String::new, |player| player.name.clone());
                 self.chat_input = None;
+                self.chat_history.clear();
                 self.screen = Screen::Loading { character_name };
             }
             NetworkEvent::Ended { reason } => self.end_session(reason),
@@ -1219,12 +1230,27 @@ impl GameClient {
                 _ => {}
             },
             Screen::Playing => match (&mut self.chat_input, key) {
-                (Some(_), KeyCode::Escape) => self.chat_input = None,
+                (Some(_), KeyCode::Escape) => {
+                    self.chat_input = None;
+                    self.chat_history.stop_browsing();
+                }
                 (Some(line), KeyCode::Backspace) => {
                     line.pop();
                 }
+                // The up arrow brings back the line sent before the one shown, the down arrow the one after it.
+                (Some(line), KeyCode::ArrowUp) => {
+                    if let Some(older) = self.chat_history.older(line) {
+                        *line = older;
+                    }
+                }
+                (Some(line), KeyCode::ArrowDown) => {
+                    if let Some(newer) = self.chat_history.newer() {
+                        *line = newer;
+                    }
+                }
                 (Some(_), KeyCode::Enter | KeyCode::NumpadEnter) => {
                     let text = self.chat_input.take().unwrap_or_default();
+                    self.chat_history.remember(&text);
                     self.say(text);
                 }
                 // The Enter key presses the button of the quest window before it opens the chat line.
@@ -1386,7 +1412,7 @@ impl GameClient {
             (format!("Can {} / {} · Enerji {} / {}", status.hit_points, status.maximum_hit_points, status.spell_points, status.maximum_spell_points), TextDraw::WHITE),
             (format!("Tecrübe {} / {} · Yang {}", status.experience, status.next_experience, status.gold), TextDraw::WHITE),
             (format!("{} ({:.0}, {:.0}) · çevrede {} varlık", self.scene.map_name().unwrap_or("?"), position.x, position.y, state.actor_count().saturating_sub(1)), HINT_COLOR),
-            ("W/A/S/D ya da sol tık: yürü · canavara sol tık (basılı tut) ya da Boşluk: saldır · eşyaya sol tık ya da Z: yerden al · Esc: hedefi bırak · sağ tuş sürükle: kamera · tekerlek: yakınlaş · I: envanter · C: karakter · M: harita · 1-4 / F1-F4: hızlı erişim · F6: tema · Ctrl + / - / 0: arayüz ölçeği · Enter: sohbet".to_string(), HINT_COLOR),
+            ("W/A/S/D ya da sol tık: yürü · canavara sol tık (basılı tut) ya da Boşluk: saldır · eşyaya sol tık ya da Z: yerden al · Esc: hedefi bırak · sağ tuş sürükle: kamera · tekerlek: yakınlaş · I: envanter · K: özel envanter · C: karakter · M: harita · 1-4 / F1-F4: hızlı erişim · F6: tema · Ctrl + / - / 0: arayüz ölçeği · Enter: sohbet".to_string(), HINT_COLOR),
         ];
         if self.scene.is_player_dead() {
             status_lines.push(("Öldün · R: olduğun yerde canlan · T: şehirde canlan (sunucu birkaç saniye bekletir)".to_string(), ERROR_COLOR));

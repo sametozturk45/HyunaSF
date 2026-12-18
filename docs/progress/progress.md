@@ -268,7 +268,42 @@ tamamlanmadı). Release client ve Docker yığını değişmedi (yalnız veri).
 **Devir (Client Geliştirici):** kullanıcı kararı 2026-12-18, özel envanter `K` tuşuyla ve envanter penceresinde
 kendi düğmesiyle açılacak; market deposu düğmesi (`mall-button`) özel envanteri açmayı bırakacak
 (`src/client/app/src/game/game_client.rs` `SPECIAL_INVENTORY_KEY`, `screens/inventory_screen.rs`
-`SPECIAL_INVENTORY_BUTTON_ID`, temalar). Neo / obsidian temaları Arayüz Tasarımcısı'nın.
+`SPECIAL_INVENTORY_BUTTON_ID`, temalar). Neo / obsidian temaları Arayüz Tasarımcısı'nın. **Yapıldı (2026-12-18,
+aşağıda); neo / obsidian düğmesi Arayüz Tasarımcısı'nda.**
+
+**2026-12-18 (özel envanter K tuşu, commit'lenmedi):** özel envanter artık `K` tuşuyla ve envanter penceresindeki
+kendi düğmesiyle (`special-inventory-button`, ipucu "Özel Envanter") açılıp kapanıyor; `J` boşa çıktı (başka işi
+yok; başsız `key:j` adımı da kalktı, yerine `key:k`); market deposu düğmesi (`mall-button`) özel envanteri açmıyor ve
+market deposu client'ta olmadığı için hiçbir şey yapmıyor (temalarda duruyor). `K` başka bir işe bağlı değildi
+(orijinaldeki üretim penceresi client'ta yok). Klasik temada düğme pencerenin solunda, ekipman sekmelerinin altında
+(oyunun kendi `storage_button_01..03.tga` resmi); üretilmiş dosyalar elle değil ad tablosundan
+(`tools/client-ui/classic-theme-names.json`, `additional_parts` + `state_rules`) üretilip kopyalandı. Modern temada
+başlık düğmelerinin başında. Oyuncu ipucu satırına `K: özel envanter` eklendi. Doğrulama: `cargo test --workspace`
+1835 test (2 yeni: `K` tuşunun başka tuşla çakışmadığı, düğmenin iki temada olduğu ve `mall-button`'un açmadığı),
+clippy sıfır uyarı, klasik tema üreticinin çıktısıyla aynı; başsız canlı (test hesabı): klasik ve modern temada
+`key:k` ve düğmeye tıklama `özel envanter açık (Books, sayfa 1)`, `mall-button` tıklaması kapalı bıraktı; ekran
+görüntülerinde düğme ve ipucu göründü. **Doğrulanmadı:** gerçek pencerede; neo / obsidian temada (düğme yok,
+Arayüz Tasarımcısı'nın). Release client yeniden kuruldu.
+
+**2026-12-18 (eski eşyaların soket onarımı, veri işlemi; kod değişmedi):** kullanıcı kararı (A): düzeltmeden önce
+soketsiz yaratılmış silah ve zırhlara eksik boş soketler veritabanında açıldı; 4 karakterde 55 eşya, takılı taşlar ve
+kırık parçalar korundu. Yöntem ve yedek tablo `phase4-game-service.md` "Düzeltmeler — 2026-12-18". Doğrulama: SQL ile
+önce / sonra karşılaştırma (yalnız 55 satır değişti, eksik soketli eşya kalmadı), yığın yeniden kalktı, test hesabıyla
+başsız girişte eşyalar yüklendi. **Doğrulanmadı:** kullanıcının karakterinde canlı taş takma. Yığın yeniden başlatıldı.
+**`K` tuşu devri:** önceki paragraftaki devir yazıldı ama hiçbir ajana iletilmedi; Client Geliştirici başlamadı
+(kullanıcı, 2026-12-18). İş hâlâ açık.
+
+**2026-12-18 (sohbet geçmişi, commit'lenmedi):** sohbet satırı açıkken `↑` her basışta bir önceki gönderilen satırı
+getiriyor, `↓` ileri geliyor, en yeniden sonra yazılmakta olan satır geri dönüyor (kullanıcı isteği). Geçmiş
+ışınlanınca, karaktere yeniden girişte ve oturum bitince sıfırlanıyor (kullanıcı kararı); bellekte durduğu için
+oyunu kapatınca da gidiyor. Saf modül `src/client/app/src/game/chat_history.rs` (en çok 50 satır, boş ve en yeniyi
+tekrar eden satır eklenmez: varsayım), `game_client.rs` bağlıyor; başsız girdiye `key:up` / `key:down` eklendi.
+Belge `docs/client/game.md` (tuş tablosu ve modül tablosu). Doğrulama: 8 yeni birim testi, `cargo test --workspace`
+1843 test yeşil, clippy sıfır uyarı; başsız canlı (test hesabı): iki satır gönderilip `↑ ↑ Enter` ile ilki yeniden
+gönderildi ve sohbette görüldü. **Doğrulanmadı:** gerçek pencerede; ışınlanma sonrası sıfırlanma yalnız kodla
+(canlı ışınlanma denenmedi). **Bulgu:** sohbet satırları ve yazma satırı alt görev çubuğunun arkasında kalıyor (en
+yeni satırlar ve giriş satırı görünmüyor); bu işten önce de böyleydi, Client Geliştirici'nin işi. Release client
+yeniden kuruldu.
 
 **Bulgular ve kararlar (F4.20a, karar kullanıcının):** (1) Orijinal `CG_REFINE`'ı teklif olmadan da işliyordu
 (demirciye gitmeden yükseltme); Rust yanıtı yalnız saklanan teklifle eşleşirse işliyor. (2) Yükseltme iksiri bonusu

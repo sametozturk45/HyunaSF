@@ -520,6 +520,12 @@ düşme, taşsız eşya, bayraksız eşya) ve uçtan uca test (GM `/item` ile k�
   yükseltmenin yeni seviyesi (`refine::carried_sockets` artık yeni eşyanın soketlerinin üstüne yazar). Oyuncunun
   attığı ve geri aldığı eşya kendi soketleriyle gelir. **Düzeltmeden önce yaratılmış eşyalar soketsiz kalır**
   (veritabanında; yeniden yaratılmaları gerekir). Testler: `tests/unit/game/inventory.rs`, `tests/inventory/stones.rs`.
+  **Tek seferlik onarım (kullanıcı kararı, 2026-12-18):** eski eşyalara eksik boş soketler veritabanında açıldı.
+  Kapsam: `item_proto` tablosunda `SOCKET` sayısı olan silah ve zırhlar (`ITEM_WEAPON`, `ITEM_ARMOR`; kostüm hariç);
+  yalnız ilk `SOCKET` soketten değeri 0 olanlar 1 (boş soket) yapıldı, takılı taşlara ve kırık parçalara (28960)
+  dokunulmadı. 4 karakterde 55 eşya değişti, başka satır değişmedi. Sıra: oyunda kimse yokken çekirdekler ve db servisi
+  durduruldu (db servisi kapanırken önbelleği yazar), güncelleme tek işlemde yapıldı, yığın geri kaldırıldı. Önceki
+  hâl `srv1_player.item_backup_20261218_sockets` tablosunda duruyor (geri dönüş gerekmezse silinebilir).
 - **Sohbette Türkçe harfler** (`chat.rs`): sunucu oyuncunun yazdığını UTF-8 sanıp çözüyordu; özgün client'ın
   windows-1254 harfleri (ş, ğ, ı, ...) herkese "?" olarak gidiyordu. Artık konuşma, konuşanın adı ve yerden alınan
   eşyanın adı (`[LS;444;ad]`) orijinaldeki gibi bayt olarak iletilir (`chat_packet_bytes`, `speech_line`). Quest'in

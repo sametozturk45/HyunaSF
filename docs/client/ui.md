@@ -486,8 +486,13 @@ Kaynak: `uiextendinventory.py` (`CustomInventoryWindow`: `__LoadWindow`, `Select
   Kategorinin 4 sayfası doluysa eşya alınmaz ("Not enough inventory space."), normal sayfalar boş olsa bile:
   orijinal `ENABLE_CAN_RECEIVE_INVITEM_` olmadan derlenmiş. Takas sunucuda henüz yok; taşındığında
   `receive_item` üzerinden gelirse kural kendiliğinden geçerli olur.
-* **Nasıl açılır:** `J` tuşu (orijinalin varsayılanı) ya da envanter penceresindeki `mall-button` (orijinalde
-  `ClickMallButton`). Başsız: `--input "key:j"`; çıktıda `özel envanter açık (kategori, sayfa N)`.
+* **Nasıl açılır (kullanıcı kararı 2026-12-18):** `K` tuşu ya da envanter penceresindeki kendi düğmesi
+  `special-inventory-button` (ipucu "Özel Envanter"). Orijinalde `J` tuşu ve market deposu düğmesiydi
+  (`ClickMallButton`); orijinalin `K` tuşu üretim penceresiydi, bu client'ta üretim penceresi yok. `J` artık hiçbir
+  şey yapmaz; market deposu düğmesi (`mall-button`) temalarda durur ama market deposu client'ta olmadığı için bir
+  şey yapmaz. Klasik temada düğme pencerenin solunda, ekipman sekmelerinin altında (`storage_button_01..03.tga`,
+  32 x 32; ad tablosunda `additional_parts` + `state_rules`), modern temada başlıktaki düğmelerin başında (aynı
+  resim 22 x 22). Başsız: `--input "key:k"`; çıktıda `özel envanter açık (kategori, sayfa N)`.
 * **Eşyalar çantadakilerle aynıdır:** kullanma, taşıma, bölme, yere atma, eşyayı eşyaya kullanma, yeni eşya
   işareti. İki pencere arasında eşya taşınır (çantadan özel envantere ve geri; özel envanterdeki taş çantadaki
   kılıca takılır).
@@ -1213,6 +1218,14 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
         `talk:9006` -> dört seçenekli pencere, `answer:1` -> başlıklı metin sayfası + tamam, `answer:3` ve `Esc`
         (son seçenek) sunucuya gitti. **Doğrulanmadı:** gerçek pencerede fareyle; metin isteyen sayfa (`[INPUT]`) ve
         görev listesinden `info` canlıda (denenen karakterin listesinde görev yok; yalnız birim testlerinde).
+  - [x] **Özel envanter `K` tuşu ve kendi düğmesi** (2026-12-18; kullanıcı kararı). Ayrıntı: "Özel envanter
+        (U8h)", "Nasıl açılır". `K` açar / kapatır, `J` boşa çıktı, envanterde yeni `special-inventory-button`
+        (klasik ve modern), `mall-button` özel envanteri açmaz. Doğrulama: `cargo test --workspace` 1835 test,
+        clippy sıfır uyarı, klasik tema üreticinin çıktısıyla aynı (`classic_theme_real_data`), iki temada
+        `interface_viewer` çıktısı; başsız oyunda canlı (test hesabı): klasikte ve modernde `key:k` ve düğmeye
+        `click` özel envanteri açtı, klasikte `mall-button` tıklaması açmadı, 0 uyarı. **Doğrulanmadı:** gerçek
+        pencerede; `neo` / `obsidian` temada düğme (Arayüz Tasarımcısı'nın; o temalarda düğme yok, özel envanter
+        yalnız `K` ile açılır).
   - [ ] **U8d-2d Görev penceresinin kalanları** (karar bekliyor, öncelik kullanıcının): resimler ve eşya
         simgeleri (`[INSERT_IMAGE]`), eşya seçme penceresi (`[SELECT_ITEM]`), görev mektubu simgeleri
         (`[QUESTBUTTON]`), onay sayacı, `[WINDOW_SIZE]`, harf harf yazım.
@@ -1247,14 +1260,16 @@ Envanter (`inventory`, kaynak `inventorywindowex`): `close`, `title`, `sort-butt
 `equipment-page-1..4` ve gösterdikleri parçalar `equipment-panel`, `costume-panel`, `buffi-panel` (`pendants-panel`
 orijinalde de hiç gösterilmez, dördüncü düğmenin işi yoktur); `equipment` içinde `body` `head` `shoes` `wrist` `weapon`
 `neck` `ear` `unique-1` `unique-2` `arrow` `shield` `belt` `pendant` `glove`; `bag-page-1..4`, `bag`, `item-tooltip`,
-`money`, `cheque`, `dragon-soul-button`, `mall-button`; kostüm `costume-body` `costume-hair` `costume-mount`
+`money`, `cheque`, `dragon-soul-button`, `mall-button`, `special-inventory-button` (isteğe bağlı; klasikte ad
+tablosunun ek parçası); kostüm `costume-body` `costume-hair` `costume-mount`
 `costume-sash` `costume-weapon`; parıltı `shining-weapon-1..3` `shining-armor-1..2`; buffi `buffi-body` `buffi-head`
 `buffi-weapon` `buffi-sash` `buffi-ring-1..3`. Bütün eşya slotları sözleşmededir (eksik olan tema reddedilir).
 
 Özel envanter (`special-inventory`, kaynak `custominventorywindow`, klasikte üretilmiş): `bag` (5 x 9 hücre), sayfa
 düğmeleri `page-1..4`, kategori düğmeleri `category-books` `category-stones` `category-upgrade-items`
 `category-chests` `category-changers`; bunlar sözleşmededir. Seçili sayfa ve kategori `:selected` olur. İpucu parçası
-`item-tooltip` (eşya ipucunun sınıfları). Envanterdeki `mall-button` (isteğe bağlı) bu pencereyi açıp kapatır.
+`item-tooltip` (eşya ipucunun sınıfları). Envanterdeki `special-inventory-button` (isteğe bağlı) bu pencereyi
+açıp kapatır (2026-12-18'e kadar `mall-button` açıyordu; o artık bir şey yapmaz).
 
 Mini harita (`mini-map`): `open-window`, `close-window`, `map-picture` (haritanın çizildiği parça,
 `content: mini-map`), `scale-up-button`, `scale-down-button`, `mini-map-hide-button`, `mini-map-show-button`

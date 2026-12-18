@@ -9,9 +9,9 @@
 //! | `click:x,y` `right-click:x,y` | a press and a release there |
 //! | `shift-click:x,y` | a click with the Shift key held (asks for a part of a stack) |
 //! | `type:text` | the keyboard produces these characters |
-//! | `key:enter` `key:escape` `key:backspace` | that key goes down and up |
+//! | `key:enter` `key:escape` `key:backspace` `key:up` `key:down` | that key goes down and up (the arrows bring back sent chat lines) |
 //! | `key:1` ... `key:4` `key:f1` ... `key:f4` | the key of a quick slot goes down and up |
-//! | `key:i` `key:j` `key:m` `key:c` | the key of the inventory, the special inventory, the area map, the character window goes down and up |
+//! | `key:i` `key:k` `key:m` `key:c` | the key of the inventory, the special inventory, the area map, the character window goes down and up |
 //! | `talk:race` | the character goes to talk to the nearest NPC of that race (a click on it) |
 //! | `answer:n` `answer:button` `answer:close` | the open page of a quest's talk is answered: a click on the entry `n` of its choice (counted from 1), on its button, or the window is closed |
 //! | `wait:seconds` | nothing is done for that long (the server's answer to the step before has time to arrive) |
@@ -26,14 +26,16 @@ use super::game_client::GameClient;
 use super::quest_dialogue::DialogueAnswer;
 
 /// The keys a `key:` step can name.
-const NAMED_KEYS: [(&str, KeyCode); 23] = [
+const NAMED_KEYS: [(&str, KeyCode); 25] = [
     ("c", KeyCode::KeyC),
     ("m", KeyCode::KeyM),
     ("i", KeyCode::KeyI),
-    ("j", KeyCode::KeyJ),
+    ("k", KeyCode::KeyK),
     ("enter", KeyCode::Enter),
     ("escape", KeyCode::Escape),
     ("backspace", KeyCode::Backspace),
+    ("up", KeyCode::ArrowUp),
+    ("down", KeyCode::ArrowDown),
     ("w", KeyCode::KeyW),
     ("a", KeyCode::KeyA),
     ("s", KeyCode::KeyS),

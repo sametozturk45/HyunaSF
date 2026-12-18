@@ -45,8 +45,10 @@ fn a_wait_lets_time_pass_between_two_steps() {
 
 #[test]
 fn the_keys_of_the_windows_can_be_named() {
-    let steps = parse_input_script("key:c;key:i;key:j;key:m").unwrap();
-    assert_eq!(steps, [InputStep::Key(KeyCode::KeyC), InputStep::Key(KeyCode::KeyI), InputStep::Key(KeyCode::KeyJ), InputStep::Key(KeyCode::KeyM)]);
+    let steps = parse_input_script("key:c;key:i;key:k;key:m").unwrap();
+    assert_eq!(steps, [InputStep::Key(KeyCode::KeyC), InputStep::Key(KeyCode::KeyI), InputStep::Key(KeyCode::KeyK), InputStep::Key(KeyCode::KeyM)]);
+    // `J` opened the special inventory before `K` did (2026-12-18); it is no key of a window any more.
+    assert!(parse_input_script("key:j").is_err());
 }
 
 #[test]

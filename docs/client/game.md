@@ -56,6 +56,7 @@ yerdeki bir eşyanın ekrandaki yerine tıklamanın onu bulup bulmadığını ya
 | Sağ tuş + sürükle | kamerayı karakterin çevresinde döndürür |
 | Tekerlek | yakınlaş / uzaklaş |
 | `Enter` | sohbet satırını açar, yazıp `Enter` gönderir, `Esc` vazgeçer |
+| `↑` / `↓` (sohbet satırı açıkken) | `↑` her basışta bir önceki gönderilen satırı getirir, `↓` ileri gelir; en yeniden sonra yazılmakta olan satıra döner. Geçmiş ışınlanınca, karakter değişince ve oyun kapanınca sıfırlanır (kullanıcı kararı, 2026-12-18) |
 | Giriş ekranı | `Tab` alan değiştirir, `Enter` giriş yapar |
 | Karakter listesi | yukarı / aşağı seçer, `Enter` oyuna girer |
 
@@ -64,6 +65,7 @@ yerdeki bir eşyanın ekrandaki yerine tıklamanın onu bulup bulmadığını ya
 | Modül | Sorumluluk |
 |---|---|
 | `network` | Sunucu bağlantısı kendi iş parçacığında (tek iş parçacıklı tokio); oyunla `NetworkCommand` / `NetworkEvent` kanallarıyla konuşur. Auth → kanal → karakter seçimi → oyun; ışınlanmada (`GC_WARP`) yeni çekirdeğe aynı anahtarla yeniden bağlanır. |
+| `chat_history` (saf) | Gönderilen sohbet satırları (en çok 50; boş satır ve en yeniyi tekrar eden satır eklenmez) ve ok tuşlarıyla içlerinde gezinme. Işınlanma ve yeni oturum geçmişi siler. |
 | `world_state` (saf) | Çevredeki varlıklar (konum, yürüyüş enterpolasyonu, ad, parçalar), yerdeki eşyalar (konum, sahip), oynanan karakterin puanları, sohbet satırları. |
 | `ground_item_pose` (saf) | Yerdeki eşyanın düşüşü ve duruşu: 1 m yukarıdan 0,3 sn'de takla atarak iner, en ince yüzü yere gelecek şekilde yatar, rastgele döner, eğime uyar. Rastgelelik eşyanın vid'inden türetilir. |
 | `player_combat` (saf) | Karakterin dövüşü: gönderildiği rakibe yürüme (gövde kenarına 150 cm), kombo adımları (`NextComboTime`'dan sonra sıradaki adım, son adımdan sonra baştan), saldırı hızıyla tempo, vuruş anı (hareket betiğinin ilk vuruş penceresi). |

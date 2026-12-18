@@ -4,6 +4,7 @@ window#inventory.window {
     panel#header {
         text#title.window-title "@INVENTORY_TITLE"
         panel#header-buttons {
+            button#special-inventory-button { tooltip "Özel Envanter" }
             button#sort-button { tooltip "@ORGANIZE_ITEMS_BUTTON" }
             button#close.close-button { tooltip "@UI_CLOSE" }
         }

@@ -196,7 +196,7 @@ fn new_items_and_switched_on_ones_stand_out_until_the_pointer_was_on_them() {
 }
 
 #[test]
-fn the_cells_behind_the_bag_are_not_this_windows_and_its_storage_button_asks_for_their_window() {
+fn the_cells_behind_the_bag_are_not_this_windows_and_their_button_asks_for_their_window() {
     let (mut host, mut inventory) = classic_inventory();
     // Cell 180 is the first of the special inventory: on no page of the bag, however the pages are turned.
     inventory.set_items(&mut host, &[item(3, "potion", 20), item(BAG_CELL_COUNT, "book", 1)]);
@@ -207,4 +207,20 @@ fn the_cells_behind_the_bag_are_not_this_windows_and_its_storage_button_asks_for
     }
     let button = host.desktop.view(inventory.handle).unwrap().structure().find(SPECIAL_INVENTORY_BUTTON_ID).unwrap();
     assert_eq!(inventory.handle_event(&mut host, &InterfaceEvent::ButtonClicked { screen: inventory.handle, button }), Some(InventoryRequest::ToggleSpecialInventory));
+}
+
+#[test]
+fn the_special_inventory_has_a_button_of_its_own_and_the_mall_button_does_not_open_it() {
+    // The user's choice (2026-12-18): the old client opened the special inventory with the mall button.
+    assert_eq!(SPECIAL_INVENTORY_BUTTON_ID, "special-inventory-button");
+    let (mut host, mut inventory) = classic_inventory();
+    click(&mut host, &mut inventory, "mall-button");
+    // Both themes of this client have the button.
+    for theme_name in ["classic", "modern"] {
+        let mut host = InterfaceHost::new(ThemeLibrary::discover().unwrap().theme_directory(theme_name), InterfaceTexts::default());
+        let inventory = InventoryScreen::open(&mut host).unwrap();
+        let structure = host.desktop.view(inventory.handle).unwrap().structure();
+        assert!(structure.find(SPECIAL_INVENTORY_BUTTON_ID).is_some(), "{theme_name}");
+        assert!(structure.find("mall-button").is_some(), "{theme_name}: the mall button stays");
+    }
 }

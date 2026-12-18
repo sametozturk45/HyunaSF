@@ -2,6 +2,9 @@
 #inventory { right: 22; bottom: 42; width: 192; gap: 9; padding: 12; }
 #header { direction: row; justify: between; align: center; drag: window; min-height: 24; padding: 0 1 4 1; }
 #header-buttons { direction: row; gap: 7; align: center; }
+#special-inventory-button { width: 22; height: 22; image: "d:/ymir work/ui/game/inventory/storage_button_01.tga"; }
+#special-inventory-button:hover { image: "d:/ymir work/ui/game/inventory/storage_button_02.tga"; }
+#special-inventory-button:pressed { image: "d:/ymir work/ui/game/inventory/storage_button_03.tga"; }
 #sort-button { image: "d:/ymir work/ui/game/inventory/refresh_small_button_01.sub"; }
 #sort-button:hover { image: "d:/ymir work/ui/game/inventory/refresh_small_button_02.sub"; }
 #sort-button:pressed { image: "d:/ymir work/ui/game/inventory/refresh_small_button_03.sub"; }

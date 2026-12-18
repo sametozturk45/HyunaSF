@@ -105,3 +105,8 @@
 #equipment-page-2 { left: 5; top: 56; }
 #equipment-page-3 { left: 5; top: 79; }
 #equipment-page-4 { left: 5; top: 102; }
+
+/* Ekran mantığının parçalara verdiği sınıflar (orijinalde Python başka resim yükler ya da parçayı taşır). */
+#special-inventory-button { left: 0; top: 128; image: "d:/ymir work/ui/game/inventory/storage_button_01.tga"; }
+#special-inventory-button:hover { image: "d:/ymir work/ui/game/inventory/storage_button_02.tga"; }
+#special-inventory-button:pressed { image: "d:/ymir work/ui/game/inventory/storage_button_03.tga"; }

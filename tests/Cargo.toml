@@ -117,6 +117,10 @@ name = "in_game_world"
 path = "in-game/world.rs"
 
 [[test]]
+name = "inventory_accessories"
+path = "inventory/accessories.rs"
+
+[[test]]
 name = "inventory_attributes"
 path = "inventory/attributes.rs"
 

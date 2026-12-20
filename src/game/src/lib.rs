@@ -3,6 +3,7 @@
 //! The crate is a library (everything a core does) with a thin binary on top (`main.rs`: configuration,
 //! sockets, tasks). The integration tests under `tests/` drive the library through its public API.
 
+pub mod accessory_sockets;
 pub mod account_directory;
 pub mod affects;
 pub mod auth_sessions;

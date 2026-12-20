@@ -554,7 +554,7 @@ orijinalde bozuk Korece / düz İspanyolca; yerine `[LS;396]` gider. Addon'un es
 (orijinalde zaten çalışmayan `RemoveAttributeType`) yok; efsunlar temizlenmiş yuvalara eklendiği için sonuç aynı.
 
 **Taşınmayanlar:** değiştirme bekleme süresi (`CHANGE_ATTR_TIME_LIMIT`, quest bayrağı
-`Item.LastChangeItemAttr`; config'de 0 ve `TEST_SERVER: 1`, yani kapalı), ejderha taşı efsunları (sistem yok),
+`Item.LastChangeItemAttr`; config'de `CHANGE_ATTR_TIME_LIMIT: 0`, yani kapalı), ejderha taşı efsunları (sistem yok),
 kostüm efsunları (`USE_CHANGE_COSTUME_ATTR`, `USE_RESET_COSTUME_ATTR`, 70063 / 70064; `ENABLE_ATTR_COSTUMES_NEW`
 eşyaları), nadir efsunlar (71051 / 71052), aksesuar soketleri (`USE_ADD_ACCESSORY_SOCKET`,
 `USE_PUT_INTO_ACCESSORY_SOCKET`, `USE_PUT_INTO_BELT_SOCKET`; ayrı dilim), takas sırasındaki eşya denetimi (takas
@@ -569,6 +569,53 @@ ile yazılmış geçici bot): yeni kılıçta değiştirme `[LS;397]`, 4 ekleme 
 `[LS;402]`, iki değiştirme `[LS;399]` (4 efsun yeniden çekildi), kutsama küresi `[LS;401]`, temizleme `[LS;395]`.
 **Doğrulanmadı:** gerçek pencerede (Rust client'ta sürükle-bırak + onay penceresi) ve özgün client'ta; temizlemenin
 başarılı yolu canlıda (yalnız birim testinde).
+
+## F4.20d — aksesuar soketleri: elmas ve cevherler (2026-12-20)
+
+Kaynak: `char_item.cpp` (`UseItemEx`: `USE_ADD_ACCESSORY_SOCKET`, `USE_PUT_INTO_ACCESSORY_SOCKET`,
+`USE_PUT_INTO_BELT_SOCKET`), `item.cpp` (`IsAccessoryForSocket`, `CanPutInto`, `SetAccessorySocketGrade`,
+`ModifyPoints`), `constants.cpp` (`aiAccessorySocket*`). Kod: `accessory_sockets.rs` (saf kurallar), `equipment.rs`
+(`worn_item_bonuses`), `refine.rs` (`carried_sockets` ortak `is_accessory_for_socket`'i kullanıyor),
+`player_character.rs` (`use_accessory_scroll`). Testler: `tests/unit/game/accessory_sockets.rs`,
+`tests/unit/game/equipment.rs`, `tests/inventory/accessories.rs`.
+
+- Bilezik, kolye, küpe ve kemer ilk üç soketini taş için değil mücevher için kullanır: soket 0 takılı mücevher sayısı,
+  soket 1 açık soket sayısı (en çok 3), soket 2 bir mücevherin aşınmasına kalan giyim saniyesi.
+- **Elmas** (50621, `USE_ADD_ACCESSORY_SOCKET`): aksesuar değilse `[LS;409]`; 3 soket açıksa `[LS;408]`; yoksa bir
+  soket açar, `[LS;406]`, elmas biter. `ENABLE_ADDSTONE_FAILURE` kapalı olduğu için hep tutar (`[LS;407]` gitmez).
+- **Cevher** (50623-50639, `USE_PUT_INTO_ACCESSORY_SOCKET`; kemer için 18900, `USE_PUT_INTO_BELT_SOCKET`): eşyanın
+  cevheri değilse `[LS;417]`. Açık soket yoksa `[LS;412]`; açıkların hepsi doluysa 3'ten az açıkta `[LS;413]` +
+  `[LS;415]`, 3 açıkta `[LS;416]`; cevher kalır. Yoksa 90 / 80 / 70 şansla (0 / 1 / 2 mücevher takılıyken) takılır
+  (`[LS;410]`, aşınma süresi baştan: 24 / 12 / 6 saat) ya da kaybolur (`[LS;411]`); cevher biter.
+- **Hangi cevher** (orijinal `CanPutInto`): yeni aksesuarlar (14420, 14500, ... blokları) kendi mücevherini
+  (50634-50639) alır; eskiler vnum bloklarının (20'şerli) sırasıyla 50623'ten başlayan cevheri; on iki türden sonra
+  sayım 170 vnum ileriden yeniden başlar; 16210-16219 ve 16230-16239 kolyeleri 50625 / 50626 alır. Kemer yalnız kemer
+  cevherini, yüzük hiçbir şeyi almaz.
+- Elmas ve cevher giyili aksesuara da kullanılır, puanlar yenilenir; kemer cevheri giyili kemere sessizce reddedilir
+  (orijinal). Kostüme `[LS;396]`.
+- **Bonus**: takılı her mücevher aksesuarın kendi (tablo) bonuslarını büyütür: `değer + max(mücevher sayısı, değer ×
+  %10 / %20 / %40)`; efsunlara dokunmaz. Aksesuarın soketleri artık taş diye okunmaz (önceden soket 2'deki saniye
+  sayısı bir eşya vnum'u gibi aranıyordu).
+
+- **Aşınma (F4.20d-2, orijinal `accessory_socket_expire_event` + `AccessorySocketDegrade`):** giyili aksesuarın
+  soket 2'si bağlantının dakikalık zamanlayıcısıyla her dakika 60 azalır (eşya client'a ve db'ye gider); süre bitince
+  bir mücevher düşer, `[LS;471;ad]` (ad tablodaki baytlarla), bonuslar ve puanlar yenilenir, sonraki mücevherin süresi
+  baştan başlar. **Karar (kullanıcı, 2026-12-20): süre her zaman tamdır**; orijinal test sunucusunda düşüşten sonraki
+  süreyi 60'a bölüyordu. Bilinçli fark: orijinal her eşya için kendi saatini tutuyordu (takıp çıkarınca kalan
+  kesir de sayılıyordu); burada bağlantının dakikası sayılır, takıldığı dakika tam sayılır (takma başına en çok bir
+  dakikalık fark).
+- **Test sunucusu kipi yok (kullanıcı kararı, 2026-12-20):** hiçbir davranış `TEST_SERVER`'a bağlı değildir; config
+  dosyalarından da kaldırıldı. Quest betiklerinin çağırdığı `is_test_server()` her zaman `false` döner.
+
+**Taşınmayanlar:** yüzük soketleri (orijinalde de hiçbir yüzük
+almıyor); eşya logları.
+
+**Doğrulama:** 13 birim testi + bonus ve aşınma testleri (giyili bilezik bir dakika aşınır, süre bitince mücevher ve bonusun %10'u
+gider, taşınan bilezik aşınmaz), 2 uçtan uca test (elmas ilk soketi açar; yanlış cevher `[LS;417]`).
+Canlı (Docker, test hesabı, geçici bot): yeni bilezikte cevher `[LS;412]`, üç elmas `[LS;406]` (soket 1 = 1, 2, 3),
+dördüncü `[LS;408]`, yanlış cevher `[LS;417]`, üç cevher `[LS;410]` (soketler `[1,3,86400]` → `[3,3,21600]`),
+dördüncü `[LS;416]`; bilezik giyilince bir dakika sonra soket 2 21600 → 21540. **Doğrulanmadı:** gerçek pencerede,
+özgün client'ta; giyili aksesuarın puan artışı ve mücevherin düşmesi canlıda (6 saat sürer; yalnız birim testinde).
 
 ## Düzeltmeler — 2026-12-18 (kullanıcı geri bildirimi)
 

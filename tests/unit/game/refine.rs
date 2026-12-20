@@ -1,6 +1,6 @@
 //! Unit tests of `src/game/src/refine.rs`; compiled into that module as its `tests` child.
 
-use hyunasf_protocol::generated::constants::{ITEM_MATERIAL, LIMIT_LEVEL};
+use hyunasf_protocol::generated::constants::{ARMOR_NECK, ITEM_MATERIAL, LIMIT_LEVEL};
 use hyunasf_protocol::generated::tables::{ItemIDRangeTable, ItemLimit, PlayerItemAttribute, PlayerTable, RefineMaterial};
 use std::collections::HashMap;
 

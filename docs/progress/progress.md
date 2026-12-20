@@ -321,6 +321,24 @@ bağlanması önerilir (canavar düşürmesi, dükkân, GM `/item`, quest, seviy
 71097 için `[LS;396]` (varsayım). **Sıradaki (sunucu):** kararlara göre F4.20c-2 (yeni eşyalara efsun), aksesuar
 soketleri (F4.20d: elmas, cevherler, kemer), sonra Q6.
 
+**2026-12-20 (F4.20d-1 aksesuar soketleri):** elmas (50621) bilezik / kolye / küpe / kemere soket
+açıyor, cevherler (50623-50639, kemer 18900) şansla takılıyor, takılı mücevherler aksesuarın kendi bonuslarını
+%10 / %20 / %40 büyütüyor; aksesuar soketleri artık taş diye okunmuyor. Kod `src/game/src/accessory_sockets.rs`,
+ayrıntı `phase4-game-service.md` F4.20d. Doğrulama: `cargo test --workspace` 1882 test yeşil (14 yeni), clippy sıfır
+uyarı; canlı (Docker, test hesabı, geçici bot): elmas / cevher / ret satırları ve soketler beklendiği gibi.
+**Doğrulanmadı:** gerçek pencerede; giyili aksesuarın puan artışı canlıda. Docker yığını yeniden kuruldu.
+**Karar (kullanıcı, 2026-12-20):** mücevher aşınması her zaman tam süreyle (B); sunucuda test sunucusu kipi kalmasın.
+**Bulgu (Client Geliştirici):**
+Rust client'ın ipucu aksesuar soketlerini taş gibi gösteriyorsa (soket 2'de 86400 gibi saniye) yanlış görünür; denetlenmedi.
+
+**2026-12-20 (F4.20d-2 mücevher aşınması + test sunucusu kipi kaldırıldı):** giyili aksesuarın
+mücevherleri bağlantının dakikalık zamanlayıcısıyla aşınıyor (24 / 12 / 6 saat, her zaman tam süre; kullanıcı kararı),
+süre bitince bir mücevher düşüyor (`[LS;471;ad]`), bonus ve puanlar yenileniyor. `TEST_SERVER` config'den kaldırıldı
+(Rust zaten okumuyordu); quest `is_test_server()` hep `false`. Ayrıntı `phase4-game-service.md` F4.20d. Doğrulama:
+`cargo test --workspace` 1885 test yeşil, clippy sıfır uyarı; canlı: giyilen bileziğin süresi bir dakikada 21600 →
+21540. **Doğrulanmadı:** mücevherin düşmesi canlıda (birim testinde). Docker yığını yeniden kuruldu. Kullanıcı
+2026-12-20: F4.20c / F4.20d testleri tamam.
+
 **Bulgular ve kararlar (F4.20a, karar kullanıcının):** (1) Orijinal `CG_REFINE`'ı teklif olmadan da işliyordu
 (demirciye gitmeden yükseltme); Rust yanıtı yalnız saklanan teklifle eşleşirse işliyor. (2) Yükseltme iksiri bonusu
 orijinalde denemeler arasında quest bayrağında kalıyordu (iksir satılıp bonus kullanılabiliyordu); Rust'ta bonus tek
@@ -335,7 +353,7 @@ bir yerden bütün sunucu metinlerine uygulanması önerilir. (2) `locale/tr/loc
 harfleri bozuk ("falcy", "syfyrla"): veri sorunu. (3) Paket parça bitleri gibi, `QUEST_NEXT_ANSWER` (254 / 250) ve
 bilgi biti de sunucu ve client'ta ayrı ayrı tanımlı; ortak yeri `hyunasf-protocol` olabilir.
 
-**Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~ (2026-12-20 yapıldı; F4.20c-2 yeni eşyalara efsun ve F4.20d aksesuar soketleri karara bağlı), sonra Q6, F4.12b kalanları, araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
+**Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı; F4.20c-2 yeni eşyalara efsun karara bağlı), sonra Q6, F4.12b kalanları, araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
 kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2
 (at / buffi sayfaları; önce karar: binek ve yardımcı client'ta / sunucuda yokken bu sayfalar yalnız gösterim olur).
 

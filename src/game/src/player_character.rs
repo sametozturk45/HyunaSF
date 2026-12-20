@@ -247,8 +247,8 @@ impl PlayerCharacter {
 
     /// Original `UseItemEx` with a target (`ITEM_USE_TO_ITEM`: an item is put down on another one): spirit stones
     /// ([`Self::set_stone`]), the stone remover ([`Self::remove_stones`]), the cleaning scroll
-    /// ([`Self::clean_sockets`]) and the bonus scrolls ([`Self::use_attribute_scroll`]). Everything else is left as
-    /// it is.
+    /// ([`Self::clean_sockets`]), the bonus scrolls ([`Self::use_attribute_scroll`]) and the accessory diamonds and
+    /// jewels ([`Self::use_accessory_scroll`]). Everything else is left as it is.
     pub fn use_item_on_item(&mut self, cell: &ItemPos, target_cell: &ItemPos, tables: Option<&BootTables>, item_ids: &ItemIdAllocator, random: &mut fastrand::Rng) -> ItemChange {
         let (Some(used), Some(target), Some(tables)) = (inventory::slot_of_client_cell(cell), inventory::slot_of_client_cell(target_cell), tables) else { return ItemChange::default() };
         if used == target || self.vitals.is_dead() {
@@ -258,9 +258,10 @@ impl PlayerCharacter {
             Some(proto) if crate::stone_setting::is_stone(proto) => self.set_stone(used, target, tables, random),
             Some(proto) if crate::stone_setting::is_stone_remover(proto) => self.remove_stones(used, target, tables, item_ids),
             Some(proto) if crate::stone_setting::is_socket_cleaner(proto) => self.clean_sockets(used, target, tables),
-            Some(proto) => match crate::item_attributes::attribute_scroll(proto) {
-                Some(scroll) => self.use_attribute_scroll(scroll, used, target, tables, random),
-                None => ItemChange::default(),
+            Some(proto) => match (crate::item_attributes::attribute_scroll(proto), crate::accessory_sockets::accessory_scroll(proto)) {
+                (Some(scroll), _) => self.use_attribute_scroll(scroll, used, target, tables, random),
+                (_, Some(scroll)) => self.use_accessory_scroll(scroll, used, target, tables, random),
+                _ => ItemChange::default(),
             },
             None => ItemChange::default(),
         }
@@ -322,6 +323,75 @@ impl PlayerCharacter {
             change.packets.extend(used.packets);
             change.saves.extend(used.saves);
             change.destroys.extend(used.destroys);
+        }
+        change
+    }
+
+    /// Uses the diamond or jewel at `scroll_slot` on the accessory at `target_slot` (original `UseItemEx`
+    /// `USE_ADD_ACCESSORY_SOCKET`, `USE_PUT_INTO_ACCESSORY_SOCKET`, `USE_PUT_INTO_BELT_SOCKET`). Diamonds and ore jewels
+    /// work on a worn accessory too (original `__ACCESSORY_AND_ITEM_EQUIP_CHANGE__`), the belt jewel does not (refused
+    /// without a word, as in the original).
+    fn use_accessory_scroll(&mut self, scroll: crate::accessory_sockets::AccessoryScroll, scroll_slot: Slot, target_slot: Slot, tables: &BootTables, random: &mut fastrand::Rng) -> ItemChange {
+        use crate::accessory_sockets::{use_scroll, works_on_worn_items};
+        if scroll_slot.0 != WINDOW_INVENTORY || !matches!(target_slot.0, WINDOW_INVENTORY | WINDOW_EQUIPMENT) {
+            return ItemChange::default();
+        }
+        let (Some(scroll_item), Some(target)) = (self.inventory.get(scroll_slot).cloned(), self.inventory.get(target_slot).cloned()) else { return ItemChange::default() };
+        let (Some(scroll_proto), Some(target_proto)) = (tables.item(scroll_item.vnum), tables.item(target.vnum)) else { return ItemChange::default() };
+        if u32::from(target_proto.kind) == hyunasf_protocol::generated::constants::ITEM_COSTUME {
+            return ItemChange { info_line: Some(crate::item_attributes::NOT_FOR_THIS_ITEM_LINE), ..ItemChange::default() };
+        }
+        if target_slot.0 == WINDOW_EQUIPMENT && !works_on_worn_items(scroll_proto) {
+            return ItemChange::default();
+        }
+        let outcome = use_scroll(scroll, scroll_proto, target_proto, target.sockets, random);
+        let mut change = if outcome.sockets != target.sockets {
+            let sockets = outcome.sockets;
+            self.replace_target_item(target_slot, tables, |item| item.sockets = sockets)
+        } else {
+            ItemChange::default()
+        };
+        let mut lines = outcome.lines.into_iter();
+        change.info_line = lines.next();
+        // A second line comes after the first (the first goes out before the packets).
+        let later_lines: Vec<Vec<u8>> = lines.map(|line| crate::chat::chat_packet(crate::chat::CHAT_TYPE_INFO, 0, self.empire(), line)).collect();
+        change.packets.splice(0..0, later_lines);
+        if outcome.used_up {
+            let used = self.set_item_count(scroll_slot.1, scroll_item.count.saturating_sub(1), Some(tables));
+            change.packets.extend(used.packets);
+            change.saves.extend(used.saves);
+            change.destroys.extend(used.destroys);
+        }
+        change
+    }
+
+    /// The worn accessories with jewels in were worn for `seconds` more (original `accessory_socket_expire_event`): their
+    /// time left goes down, and when it is up a jewel wears off (the chat says so, the bonuses follow).
+    pub fn wear_down_accessories(&mut self, seconds: i32, tables: &BootTables) -> ItemChange {
+        use crate::accessory_sockets::{JEWEL_WORN_OFF_LINE_START, grade, is_accessory_for_socket, wear_down};
+        let mut change = ItemChange::default();
+        for wear in 0..equipment::WEAR_CELL_COUNT {
+            let slot = (WINDOW_EQUIPMENT, u16::from(wear));
+            let Some(item) = self.inventory.get(slot) else { continue };
+            let Some(proto) = tables.item(item.vnum) else { continue };
+            if !is_accessory_for_socket(proto) || grade(&item.sockets) == 0 {
+                continue;
+            }
+            let (sockets, worn_off) = wear_down(item.sockets, seconds);
+            if !worn_off {
+                // Only the time left changes: the item, not the points.
+                let mut item = item.clone();
+                item.sockets = sockets;
+                change.packets.push(inventory::item_set_packet(&item, Some(tables)).to_wire_bytes());
+                self.inventory.put(item.clone());
+                change.saves.push(item);
+                continue;
+            }
+            let line = [JEWEL_WORN_OFF_LINE_START, proto.locale_name.as_bytes(), b"]"].concat();
+            change.packets.push(crate::chat::chat_packet_bytes(crate::chat::CHAT_TYPE_INFO, 0, self.empire(), &line));
+            let replaced = self.replace_target_item(slot, tables, |item| item.sockets = sockets);
+            change.packets.extend(replaced.packets);
+            change.saves.extend(replaced.saves);
         }
         change
     }

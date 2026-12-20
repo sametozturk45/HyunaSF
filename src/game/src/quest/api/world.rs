@@ -61,7 +61,8 @@ pub fn register(lua: &Lua, context: &Rc<RefCell<QuestContext>>) {
 
     // char_log(...): an audit log line of the original; nothing reads it here.
     define(lua, "char_log", lua.native_values("char_log", |_, _| Ok(Vec::new())));
-    // is_test_server(): this is not a test server for the scripts (they use it to show developer shortcuts).
+    // is_test_server(): always false. This server has no test server mode (user decision, 2026-12-20: no behaviour
+    // may depend on one); the scripts use it to show developer shortcuts.
     define(lua, "is_test_server", lua.native_values("is_test_server", |_, _| Ok(vec![Value::Bool(false)])));
     // number(first, last): a random whole number between the two, both included.
     define(

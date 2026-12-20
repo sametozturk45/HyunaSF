@@ -20,7 +20,7 @@
 //!   refine logs, battle pass and achievements.
 
 use hyunasf_protocol::generated::constants::{
-    ARMOR_BODY, ARMOR_HEAD, ARMOR_SHIELD, ARMOR_EAR, ARMOR_NECK, ARMOR_WRIST, ITEM_ARMOR, ITEM_BELT, ITEM_METIN, ITEM_STONES_MAX_NUM, ITEM_USE, ITEM_WEAPON, LIMIT_LEVEL,
+    ARMOR_BODY, ARMOR_HEAD, ARMOR_SHIELD, ITEM_ARMOR, ITEM_METIN, ITEM_STONES_MAX_NUM, ITEM_USE, ITEM_WEAPON, LIMIT_LEVEL,
     REFINE_TYPE_BDRAGON, REFINE_TYPE_HYUNIRON, REFINE_TYPE_MONEY_ONLY, REFINE_TYPE_MUSIN, REFINE_TYPE_NORMAL, REFINE_TYPE_SCROLL, USE_TUNING,
 };
 use hyunasf_protocol::generated::game_to_client::{RefineClose, RefineInformation};
@@ -240,18 +240,13 @@ fn usable_up_to(proto: &ItemTable, level: i32) -> bool {
     proto.limits.iter().find(|limit| u32::from(limit.kind) == LIMIT_LEVEL).is_none_or(|limit| limit.value <= level)
 }
 
-/// Original `IsAccessoryForSocket`: bracelets, necklaces, earrings and belts keep all their sockets when refined.
-fn is_accessory_with_sockets(proto: &ItemTable) -> bool {
-    let sub_type = u32::from(proto.sub_type);
-    (u32::from(proto.kind) == ITEM_ARMOR && matches!(sub_type, ARMOR_WRIST | ARMOR_NECK | ARMOR_EAR)) || u32::from(proto.kind) == ITEM_BELT
-}
-
 /// What the refined item keeps of the old one (original `ITEM_MANAGER::CopyAllAttrTo`) over the sockets it was made
-/// with (`fresh`, see [`inventory::new_item`]): an accessory takes all the old sockets; anything else a free socket
+/// with (`fresh`, see [`inventory::new_item`]): an accessory (bracelet, necklace, earring, belt: its sockets hold its
+/// jewels, see [`crate::accessory_sockets`]) takes all the old sockets; anything else a free socket
 /// for each socket of the old item up to the first missing one, then the stones that were set, in order (broken
 /// pieces are lost). Fresh sockets beyond those stay.
 pub fn carried_sockets(old: &PlayerItem, old_proto: &ItemTable, fresh: [i32; 6]) -> [i32; 6] {
-    if is_accessory_with_sockets(old_proto) {
+    if crate::accessory_sockets::is_accessory_for_socket(old_proto) {
         return old.sockets;
     }
     let mut sockets = fresh;

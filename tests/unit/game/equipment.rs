@@ -99,3 +99,19 @@ fn unique_items_take_the_unique_cell_and_their_applies_map_to_points() {
     assert_eq!(point_of_item_apply(8), Some(crate::point_types::POINT_MOV_SPEED));
     assert_eq!(point_of_item_apply(250), None);
 }
+
+#[test]
+fn the_jewels_of_an_accessory_make_its_own_bonuses_stronger_and_are_not_read_as_stones() {
+    use hyunasf_protocol::generated::constants::{ARMOR_WRIST, ITEM_METIN};
+    use hyunasf_protocol::generated::tables::ItemApply;
+    let mut applies = [ItemApply::default(), ItemApply::default(), ItemApply::default()];
+    applies[0] = ItemApply { kind: APPLY_MAX_HP as u8, value: 100 };
+    let bracelet = ItemTable { vnum: 14000, kind: ITEM_ARMOR as u8, sub_type: ARMOR_WRIST as u8, applies, ..ItemTable::default() };
+    // An item whose vnum is the seconds left in socket 2: a stone that must not count.
+    let mut stone_applies = [ItemApply::default(), ItemApply::default(), ItemApply::default()];
+    stone_applies[0] = ItemApply { kind: APPLY_MAX_HP as u8, value: 999 };
+    let stone = ItemTable { vnum: 3600, kind: ITEM_METIN as u8, applies: stone_applies, ..ItemTable::default() };
+    let tables = BootTables { items: [(14000, bracelet.clone()), (3600, stone)].into(), ..BootTables::default() };
+    let worn = PlayerItem { vnum: 14000, count: 1, sockets: [2, 3, 3600, 0, 0, 0], ..PlayerItem::default() };
+    assert_eq!(worn_item_bonuses(&worn, &bracelet, &tables), vec![(crate::point_types::POINT_MAX_HP, 120)], "two jewels: 20% more, and no stone");
+}

@@ -14,7 +14,7 @@ use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem};
 
 use crate::boot_tables::BootTables;
 use crate::job::CharacterJob;
-use crate::stone_setting;
+use crate::{accessory_sockets, stone_setting};
 
 /// Cells of the worn items (original `EWearPositions`).
 pub const WEAR_BODY: u8 = 0;
@@ -273,14 +273,17 @@ pub fn point_of_item_apply(apply: u8) -> Option<usize> {
     })
 }
 
-/// Every bonus one worn item gives, as (point, amount): the bonuses of its kind (the item table), the ones this
-/// very item carries (its attributes) and those of the spirit stones set into it (original `CItem::ModifyPoints`).
-/// Bonuses of points this service does not model are left out.
+/// Every bonus one worn item gives, as (point, amount): the bonuses of its kind (the item table; an accessory's are
+/// stronger with every jewel in it), the ones this very item carries (its attributes) and those of the spirit stones
+/// set into it (original `CItem::ModifyPoints`). Bonuses of points this service does not model are left out.
 pub fn worn_item_bonuses(item: &PlayerItem, proto: &ItemTable, tables: &BootTables) -> Vec<(usize, i32)> {
-    let of_kind = proto.applies.iter().map(|apply| (apply.kind, apply.value));
+    let is_accessory = accessory_sockets::is_accessory_for_socket(proto);
+    let jewels = if is_accessory { accessory_sockets::grade(&item.sockets) } else { 0 };
+    let of_kind = proto.applies.iter().map(move |apply| (apply.kind, accessory_sockets::boosted_bonus(apply.value, jewels)));
     let of_this_item = item.attr.iter().map(|attribute| (attribute.kind, i32::from(attribute.value)));
-    // Only weapons and armor hold stones; other items use their sockets for something else (a costume's time).
-    let holds_stones = matches!(u32::from(proto.kind), ITEM_WEAPON | ITEM_ARMOR);
+    // Only weapons and armor hold stones; other items use their sockets for something else (a costume's time, an
+    // accessory's jewels).
+    let holds_stones = matches!(u32::from(proto.kind), ITEM_WEAPON | ITEM_ARMOR) && !is_accessory;
     let of_stones = item.sockets[..ITEM_STONES_MAX_NUM as usize]
         .iter()
         .filter(move |_| holds_stones)

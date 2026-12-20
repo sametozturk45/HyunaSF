@@ -62,6 +62,8 @@ her seferinde kontrol edilmelidir (bkz. `GD_SETUP`'taki `ENABLE_MOVE_CHANNEL` da
 | `USE_CHANGE_ATTRIBUTE_PLUS` (71189) için `UseItemEx`'te dal yok | Eşya hiçbir şey yapmaz | Aynı (taşınacak bir davranış yok) |
 | 71097 (ejderha taşı efsun değiştirme) yanlış eşyada client'a düz İspanyolca metin yolluyor | Okunmaz / yerelleştirilmemiş metin | `[LS;396]` kullanıldı (varsayım, F4.20c) |
 | Başlangıç efsun parşömenleri (71151, 76023, 71152, 76024) 40 üstü / yanlış eşyada bozuk Korece `LC_TEXT` yolluyor | Okunmaz metin | `[LS;396]` kullanıldı (varsayım, F4.20c) |
+| `AccessorySocketDegrade`: `TEST_SERVER` açıkken düşüşten sonraki aşınma süresi 60'a bölünüyor, ilk takılan mücevherinki bölünmüyor | Test sunucusunda ilk mücevher 24 saat, sonrakiler dakikalar içinde düşer | Süre her zaman tam; test sunucusu kipi yok (kullanıcı, 2026-12-20; F4.20d-2) |
+| `ModifyPoints`: mücevher artışı `MAX(grade, value * pct / 100)` eksi değerli bonusu da yukarı çekiyor | Eksi bonus mücevherle küçülür | Orijinal korundu (F4.20d) |
 
 ## Item ID aralığı (`ItemIDRangeManager`) bulgusu
 

@@ -910,3 +910,31 @@ fn an_item_that_arrives_goes_to_the_special_pages_of_its_kind() {
     }
     assert_eq!(received_at(&mut character, BOOK, 1), Err("Not enough inventory space."));
 }
+
+#[test]
+fn the_jewels_of_a_worn_bracelet_wear_and_the_carried_one_keeps_its_time() {
+    use hyunasf_protocol::generated::constants::{APPLY_MAX_HP, ARMOR_WRIST, ITEM_ARMOR};
+    use hyunasf_protocol::generated::tables::{ItemApply, ItemTable, PlayerItem};
+    const BRACELET: u32 = 14000;
+    let mut bracelet = ItemTable { vnum: BRACELET, size: 1, kind: ITEM_ARMOR as u8, sub_type: ARMOR_WRIST as u8, ..ItemTable::default() };
+    bracelet.applies[0] = ItemApply { kind: APPLY_MAX_HP as u8, value: 100 };
+    let tables = BootTables { items: [(BRACELET, bracelet)].into(), ..BootTables::default() };
+    let mut character = warrior();
+    let worn = PlayerItem { id: 1, window: WINDOW_EQUIPMENT, pos: u16::from(equipment::WEAR_WRIST), vnum: BRACELET, count: 1, sockets: [1, 1, 100, 0, 0, 0], ..PlayerItem::default() };
+    let carried = PlayerItem { id: 2, window: WINDOW_INVENTORY, pos: 0, vnum: BRACELET, count: 1, sockets: [1, 1, 100, 0, 0, 0], ..PlayerItem::default() };
+    character.inventory.load(vec![worn, carried], Some(&tables));
+    character.refresh_parts(Some(&tables));
+    let with_jewel = character.max_hit_points();
+
+    let first = character.wear_down_accessories(60, &tables);
+    assert_eq!(first.saves.iter().map(|item| (item.id, item.sockets[2])).collect::<Vec<_>>(), vec![(1, 40)]);
+    assert_eq!(character.max_hit_points(), with_jewel, "the bonus stays while the jewel is in");
+
+    let second = character.wear_down_accessories(60, &tables);
+    assert_eq!(second.saves[0].sockets[..3], [0, 1, 0]);
+    assert_eq!(character.max_hit_points(), with_jewel - 10, "the jewel's 10% is gone");
+    assert!(!second.packets.is_empty());
+    let third = character.wear_down_accessories(60, &tables);
+    assert!(third.saves.is_empty(), "no jewel left, nothing wears");
+    assert_eq!(character.inventory.get((WINDOW_INVENTORY, 0)).map(|item| item.sockets[2]), Some(100));
+}

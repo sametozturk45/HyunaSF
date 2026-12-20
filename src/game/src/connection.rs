@@ -137,6 +137,8 @@ pub struct ClientConnection<S> {
     revive_deadline: Option<tokio::time::Instant>,
     /// Potions give their points back second by second.
     potion_timer: Option<tokio::time::Interval>,
+    /// Every minute the jewels of the worn accessories wear (original `accessory_socket_expire_event`).
+    accessory_timer: Option<tokio::time::Interval>,
     /// The character's place in the world (see [`crate::world`]) and the channel the world talks to this client on.
     world_member: Option<WorldMember>,
     world_inbox: Option<tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>>,
@@ -187,6 +189,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             recovery_timer: None,
             revive_deadline: None,
             potion_timer: None,
+            accessory_timer: None,
             world_member: None,
             world_inbox: None,
             player_events: None,
@@ -227,6 +230,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 () = next_exit_tick(&mut self.save_timer) => self.save_character(),
                 () = next_exit_tick(&mut self.recovery_timer) => self.on_recovery_tick().await?,
                 () = next_exit_tick(&mut self.potion_timer) => self.on_potion_tick().await?,
+                () = next_exit_tick(&mut self.accessory_timer) => self.on_accessory_tick().await?,
                 () = until_deadline(self.revive_deadline) => self.on_revive_protection_over().await?,
                 Some(packet) = next_world_packet(&mut self.world_inbox) => self.stream.send(&packet).await?,
                 Some(event) = next_player_event(&mut self.player_events) => self.on_player_event(event).await?,
@@ -850,6 +854,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let mut potion_timer = tokio::time::interval(std::time::Duration::from_secs(1));
         potion_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         self.potion_timer = Some(potion_timer);
+        let accessory_interval = std::time::Duration::from_secs(crate::accessory_sockets::WEAR_DOWN_INTERVAL_SECONDS as u64);
+        let mut accessory_timer = tokio::time::interval_at(tokio::time::Instant::now() + accessory_interval, accessory_interval);
+        accessory_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        self.accessory_timer = Some(accessory_timer);
         let mut save_timer = tokio::time::interval_at(tokio::time::Instant::now() + SAVE_INTERVAL, SAVE_INTERVAL);
         save_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         self.save_timer = Some(save_timer);
@@ -1374,6 +1382,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             self.stream.send(&packet).await?;
         }
         Ok(())
+    }
+
+    /// A minute of wearing for the jewels of the worn accessories. The whole minute counts for an accessory put on
+    /// during it (the original kept a clock per item; the difference is under a minute per putting on).
+    async fn on_accessory_tick(&mut self) -> Result<(), StreamError> {
+        let tables = self.context.tables.current();
+        let (Some(character), Some(tables)) = (&mut self.character, tables.as_deref()) else { return Ok(()) };
+        let change = character.wear_down_accessories(crate::accessory_sockets::WEAR_DOWN_INTERVAL_SECONDS, tables);
+        self.apply_item_change(change).await
     }
 
     /// One second of potion recovery.

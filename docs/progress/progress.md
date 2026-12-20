@@ -305,6 +305,22 @@ gönderildi ve sohbette görüldü. **Doğrulanmadı:** gerçek pencerede; ış�
 yeni satırlar ve giriş satırı görünmüyor); bu işten önce de böyleydi, Client Geliştirici'nin işi. Release client
 yeniden kuruldu.
 
+**2026-12-20 (F4.20c efsun ekleme / değiştirme):** efsun değiştirme (71084, 39028, 72346, 72351,
+76014, başlangıç parşömenleri), efsun ekleme (71085, 39029, ...), kutsama küresi (70024, 72304, 76015) ve taş
+parçası temizleme (39027, 71083, 76028) sunucuda çalışıyor; `item_attr` tablosu boot paketinden okunuyor. Saf kurallar
+`src/game/src/item_attributes.rs`, temizleme `stone_setting.rs`; ayrıntı ve taşınmayanlar `phase4-game-service.md`
+F4.20c, orijinal tuhaflıklar `legacy-findings.md`. Doğrulama: `cargo test --workspace` 1868 test yeşil (25 yeni),
+clippy sıfır uyarı; canlı (Docker, test hesabı, geçici bot `build/tmp/attribute-bot`): ekleme / değiştirme / küre /
+temizleme beklenen satırları ve efsunları verdi. **Doğrulanmadı:** gerçek pencerede ve özgün client'ta;
+temizlemenin başarılı yolu canlıda. Docker yığını yeniden kuruldu; release client değişmedi (client kodu yok).
+**Kararlar (kullanıcının):** (1) 72346 / 72351 / 76014 orijinalde iki kez değiştiriyor (önce kendi tablosu, sonra
+düz tablo); özel tabloların etkisi yok ve 72346 / 72351 efsun düşürebiliyor; korunuyor, öneri: yalnız kendi
+tablosuyla bir kez değiştirsin ve tablo toplamı 100'e tamamlansın (efsun düşmesin). (2) Yeni yaratılan eşyalar
+efsunsuz doğuyor (orijinal `CreateItem` addon + `AlterToMagicItem` ile rastgele efsun veriyordu); kural hazır,
+bağlanması önerilir (canavar düşürmesi, dükkân, GM `/item`, quest, seviye hediyesi). (3) Başlangıç parşömenleri ve
+71097 için `[LS;396]` (varsayım). **Sıradaki (sunucu):** kararlara göre F4.20c-2 (yeni eşyalara efsun), aksesuar
+soketleri (F4.20d: elmas, cevherler, kemer), sonra Q6.
+
 **Bulgular ve kararlar (F4.20a, karar kullanıcının):** (1) Orijinal `CG_REFINE`'ı teklif olmadan da işliyordu
 (demirciye gitmeden yükseltme); Rust yanıtı yalnız saklanan teklifle eşleşirse işliyor. (2) Yükseltme iksiri bonusu
 orijinalde denemeler arasında quest bayrağında kalıyordu (iksir satılıp bonus kullanılabiliyordu); Rust'ta bonus tek
@@ -319,7 +335,7 @@ bir yerden bütün sunucu metinlerine uygulanması önerilir. (2) `locale/tr/loc
 harfleri bozuk ("falcy", "syfyrla"): veri sorunu. (3) Paket parça bitleri gibi, `QUEST_NEXT_ANSWER` (254 / 250) ve
 bilgi biti de sunucu ve client'ta ayrı ayrı tanımlı; ortak yeri `hyunasf-protocol` olabilir.
 
-**Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** F4.20c efsun ekleme / değiştirme, sonra Q6, F4.12b kalanları, araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
+**Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~ (2026-12-20 yapıldı; F4.20c-2 yeni eşyalara efsun ve F4.20d aksesuar soketleri karara bağlı), sonra Q6, F4.12b kalanları, araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
 kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2
 (at / buffi sayfaları; önce karar: binek ve yardımcı client'ta / sunucuda yokken bu sayfalar yalnız gösterim olur).
 

@@ -8,8 +8,12 @@
 //! Taking the stones out again (original `RefineItem`, `USE_DETACHMENT`): a stone remover used on an item gives
 //! every set stone back; each emptied socket keeps a broken piece, as in the original (its commented-out code would
 //! have freed the socket), so the socket cannot take a new stone.
+//!
+//! Cleaning the broken pieces out (original `UseItemEx` `USE_CLEAN_SOCKET`): a cleaning scroll used on an item with
+//! a broken piece moves the set stones to the front and turns every other socket that had something back into a
+//! free one.
 
-use hyunasf_protocol::generated::constants::{ITEM_ARMOR, ITEM_FLAG_REFINEABLE, ITEM_METIN, ITEM_STONES_MAX_NUM, ITEM_USE, ITEM_WEAPON, USE_DETACHMENT, WEARABLE_BODY, WEARABLE_WEAPON};
+use hyunasf_protocol::generated::constants::{ITEM_ARMOR, ITEM_FLAG_REFINEABLE, ITEM_METIN, ITEM_STONES_MAX_NUM, ITEM_USE, ITEM_WEAPON, USE_CLEAN_SOCKET, USE_DETACHMENT, WEARABLE_BODY, WEARABLE_WEAPON};
 use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem};
 
 use crate::boot_tables::BootTables;
@@ -33,6 +37,8 @@ pub const SET_LINE: &str = "[LS;429]";
 pub const BROKEN_LINE: &str = "[LS;430]";
 pub const NO_FREE_SOCKET_LINE: &str = "[LS;431]";
 pub const NO_STONES_LINE: &str = "[LS;1108]";
+/// "There are no broken stone pieces to clean out."
+pub const NO_BROKEN_PIECES_LINE: &str = "[LS;395]";
 
 pub fn is_stone(proto: &ItemTable) -> bool {
     u32::from(proto.kind) == ITEM_METIN
@@ -86,6 +92,37 @@ pub fn take_stones_out(target: &PlayerItem, target_proto: &ItemTable) -> Result<
         return Err(NO_STONES_LINE);
     }
     Ok(Some(TakenStones { stones, sockets }))
+}
+
+/// Is this item a cleaning scroll (original `ITEM_USE` / `USE_CLEAN_SOCKET`)?
+pub fn is_socket_cleaner(proto: &ItemTable) -> bool {
+    u32::from(proto.kind) == ITEM_USE && u32::from(proto.sub_type) == USE_CLEAN_SOCKET
+}
+
+/// Original `USE_CLEAN_SOCKET`: the stone sockets of `sockets` without their broken pieces. The other stones keep
+/// their order and move to the front; every socket after them that had something (a free socket or a broken piece)
+/// becomes a free socket again, and the ones that had nothing stay without. `Err` when no stone socket holds a broken
+/// piece.
+pub fn clean_broken_pieces(sockets: &[i32; 6]) -> Result<[i32; 6], &'static str> {
+    let stone_sockets = ITEM_STONES_MAX_NUM as usize;
+    let broken = BROKEN_STONE_VNUM as i32;
+    if !sockets[..stone_sockets].contains(&broken) {
+        return Err(NO_BROKEN_PIECES_LINE);
+    }
+    let mut cleaned = *sockets;
+    let mut next = 0;
+    for &socket in &sockets[..stone_sockets] {
+        if socket != broken && socket != 0 {
+            cleaned[next] = socket;
+            next += 1;
+        }
+    }
+    for socket in &mut cleaned[next..stone_sockets] {
+        if *socket > 0 {
+            *socket = 1;
+        }
+    }
+    Ok(cleaned)
 }
 
 /// Whether a try to set a stone works this time.

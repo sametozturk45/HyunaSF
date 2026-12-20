@@ -56,6 +56,12 @@ her seferinde kontrol edilmelidir (bkz. `GD_SETUP`'taki `ENABLE_MOVE_CHANNEL` da
 | `DoRefine`: bedava yükseltme hakkı (`main_quest_lv7.refine_chance`) sonraki denetimlerden (altın, sonuç eşyası) önce düşülüyor | Reddedilen denemede hak kaybolur | Korundu (oynanış) |
 | Taş sökme sökülen her sokete kırık taş parçası (28960) yazıyor; soketi boşaltan kod yorum satırında | Sökülen soket bir daha taş almaz | Orijinal korundu (oynanış; F4.20b) |
 | Bazı `LC_TEXT` metinleri kaynakta bozuk Korece (UTF-8 yerine geçen baytlar); `locale_string.txt`'te karşılığı yok | Client'a okunmaz metin gider | Yükseltmede en yakın numaralı satır (`[LS;1077]`) kullanıldı (F4.20a) |
+| Efsun değiştirme: `ENABLE_DRAGON_SOUL_CHANGE_BONUS_WORLDARD` açıkken her değiştirme parşömeni sonunda düz `ChangeAttribute()` çağırıyor; `USE_CHANGE_ATTRIBUTE2` (72346, 72351) ve 76014 kendi seviye tablolarıyla bir kez daha önce çağrılıyor | Özel tabloların seviyeye etkisi yok; 72346 / 72351'in tablosu 73'e toplandığı için ilk çekilişte efsun düşebiliyor ve ikinci çekiliş azalmış sayıyla yapılıyor (parşömen efsun sildirebiliyor) | Orijinal korundu, karar kullanıcının (F4.20c) |
+| `CItem::RemoveAttributeType(BYTE)` bulduğu sırayı (`int`) yine `RemoveAttributeType`'a veriyor; aşırı yükleme `BYTE`'a dönüşüp kendini sıra numarasını efsun türü sanarak çağırıyor | Addon'un eski hasar efsunlarını silmesi çalışmıyor; değiştirmede efsunlar zaten temizlendiği için etkisi yok | Rust'ta temizlenmiş yuvalara eklendiği için silme gerekmiyor (F4.20c) |
+| `[LS;398]` (değiştirme bekleme süresi) metni "dakika" diyor, koda saniye veriliyor | Yanlış süre gösterilir | Bekleme süresi taşınmadı (config'de kapalı, F4.20c) |
+| `USE_CHANGE_ATTRIBUTE_PLUS` (71189) için `UseItemEx`'te dal yok | Eşya hiçbir şey yapmaz | Aynı (taşınacak bir davranış yok) |
+| 71097 (ejderha taşı efsun değiştirme) yanlış eşyada client'a düz İspanyolca metin yolluyor | Okunmaz / yerelleştirilmemiş metin | `[LS;396]` kullanıldı (varsayım, F4.20c) |
+| Başlangıç efsun parşömenleri (71151, 76023, 71152, 76024) 40 üstü / yanlış eşyada bozuk Korece `LC_TEXT` yolluyor | Okunmaz metin | `[LS;396]` kullanıldı (varsayım, F4.20c) |
 
 ## Item ID aralığı (`ItemIDRangeManager`) bulgusu
 

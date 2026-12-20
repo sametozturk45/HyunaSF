@@ -25,8 +25,9 @@ fn boot_packet(items: &[ItemTable], mobs: &[MobTable], banwords: &[BanwordTable]
     section::<ShopTable>(&mut packet, &[]); // shops
     section(&mut packet, &[SkillTable { vnum: 1, max_level: 20, ..SkillTable::default() }]);
     section(&mut packet, &[RefineTable { id: 7, material_count: 0, cost: 600, prob: 90, ..RefineTable::default() }]);
-    for _ in 0..3 {
-        skipped(&mut packet); // the attribute tables
+    section(&mut packet, &[ItemAttrTable { apply_index: 5, prob: 35, ..ItemAttrTable::default() }]); // item attributes
+    for _ in 0..2 {
+        skipped(&mut packet); // the rare and costume attribute tables
     }
     section(&mut packet, banwords);
     for _ in 0..3 {
@@ -64,6 +65,7 @@ fn the_used_tables_are_read_and_the_rest_is_stepped_over() {
     assert!(tables.mob_names.contains("wolf"));
     assert_eq!(tables.skills.get(&1).map(|skill| skill.max_level), Some(20), "the skill table is read");
     assert_eq!(tables.refines.get(&7).map(|refine| (refine.cost, refine.prob)), Some((600, 90)), "the refine recipes are read");
+    assert_eq!(tables.item_attributes.row(5).map(|row| row.prob), Some(35), "the item attributes are read");
     assert_eq!(tables.banned_words, ["badword"]);
     assert_eq!(tables.admins.len(), 1);
     assert_eq!(tables.admins[0].account.to_text_lossy(), "hyuna");

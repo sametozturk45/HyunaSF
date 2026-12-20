@@ -10,9 +10,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, RwLock};
 
 use bytes::Buf;
-use hyunasf_protocol::generated::tables::{AdminInfo, BanwordTable, ItemIDRangeTable, ItemTable, MobTable, RefineTable, ShopTable, SkillTable};
+use hyunasf_protocol::generated::tables::{AdminInfo, BanwordTable, ItemAttrTable, ItemIDRangeTable, ItemTable, MobTable, RefineTable, ShopTable, SkillTable};
 use hyunasf_protocol::wire::{WireCodec, WireError};
 use thiserror::Error;
+
+use crate::item_attributes::AttributeTable;
 
 /// Packet format version this service understands (original `bPacketVersion`).
 const BOOT_PACKET_VERSION: u8 = 6;
@@ -54,6 +56,8 @@ pub struct BootTables {
     pub admins: Vec<AdminInfo>,
     /// The item ids this core may hand out (original `ITEM_MANAGER::SetMaxItemID`).
     pub item_id_range: Option<ItemIDRangeTable>,
+    /// The bonuses weapons and armors can get (`item_attr`, original `g_map_itemAttr`).
+    pub item_attributes: AttributeTable,
 }
 
 impl BootTables {
@@ -86,8 +90,9 @@ impl BootTables {
         let shops: Vec<ShopTable> = read_section(&mut input, "shops")?;
         let skills: Vec<SkillTable> = read_section(&mut input, "skills")?;
         let refines: Vec<RefineTable> = read_section(&mut input, "refines")?;
-        // Item / rare / costume attributes: not used here.
-        for section in ["item attributes", "rare attributes", "costume attributes"] {
+        let item_attributes: Vec<ItemAttrTable> = read_section(&mut input, "item attributes")?;
+        // Rare and costume attributes: not used yet (no rare bonus or costume bonus item is ported).
+        for section in ["rare attributes", "costume attributes"] {
             skip_section(&mut input, section, 1)?;
         }
         let banwords: Vec<BanwordTable> = read_section(&mut input, "banwords")?;
@@ -131,7 +136,8 @@ impl BootTables {
             shop_by_npc.entry(shop.npc_vnum).or_insert(shop.vnum);
         }
         let shops = shops.into_iter().map(|shop| (shop.vnum, shop)).collect();
-        Ok(Self { items, item_ranges, refines, refined_from, shops, shop_by_npc, skills, mobs, mob_names, banned_words, admins, item_id_range: Some(item_id_range) })
+        let item_attributes = AttributeTable::new(item_attributes);
+        Ok(Self { items, item_ranges, refines, refined_from, shops, shop_by_npc, skills, mobs, mob_names, banned_words, admins, item_id_range: Some(item_id_range), item_attributes })
     }
 }
 

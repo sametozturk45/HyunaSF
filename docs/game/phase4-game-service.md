@@ -511,6 +511,65 @@ Kod: `stone_setting.rs` (`is_stone_remover`, `take_stones_out`, `TakenStones`), 
 düşme, taşsız eşya, bayraksız eşya) ve uçtan uca test (GM `/item` ile kılıç, sökücü kılıca: `[LS;1108]`).
 **Doğrulanmadı:** canlıda; yere düşme yolu bağlantı üzerinden sınanmadı (yalnız birim testinde `to_ground`).
 
+## F4.20c — efsun ekleme / değiştirme ve taş parçası temizleme (2026-12-20)
+
+Kaynak: `char_item.cpp` (`UseItemEx`: `USE_CHANGE_ATTRIBUTE`, `USE_CHANGE_ATTRIBUTE2`, `USE_ADD_ATTRIBUTE`,
+`USE_ADD_ATTRIBUTE2`, `USE_CLEAN_SOCKET`), `item_attribute.cpp`, `item_addon.cpp`, `constants.cpp`
+(`aiItemAttributeAddPercent`, `aiItemMagicAttributePercent*`), `input_db.cpp` (`g_map_itemAttr`). Kod:
+`item_attributes.rs` (saf kurallar), `stone_setting.rs` (`is_socket_cleaner`, `clean_broken_pieces`),
+`boot_tables.rs` (`item_attributes`: `item_attr` bölümü artık okunuyor), `player_character.rs`
+(`use_attribute_scroll`, `clean_sockets`, ortak `replace_target_item`). Testler: `tests/unit/game/item_attributes.rs`,
+`tests/unit/game/stone_setting.rs`, `tests/unit/game/boot_tables.rs`, `tests/inventory/attributes.rs`.
+
+- **Efsun tablosu** (`AttributeTable`, orijinal `g_map_itemAttr`): `item_attr` satırları apply türüne göre; tablo
+  dışı apply atlanır, aynı apply'ın sonraki satırı öncekini ezer. Efsun kümesi (`attribute_set`, orijinal
+  `GetAttributeSetIndex`): silah (ok ve sadak hariç), zırh alt türleri (gövde, bilezik, ayakkabı, kolye, kask, kalkan,
+  küpe, tılsım, eldiven); kostüm ve diğer her şey efsun almaz (orijinalin kostüm dalı yorum satırında).
+- **Çekiliş** (orijinal `PutAttribute` / `PutAttributeWithLevel` / `AddAttr`): önce seviye tablosundan seviye (1-5),
+  sonra eşyanın kümesinde açık olan ve eşyada (tablo satırındaki apply'lar dahil) olmayan efsunlar arasından `prob`
+  ağırlığıyla bir efsun; seviye o efsunun o kümedeki en yüksek seviyesine kırpılır. Değeri 0 olan efsun konmaz.
+  Yalnız ilk beş (normal) yuva; iki nadir yuvaya dokunulmaz.
+- **Değiştirme** (`USE_CHANGE_ATTRIBUTE`, `USE_CHANGE_ATTRIBUTE2`; orijinal `ChangeAttribute`): efsunlar silinir ve
+  önceki sayı kadar yeniden çekilir (seviye tablosu 0/10/40/35/15). Addon türü olan eşyaya önce iki hasar efsunu
+  (ortalama hasar + beceri hasarı, orijinal `ApplyAddonTo`) gelir ve sayıya dahildir (eşya böylece eskisinden fazla
+  efsunla çıkabilir; orijinal). Efsunsuz eşya: `[LS;397]`; kümesi olmayan eşya: `[LS;396]`; başarı: `[LS;399]`, bir
+  parşömen biter. 72346 / 72351 / 76014 orijinaldeki gibi önce kendi tablolarıyla, sonra düz tabloyla değiştirir (bkz.
+  kararlar). 71097 (ejderha taşı parşömeni) ejderha taşı olmayan eşyada, diğerleri ejderha taşında reddedilir.
+- **Ekleme** (`USE_ADD_ATTRIBUTE`; orijinal `AddAttribute`): 4 efsuna kadar; başarı şansı efsun sayısına göre
+  100 / 80 / 60 / 50 (0-3 efsun); seviye tablosu 40/50/10. Başarı `[LS;400]`, başarısızlık `[LS;401]` (efsunlar aynı
+  kalır), ikisinde de parşömen biter; 4 efsunlu eşyada `[LS;402]`, parşömen kalır. Başarılı ama eklenecek efsun
+  kalmamışsa eşya değişmez, metin yine `[LS;400]` (orijinal).
+- **Kutsama küresi** (`USE_ADD_ATTRIBUTE2`): yalnız tam 4 efsunlu eşyaya, %30 şansla beşinci efsun; 5 efsunda
+  `[LS;404]`, 4'ten azda `[LS;405]`.
+- **Başlangıç parşömenleri** (71151, 76023 değiştirme; 71152, 76024 ekleme): yalnız silah ve gövde zırhı, seviye
+  sınırı en çok 40. Reddedince parşömen kalır.
+- Giyili eşyaya efsun parşömeni sessizce reddedilir (orijinal); kostüme `[LS;396]`.
+- **Taş parçası temizleme** (`USE_CLEAN_SOCKET`, 39027 / 71083 / 76028): ilk üç taş soketinde kırık parça (28960)
+  yoksa `[LS;395]`; varsa takılı taşlar öne kayar, ardından gelen ve içinde bir şey olan her soket boş sokete (1)
+  döner (taş sökücünün bıraktığı parçalar böylece temizlenir). Giyili eşyada da çalışır, bonuslar yenilenir; metin
+  yok (orijinal), bir parşömen biter.
+
+**Orijinalden farklar (varsayım, karar kullanıcının):** başlangıç parşömenlerinin ve 71097'nin ret metinleri
+orijinalde bozuk Korece / düz İspanyolca; yerine `[LS;396]` gider. Addon'un eski hasar efsunlarını silme adımı
+(orijinalde zaten çalışmayan `RemoveAttributeType`) yok; efsunlar temizlenmiş yuvalara eklendiği için sonuç aynı.
+
+**Taşınmayanlar:** değiştirme bekleme süresi (`CHANGE_ATTR_TIME_LIMIT`, quest bayrağı
+`Item.LastChangeItemAttr`; config'de 0 ve `TEST_SERVER: 1`, yani kapalı), ejderha taşı efsunları (sistem yok),
+kostüm efsunları (`USE_CHANGE_COSTUME_ATTR`, `USE_RESET_COSTUME_ATTR`, 70063 / 70064; `ENABLE_ATTR_COSTUMES_NEW`
+eşyaları), nadir efsunlar (71051 / 71052), aksesuar soketleri (`USE_ADD_ACCESSORY_SOCKET`,
+`USE_PUT_INTO_ACCESSORY_SOCKET`, `USE_PUT_INTO_BELT_SOCKET`; ayrı dilim), takas sırasındaki eşya denetimi (takas
+yok), eşya logları, `BuffOnAttr`. `USE_CHANGE_ATTRIBUTE_PLUS` (71189) orijinalde de hiçbir şey yapmıyor.
+Yeni yaratılan eşyalara rastgele efsun ve addon (orijinal `CreateItem` → `ApplyAddon`, `AlterToMagicItem`) henüz
+bağlı değil: kural `item_attributes::alter_to_magic_item` / `apply_addon` olarak hazır, bağlanması kullanıcı kararı.
+
+**Doğrulama:** 19 + 3 birim testi (çekiliş, değiştirme, ekleme, küre, başlangıç parşömenleri, addon sınırları,
+temizleme), boot tablosu testi, 3 uçtan uca test (ekleme ilk efsunu koyar ve parşömen azalır; efsunsuz eşyada
+değiştirme `[LS;397]`; parçasız eşyada temizleme `[LS;395]`). Canlı (Docker yığını, test hesabı, `hyunasf-client`
+ile yazılmış geçici bot): yeni kılıçta değiştirme `[LS;397]`, 4 ekleme `[LS;400]` ve her birinde yeni efsun, beşinci
+`[LS;402]`, iki değiştirme `[LS;399]` (4 efsun yeniden çekildi), kutsama küresi `[LS;401]`, temizleme `[LS;395]`.
+**Doğrulanmadı:** gerçek pencerede (Rust client'ta sürükle-bırak + onay penceresi) ve özgün client'ta; temizlemenin
+başarılı yolu canlıda (yalnız birim testinde).
+
 ## Düzeltmeler — 2026-12-18 (kullanıcı geri bildirimi)
 
 - **Yeni eşyaların soketleri** (`inventory::new_item`, orijinal `CreateItem` → `AlterToSocketItem`): yeni yaratılan

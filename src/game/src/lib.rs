@@ -25,6 +25,7 @@ pub mod generated;
 pub mod gm;
 pub mod ground_items;
 pub mod inventory;
+pub mod item_attributes;
 pub mod item_ids;
 pub mod item_use;
 pub mod job;

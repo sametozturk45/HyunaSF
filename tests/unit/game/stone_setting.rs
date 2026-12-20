@@ -79,3 +79,23 @@ fn a_remover_takes_every_set_stone_and_leaves_a_broken_piece_in_its_socket() {
     assert_eq!(take_stones_out(&PlayerItem { sockets: [broken, 1, 2, 0, 0, 0], ..PlayerItem::default() }, &refinable), Err(NO_STONES_LINE));
     assert_eq!(take_stones_out(&target, &ItemTable::default()), Ok(None), "only refinable items give stones");
 }
+
+#[test]
+fn cleaning_moves_the_stones_to_the_front_and_frees_the_sockets_after_them() {
+    let broken = BROKEN_STONE_VNUM as i32;
+    assert_eq!(clean_broken_pieces(&[broken, WEAPON_STONE as i32, 1, 0, 0, 0]), Ok([WEAPON_STONE as i32, 1, 1, 0, 0, 0]));
+    assert_eq!(clean_broken_pieces(&[broken, broken, 0, 0, 0, 0]), Ok([1, 1, 0, 0, 0, 0]));
+    // A socket that had nothing stays without; the sockets past the stone sockets are not touched.
+    assert_eq!(clean_broken_pieces(&[WEAPON_STONE as i32, broken, 0, 7, 0, 0]), Ok([WEAPON_STONE as i32, 1, 0, 7, 0, 0]));
+}
+
+#[test]
+fn cleaning_an_item_without_broken_pieces_is_refused() {
+    assert_eq!(clean_broken_pieces(&[WEAPON_STONE as i32, 1, 0, BROKEN_STONE_VNUM as i32, 0, 0]), Err(NO_BROKEN_PIECES_LINE));
+}
+
+#[test]
+fn only_the_cleaning_scroll_cleans() {
+    assert!(is_socket_cleaner(&ItemTable { kind: ITEM_USE as u8, sub_type: USE_CLEAN_SOCKET as u8, ..ItemTable::default() }));
+    assert!(!is_socket_cleaner(&ItemTable { kind: ITEM_USE as u8, sub_type: USE_DETACHMENT as u8, ..ItemTable::default() }));
+}

@@ -245,8 +245,10 @@ impl PlayerCharacter {
         }
     }
 
-    /// Original `UseItemEx` with a target (`ITEM_USE_TO_ITEM`: an item is put down on another one). So far only
-    /// spirit stones do something: see [`Self::set_stone`]. Everything else is left as it is.
+    /// Original `UseItemEx` with a target (`ITEM_USE_TO_ITEM`: an item is put down on another one): spirit stones
+    /// ([`Self::set_stone`]), the stone remover ([`Self::remove_stones`]), the cleaning scroll
+    /// ([`Self::clean_sockets`]) and the bonus scrolls ([`Self::use_attribute_scroll`]). Everything else is left as
+    /// it is.
     pub fn use_item_on_item(&mut self, cell: &ItemPos, target_cell: &ItemPos, tables: Option<&BootTables>, item_ids: &ItemIdAllocator, random: &mut fastrand::Rng) -> ItemChange {
         let (Some(used), Some(target), Some(tables)) = (inventory::slot_of_client_cell(cell), inventory::slot_of_client_cell(target_cell), tables) else { return ItemChange::default() };
         if used == target || self.vitals.is_dead() {
@@ -255,8 +257,89 @@ impl PlayerCharacter {
         match self.inventory.get(used).and_then(|item| tables.item(item.vnum)) {
             Some(proto) if crate::stone_setting::is_stone(proto) => self.set_stone(used, target, tables, random),
             Some(proto) if crate::stone_setting::is_stone_remover(proto) => self.remove_stones(used, target, tables, item_ids),
-            _ => ItemChange::default(),
+            Some(proto) if crate::stone_setting::is_socket_cleaner(proto) => self.clean_sockets(used, target, tables),
+            Some(proto) => match crate::item_attributes::attribute_scroll(proto) {
+                Some(scroll) => self.use_attribute_scroll(scroll, used, target, tables, random),
+                None => ItemChange::default(),
+            },
+            None => ItemChange::default(),
         }
+    }
+
+    /// Cleans the broken stone pieces out of the item at `target_slot` with the cleaning scroll at `cleaner_slot`
+    /// (original `USE_CLEAN_SOCKET`). A worn item can be cleaned too (original `__ACCESSORY_AND_ITEM_EQUIP_CHANGE__`);
+    /// its bonuses follow.
+    fn clean_sockets(&mut self, cleaner_slot: Slot, target_slot: Slot, tables: &BootTables) -> ItemChange {
+        if cleaner_slot.0 != WINDOW_INVENTORY || !matches!(target_slot.0, WINDOW_INVENTORY | WINDOW_EQUIPMENT) {
+            return ItemChange::default();
+        }
+        let (Some(cleaner), Some(target)) = (self.inventory.get(cleaner_slot).cloned(), self.inventory.get(target_slot).cloned()) else { return ItemChange::default() };
+        let Some(target_proto) = tables.item(target.vnum) else { return ItemChange::default() };
+        if u32::from(target_proto.kind) == hyunasf_protocol::generated::constants::ITEM_COSTUME {
+            return ItemChange { info_line: Some(crate::item_attributes::NOT_FOR_THIS_ITEM_LINE), ..ItemChange::default() };
+        }
+        let sockets = match crate::stone_setting::clean_broken_pieces(&target.sockets) {
+            Ok(sockets) => sockets,
+            Err(line) => return ItemChange { info_line: Some(line), ..ItemChange::default() },
+        };
+        let mut change = self.replace_target_item(target_slot, tables, |item| item.sockets = sockets);
+        let used = self.set_item_count(cleaner_slot.1, cleaner.count.saturating_sub(1), Some(tables));
+        change.packets.extend(used.packets);
+        change.saves.extend(used.saves);
+        change.destroys.extend(used.destroys);
+        change
+    }
+
+    /// Uses the bonus scroll at `scroll_slot` on the carried item at `target_slot` (original `UseItemEx`
+    /// `USE_CHANGE_ATTRIBUTE`, `USE_CHANGE_ATTRIBUTE2`, `USE_ADD_ATTRIBUTE`, `USE_ADD_ATTRIBUTE2`). A worn item is
+    /// refused without a word, as in the original (a costume is refused with a line first).
+    fn use_attribute_scroll(&mut self, scroll: crate::item_attributes::AttributeScroll, scroll_slot: Slot, target_slot: Slot, tables: &BootTables, random: &mut fastrand::Rng) -> ItemChange {
+        use crate::item_attributes::{NOT_FOR_THIS_ITEM_LINE, use_scroll};
+        if scroll_slot.0 != WINDOW_INVENTORY || !matches!(target_slot.0, WINDOW_INVENTORY | WINDOW_EQUIPMENT) {
+            return ItemChange::default();
+        }
+        let (Some(scroll_item), Some(target)) = (self.inventory.get(scroll_slot).cloned(), self.inventory.get(target_slot).cloned()) else { return ItemChange::default() };
+        let Some(target_proto) = tables.item(target.vnum) else { return ItemChange::default() };
+        if u32::from(target_proto.kind) == hyunasf_protocol::generated::constants::ITEM_COSTUME {
+            return ItemChange { info_line: Some(NOT_FOR_THIS_ITEM_LINE), ..ItemChange::default() };
+        }
+        if target_slot.0 == WINDOW_EQUIPMENT {
+            return ItemChange::default();
+        }
+        let outcome = match use_scroll(scroll, scroll_item.vnum, &target, target_proto, &tables.item_attributes, random) {
+            Ok(outcome) => outcome,
+            Err(line) => return ItemChange { info_line: line, ..ItemChange::default() },
+        };
+        let mut change = if outcome.attributes != target.attr {
+            let attributes = outcome.attributes;
+            self.replace_target_item(target_slot, tables, |item| item.attr = attributes)
+        } else {
+            ItemChange::default()
+        };
+        change.info_line = Some(outcome.line);
+        if outcome.used_up {
+            let used = self.set_item_count(scroll_slot.1, scroll_item.count.saturating_sub(1), Some(tables));
+            change.packets.extend(used.packets);
+            change.saves.extend(used.saves);
+            change.destroys.extend(used.destroys);
+        }
+        change
+    }
+
+    /// Changes the item at `target_slot` with `update`, tells the client and stores it; a worn item's bonuses are
+    /// counted again and the points go to the client.
+    fn replace_target_item(&mut self, target_slot: Slot, tables: &BootTables, update: impl FnOnce(&mut PlayerItem)) -> ItemChange {
+        let mut change = ItemChange::default();
+        let Some(mut target) = self.inventory.take(target_slot) else { return change };
+        update(&mut target);
+        change.packets.push(inventory::item_set_packet(&target, Some(tables)).to_wire_bytes());
+        self.inventory.put(target.clone());
+        change.saves.push(target);
+        if target_slot.0 == WINDOW_EQUIPMENT {
+            self.refresh_parts(Some(tables));
+            change.packets.push(self.points_packet().to_wire_bytes());
+        }
+        change
     }
 
     /// Takes the stones out of the item at `target_slot` with the stone remover at `remover_slot` (original
@@ -287,15 +370,9 @@ impl PlayerCharacter {
             change.saves.extend(given.saves);
             change.to_ground.extend(given.to_ground);
         }
-        let mut target = self.inventory.take(target_slot).expect("the target was just found");
-        target.sockets = sockets;
-        change.packets.push(inventory::item_set_packet(&target, Some(tables)).to_wire_bytes());
-        self.inventory.put(target.clone());
-        change.saves.push(target);
-        if target_slot.0 == WINDOW_EQUIPMENT {
-            self.refresh_parts(Some(tables));
-            change.packets.push(self.points_packet().to_wire_bytes());
-        }
+        let replaced = self.replace_target_item(target_slot, tables, |item| item.sockets = sockets);
+        change.packets.extend(replaced.packets);
+        change.saves.extend(replaced.saves);
         let used = self.set_item_count(remover_slot.1, remover.count.saturating_sub(1), Some(tables));
         change.packets.extend(used.packets);
         change.saves.extend(used.saves);

@@ -7,7 +7,7 @@ use anyhow::{Result, bail};
 use hyunasf_common::config::LegacyConfig;
 use hyunasf_common::{shutdown, telemetry};
 use hyunasf_game_service::service_config::GameServiceConfig;
-use hyunasf_game_service::{quest, account_directory, boot_tables, connection, db_client, db_link, emotions, item_ids, map_locations, map_regions, service_config, service_context, world_population};
+use hyunasf_game_service::{quest, account_directory, boot_tables, connection, db_client, db_link, emotions, item_apply_random, item_ids, map_locations, map_regions, service_config, service_context, world_population};
 use tokio::net::TcpListener;
 use tracing::{info, warn};
 
@@ -47,6 +47,15 @@ async fn main() -> Result<()> {
     };
     let locations = Arc::new(map_locations::MapLocations::default());
     let tables: Arc<boot_tables::BootTableStore> = Arc::default();
+    // The random base bonuses (`docs/plans/apply-random.md`): a channel core does not start without its table, and
+    // stops when the item table of the db service rolls from a group the table does not have (`db_link`).
+    if config.role == service_config::ServiceRole::GameChannelCore {
+        let path = config.group_dir.join(item_apply_random::ITEM_APPLY_RANDOM_FILE_NAME);
+        let text = std::fs::read_to_string(&path).map_err(|error| anyhow::anyhow!("cannot read {}: {error}", path.display()))?;
+        let table = item_apply_random::ItemApplyRandomTable::parse(&text)?;
+        info!(groups = table.group_count(), "random bonus table loaded");
+        tables.set_item_apply_random(table);
+    }
     let item_ids: Arc<item_ids::ItemIdAllocator> = Arc::default();
     // The quests run on a thread of their own (the Lua state is single threaded). Without the quest files the
     // game still runs, only without quests.

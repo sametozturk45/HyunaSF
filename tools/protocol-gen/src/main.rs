@@ -25,6 +25,8 @@ fn main() -> Result<()> {
         server_source_directory: PathBuf::from(server_source_dir),
         output_directory: PathBuf::from(output_dir),
         test_output_directory: PathBuf::from(test_output_dir),
+        // The extension files belong to this crate: `tools/protocol-gen/extensions`.
+        extension_directory: PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/extensions")),
         work_directory: std::env::temp_dir().join("hyunasf-protocol-gen"),
     };
     std::fs::create_dir_all(&paths.output_directory)?;
@@ -33,6 +35,7 @@ fn main() -> Result<()> {
     let generated = generate_protocol(&paths)?;
     eprintln!("extracted {} records, {} enums, {} layouts", generated.record_count, generated.enum_count, generated.layout_count);
     eprintln!("verified {} constants against clang", generated.verified_constant_count);
+    eprintln!("applied {} header extension sections", generated.extension_count);
     for removed in write_protocol(&paths, &generated)? {
         eprintln!("removed stale {}", removed.display());
     }

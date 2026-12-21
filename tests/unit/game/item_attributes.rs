@@ -253,3 +253,39 @@ fn a_new_magic_weapon_gets_one_to_three_different_bonuses() {
         assert_eq!(unique.len(), applies.len());
     }
 }
+
+#[test]
+fn every_new_item_with_an_addon_type_gets_its_damage_bonuses_but_only_a_magic_chance_adds_more() {
+    let proto = ItemTable { addon_type: -1, alter_to_magic_item_pct: 100, ..sword() };
+    for seed in 0..50 {
+        let mut plain = with_bonuses(&[]).attr;
+        bless_new_item(&mut plain, &proto, &table(), NewItemBonuses::Addon, &mut fastrand::Rng::with_seed(seed));
+        let applies = applies_of(&plain);
+        assert!(!applies.is_empty() && applies.iter().all(|apply| [APPLY_NORMAL_HIT_DAMAGE_BONUS, APPLY_SKILL_DAMAGE_BONUS].contains(apply)), "{applies:?}");
+        let mut magic = with_bonuses(&[]).attr;
+        bless_new_item(&mut magic, &proto, &table(), NewItemBonuses::AddonAndMagic, &mut fastrand::Rng::with_seed(seed));
+        assert!(applies_of(&magic).iter().any(|apply| ![APPLY_NORMAL_HIT_DAMAGE_BONUS, APPLY_SKILL_DAMAGE_BONUS].contains(apply)), "a 100% magic item gets a drawn bonus");
+    }
+}
+
+#[test]
+fn an_item_without_magic_chance_stays_plain_even_when_it_may_come_out_magic() {
+    for seed in 0..50 {
+        let mut attributes = with_bonuses(&[]).attr;
+        bless_new_item(&mut attributes, &sword(), &table(), NewItemBonuses::AddonAndMagic, &mut fastrand::Rng::with_seed(seed));
+        assert!(applies_of(&attributes).is_empty());
+    }
+}
+
+#[test]
+fn a_loaded_always_magic_item_without_bonuses_gets_them_once() {
+    let proto = ItemTable { alter_to_magic_item_pct: 100, ..sword() };
+    let random = &mut fastrand::Rng::with_seed(3);
+    let mut attributes = with_bonuses(&[]).attr;
+    assert!(complete_always_magic_item(&mut attributes, &proto, &table(), random));
+    let first = attributes.clone();
+    assert!(!complete_always_magic_item(&mut attributes, &proto, &table(), random), "an item with bonuses keeps them");
+    assert_eq!(attributes, first);
+    let mut sometimes_magic = with_bonuses(&[]).attr;
+    assert!(!complete_always_magic_item(&mut sometimes_magic, &ItemTable { alter_to_magic_item_pct: 99, ..sword() }, &table(), random));
+}

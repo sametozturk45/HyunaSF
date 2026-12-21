@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use hyunasf_assets::formats::client_proto::ClientItemDetails;
+use hyunasf_protocol::apply_types::{APPLY_ATTBONUS_STONE, APPLY_HIT_PCT, APPLY_RANDOM, APPLY_SUNGMA_STR};
 use hyunasf_protocol::generated::constants::{
     APPLY_ATT_SPEED, APPLY_MAX_HP, APPLY_STR, ITEM_SOCKET_UNIQUE_REMAIN_TIME, LIMIT_REAL_TIME, LIMIT_REAL_TIME_START_FIRST_USE, LIMIT_TIMER_BASED_ON_WEAR, METIN_GOLD, USE_ABILITY_UP, USE_POTION, WEARABLE_BODY, WEARABLE_WEAPON,
 };
@@ -58,6 +59,8 @@ fn texts() -> InterfaceTexts {
         "TOOLTIP_AUTO_POTION_REST\tKalan miktar: %.2f%%",
         "DRAGON_SOUL_STEP_LEVEL2\tSaflık: berrak,",
         "DRAGON_SOUL_STRENGTH\tSeviye +%d\tSA",
+        "TOOLTIP_ATTBONUS_STONE\t+%%%d Metin taşı karşısında güçlü\tSA",
+        "TOOLTIP_SUNGMA_STR\t%d SungMa iradesi (STR)\tSA",
     ];
     texts.add_file(lines.join("\n").as_bytes(), hyunasf_assets::formats::code_page::CodePage::for_language_code("tr"));
     texts
@@ -104,7 +107,7 @@ fn item(vnum: u32, name: &str, details: ClientItemDetails) -> ItemEntry {
 }
 
 fn warrior(level: i64) -> TooltipViewer {
-    TooltipViewer { level, race: Some(PlayerRace::WarriorFemale), now_seconds: NOW_SECONDS }
+    TooltipViewer { level, race: Some(PlayerRace::WarriorFemale), now_seconds: NOW_SECONDS, game_master: false }
 }
 
 type Written = Vec<(String, &'static str)>;
@@ -147,6 +150,42 @@ fn a_weapon_tells_its_level_power_bonuses_and_wearers() {
     assert_eq!(lines[6..10], expected(&[("Max. HP +500", "bonus"), ("Güç +-3", "negative"), ("Güç +4", "rare-bonus"), ("UNKNOWN_TYPE[250] 1", "rare-bonus")]));
 }
 
+/// A serpent sword: its three table bonuses are random ones (`APPLY_RANDOM` with the numbers of their groups).
+fn serpent_sword() -> ItemEntry {
+    let applies = [typed(APPLY_RANDOM, 18), typed(APPLY_RANDOM, 19), typed(APPLY_RANDOM, 20)];
+    let details = ClientItemDetails { item_type: ITEM_WEAPON as u8, limits: limit(LIMIT_LEVEL, 30), applies, values: [0, 0, 0, 40, 60, 0], ..ClientItemDetails::default() };
+    item(360, "Yılan Kılıcı+0", details)
+}
+
+#[test]
+fn the_rolled_random_bonuses_stand_in_for_the_random_rows_right_before_the_added_bonuses() {
+    let mut properties = ItemProperties { count: 1, ..ItemProperties::default() };
+    // Not rolled (an item from before the system): the random rows say nothing, not "UNKNOWN_TYPE[244]".
+    let unrolled = written(&serpent_sword(), &properties, 30);
+    assert!(unrolled.iter().all(|(text, _)| !text.contains("UNKNOWN") && !text.contains("18")), "{unrolled:?}");
+    properties.random_bonuses = [
+        ItemAttribute { kind: APPLY_STR as u8, value: -2 },
+        ItemAttribute { kind: APPLY_SUNGMA_STR as u8, value: 21 },
+        ItemAttribute { kind: APPLY_ATTBONUS_STONE as u8, value: 7 },
+    ];
+    properties.attributes[0] = ItemAttribute { kind: APPLY_MAX_HP as u8, value: 500 };
+    let lines = written(&serpent_sword(), &properties, 30);
+    let power = lines.iter().position(|(text, _)| text == "Saldırı 40 - 60").expect("the attack power line");
+    // Every rolled bonus keeps the random class whatever its sign, in the rows' order, and the added bonus follows.
+    assert_eq!(
+        lines[power + 1..power + 5],
+        expected(&[("Güç +-2", "random-bonus"), ("21 SungMa iradesi (STR)", "random-bonus"), ("+%7 Metin taşı karşısında güçlü", "random-bonus"), ("Max. HP +500", "bonus")])
+    );
+}
+
+#[test]
+fn the_added_bonuses_of_this_project_have_their_official_texts() {
+    assert_eq!(bonus_text_key(APPLY_ATTBONUS_STONE), Some("TOOLTIP_ATTBONUS_STONE"));
+    assert_eq!(bonus_text_key(APPLY_HIT_PCT), Some("TOOLTIP_HIT_PCT"));
+    assert_eq!(bonus_text_key(APPLY_SUNGMA_STR), Some("TOOLTIP_SUNGMA_STR"));
+    assert_eq!(bonus_text_key(APPLY_RANDOM), None, "a random row is no bonus");
+}
+
 #[test]
 fn every_line_of_an_item_the_character_cannot_wear_is_disabled() {
     let properties = ItemProperties::default();
@@ -159,6 +198,34 @@ fn every_line_of_an_item_the_character_cannot_wear_is_disabled() {
     // What is not equipment is never disabled as a whole, whoever looks at it.
     let potion = item(27001, "Kırmızı İksir", ClientItemDetails { item_type: ITEM_USE as u8, sub_type: 99, anti_flags: ITEM_ANTIFLAG_WARRIOR, ..ClientItemDetails::default() });
     assert_eq!(written(&potion, &properties, 1), expected(&[("Kırmızı İksir", "title")]));
+}
+
+#[test]
+fn a_game_master_sees_the_vnum_kind_and_sockets_under_the_tooltip() {
+    let mut properties = ItemProperties { count: 1, ..ItemProperties::default() };
+    properties.sockets = [28030, 0, -1, 0, 7, 0];
+    let game_master = TooltipViewer { game_master: true, ..warrior(30) };
+    let player_lines = written(&sword(), &properties, 30);
+    let game_master_lines = written_with(&sword(), &properties, game_master, &Tables::default());
+    // The lines come after everything else the item says, each after a gap.
+    assert_eq!(game_master_lines[..player_lines.len()], player_lines[..]);
+    assert_eq!(
+        game_master_lines[player_lines.len()..],
+        expected(&[("", "-"), ("VNUM: 19", "game-master-vnum"), ("", "-"), ("TYPE: 1 SUBTYPE 0", "game-master-kind"), ("", "-"), ("SOCKET: 28030,0,-1,0,7,0", "game-master-sockets")])
+    );
+    // Like the old client, an item with nothing in its sockets still shows them, and an item the game master
+    // cannot wear has these lines disabled too.
+    let potion = item(27001, "Kırmızı İksir", ClientItemDetails { item_type: ITEM_USE as u8, sub_type: 99, ..ClientItemDetails::default() });
+    let potion_lines = written_with(&potion, &ItemProperties::default(), game_master, &Tables::default());
+    assert_eq!(potion_lines.last(), Some(&("SOCKET: 0,0,0,0,0,0".to_owned(), "game-master-sockets")));
+    let too_low = written_with(&sword(), &properties, TooltipViewer { game_master: true, ..warrior(29) }, &Tables::default());
+    assert_eq!(too_low.last(), Some(&("SOCKET: 28030,0,-1,0,7,0".to_owned(), "disabled")));
+}
+
+#[test]
+fn a_player_who_is_not_a_game_master_sees_none_of_the_game_master_lines() {
+    let lines = written(&sword(), &ItemProperties::default(), 30);
+    assert!(lines.iter().all(|(text, _)| !text.starts_with("VNUM") && !text.starts_with("TYPE") && !text.starts_with("SOCKET")), "{lines:?}");
 }
 
 #[test]

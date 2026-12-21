@@ -31,6 +31,7 @@ use hyunasf_protocol::wire::WireCodec;
 use crate::boot_tables::BootTables;
 use crate::chat;
 use crate::inventory::{self, ItemChange, WINDOW_INVENTORY};
+use crate::item_apply_random;
 use crate::item_ids::ItemIdAllocator;
 use crate::player_character::PlayerCharacter;
 use crate::stone_setting::BROKEN_STONE_VNUM;
@@ -639,9 +640,13 @@ impl Refine<'_> {
         self.put(new_item)
     }
 
+    /// The item the old one turns into. It takes over the random base bonuses of the old one: same type and path, the
+    /// value of its own level (Owsap `GetRandomApplyTable(GET_NEXT / GET_PREVIOUS)` in `DoRefine` /
+    /// `DoRefineWithScroll`; see [`crate::item_apply_random::ItemApplyRandomTable::carry_over`]).
     fn new_item(&self, vnum: u32, cell: u16) -> Option<PlayerItem> {
         let id = self.item_ids.allocate()?;
         let fresh = inventory::new_item(vnum, 1, Some(self.tables)).sockets;
+        let rolled = self.tables.item(vnum).map(|next| self.tables.item_apply_random.carry_over(&item_apply_random::rolled(&self.item), next)).unwrap_or_default();
         Some(PlayerItem {
             id,
             window: WINDOW_INVENTORY,
@@ -650,12 +655,14 @@ impl Refine<'_> {
             vnum,
             sockets: carried_sockets(&self.item, &self.proto, fresh),
             attr: self.item.attr.clone(),
+            apply_random: rolled.map(Into::into),
             owner: self.character.player_id(),
             // The look of a changed-look item is not carried over (the original copies sockets and attributes only).
             look: 0,
         })
     }
 
+    /// Lays the new item in its place.
     fn put(&mut self, item: PlayerItem) -> Option<u16> {
         let cell = item.pos;
         self.change.packets.push(inventory::new_item_set_packet(&item, Some(self.tables)).to_wire_bytes());

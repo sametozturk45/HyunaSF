@@ -11,6 +11,7 @@ use hyunasf_protocol::wire::{WireCodec, WireError};
 use tracing::warn;
 
 use crate::boot_tables::BootTables;
+use crate::item_apply_random::RandomApplies;
 use crate::special_inventory::SpecialInventoryKind;
 
 /// Window numbers of the item windows (original `EWindows`).
@@ -221,6 +222,22 @@ pub fn new_item(vnum: u32, count: u32, tables: Option<&BootTables>) -> PlayerIte
     item
 }
 
+/// [`new_item`] with the random bonuses a brand-new item gets (original `CreateItem`: addon, magic item; see
+/// [`crate::item_attributes::bless_new_item`]).
+pub fn new_item_with_bonuses(vnum: u32, count: u32, tables: Option<&BootTables>, bonuses: crate::item_attributes::NewItemBonuses, random: &mut fastrand::Rng) -> PlayerItem {
+    let mut item = new_item(vnum, count, tables);
+    if let Some((tables, proto)) = tables.and_then(|tables| Some((tables, tables.item(vnum)?))) {
+        crate::item_attributes::bless_new_item(&mut item.attr, proto, &tables.item_attributes, bonuses, random);
+    }
+    item
+}
+
+/// The random base bonuses a brand-new item of `vnum` rolls (original Owsap `CreateItem`, see
+/// [`crate::item_apply_random`]); nothing for an item whose table row has no `APPLY_RANDOM`.
+pub fn roll_random_applies(vnum: u32, tables: Option<&BootTables>, random: &mut fastrand::Rng) -> RandomApplies {
+    tables.and_then(|tables| Some(tables.item_apply_random.roll_item(tables.item(vnum)?, random))).unwrap_or_default()
+}
+
 /// Original `packet_item_set`: an item appears in a cell.
 pub fn item_set_packet(item: &PlayerItem, tables: Option<&BootTables>) -> ItemSet {
     let proto = tables.and_then(|tables| tables.item(item.vnum));
@@ -234,6 +251,8 @@ pub fn item_set_packet(item: &PlayerItem, tables: Option<&BootTables>) -> ItemSe
         highlight: false,
         sockets: item.sockets,
         attr: item.attr.clone(),
+        // The rolled random base bonuses (HyunaSF extension of the packet, `docs/plans/apply-random.md` AR4).
+        apply_random: item.apply_random.clone(),
         look: item.look,
     }
 }

@@ -90,6 +90,8 @@ pub struct AttackerProfile {
     pub monster_bonus_percent: i32,
     /// Original `POINT_NORMAL_HIT_DAMAGE_BONUS`: percent added to the damage of plain hits.
     pub normal_hit_bonus_percent: i32,
+    /// Owsap `POINT_ATTBONUS_STONE`: percent added to the damage on a metin stone (`docs/plans/apply-random.md`).
+    pub stone_bonus_percent: i32,
 }
 
 impl AttackerProfile {
@@ -118,6 +120,7 @@ impl AttackerProfile {
         race_bonuses: RaceAttackBonuses([0; BONUS_RACE_FLAGS.len()]),
         monster_bonus_percent: 0,
         normal_hit_bonus_percent: 0,
+        stone_bonus_percent: 0,
     };
 
     /// A monster: two per level plus two per strength (original `ComputeBattlePoints`, mob branch).
@@ -146,17 +149,24 @@ pub struct DefenderProfile {
     pub skill_resist_percent: i32,
     /// The race flags of a monster (the attack bonuses of the attacker look at them); `None` for a player.
     pub monster_race_flags: Option<u32>,
+    /// A metin stone: the attacker's bonus against stones counts on it.
+    pub is_metin_stone: bool,
 }
 
 impl DefenderProfile {
     /// A defender without resistance or dodge (a player without buffs and gear bonuses).
     pub const fn new(dexterity: i32, defense_grade: i32) -> Self {
-        Self { dexterity, defense_grade, damage_resist_percent: 0, dodge_percent: 0, block_percent: 0, defense_bonus_percent: 0, normal_hit_resist_percent: 0, skill_resist_percent: 0, monster_race_flags: None }
+        Self { dexterity, defense_grade, damage_resist_percent: 0, dodge_percent: 0, block_percent: 0, defense_bonus_percent: 0, normal_hit_resist_percent: 0, skill_resist_percent: 0, monster_race_flags: None, is_metin_stone: false }
     }
 
     /// A monster: the attack bonuses against monsters and against its races count on it.
     pub const fn monster(dexterity: i32, defense_grade: i32, race_flags: u32) -> Self {
         Self { monster_race_flags: Some(race_flags), ..Self::new(dexterity, defense_grade) }
+    }
+
+    /// A metin stone: a monster for the attack bonuses, and the bonus against stones counts on it too.
+    pub const fn metin_stone(dexterity: i32, defense_grade: i32, race_flags: u32) -> Self {
+        Self { is_metin_stone: true, ..Self::monster(dexterity, defense_grade, race_flags) }
     }
 
     /// The defense a hit has to get through: the grade with its percent bonus.
@@ -215,6 +225,10 @@ pub fn melee_damage(attacker: &AttackerProfile, defender: &DefenderProfile, rand
     if let Some(race_flags) = defender.monster_race_flags {
         attack = with_percent(attack, attacker.race_bonuses.against(race_flags));
         attack = with_percent(attack, attacker.monster_bonus_percent);
+        // Owsap `CalcAttBonus`: the bonus against stones comes after the one against all monsters.
+        if defender.is_metin_stone {
+            attack = with_percent(attack, attacker.stone_bonus_percent);
+        }
     }
     // A critical hit doubles the attack before the defense is taken off.
     if attacker.critical_percent > 0 && random.i32(1..=100) <= attacker.critical_percent {
@@ -227,6 +241,18 @@ pub fn melee_damage(attacker: &AttackerProfile, defender: &DefenderProfile, rand
     let damage = if damage < 3 { random.i32(1..=5) } else { damage };
     // Blessing and the like: a share of the hit is taken away.
     (damage * (100 - defender.damage_resist_percent.clamp(0, 100)) / 100).max(i32::from(defender.damage_resist_percent < 100))
+}
+
+/// Owsap `CHARACTER::Damage` (`__CONQUEROR_LEVEL__`): on a map that asks for more precision (`POINT_HIT_PCT`) than
+/// the attacker has, this percent of its hits misses: the share of the asked precision it lacks. 0 when the map asks
+/// for nothing or the attacker has enough. Not called yet: the Yohara maps and what they ask for come with the SungMa
+/// system (AR6 of `docs/plans/apply-random.md`); until then no map asks for precision.
+pub fn precision_miss_percent(asked: i32, precision: i32) -> i32 {
+    if asked <= 0 || precision >= asked {
+        return 0;
+    }
+    // Owsap computes in floating point and truncates; the integer division gives the same number.
+    ((i64::from(asked) - i64::from(precision)) * 100 / i64::from(asked)) as i32
 }
 
 #[cfg(test)]

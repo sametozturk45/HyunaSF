@@ -92,3 +92,27 @@ async fn a_cleaning_scroll_on_a_weapon_without_broken_pieces_says_so_and_stays()
     let (_, line) = use_scroll_on_a_new_sword(&mut connection).await;
     assert_eq!(line, NO_BROKEN_PIECES_LINE);
 }
+
+#[tokio::test]
+async fn a_weapon_with_an_addon_type_made_by_a_game_master_comes_with_its_damage_bonuses() {
+    use hyunasf_protocol::generated::constants::{APPLY_NORMAL_HIT_DAMAGE_BONUS, APPLY_SKILL_DAMAGE_BONUS};
+    let (_client, _task, _requests, context) = connect_full(ServiceRole::GameChannelCore, None).await;
+    prepare(&context, USE_ADD_ATTRIBUTE);
+    let mut tables = BootTables::default();
+    if let Some(current) = context.tables.current() {
+        tables.items = current.items.clone();
+        tables.admins = current.admins.clone();
+        tables.item_id_range = current.item_id_range.clone();
+    }
+    tables.items.get_mut(&19).expect("the sword is known").addon_type = -1;
+    context.tables.publish(tables);
+    let (mut connection, _) = enter_game_as_core(&context).await;
+    connection.send(&chat_request(chat::CHAT_TYPE_TALKING, "/item 19")).await.unwrap();
+    let bonuses = wait_for_event(&mut connection, |event| match event {
+        ServerEvent::ItemPlaced { vnum: 19, properties, .. } => Some(properties.attributes),
+        _ => None,
+    })
+    .await;
+    let kinds: Vec<u32> = bonuses.iter().filter(|bonus| bonus.kind != 0).map(|bonus| u32::from(bonus.kind)).collect();
+    assert!(!kinds.is_empty() && kinds.iter().all(|kind| [APPLY_NORMAL_HIT_DAMAGE_BONUS, APPLY_SKILL_DAMAGE_BONUS].contains(kind)), "{kinds:?}");
+}

@@ -82,6 +82,9 @@ pub struct QuestContext {
     pub presentation: QuestPresentation,
     /// Timers the running script set or cleared; the runtime applies them when the turn ends.
     pub timer_requests: Vec<TimerRequest>,
+    /// State changes of other quests the running script asked for (`set_quest_state`, original
+    /// `PC::AddQuestStateChange`): (quest name, state number). They are done when the script ends.
+    pub state_changes: Vec<(String, i32)>,
     /// The running script failed.
     pub error: bool,
 }

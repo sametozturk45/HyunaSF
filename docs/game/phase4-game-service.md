@@ -559,8 +559,18 @@ kostüm efsunları (`USE_CHANGE_COSTUME_ATTR`, `USE_RESET_COSTUME_ATTR`, 70063 /
 eşyaları), nadir efsunlar (71051 / 71052), aksesuar soketleri (`USE_ADD_ACCESSORY_SOCKET`,
 `USE_PUT_INTO_ACCESSORY_SOCKET`, `USE_PUT_INTO_BELT_SOCKET`; ayrı dilim), takas sırasındaki eşya denetimi (takas
 yok), eşya logları, `BuffOnAttr`. `USE_CHANGE_ATTRIBUTE_PLUS` (71189) orijinalde de hiçbir şey yapmıyor.
-Yeni yaratılan eşyalara rastgele efsun ve addon (orijinal `CreateItem` → `ApplyAddon`, `AlterToMagicItem`) henüz
-bağlı değil: kural `item_attributes::alter_to_magic_item` / `apply_addon` olarak hazır, bağlanması kullanıcı kararı.
+**F4.20c-2 — yeni eşyaların efsunları (2026-12-20, kullanıcı kararı: orijinaldeki gibi):** orijinal `CreateItem`
+gibi her yeni eşyaya, tablosunda addon türü varsa önce iki hasar efsunu gelir; canavar düşürmesi ve GM `/item` ise
+ayrıca eşyanın büyü şansıyla (`alter_to_magic_item_pct`, ör. kılıçta %15) büyülü eşya efsunlarını alır
+(`AlterToMagicItem`: biri kesin, ikinci / üçüncü şansla). Dükkân, quest `pc.give_item2`, seviye hediyesi ve
+otomatik verme (`AutoGiveItem`) büyü şansı kullanmaz (orijinalde `bTryMagic` kapalı). Yükseltme orijinal gibi eski
+eşyanın efsunlarını taşır. Yüklenen eşyalardan büyü şansı %100 olup efsunu olmayanlar yüklenirken efsunlanır ve
+kaydedilir (orijinal `CreateItem`'in yükleme dalı). Kod: `item_attributes::{NewItemBonuses, bless_new_item,
+complete_always_magic_item}`, `inventory::new_item_with_bonuses`, `PlayerCharacter::{give_new_item,
+complete_always_magic_items}`; komut bağlamına rastgele üreteç eklendi (`CommandContext::random`). Testler:
+`tests/unit/game/item_attributes.rs` (3 yeni), `tests/inventory/attributes.rs` (GM `/item` ile addon'lu silah hasar
+efsunlarıyla gelir). Canlı: 10 kılıçtan 2'si efsunlu, addon'lu silah (180) hasar efsunlarıyla. **Kararlar
+(kullanıcı, 2026-12-20):** 72346 / 72351 / 76014'ün çift değiştirmesi orijinal gibi kalır.
 
 **Doğrulama:** 19 + 3 birim testi (çekiliş, değiştirme, ekleme, küre, başlangıç parşömenleri, addon sınırları,
 temizleme), boot tablosu testi, 3 uçtan uca test (ekleme ilk efsunu koyar ve parşömen azalır; efsunsuz eşyada
@@ -616,6 +626,110 @@ Canlı (Docker, test hesabı, geçici bot): yeni bilezikte cevher `[LS;412]`, ü
 dördüncü `[LS;408]`, yanlış cevher `[LS;417]`, üç cevher `[LS;410]` (soketler `[1,3,86400]` → `[3,3,21600]`),
 dördüncü `[LS;416]`; bilezik giyilince bir dakika sonra soket 2 21600 → 21540. **Doğrulanmadı:** gerçek pencerede,
 özgün client'ta; giyili aksesuarın puan artışı ve mücevherin düşmesi canlıda (6 saat sürer; yalnız birim testinde).
+
+## AR1 / AR2 — rastgele temel efsun (`APPLY_RANDOM`) (2026-12-21, commit'lenmedi)
+
+Plan ve kararlar: `docs/plans/apply-random.md` (kartlar #79, #80). Özgün Nidavelir2'de yok; kurallar Owsap v6.2.6
+kaynağından (`item_apply_random_table.cpp`, `item_manager.cpp` `CreateItem`, `item_attribute.cpp`
+`GetRandomApplyTable`, `item.cpp` `ModifyPoints`, `battle.cpp` `CalcAttBonus`, `char_battle.cpp`), bilinçli bir sapma
+(karar: kullanıcı, 2026-12-21). Kod: `src/shared/protocol/src/apply_types.rs` (yeni efsun tipleri),
+`src/shared/proto/src/item_proto.rs` (`apply_type_value`), `src/game/src/item_apply_random.rs` (saf kurallar),
+`inventory.rs` (`roll_random_applies`), `player_character.rs` (`give_new_item`, `receive_item`), `refine.rs`
+(`new_item`), `equipment.rs` (`worn_item_bonuses`), `combat.rs`
+(`stone_bonus_percent`, `DefenderProfile::metin_stone`, `precision_miss_percent`), `point_types.rs`,
+`ground_items.rs`, `boot_tables.rs` (`BootTableStore::complete`), `db_link.rs`, `main.rs`. Veri:
+`data/server/locale/item_apply_random.txt`, `data/server/proto/item_proto.txt`.
+
+- **Efsun tipleri (AR1):** 214 `APPLY_ATTBONUS_STONE`, 239..242 `APPLY_SUNGMA_STR` / `HP` / `MOVE` / `IMMUNE`, 243
+  `APPLY_HIT_PCT`, 244 `APPLY_RANDOM` (Owsap numaraları). Üretilmiş ad listesine dokunulmadı; proto okuyucusu önce
+  özgün listeye, sonra `apply_types` tablosuna bakar. Proto'da 478 satır `APPLY_NONE <grup>` → `APPLY_RANDOM <grup>`,
+  53308 / 53317 (evcil hayvan) ve 71260 (binek) sabit efsunlarını geri aldı. Değer taşıyan `APPLY_NONE` yalnız 19
+  kostüm silahında kaldı (planın dışında, belirsiz).
+- **Tablo:** sekmeyle ayrılmış 19 sütun (grup, tip adı, yol, +0..+15), `#` açıklama. Bilinmeyen ad, `APPLY_NONE`,
+  eksik / fazla sütun, sayı olmayan ya da aralık dışı değer, sırası bozuk yol (1'den sayılır) hatadır. Kanal çekirdeği
+  dosyasız açılmaz; db servisinin eşya tablosunda tabloda olmayan bir gruptan atan eşya varsa çekirdek
+  `item <vnum> rolls from group <n>, which item_apply_random.txt does not have` ile durur.
+- **Atış:** yeni eşya (`give_new_item`: GM `/item`, dükkân, quest `pc.give_item2`, canavar düşürmesi yerden
+  alınınca) her `APPLY_RANDOM` yuvası için grubun tiplerinden birini, sonra o tipin yollarından birini eşit
+  olasılıkla seçer; değer yolun eşyanın derecesindeki (`+N`, `refine_level`) değeridir (+15 üstü +15).
+- **Yükseltme:** yeni derece eskinin tipini ve yolunu alır, değeri kendi derecesinden okunur (demirci, parşömen
+  başarısı, kutsama parşömeninin bir derece geri düşürmesi). Hiç atılmamış eşya atılmamış kalır (eski eşyalar
+  düzeltilmez, karar 4). Yeni grupta olmayan tip / yol tip ve yolunu korur, değeri 0 olur (Owsap gibi).
+- **Etki:** giyili eşyada `APPLY_RANDOM` yuvası atılan efsunu verir, grup numarası hiçbir şey vermez; takıdaki
+  mücevher artışı atılan efsuna da uygulanır. Bu dilimde puana bağlanan yeni efsunlar: `ATTBONUS_STONE` (puan 183;
+  metin taşına yakın dövüş vuruşunda saldırıya canavar bonusundan sonra yüzde olarak eklenir) ve
+  `SUNGMA_*` / `HIT_PCT` (puan 184..188; yalnız tutulur ve karakter puanlarıyla client'a gider). Tablodaki diğer
+  tiplerin bir kısmı (direnç, can / mana çalma, EXP / altın, element) bu serviste henüz hiçbir puana bağlı değil
+  (sabit efsunlarda da öyle); atılır ama etkisizdir.
+- **`HIT_PCT`:** Owsap'ta yalnız Yohara haritalarında: harita isabet ister, eksik payı (`(istenen − sahip) × 100 /
+  istenen`) kadar vuruş ıskalar. `combat::precision_miss_percent` olarak yazıldı; haritaların istediği değerler AR6
+  ile gelecek, o zamana kadar çağrılmaz.
+- **Saklama:** AR1 / AR2'de atılan efsun `Inventory` içinde ayrı bir haritada, yalnız bellekte duruyordu. Aynı gün
+  AR3 / AR4'ün sunucu kısmı bunu kapattı: efsun artık eşyanın kendisinde (`PlayerItem::apply_random`) taşınır,
+  kaydedilir ve client'a gider (aşağıda "AR3 / AR4").
+- **Varsayımlar** (plan, "Devir → Files Geliştirici"): yol 1'den sayılır; yükseltmede yeni derecenin değeri; fazla
+  sütun hata; puan numaraları 183..188; 53317 de düzeltildi.
+
+**Taşınmayanlar:** Owsap'ın takas / dükkân / depo / posta / küp / kuşak / aura içindeki taşıma blokları (bu sistemler
+bizde yok); Anka'daki "yüklenirken eksik olanı at" (karar 4); `SKILL_HIT` isabet becerisi.
+
+**Doğrulama:** birim testleri: `tests/unit/game/item_apply_random.rs` (9: okuma, ret mesajları, atış dağılımı, yeni
+eşya, yükseltme taşıması, grup denetimi, etkili efsunlar, gerçek tablo × gerçek proto), `combat.rs` (taş bonusu,
+ıskalama payı), `equipment.rs` (atılan efsun + mücevher), `boot_tables.rs` (tablo birleşmesi, eksik grup ret),
+`player_character.rs` (atış, giyince puan, yerden dönüş, yeniden yüklenince korunması), `refine.rs` (yükseltme ve geri düşme),
+`tests/unit/shared/protocol/apply_types.rs`, `tests/unit/shared/proto/item_proto.rs`,
+`tests/modules/proto/real_data.rs` (yalnız 19 kostüm silahı kaldı, 478 / 1064 sayıları). Uçtan uca:
+`tests/inventory/random_bonuses.rs` (GM `/item` ile verilen Yılan kılıcı giyilince taş bonusu puanı gelir).
+**Doğrulanmadı:** canlıda (Docker yığını yenilenmedi), gerçek pencerede; client'ın 183..188 puanlarını ve atılan
+efsunu göstermesi (AR5); metin taşına vuruşun canlı hasarı.
+
+## AR3 / AR4 (sunucu kısmı) — atılan efsunun eşyada taşınması, kaydı ve paketleri (2026-12-21, commit'lenmedi)
+
+Plan: `docs/plans/apply-random.md` (kartlar #81, #82). Şema DB Admin'in, paket alanları Tool Developer'ın
+(`tools/protocol-gen/extensions/item_apply_random.txt`: `PlayerItemApplyRandom { kind: u8, value: i16, path: u8 }`, yedi
+yapıya `apply_random: [_; 3]`); bu dilim sunucunun onları doldurması ve saklamasıdır.
+
+- **Eşyada taşıma:** `Inventory`'deki ayrı harita (`random_applies`, `random_applies()` / `set_random_applies()` /
+  `take_random_applies()`) kaldırıldı. Atılan efsun `PlayerItem::apply_random` içindedir; kurallar
+  `item_apply_random::RandomApplies` ile çalışır, dönüşüm `item_apply_random::rolled(&item)` /
+  `set_rolled(&mut item, ..)`. Atış `give_new_item`'da şablon eşyaya yazılır; `receive_item_with_random_applies`
+  kalktı, eşya `receive_item` ile her şeyini (soket, efsun, atılan efsun, görünüş) götürür. Yığına katılan eşyanın
+  "sade" sayılması için atılan efsunu da boş olmalı (yığılan eşya zaten atmaz). Yükseltmede taşıma
+  `refine.rs` `new_item` içinde (`carry_over`); yere atılan eşya `GroundDrop::original` ile gider, `GroundItem`'daki
+  ayrı alan kalktı. `equipment::worn_item_bonuses(item, proto, tables)` atılan efsunu eşyadan okur (parametre azaldı).
+- **Paketler:** `inventory::item_set_packet` (ve `new_item_set_packet`) eşyanın üçlüsünü olduğu gibi yollar.
+  `ItemDelDeprecated` boş eşya gibidir, sıfır kalır (doğrusu bu). Sunucu `ItemUpdate`, `EquipmentItemSet` /
+  `ViewEquip` (başkasının ekipmanına bakma), `IShopData`, `SwitchbotUpdateItem` paketlerini **hiç kurmuyor**
+  (bakma, nesne market listesi ve switchbot bu serviste yok; eşya değişimi her zaman `ItemSet` ile gider); bu
+  yüzden doldurulacak yer yoktu. O paketler yazıldığında üçlü `item.apply_random`'dan alınır.
+- **db ↔ game:** `PlayerItem` iki yönde de bütün olarak gidip gelir (`GD_ITEM_SAVE`, `DG_ITEM_LOAD`, önbellek satırı
+  bütün tutar); ek kod gerekmedi.
+- **db servisi:** `src/db/src/repository/item.rs` 9 kolonu (`random_apply_type0..2`, `random_apply_value0..2`,
+  `random_apply_path0..2`; `attrvalue6`'dan sonra, üçlü üçlü) yazar (`ASSIGNMENTS`, `bind_item`) ve okur
+  (`load_where`: `CAST(.. AS SIGNED)`, `look` 25 → 34. sütun). Kolonlar `tools/docker/mariadb/init/30_item_apply_random.sql`
+  ile gelir (DB Admin'in `ALTER`'ı; dökümlerden sonra çalışır, `ADD COLUMN IF NOT EXISTS` ile tekrar zararsız).
+  Eski satırlar 0 okunur = atılmamış (karar 4: düzeltilmez). `item_award` ve `ishop_data` tabloları değişmedi
+  (verilecek eşyanın tarifi).
+- **Davranış değişikliği (bilerek):** AR2'nin "aynı eşya yeniden yüklenince atılmamış görünür" testi
+  (`a_new_item_rolls_its_random_bonuses_and_gives_them_when_worn`) artık "atıldığı gibi döner" der: kaydedilen eşya
+  üçlüyü taşır, yeniden yüklenen aynısını gösterir. Neden: kalıcılık bu dilimin amacıdır; test silinmedi, beklentisi
+  ve yorumu değişti.
+
+**Canlıya geçiş (kullanıcının yapacağı, bir kez):** bugünkü MariaDB hacminde init betikleri yeniden çalışmaz. Sıra
+önemli: önce `ALTER`, sonra yeni imaj; tersinde yeni db servisi eşya yüklerken "Unknown column" ile düşer.
+`src/` içinden: `docker compose exec -T mariadb sh -c 'exec mariadb -uroot -p"$MARIADB_ROOT_PASSWORD"' <
+../tools/docker/mariadb/init/30_item_apply_random.sql`, ardından `docker compose --profile channel-1 up -d --build`.
+Wine'daki özgün client genişlemiş `ItemSet`'i okuyamaz (karar 5, kabul edildi).
+
+**Doğrulama:** `tests/unit/game/inventory.rs` (`the_item_packet_carries_the_rolled_random_bonuses_of_the_item`: eksi
+değer, yeni tipler, yol 11, kablodan geçince aynı; kural bozulunca kırmızı olduğu görüldü), `player_character.rs`
+(kaydedilen eşya taşır, yeniden yüklenince aynı, yerden dönüş), `refine.rs`, `equipment.rs`; uçtan uca
+`tests/inventory/random_bonuses.rs` (GM `/item` ile verilen Yılan kılıcının `GD_ITEM_SAVE`'i üçlüyü taşır, giyince
+puan gelir); MariaDB (`tools/test-db.sh`) `tests/database/item_flow.rs`:
+`rolled_random_bonuses_are_stored_in_their_columns_and_load_back` (8 / −15 / 1, 214 / 32767 / 2, 242 / 7 / 11; kolonlarda
+ve yüklenince bütün eşya aynı; yeniden kayıt üstüne yazar), `an_item_row_without_rolls_loads_as_not_rolled` (kolonsuz
+yazılmış satır atılmamış; çevresindeki kolonlar kaymadı). **Doğrulanmadı:** canlı veritabanında `ALTER` ve yeni imaj
+(kullanıcının kararı; yapılmadı), gerçek client'ta görünüm (AR5, Client Geliştirici).
 
 ## Düzeltmeler — 2026-12-18 (kullanıcı geri bildirimi)
 

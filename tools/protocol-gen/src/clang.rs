@@ -13,6 +13,7 @@ use anyhow::{Context, Result, bail};
 use regex::Regex;
 use serde_json::Value;
 
+use crate::extensions::{self, HeaderExtension};
 use crate::model::{EnumConstantModel, EnumModel, ExtractedHeaders, FieldModel, LayoutModel, RecordModel};
 
 /// Stand-in for the server's `stdafx.h`, which would pull in the whole server.
@@ -33,8 +34,10 @@ const STUB_STDAFX: &str = r#"#pragma once
 #include "building.h"
 "#;
 
-pub fn extract(server_source_dir: &Path, work_dir: &Path) -> Result<ExtractedHeaders> {
+/// `header_extensions` are spliced into the private copy of the headers before clang runs (see `extensions.rs`).
+pub fn extract(server_source_dir: &Path, work_dir: &Path, header_extensions: &[HeaderExtension]) -> Result<ExtractedHeaders> {
     let include_dir = prepare_include_dir(server_source_dir, work_dir)?;
+    extensions::apply_to_include_directory(&include_dir, header_extensions).context("header extensions could not be applied")?;
     let probe = include_dir.join("probe.cpp");
     fs::write(&probe, "#include \"stdafx.h\"\n#include \"packet.h\"\n")?;
 
@@ -44,6 +47,7 @@ pub fn extract(server_source_dir: &Path, work_dir: &Path) -> Result<ExtractedHea
     let ast: Value = serde_json::from_slice(&ast_json).context("clang AST is not valid JSON")?;
     let mut headers = parse_ast(&ast, &include_dir)?;
     headers.layouts = parse_layouts(&String::from_utf8_lossy(&layout_dump));
+    extensions::mark_extensions(&mut headers, header_extensions)?;
     Ok(headers)
 }
 
@@ -53,13 +57,20 @@ fn prepare_include_dir(server_source_dir: &Path, work_dir: &Path) -> Result<Path
     for entry in fs::read_dir(server_source_dir.join("common"))? {
         let path = entry?.path();
         if path.extension().is_some_and(|extension| extension == "h") {
-            fs::copy(&path, include_dir.join(path.file_name().unwrap()))?;
+            copy_file(&path, &include_dir.join(path.file_name().unwrap()))?;
         }
     }
-    fs::copy(server_source_dir.join("game/src/packet.h"), include_dir.join("packet.h"))?;
-    fs::copy(server_source_dir.join("libthecore/include/typedef.h"), include_dir.join("typedef.h"))?;
+    copy_file(&server_source_dir.join("game/src/packet.h"), &include_dir.join("packet.h"))?;
+    copy_file(&server_source_dir.join("libthecore/include/typedef.h"), &include_dir.join("typedef.h"))?;
     fs::write(include_dir.join("stdafx.h"), STUB_STDAFX)?;
     Ok(include_dir)
+}
+
+/// Copies the content only: `fs::copy` would also carry a read-only mode over, and the header extensions rewrite
+/// the copies.
+fn copy_file(source: &Path, target: &Path) -> Result<()> {
+    let content = fs::read(source).with_context(|| format!("cannot read {}", source.display()))?;
+    fs::write(target, content).with_context(|| format!("cannot write {}", target.display()))
 }
 
 fn run_clang(include_dir: &Path, probe: &Path, extra_flags: &[&str]) -> Result<Vec<u8>> {
@@ -148,11 +159,11 @@ fn parse_record(node: &Value) -> Result<RecordModel> {
         // Prefer the desugared spelling so typedefs (BYTE, TItemPos, ...) are resolved.
         let type_spelling = child["type"]["desugaredQualType"].as_str().or(child["type"]["qualType"].as_str()).unwrap();
         let (base_type, dimensions) = split_array_type(type_spelling);
-        fields.push(FieldModel { c_name, base_type, dimensions });
+        fields.push(FieldModel { c_name, base_type, dimensions, extension_file: None });
     }
     // Packed structs carry a MaxFieldAlignmentAttr from `#pragma pack`.
     let packed = node["inner"].as_array().is_some_and(|children| children.iter().any(|child| child["kind"] == "MaxFieldAlignmentAttr"));
-    Ok(RecordModel { tag_name, base_tag, fields, packed, namespace: None })
+    Ok(RecordModel { tag_name, base_tag, fields, packed, namespace: None, extension_file: None })
 }
 
 /// `char[25]` -> (`char`, [25]); `struct SItemPos[5][2]` -> (`SItemPos`, [5, 2]).

@@ -44,11 +44,15 @@ fn owned_item_packets_are_decoded() {
     let place = ItemPlace { window: 1, cell: 1084 };
     let mut properties = ItemProperties { count: 3, sockets: [1, 0, 0, 0, 0, 28430], look: 12019, ..ItemProperties::default() };
     properties.attributes[1] = ItemAttribute { kind: 9, value: -5 };
+    // A random base bonus: the roll's kind and amount reach the client, its path stays the server's.
+    properties.random_bonuses[2] = ItemAttribute { kind: 214, value: -15 };
     let mut attr: [PlayerItemAttribute; ITEM_ATTRIBUTE_COUNT] = Default::default();
     attr[1] = PlayerItemAttribute { kind: 9, value: -5 };
-    let set = ItemSet { header: header::ITEM_SET, cell: place.to_wire(), vnum: 19, count: 3, sockets: properties.sockets, attr: attr.clone(), look: 12019, ..ItemSet::default() }.to_wire_bytes();
+    let mut apply_random: [PlayerItemApplyRandom; ITEM_APPLY_COUNT] = Default::default();
+    apply_random[2] = PlayerItemApplyRandom { kind: 214, value: -15, path: 2 };
+    let set = ItemSet { header: header::ITEM_SET, cell: place.to_wire(), vnum: 19, count: 3, sockets: properties.sockets, attr: attr.clone(), apply_random: apply_random.clone(), look: 12019, ..ItemSet::default() }.to_wire_bytes();
     assert_eq!(decode_server_packet(Bytes::from(set)).unwrap(), ServerEvent::ItemPlaced { place, vnum: 19, properties, is_new: false });
-    let update = ItemUpdate { header: header::ITEM_UPDATE, cell: place.to_wire(), count: 3, sockets: properties.sockets, attr, look: 12019 }.to_wire_bytes();
+    let update = ItemUpdate { header: header::ITEM_UPDATE, cell: place.to_wire(), count: 3, sockets: properties.sockets, attr, apply_random, look: 12019 }.to_wire_bytes();
     assert_eq!(decode_server_packet(Bytes::from(update)).unwrap(), ServerEvent::ItemChanged { place, properties });
     let removed = ItemDelDeprecated { header: header::ITEM_DEL, cell: place.to_wire(), ..ItemDelDeprecated::default() }.to_wire_bytes();
     assert_eq!(decode_server_packet(Bytes::from(removed)).unwrap(), ServerEvent::ItemRemoved { place });

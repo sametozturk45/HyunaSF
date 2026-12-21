@@ -51,11 +51,12 @@ pub static SERVER_PACKETS: &[PacketSpec] = &[
     PacketSpec { header: 17, name: "PlayerPointChange", length: PacketLength::Fixed(25) },
     PacketSpec { header: 18, name: "ChangeSpeed", length: PacketLength::Fixed(7) },
     PacketSpec { header: 19, name: "CharacterUpdate", length: PacketLength::Fixed(87) },
-    PacketSpec { header: 20, name: "ItemSet", length: PacketLength::Fixed(59) },
-    PacketSpec { header: 21, name: "ItemSet2", length: PacketLength::Fixed(68) },
+    // 20, 21, 25 and 99 carry the rolled random bonuses HyunaSF adds (+12 bytes per item, AR4 of docs/plans/apply-random.md).
+    PacketSpec { header: 20, name: "ItemSet", length: PacketLength::Fixed(71) },
+    PacketSpec { header: 21, name: "ItemSet2", length: PacketLength::Fixed(80) },
     PacketSpec { header: 22, name: "ItemUse", length: PacketLength::Fixed(16) },
     PacketSpec { header: 24, name: "Achievement", length: PacketLength::Dynamic },
-    PacketSpec { header: 25, name: "ItemUpdate", length: PacketLength::Fixed(55) },
+    PacketSpec { header: 25, name: "ItemUpdate", length: PacketLength::Fixed(67) },
     PacketSpec { header: 26, name: "ItemGroundAdd", length: PacketLength::Fixed(21) },
     PacketSpec { header: 27, name: "ItemGroundDel", length: PacketLength::Fixed(5) },
     PacketSpec { header: 28, name: "QuickslotAdd", length: PacketLength::Fixed(4) },
@@ -107,9 +108,9 @@ pub static SERVER_PACKETS: &[PacketSpec] = &[
     PacketSpec { header: 93, name: "Itemshop", length: PacketLength::Dynamic },
     PacketSpec { header: 95, name: "RefineInformation", length: PacketLength::Fixed(65) },
     // Known difference: the client source compiles this packet to 2045 bytes (40 wear slots of 51 bytes), the server
-    // layout is 1605 bytes (32 slots of 50 bytes). The server value is used because this client talks to our server.
+    // layout is 1989 bytes (32 slots of 62 bytes; 50 before the AR4 extension). The server value is used because this client talks to our server.
     // Open question: which layout the shipped client binary really expects (only matters for inspecting players).
-    PacketSpec { header: 99, name: "ViewEquip", length: PacketLength::Fixed(1605) },
+    PacketSpec { header: 99, name: "ViewEquip", length: PacketLength::Fixed(1989) },
     PacketSpec { header: 106, name: "Time", length: PacketLength::Fixed(5) },
     PacketSpec { header: 107, name: "ChangeName", length: PacketLength::Fixed(30) },
     PacketSpec { header: 110, name: "Dungeon", length: PacketLength::Dynamic },

@@ -148,7 +148,7 @@ Sıradaki: S4b (eşya handler'ları + `item` SQL) → S4c (oyuncu yükle/kaydet)
 
 ### S4b — eşya paketleri (TAMAM)
 
-* `repository/item.rs` (`ItemRepository`): `INSERT … ON DUPLICATE KEY UPDATE` (tüm değerler bind; orijinaldeki gibi 6 socket, 7 attr, look) ve `DELETE`. `is_directly_persisted_window`: SAFEBOX, MALL, IKASHOP_{OFFLINESHOP,SAFEBOX,AUCTION}.
+* `repository/item.rs` (`ItemRepository`): `INSERT … ON DUPLICATE KEY UPDATE` (tüm değerler bind; orijinaldeki gibi 6 socket, 7 attr, look) ve `DELETE`. HyunaSF eki (2026-12-21, `docs/plans/apply-random.md` AR3): attr'lardan sonra eşyanın atılan rastgele temel efsunları, 3 × (`random_apply_typeN` `u8`, `random_apply_valueN` `i16`, `random_apply_pathN` `u8`); kolonlar `tools/docker/mariadb/init/30_item_apply_random.sql` ile gelir (eski hacimde bir kez elle çalıştırılır), hepsi 0 = atılmamış. `is_directly_persisted_window`: SAFEBOX, MALL, IKASHOP_{OFFLINESHOP,SAFEBOX,AUCTION}.
 * `handlers/item.rs`: `GD_ITEM_SAVE` (doğrudan pencereler: önbellekteki kopya atılır + anında SQL; diğerleri `put_item`), `GD_ITEM_DESTROY` (id, pid → anında DELETE), `GD_ITEM_FLUSH` (tek eşyayı yaz). Yanıt yok; SQL hatası loglanıp atılır.
 * `SqlCachePersistence`: eşya yazımları gerçek SQL'e gider; `save_player` `TODO(S4c)`.
 * `DbState.items` (doğrudan erişim) ve `DbState.cache` SQL'e bağlı.

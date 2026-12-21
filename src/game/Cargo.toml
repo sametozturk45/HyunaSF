@@ -22,6 +22,7 @@ hyunasf-common.workspace = true
 hyunasf-crypto.workspace = true
 hyunasf-lua.workspace = true
 hyunasf-poly.workspace = true
+hyunasf-proto.workspace = true
 hyunasf-protocol.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true

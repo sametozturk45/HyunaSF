@@ -81,6 +81,20 @@ pub const POINT_SKILL_DEFEND_BONUS: usize = 123;
 pub const POINT_NORMAL_HIT_DEFEND_BONUS: usize = 124;
 pub const POINT_BLEEDING_PCT: usize = 139;
 
+// Points of the apply types this project adds (`hyunasf_protocol::apply_types`; `docs/plans/apply-random.md`). The
+// original list ends at 182 (`POINT_GEM`); Owsap's numbers for these (beyond 400) do not fit the 255 points of
+// `GC_CHARACTER_POINTS`, so they take the first free numbers after the original list (assumption, 2026-12-21; the
+// client reads them at these numbers).
+/// Percent added to hits on a metin stone (Owsap `POINT_ATTBONUS_STONE`).
+pub const POINT_ATTBONUS_STONE: usize = 183;
+/// SungMa will (Owsap `POINT_SUNGMA_*`): kept and shown; the Yohara maps that ask for it come with AR6.
+pub const POINT_SUNGMA_STR: usize = 184;
+pub const POINT_SUNGMA_HP: usize = 185;
+pub const POINT_SUNGMA_MOVE: usize = 186;
+pub const POINT_SUNGMA_IMMUNE: usize = 187;
+/// Precision (Owsap `POINT_HIT_PCT`): see [`crate::combat::precision_miss_percent`].
+pub const POINT_HIT_PCT: usize = 188;
+
 /// The point a name of the skill table (`szPointOn`) stands for (original `kPointOnTypes`). `None` for an unknown
 /// name; `NONE` and the empty name are [`POINT_NONE`].
 pub fn point_by_skill_name(name: &str) -> Option<usize> {
@@ -142,7 +156,7 @@ pub const BONUS_ONLY_POINTS: [usize; 14] = [
 
 /// Points of the fight only worn items add to (the attack bonuses and what stands against hits). They are used
 /// by the damage formulas and shown by the client as they are.
-pub const ITEM_FIGHT_POINTS: [usize; 14] = [
+pub const ITEM_FIGHT_POINTS: [usize; 15] = [
     POINT_PENETRATE_PCT,
     POINT_ATTBONUS_HUMAN,
     POINT_ATTBONUS_ANIMAL,
@@ -157,7 +171,12 @@ pub const ITEM_FIGHT_POINTS: [usize; 14] = [
     POINT_NORMAL_HIT_DAMAGE_BONUS,
     POINT_SKILL_DEFEND_BONUS,
     POINT_NORMAL_HIT_DEFEND_BONUS,
+    POINT_ATTBONUS_STONE,
 ];
+
+/// Points only worn items add to and that do nothing on the server yet: the SungMa will and the precision wait for
+/// the Yohara maps that ask for them (AR6 of `docs/plans/apply-random.md`). Kept and shown as they are.
+pub const ITEM_HELD_POINTS: [usize; 5] = [POINT_SUNGMA_STR, POINT_SUNGMA_HP, POINT_SUNGMA_MOVE, POINT_SUNGMA_IMMUNE, POINT_HIT_PCT];
 
 #[cfg(test)]
 #[path = "../../../tests/unit/game/point_types.rs"]

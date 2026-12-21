@@ -1625,6 +1625,7 @@ dependencies = [
  "hyunasf-crypto",
  "hyunasf-lua",
  "hyunasf-poly",
+ "hyunasf-proto",
  "hyunasf-protocol",
  "sqlx",
  "thiserror 2.0.21",

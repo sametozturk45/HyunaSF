@@ -57,6 +57,31 @@ fn loads_every_item_of_the_real_item_proto() {
     println!("item warnings: {} {:?}", set.warnings.len(), summarize(&set.warnings));
 }
 
+/// AR1 of `docs/plans/apply-random.md`: the random base bonuses of the serpent and Yohara items say `APPLY_RANDOM
+/// <group>` and the lost fixed bonuses of two pets and a mount are back; a value under `APPLY_NONE` is left only on
+/// the 19 costume weapons, whose bonus nobody knows (left out of the plan on purpose).
+#[test]
+fn only_the_costume_weapons_still_carry_a_value_under_no_apply() {
+    use hyunasf_protocol::apply_types::{APPLY_HIT_PCT, APPLY_RANDOM, APPLY_SUNGMA_HP, APPLY_SUNGMA_MOVE, APPLY_SUNGMA_STR};
+    let (Some(proto), Some(names)) = (conf_file("item_proto.txt"), conf_file("item_names.txt")) else { return };
+    let set = load_item_proto(&ItemProtoSources { proto: &proto, names: &names, language_names: &[] }).expect("the shipped item_proto loads");
+
+    let with_lost_value: Vec<u32> = set.items.iter().filter(|item| item.applies.iter().any(|apply| apply.kind == 0 && apply.value != 0)).map(|item| item.vnum).collect();
+    let costume_weapons = [40213, 40219, 40225, 40226, 40232, 40233, 40239, 40240, 40246, 40247, 40253, 40254, 40260, 40261, 40268, 40274, 40288, 40295, 40302];
+    assert_eq!(with_lost_value, costume_weapons);
+
+    let random_items = set.items.iter().filter(|item| item.applies.iter().any(|apply| u32::from(apply.kind) == APPLY_RANDOM)).count();
+    let random_applies = set.items.iter().flat_map(|item| item.applies.iter()).filter(|apply| u32::from(apply.kind) == APPLY_RANDOM).count();
+    assert_eq!((random_items, random_applies), (478, 1064));
+
+    let applies_of = |vnum: u32| set.items.iter().find(|item| item.vnum == vnum).expect("item exists").applies.iter().map(|apply| (u32::from(apply.kind), apply.value)).collect::<Vec<_>>();
+    for pet in [53308, 53317] {
+        assert_eq!(applies_of(pet), [(APPLY_HIT_PCT, 5), (APPLY_SUNGMA_HP, 5), (0, 0)], "pet {pet}");
+    }
+    assert_eq!(applies_of(71260)[1..], [(APPLY_SUNGMA_STR, 10), (APPLY_SUNGMA_MOVE, 10)]);
+    assert_eq!(applies_of(360), [(APPLY_RANDOM, 18), (APPLY_RANDOM, 19), (APPLY_RANDOM, 20)], "serpent sword +0");
+}
+
 #[test]
 fn loads_every_mob_of_the_real_mob_proto() {
     let (Some(proto), Some(names)) = (conf_file("mob_proto.txt"), conf_file("mob_names.txt")) else { return };

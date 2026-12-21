@@ -153,3 +153,33 @@ fn plain_hits_can_be_blocked_and_carry_their_own_bonus_and_resistance() {
     let blocking = DefenderProfile { block_percent: 100, ..victim };
     assert_eq!(normal_hit_damage(&steady(), &blocking, &mut random), 0);
 }
+
+/// Owsap `CalcAttBonus`: the bonus against metin stones (`APPLY_ATTBONUS_STONE`, serpent weapons) counts on a stone
+/// only, after the one against all monsters.
+#[test]
+fn the_bonus_against_metin_stones_counts_on_stones_only() {
+    let mut random = fastrand::Rng::with_seed(1);
+    const DEFENSE: i32 = 100;
+    let stone = DefenderProfile::metin_stone(10, DEFENSE, 0);
+    let wolf = DefenderProfile::monster(10, DEFENSE, RACE_FLAG_ANIMAL);
+    let plain = melee_damage(&steady(), &stone, &mut random);
+    let attack = plain + DEFENSE;
+    assert_eq!(melee_damage(&steady(), &wolf, &mut random), plain, "the same defense, the same hit");
+
+    let breaker = AttackerProfile { stone_bonus_percent: 25, ..steady() };
+    assert_eq!(melee_damage(&breaker, &stone, &mut random), with_percent(attack, 25) - DEFENSE);
+    assert_eq!(melee_damage(&breaker, &wolf, &mut random), plain, "a monster is no stone");
+    let slayer = AttackerProfile { monster_bonus_percent: 50, ..breaker };
+    assert_eq!(melee_damage(&slayer, &stone, &mut random), with_percent(with_percent(attack, 50), 25) - DEFENSE, "a stone is a monster too");
+}
+
+/// Owsap `CHARACTER::Damage`: the share of the asked precision the attacker lacks is its chance to miss.
+#[test]
+fn hits_miss_by_the_share_of_the_precision_that_is_missing() {
+    assert_eq!(precision_miss_percent(0, 0), 0, "a map that asks for nothing");
+    assert_eq!(precision_miss_percent(20, 20), 0);
+    assert_eq!(precision_miss_percent(20, 35), 0);
+    assert_eq!(precision_miss_percent(20, 5), 75);
+    assert_eq!(precision_miss_percent(30, 0), 100);
+    assert_eq!(precision_miss_percent(30, 11), 63, "truncated like the original");
+}

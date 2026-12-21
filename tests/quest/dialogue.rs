@@ -181,3 +181,44 @@ fn giving_an_item_to_the_fisher_runs_his_take_script_with_that_item() {
     assert!(page.ends_with("[DONE]"), "{page}");
     player.finish();
 }
+
+#[test]
+fn the_patrol_reward_finishes_the_quest_although_it_names_a_quest_the_tree_does_not_have() {
+    let Some(mut runtime) = runtime() else { return };
+    let (quest_index, reward, complete) = {
+        let registry = runtime.engine().registry();
+        let quest = registry.quest_index("patrol_townaround").expect("the quest exists");
+        (quest, registry.state_index(quest, "reward").unwrap(), registry.state_index(quest, "__COMPLETE__").unwrap())
+    };
+    let row = QuestTable { pid: 7, name: FixedCString::from_text("patrol_townaround"), state: FixedCString::from_text("__status"), value: reward };
+    let player = FakePlayer::with_quests(1, 0, &[row]);
+    // The quest button of the reward state: a reward page, then `set_quest_state("levelup", "run")` (no such quest:
+    // only logged, as in the original) and the quest is complete.
+    runtime.button(&player.link, quest_index);
+    let page = player.next_page();
+    println!("reward: {page}");
+    let character = player.finish();
+    assert_eq!(character.quests.quest_state("patrol_townaround"), Some(complete));
+    assert_eq!(character.quests.flag("levelup.__status"), 0);
+}
+
+#[test]
+fn a_skill_reset_moves_the_skill_group_quest_back_to_its_run_state_when_the_script_ends() {
+    use hyunasf_game_service::quest::context::QuestItem;
+    let Some(mut runtime) = runtime() else { return };
+    let run = {
+        let registry = runtime.engine().registry();
+        let quest = registry.quest_index("skill_group").expect("the quest exists");
+        registry.state_index(quest, "run").unwrap()
+    };
+    // A level 40 warrior of the first skill group with a skill reset scroll; the skill group quest is done.
+    let complete = QuestTable { pid: 7, name: FixedCString::from_text("skill_group"), state: FixedCString::from_text("__status"), value: 668_443_392 };
+    let player = FakePlayer::with_table(PlayerTable { id: 7, level: 40, skill_group: 1, ..PlayerTable::default() }, &[complete]);
+    runtime.use_item(&player.link, QuestItem { vnum: 71100, count: 1, ..QuestItem::default() });
+    let question = player.next_page();
+    println!("question: {question}");
+    assert!(question.contains("[QUESTION "), "{question}");
+    runtime.select(&player.link, 0);
+    let character = player.finish();
+    assert_eq!(character.quests.quest_state("skill_group"), Some(run), "set_quest_state moved the other quest");
+}

@@ -177,7 +177,7 @@ fn parse_item_row(source_name: &str, row: &crate::csv::CsvRow, names: &NameMap, 
             ColumnKind::WearFlags => (flag_value(ITEM_WEAR_FLAG_NAMES, &text, "|", &reader, column, column_name, warnings), false),
             ColumnKind::Immune => (flag_value(ITEM_IMMUNE_NAMES, &text, "|", &reader, column, column_name, warnings), false),
             ColumnKind::LimitType => (numeric_shortcut(&text).unwrap_or_else(|| lookup_index(ITEM_LIMIT_TYPE_NAMES, text.trim())), true),
-            ColumnKind::ApplyType => (numeric_shortcut(&text).unwrap_or_else(|| lookup_index(ITEM_APPLY_TYPE_NAMES, text.trim())), true),
+            ColumnKind::ApplyType => (numeric_shortcut(&text).unwrap_or_else(|| apply_type_value(text.trim())), true),
         };
         // The original aborted the whole db boot on an unresolvable type, sub type, limit or apply.
         if validated && value == -1 {
@@ -246,6 +246,15 @@ fn parse_item_row(source_name: &str, row: &crate::csv::CsvRow, names: &NameMap, 
         item.gold = allowed_price;
     }
     Ok(item)
+}
+
+/// An apply type name: the original list (`arApplyType`, value = position) and the types this project adds with
+/// Owsap's numbers ([`hyunasf_protocol::apply_types`]); `-1` when it is neither.
+pub fn apply_type_value(name: &str) -> i64 {
+    match lookup_index(ITEM_APPLY_TYPE_NAMES, name) {
+        -1 => hyunasf_protocol::apply_types::extension_by_name(name).map_or(-1, i64::from),
+        value => value,
+    }
 }
 
 fn flag_value(

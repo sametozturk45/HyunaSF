@@ -78,6 +78,7 @@ Kalite kapıları: `cargo clippy --workspace --all-targets` **sıfır uyarı**; 
 | Bağlantı charset'i `LOCALE` (latin1), isimler ham bayt | Client'ın beklediği bayt biçimi |
 | Bozuk Türkçe metin dosyaları (client paketi, `locale/tr`) araç yazılmadan doğrudan düzeltilir, `hyunasf_ui` paketiyle gelir (2026-12-18) | Kullanıcı kararı; `docs/reference/turkish-locale.md` |
 | Özel envanter `K` tuşuyla ve kendi düğmesiyle açılır; envanterdeki market deposu düğmesi kendi işine döner (2026-12-18) | Kullanıcı kararı, orijinalden bilinçli sapma (orijinalde `J` + market deposu düğmesi, `K` üretim); Client Geliştirici'nin işi |
+| GM karakterde eşya ipucunun altına orijinaldeki üç satır gelir: `VNUM`, `TYPE / SUBTYPE`, soket varsa `SOCKET` (2026-12-20) | Kullanıcı kararı; orijinal `uitooltip.py` `AdditionalTips` (`chr.IsGameMaster(0)` = `AFFECT_YMIR`). Sunucu biti zaten yolluyor (`player_character.rs` `affect_flags`); Client Geliştirici'nin işi, `docs/client/ui.md` U8i |
 
 ## Açık konular ve riskler
 
@@ -339,6 +340,139 @@ süre bitince bir mücevher düşüyor (`[LS;471;ad]`), bonus ve puanlar yenilen
 21540. **Doğrulanmadı:** mücevherin düşmesi canlıda (birim testinde). Docker yığını yeniden kuruldu. Kullanıcı
 2026-12-20: F4.20c / F4.20d testleri tamam.
 
+**2026-12-20 (Q6a devriye başlangıç görevi, commit'lenmedi):** `patrol_townaround` canlıda baştan sona tamamlandı
+(test hesabında yeni seviye 1 savaşçı "Devriye", geçici bot `build/tmp/quest-bot`: asker → devriye seçeneği → görev
+düğmesi → beş hedef → ödül, 135 tecrübe). İki düzeltme: (1) quest kayıtları karakter oyuna girdikten sonra gelince
+giriş betikleri ve görev listesi hiç çalışmıyordu (yeni karakter başlangıç hediyesini de alamıyordu); artık orijinal
+gibi kayıtlar gelince `Login` çalışıyor. (2) `set_quest_state` / `get_quest_state` yazıldı (başka görevin durum
+değişikliği betik bitince, `leave` / `enter` / letter ile). Ayrıntı `docs/game/quests-plan.md` Q6a. Doğrulama:
+`cargo test --workspace` 1887 test yeşil (2 yeni), clippy sıfır uyarı; canlı bot. **Doğrulanmadı:** (1) için otomatik
+test yok (test donanımında quest motoru yok), yalnız canlıda; gerçek pencerede. Docker yığını yeniden kuruldu.
+**Bulgular (veri, karar kullanıcının):** `find_squareguard` hiçbir yoldan başlamıyor (`start` durumu boş); devriye
+ödülü ağaçta olmayan `levelup` görevini anıyor (orijinal gibi yalnız loglanıyor); her girişte `suffering_souls_zone`
+ve `guild_war_join` betikleri eksik fonksiyonla duruyor (zararsız).
+
+**2026-12-20 (F4.20c-2 yeni eşyaların efsunları, commit'lenmedi):** kullanıcı kararı (ikisi de orijinal gibi):
+72346 / 72351 / 76014 olduğu gibi kalır; yeni eşyalar orijinal `CreateItem` gibi addon hasar efsunlarıyla, canavar
+düşürmesi ve GM `/item` ayrıca büyü şansıyla efsunlu doğar; %100 büyülü türden efsunsuz eşyalar yüklenirken
+efsunlanır. Ayrıntı `phase4-game-service.md` F4.20c. Doğrulama: `cargo test --workspace` 1891 test yeşil, clippy sıfır
+uyarı; canlı: 10 GM kılıcından 2'si efsunlu, addon'lu 180 hasar efsunlarıyla. **Doğrulanmadı:** canavar düşürmesinin
+efsunu canlıda (yalnız kod yolu ve birim testi); yüklemede efsunlanma canlıda gözlenmedi. Docker yığını yeniden kuruldu.
+
+**2026-12-20 (U8i GM eşya ipucu satırları, kart #78, commit'lenmedi):** ana karakter GM ise eşya ipucunun sonunda
+orijinaldeki üç satır (`VNUM`, `TYPE ... SUBTYPE ...`, `SOCKET: ...`) orijinal renklerinde (`item_tooltip.rs`
+`game_master_lines`, `TooltipViewer::game_master`, `game_scene.rs` `tooltip_viewer`; modern temaya `.ui` ipucu
+çocukları + renkler). Karttaki "soketsiz eşyada SOCKET yok" ölçütü yerine orijinal izlendi: satır bütün soketler 0
+olsa da çıkar. Ayrıntı `docs/client/ui.md` "Eşya ipucu" ve U8i. Doğrulama: birim testleri, clippy sıfır uyarı,
+`cargo test --workspace` yeşil; başsız canlı koşuda test hesabının GM karakteriyle modern temada üç satır renkli,
+klasikte gri görüldü. **Doğrulanmadı:** gerçek pencerede. Release client yeniden kuruldu; yığına dokunulmadı.
+**İstek (Tool Developer):** klasik temanın `item-tooltip` kuralına (`tools/hyunasf-tools/src/classic_theme/rules.rs`)
+`.game-master-vnum { text-color: #f863ff; }`, `.game-master-kind { text-color: #00cfb6; }`,
+`.game-master-sockets { text-color: #00b6d6; }` ve ad tablosundaki ipucu ek parçalarına (`inventory`,
+`special-inventory`, `task-bar`) `text.game-master-vnum`, `text.game-master-kind`, `text.game-master-sockets`.
+**Arayüz Tasarımcısı'na:** `neo` ve `obsidian` temalarında aynı üç sınıf (isteğe bağlı; yoksa satırlar varsayılan renkte).
+
+**2026-12-21 (rastgele temel efsun planı, commit'lenmedi):** Yılan silahları / zırhı / eldivenleri ile Yohara
+eldiven, takı, tılsım, kalkan ve kemerinin temel efsunları proto'da `APPLY_RANDOM` + grup numarasıdır. Bizim
+`item_proto.txt` dosyamızda tip sütunu `APPLY_NONE` olarak kalmış, özgün Nidavelir2 de bu grupları hiç okumuyordu; bu
+yüzden bu eşyalar efsunsuz çıkıyor (279 satır). Sistemin tam uygulaması ve tablosu kullanıcının verdiği
+"Owsap v6.2.6 Renewal" paketinde bulundu (2025; eski 2022 yaması ve Anka2 kaynağı da incelendi). Kararlar (kullanıcı,
+2026-12-21): tablonun tam sürümü; eksik efsun tipleri (`ATTBONUS_STONE`, `HIT_PCT`, `SUNGMA_STR` / `HP` / `MOVE` /
+`IMMUNE`, `RANDOM`) eklenecek; SungMa / Yohara sistemleri de gelecek; eski eşyalar düzeltilmez; paketler genişletilir
+(Wine client uyumu bırakılır); değerler kendi biçimimizde yazılır. Değerler `data/server/locale/item_apply_random.txt`
+dosyasına yazıldı (274 satır; proto'daki bütün gruplar: 1..29, 32, 34). Kurallar, proto düzeltmesi ve kart listesi
+(AR1..AR7) `docs/plans/apply-random.md` içinde. Kod yok; henüz hiçbir şey bu dosyayı okumuyor. Yeni efsun
+tiplerinin numaraları Owsap'tan alınır (karar: kullanıcı, 2026-12-21; 214 / 239..244; bizim 0..118 listemiz
+Owsap'ınkiyle aynı). Karar bekleyen kalmadı. **Devredildi** (kullanıcının isteğiyle): PureKit tahtasında kartlar #79..#85; her sahibin başlangıç notu planın "Devir" bölümünde; sıradaki AR1 + AR2 (Files Geliştirici), paralel yürüyebilecekler AR3 şeması (DB Admin) ve AR4 üretici mekanizması (Tool Developer); AR5 (client) AR4'ü bekler. **Bulgular (karar kullanıcının):** Yılan silahının EXP grubunda
++8 = 17 / +9 = 13, büyük olasılıkla kaynakta yazım hatası; evcil hayvan 53308 ile binek 71260'ın sabit efsunları da
+proto'da `APPLY_NONE` olmuş (plana alındı); 19 kostüm silahındaki `APPLY_NONE 5` belirsiz (planın dışında); element
+efsunları (`ENCHANT_*`) listede var ama sunucuda etkisiz (AR7).
+
+**2026-12-21 (AR3 şema kısmı, kart #81, DB Admin, commit'lenmedi):** rastgele temel efsun için eşyaya 3 × (tip,
+değer, yol) kolonu tasarlandı. Eski şema (`srv1_player.item`): `random_apply_type0..2` / `random_apply_value0..2` /
+`random_apply_path0..2` (`tinyint unsigned` / işaretli `smallint` / `tinyint unsigned`, varsayılan 0 = atılmamış,
+`attrvalue6`'dan sonra); gereken `ALTER` ve db servisindeki değişiklik (yalnız `src/db/src/repository/item.rs`)
+`docs/plans/apply-random.md` "Devir → DB Admin" içinde Files Geliştirici'ye yazıldı; init klasörüne ve canlı
+veritabanına dokunulmadı. Yeni şema: eşya tablosu henüz yok (tasarımı kullanıcıyla yapılacak), bu yüzden betik
+yazılmadı; kolonlar (`random_apply_type_0` biçimi) ve önerilen `CHECK` `src/db/scripts/mariadb/KURULUM.md` 6.2'de
+"kesinleşmiş kolonlar" olarak duruyor. Doğrulama: `ALTER` geçici MariaDB 10.6 konteynerinde dökümdeki `item`
+tanımına karşı (iki kez çalıştı, `INSTANT` geçiyor, eksi değer ve 244 yazılıp okundu); `CHECK` geçici MariaDB 12.3
+konteynerinde (geçerli üçlüler kabul, dört geçersiz üçlü ret). Canlı eski tabloya yalnız `SELECT` ile bakıldı (534
+satır, kolonlar yok). **Doğrulanmadı:** `ALTER` canlı veritabanında ve db servisinin yeni kolonlarla yükleme /
+kaydetmesi (henüz kod yok, AR4'teki `PlayerItem` alanını bekliyor); `rebuild.sh` çalıştırılmadı (betik
+değişmedi). **Bulgu:** başvuru paketindeki `player.item.sql` kullanılamaz (`BEFORE` sözdizimi yok, işaretli
+`tinyint` 214..244'ü almaz); Owsap'ın sorguları 4 üçlü yazar, bizde proto efsun satırı 3 (`ITEM_APPLY_MAX_NUM`), 3 yeter.
+
+**2026-12-21 (AR1 + AR2 rastgele temel efsun, kartlar #79 / #80, Files Geliştirici, commit'lenmedi):** yeni efsun
+tipleri (214 `ATTBONUS_STONE`, 239..242 `SUNGMA_*`, 243 `HIT_PCT`, 244 `RANDOM`) `src/shared/protocol/src/apply_types.rs`
+içinde, proto okuyucusu onları tanıyor; `item_proto.txt`'te 478 satır `APPLY_RANDOM <grup>` oldu (plan 279 diyordu),
+53308 / 53317 / 71260'ın sabit efsunları geri geldi; değer taşıyan `APPLY_NONE` yalnız 19 kostüm silahında. Kanal
+çekirdeği `item_apply_random.txt`'i açılışta okur (yoksa / bozuksa açılmaz, proto'da tabloda olmayan grup varsa durur);
+yeni eşya (GM, dükkân, quest, canavar düşürmesi) atar, yükseltme tip ve yolu taşır, giyili eşyanın atılan efsunu
+karaktere uygulanır, `ATTBONUS_STONE` metin taşına vuruşa eklenir; `SUNGMA_*` / `HIT_PCT` puanları (183..188) tutulur
+ve gösterilir, `HIT_PCT`'nin ıskalama kuralı saf fonksiyon (haritalar AR6). **Atılan efsun yalnız bellekte**: kayıt
+(AR3 sunucu kısmı) ve paket alanları (AR4) gelene kadar çıkışta kaybolur, client görmez (testte sabit). Ayrıntı
+`docs/game/phase4-game-service.md` "AR1 / AR2" ve planın "Devir → Files Geliştirici" bölümü. Doğrulama: `cargo clippy
+--workspace --all-targets` sıfır uyarı, `cargo test --workspace` 1914 geçti / 0 kırık (yeni: 19 birim testi, biri gerçek
+tablo × gerçek proto; 1 gerçek veri testi; 1 uçtan uca). **Doğrulanmadı:** canlıda; **Docker yığını yenilenmedi, gerekiyor** (game + db
+imajı: proto ve okuyucu değişti; kanal çekirdeği yeni dosyayı ister); release client'a dokunulmadı. **Varsayımlar:**
+yol 1'den sayılır; yükseltmede değer yeni dereceden; fazla sütun hata; yeni puan numaraları 183..188; 53317 de
+düzeltildi. **Bulgular (karar kullanıcının):** `APPLY_UNK117` (Owsap `RESIST_FIST`) adlandırılmadı (üretilmiş liste);
+`data_check` aracı sayıyla yazılmış 214..244'ü geçersiz sayar (Tool Developer).
+
+**2026-12-21 (AR4 üretici kısmı, kart #82, Tool Developer, commit'lenmedi):** `protocol-gen`'e ek tanım yolu geldi:
+`tools/protocol-gen/extensions/*.txt` (`[declare after <yapı>]`, `[fields <yapı> after <alan>]`); üretici özgün
+başlıkları değil kendi çalışma kopyasını değiştirir, eklenen alanlar clang yerleşimi / golden doğrulamasından geçer.
+`item_apply_random.txt` ile yeni `tables::PlayerItemApplyRandom` (`kind u8`, `value i16`, `path u8`) ve 7 yapıya
+`aAttr`'dan sonra `apply_random: [_; 3]` (+12 bayt: `PlayerItem` 80, `ItemSet` 80, `ItemUpdate` 67,
+`ItemDelDeprecated` 71, `EquipmentItemSet` 62 → `ViewEquip` 1989, `IShopData` 91, `SwitchbotUpdateItem` 60).
+`data-check` ek efsun tiplerini (214, 239..244) numarayla ve adla tanıyor. Ayrıntı `docs/architecture/protocol.md` "Ek
+tanımlar", planın "Devir → Tool Developer" bölümü. Başkasının alanında mekanik dokunuşlar: `game/src/inventory.rs:278`,
+`game/src/refine.rs:660`, `tests/unit/client/core/events.rs:51` (`apply_random: Default::default()`), client
+çerçeveleme tablosu `client/core/src/server_packets.rs` başlık 20 / 21 / 25 / 99 boyları. Doğrulama: `cargo clippy
+--workspace --all-targets` sıfır uyarı, `cargo test --workspace` 1922 geçti / 0 kırık (59 MariaDB testi yok sayıldı);
+`protocol-gen`, `generate * --check`, `quest-compile check --compare` güncel; `data-check` sayıları değişmedi (1004 hata).
+Release `hyunasf-tools` / `hyunasf-toolkit` yeniden kuruldu. **Doğrulanmadı:** canlıda; MariaDB testleri; Docker
+yığını yenilenmedi (game / db imajı paket boyu değiştiği için yenilenmeli, Rust client'la birlikte; release client
+yeniden kurulmadı). Sunucu üçlüyü bugün sıfır gönderir, db kaydetmez (Files Geliştirici), client okumaz (AR5).
+**Bulgular (karar kullanıcının):** `packet_shop_item` ve `packet_exchange` da `aAttr` taşıyor ama listede yoktu,
+eklenmedi (plan: sosyal sistemlerle); `IShopData` nesne market kataloğudur, DB Admin'e göre `ishop_data` tablosu kolon
+almıyor, yani bu alan orada hep sıfır kalacak.
+
+**2026-12-21 (AR5 ipucunda rastgele temel efsun, kart #83, Client Geliştirici, commit'lenmedi):** client eşya
+paketlerindeki `apply_random`'ı okuyor (`events.rs` `ItemProperties::random_bonuses`) ve ipucunda kendi bonuslardan
+sonra, eklenmiş efsunlardan önce `random-bonus` sınıfıyla (Owsap'ın rengi `#7af6d4`) yazıyor; `APPLY_RANDOM` tablo
+satırı yazılmıyor; metin taşı / isabet / SungMa efsunlarının metinleri paketteki resmi anahtarlardan. Modern temaya
+sınıf eklendi. Ayrıntı `docs/client/ui.md` Görevler → AR5. Doğrulama: birim testleri (kural bilerek bozulunca
+kırmızı), `hyunasf-client` + `hyunasf-app` testleri ve clippy temiz. **Doğrulanmadı:** canlıda (sunucunun paketleri
+doldurması sürüyor), gerçek pencerede; release client yeniden kurulmadı. **İstek (Tool Developer):** klasik temaya
+`random-bonus` sınıfı; **Arayüz Tasarımcısı'na:** `neo` / `obsidian` (isteğe bağlı). Kalan: yükseltme penceresi
+önizlemesi (pencere henüz yok). **Canlıya alındı (2026-12-21, kullanıcının onayıyla):** canlı `srv1_player.item`'a
+`30_item_apply_random.sql` ile 9 kolon eklendi (534 satır korundu), ardından `docker compose --profile channel-1 up -d
+--build` (bütün servisler `hyunasf:local`; çekirdek "random bonus table loaded groups=31"). Release client yeniden
+kuruldu. Canlı deneme (başsız, test hesabının GM karakteri): `/item 360` ile Yılan Kılıcı+0 yaratıldı; yeniden girişte
+ipucunda üç atılmış efsun görüldü ("Yarı insanlara karşı güçlü +%2", "5 SungMa iradesi (VIT)", "Çöl canavarına karşı
+güçlü +3%"; klasik temada sınıf olmadığı ve karakter 120. seviyenin altında olduğu için kırmızı); tablo satırı
+`17/2/2, 240/5/2, 107/3/2` olarak yazıldı (tablodaki +0 yol 2 değerleriyle aynı). Test karakterinin envanterinde
+(II. sayfa, hücre 56) bu kılıç duruyor. **Hâlâ doğrulanmadı:** giyilince karaktere etkisi ve metin taşına vuruş canlıda,
+yükseltmede taşıma canlıda, gerçek pencerede.
+
+**2026-12-21 (AR3 / AR4 sunucu kısmı: atılan efsun eşyada, kaydı ve paketleri; kartlar #81, #82, Files Geliştirici, commit'lenmedi):**
+atılan rastgele temel efsun artık `PlayerItem::apply_random`'da taşınıyor (`Inventory`'deki ayrı harita ve
+`GroundItem`'daki alan kalktı; atış `give_new_item`, yükseltme `refine.rs` `new_item`); `ItemSet` üçlüyü yolluyor; db
+servisi `item` tablosunun 9 yeni kolonunu (`random_apply_type0..2` / `value0..2` / `path0..2`) yazıp okuyor; kolonlar
+`tools/docker/mariadb/init/30_item_apply_random.sql` ile geliyor. AR2'nin "yeniden yüklenince atılmamış" testi
+bilerek "atıldığı gibi döner" oldu. Ayrıntı `phase4-game-service.md` "AR3 / AR4", plan `docs/plans/apply-random.md`.
+Doğrulama: `cargo clippy --workspace --all-targets` sıfır uyarı, `cargo test --workspace` yeşil, `tools/test-db.sh`
+yeşil (yeni `item_flow` testleri: eksi değer, 214..244 tip, yol 11 gidiş-dönüş; kolonsuz eski satır = atılmamış).
+**Doğrulanmadı:** canlıda; canlı veritabanına `ALTER` çalıştırılmadı, Docker yığını yeniden kurulmadı (kullanıcının
+kararı). **Kullanıcının yapacağı, bu sırayla:** (1) `src/` içinden `docker compose exec -T mariadb sh -c 'exec mariadb
+-uroot -p"$MARIADB_ROOT_PASSWORD"' < ../tools/docker/mariadb/init/30_item_apply_random.sql`; (2) `docker compose
+--profile channel-1 up -d --build` (ters sırada db servisi eşya yüklerken "Unknown column" ile düşer). **Bulgular
+(karar kullanıcının):** (1) db servisinin `item_award` ile yarattığı eşyalar (nesne market / ödül deposu) atış yapmıyor;
+öneri: db servisi de tabloyu okuyup atsın. (2) Sunucu `ItemUpdate`, `EquipmentItemSet` / `ViewEquip`, `IShopData`,
+`SwitchbotUpdateItem` paketlerini hiç kurmuyor (o sistemler yok); yazıldıklarında üçlü eşyadan alınır.
+
 **Bulgular ve kararlar (F4.20a, karar kullanıcının):** (1) Orijinal `CG_REFINE`'ı teklif olmadan da işliyordu
 (demirciye gitmeden yükseltme); Rust yanıtı yalnız saklanan teklifle eşleşirse işliyor. (2) Yükseltme iksiri bonusu
 orijinalde denemeler arasında quest bayrağında kalıyordu (iksir satılıp bonus kullanılabiliyordu); Rust'ta bonus tek
@@ -353,11 +487,11 @@ bir yerden bütün sunucu metinlerine uygulanması önerilir. (2) `locale/tr/loc
 harfleri bozuk ("falcy", "syfyrla"): veri sorunu. (3) Paket parça bitleri gibi, `QUEST_NEXT_ANSWER` (254 / 250) ve
 bilgi biti de sunucu ve client'ta ayrı ayrı tanımlı; ortak yeri `hyunasf-protocol` olabilir.
 
-**Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı; F4.20c-2 yeni eşyalara efsun karara bağlı), sonra Q6, F4.12b kalanları, araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
+**Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~ (2026-12-21; canlıya geçiş kullanıcıda: önce `ALTER`, sonra yığın; sırada AR7 ve `item_award` atışı kararı), Q6 (Q6a devriye yapıldı; sırada `find_senior_soldier`, `skill_group`), F4.12b kalanları, araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
 kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2
 (at / buffi sayfaları; önce karar: binek ve yardımcı client'ta / sunucuda yokken bu sayfalar yalnız gösterim olur).
 
-**Kullanıcıdan bekleyenler:** 6-8 Aralık işlerinin gerçek pencerede denenmesi; F4.17a hasar testi; eşyadan gelen
+**Kullanıcıdan bekleyenler:** APPLY_RANDOM'un canlıya alınması (`30_item_apply_random.sql`'in canlı veritabanında bir kez çalıştırılması, ardından `--profile channel-1` yığını; sıra önemli) ve `item_award` eşyalarının atışı kararı; 6-8 Aralık işlerinin gerçek pencerede denenmesi; F4.17a hasar testi; eşyadan gelen
 max HP / SP yüzdesinde 3500 sınırı kararı (F4.17b); mip zinciri eksik 39 dokunun yeniden sıkıştırılması kararı.
 
 ## SON DURUM — 2026-12-01 gece yarısı (Rust client: gökyüzü kutusu)

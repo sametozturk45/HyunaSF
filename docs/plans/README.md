@@ -9,6 +9,7 @@ bölünmemiş dört alanı kapsar. Her plan, ilgili ajanların okuyup kendi baş
 | [social-systems.md](social-systems.md) | Takas, parti, lonca, mesajlaşma ve fısıltı, depo | Files Geliştirici + Client Geliştirici |
 | [database-migration.md](database-migration.md) | Yeni veritabanının tamamlanması ve servislerin ona geçişi (Faz 6, DR2-DR8) | DB Admin + Files Geliştirici |
 | [quest-functions.md](quest-functions.md) | Quest betiklerinin çağırdığı ama sunucuda yazılmamış fonksiyonlar | Files Geliştirici (+ Tool Geliştirici) |
+| [apply-random.md](apply-random.md) | Rastgele temel efsun (`APPLY_RANDOM`): Yılan silah / zırh / eldivenleri, Yohara eldiven / takı / tılsım / kalkan / kemerleri; eksik efsun tipleri (2026-12-21) | Files Geliştirici + DB Admin + Tool Geliştirici + Client Geliştirici |
 | [remaining-systems.md](remaining-systems.md) | Zindanlar, binek, evcil hayvan, ejderha taşı, kuşak, PvP, savaş haritaları, etkinlikler ve diğer taşınmamış sistemler | Files Geliştirici + Client Geliştirici |
 
 ## Başlamadan önce: neredeyiz?

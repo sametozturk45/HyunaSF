@@ -10,9 +10,11 @@ use hyunasf_protocol::generated::constants::{
     COSTUME_ACCE, COSTUME_BODY, COSTUME_HAIR, COSTUME_WEAPON, ITEM_ARMOR, ITEM_COSTUME, ITEM_UNIQUE, ITEM_WEAPON, LIMIT_CON, LIMIT_DEX, LIMIT_INT, LIMIT_LEVEL, LIMIT_STR, WEARABLE_ARROW, WEARABLE_BODY, WEARABLE_EAR, WEARABLE_FOOTS, WEARABLE_HEAD,
     WEARABLE_NECK, WEARABLE_SHIELD, WEARABLE_UNIQUE, WEARABLE_WEAPON, WEARABLE_WRIST,
 };
+use hyunasf_protocol::apply_types::{APPLY_ATTBONUS_STONE, APPLY_HIT_PCT, APPLY_SUNGMA_HP, APPLY_SUNGMA_IMMUNE, APPLY_SUNGMA_MOVE, APPLY_SUNGMA_STR};
 use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem};
 
 use crate::boot_tables::BootTables;
+use crate::item_apply_random;
 use crate::job::CharacterJob;
 use crate::{accessory_sockets, stone_setting};
 
@@ -269,17 +271,26 @@ pub fn point_of_item_apply(apply: u8) -> Option<usize> {
         APPLY_DEF_GRADE_BONUS => POINT_DEF_GRADE_BONUS,
         APPLY_MAGIC_ATT_GRADE => POINT_MAGIC_ATT_GRADE_BONUS,
         APPLY_MAGIC_DEF_GRADE => POINT_MAGIC_DEF_GRADE_BONUS,
+        APPLY_ATTBONUS_STONE => POINT_ATTBONUS_STONE,
+        APPLY_SUNGMA_STR => POINT_SUNGMA_STR,
+        APPLY_SUNGMA_HP => POINT_SUNGMA_HP,
+        APPLY_SUNGMA_MOVE => POINT_SUNGMA_MOVE,
+        APPLY_SUNGMA_IMMUNE => POINT_SUNGMA_IMMUNE,
+        APPLY_HIT_PCT => POINT_HIT_PCT,
         _ => return None,
     })
 }
 
-/// Every bonus one worn item gives, as (point, amount): the bonuses of its kind (the item table; an accessory's are
-/// stronger with every jewel in it), the ones this very item carries (its attributes) and those of the spirit stones
-/// set into it (original `CItem::ModifyPoints`). Bonuses of points this service does not model are left out.
+/// Every bonus one worn item gives, as (point, amount): the bonuses of its kind (the item table, where an
+/// `APPLY_RANDOM` slot gives what this item rolled there (`PlayerItem::apply_random`), see
+/// [`item_apply_random::effective_applies`]; an
+/// accessory's are stronger with every jewel in it, the rolled ones too), the ones this very item carries (its
+/// attributes) and those of the spirit stones set into it (original `CItem::ModifyPoints`). Bonuses of points this
+/// service does not model are left out.
 pub fn worn_item_bonuses(item: &PlayerItem, proto: &ItemTable, tables: &BootTables) -> Vec<(usize, i32)> {
     let is_accessory = accessory_sockets::is_accessory_for_socket(proto);
     let jewels = if is_accessory { accessory_sockets::grade(&item.sockets) } else { 0 };
-    let of_kind = proto.applies.iter().map(move |apply| (apply.kind, accessory_sockets::boosted_bonus(apply.value, jewels)));
+    let of_kind = item_apply_random::effective_applies(proto, &item_apply_random::rolled(item)).into_iter().map(move |(kind, value)| (kind, accessory_sockets::boosted_bonus(value, jewels)));
     let of_this_item = item.attr.iter().map(|attribute| (attribute.kind, i32::from(attribute.value)));
     // Only weapons and armor hold stones; other items use their sockets for something else (a costume's time, an
     // accessory's jewels).

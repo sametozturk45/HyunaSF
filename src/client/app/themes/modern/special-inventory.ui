@@ -18,5 +18,5 @@ window#special-inventory.window {
         button#page-4.tab { text "IV" }
     }
     slots#bag
-    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
 }

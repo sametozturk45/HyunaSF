@@ -1,6 +1,11 @@
 //! `item` table access: upsert and delete of single item rows.
+//!
+//! Beside the original columns the table has the rolled random base bonuses of the item (`random_apply_type0..2`,
+//! `random_apply_value0..2`, `random_apply_path0..2`; HyunaSF, `docs/plans/apply-random.md` AR3, added by
+//! `tools/docker/mariadb/init/30_item_apply_random.sql`). A row from before they existed reads all zero: nothing
+//! rolled.
 
-use hyunasf_protocol::generated::tables::{PlayerItem, PlayerItemAttribute};
+use hyunasf_protocol::generated::tables::{PlayerItem, PlayerItemApplyRandom, PlayerItemAttribute};
 use sqlx::MySqlPool;
 
 use super::columns::signed;
@@ -16,7 +21,9 @@ pub fn is_directly_persisted_window(window: u8) -> bool {
 const ASSIGNMENTS: &str = "id=?, owner_id=?, `window`=?, pos=?, count=?, vnum=?, \
      socket0=?, socket1=?, socket2=?, socket3=?, socket4=?, socket5=?, \
      attrtype0=?, attrvalue0=?, attrtype1=?, attrvalue1=?, attrtype2=?, attrvalue2=?, attrtype3=?, attrvalue3=?, \
-     attrtype4=?, attrvalue4=?, attrtype5=?, attrvalue5=?, attrtype6=?, attrvalue6=?, look=?";
+     attrtype4=?, attrvalue4=?, attrtype5=?, attrvalue5=?, attrtype6=?, attrvalue6=?, \
+     random_apply_type0=?, random_apply_value0=?, random_apply_path0=?, random_apply_type1=?, random_apply_value1=?, random_apply_path1=?, \
+     random_apply_type2=?, random_apply_value2=?, random_apply_path2=?, look=?";
 
 /// Binds the values of [`ASSIGNMENTS`] for one item.
 fn bind_item<'q>(mut query: sqlx::query::Query<'q, sqlx::MySql, sqlx::mysql::MySqlArguments>, item: &PlayerItem) -> sqlx::query::Query<'q, sqlx::MySql, sqlx::mysql::MySqlArguments> {
@@ -26,6 +33,9 @@ fn bind_item<'q>(mut query: sqlx::query::Query<'q, sqlx::MySql, sqlx::mysql::MyS
     }
     for attribute in &item.attr {
         query = query.bind(attribute.kind).bind(attribute.value);
+    }
+    for random_apply in &item.apply_random {
+        query = query.bind(random_apply.kind).bind(random_apply.value).bind(random_apply.path);
     }
     query.bind(item.look)
 }
@@ -78,7 +88,8 @@ impl ItemRepository {
             columns = casts(&[
                 "id", "`window`+0", "pos", "count", "vnum", "socket0", "socket1", "socket2", "socket3", "socket4", "socket5", "attrtype0", "attrvalue0",
                 "attrtype1", "attrvalue1", "attrtype2", "attrvalue2", "attrtype3", "attrvalue3", "attrtype4", "attrvalue4", "attrtype5", "attrvalue5",
-                "attrtype6", "attrvalue6",
+                "attrtype6", "attrvalue6", "random_apply_type0", "random_apply_value0", "random_apply_path0", "random_apply_type1",
+                "random_apply_value1", "random_apply_path1", "random_apply_type2", "random_apply_value2", "random_apply_path2",
             ]),
             table = self.table,
         );
@@ -105,7 +116,11 @@ impl ItemRepository {
                 for (index, attribute) in item.attr.iter_mut().enumerate() {
                     *attribute = PlayerItemAttribute { kind: signed(row, 11 + index * 2)? as u8, value: signed(row, 12 + index * 2)? as i16 };
                 }
-                item.look = signed(row, 25)? as u32;
+                for (index, random_apply) in item.apply_random.iter_mut().enumerate() {
+                    let first = 25 + index * 3;
+                    *random_apply = PlayerItemApplyRandom { kind: signed(row, first)? as u8, value: signed(row, first + 1)? as i16, path: signed(row, first + 2)? as u8 };
+                }
+                item.look = signed(row, 34)? as u32;
                 Ok(item)
             })
             .collect()

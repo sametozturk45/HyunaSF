@@ -12,7 +12,8 @@ fn wire_sizes_match_original_layout() {
     assert_eq!(<crate::generated::tables::AccountTable as WireCodec>::WIRE_SIZE, 665, "SAccountTable");
     assert_eq!(<crate::generated::db_to_game::CreateSuccess as WireCodec>::WIRE_SIZE, 92, "SPacketDGCreateSuccess");
     assert_eq!(<crate::generated::tables::PlayerItemAttribute as WireCodec>::WIRE_SIZE, 3, "TPlayerItemAttribute");
-    assert_eq!(<crate::generated::tables::PlayerItem as WireCodec>::WIRE_SIZE, 68, "SPlayerItem");
+    assert_eq!(<crate::generated::tables::PlayerItemApplyRandom as WireCodec>::WIRE_SIZE, 4, "SPlayerItemApplyRandom");
+    assert_eq!(<crate::generated::tables::PlayerItem as WireCodec>::WIRE_SIZE, 80, "SPlayerItem");
     assert_eq!(<crate::generated::tables::Quickslot as WireCodec>::WIRE_SIZE, 2, "SQuickslot");
     assert_eq!(<crate::generated::tables::PlayerSkill as WireCodec>::WIRE_SIZE, 6, "SPlayerSkill");
     assert_eq!(<crate::generated::tables::HorseInfo as WireCodec>::WIRE_SIZE, 10, "THorseInfo");
@@ -133,7 +134,7 @@ fn wire_sizes_match_original_layout() {
     assert_eq!(<crate::generated::game_to_db::NewIkarusShop as WireCodec>::WIRE_SIZE, 1, "TPacketGDNewIkarusShop");
     assert_eq!(<crate::generated::db_to_game::NewIkarusShop as WireCodec>::WIRE_SIZE, 1, "TPacketDGNewIkarusShop");
     assert_eq!(<crate::generated::tables::GiftCodeData as WireCodec>::WIRE_SIZE, 283, "giftCodeData");
-    assert_eq!(<crate::generated::tables::IShopData as WireCodec>::WIRE_SIZE, 79, "SIShopData");
+    assert_eq!(<crate::generated::tables::IShopData as WireCodec>::WIRE_SIZE, 91, "SIShopData");
     assert_eq!(<crate::generated::tables::IShopLogData as WireCodec>::WIRE_SIZE, 90, "SIShopLogData");
     assert_eq!(<crate::generated::tables::PlayerRankInfo as WireCodec>::WIRE_SIZE, 25, "SPlayerRankInfo");
     assert_eq!(<crate::generated::tables::Ranking as WireCodec>::WIRE_SIZE, 40, "SRanking");
@@ -256,12 +257,12 @@ fn wire_sizes_match_original_layout() {
     assert_eq!(<crate::generated::game_to_client::PointChange as WireCodec>::WIRE_SIZE, 25, "packet_point_change");
     assert_eq!(<crate::generated::game_to_client::Stun as WireCodec>::WIRE_SIZE, 5, "packet_stun");
     assert_eq!(<crate::generated::game_to_client::Dead as WireCodec>::WIRE_SIZE, 5, "packet_dead");
-    assert_eq!(<crate::generated::game_to_client::ItemDelDeprecated as WireCodec>::WIRE_SIZE, 59, "TPacketGCItemDelDeprecated");
-    assert_eq!(<crate::generated::game_to_client::ItemSet as WireCodec>::WIRE_SIZE, 68, "packet_item_set");
+    assert_eq!(<crate::generated::game_to_client::ItemDelDeprecated as WireCodec>::WIRE_SIZE, 71, "TPacketGCItemDelDeprecated");
+    assert_eq!(<crate::generated::game_to_client::ItemSet as WireCodec>::WIRE_SIZE, 80, "packet_item_set");
     assert_eq!(<crate::generated::game_to_client::ItemDel as WireCodec>::WIRE_SIZE, 2, "packet_item_del");
     assert_eq!(<crate::generated::common_packets::ItemUse as WireCodec>::WIRE_SIZE, 16, "packet_item_use");
     assert_eq!(<crate::generated::common_packets::ItemMove as WireCodec>::WIRE_SIZE, 7, "packet_item_move");
-    assert_eq!(<crate::generated::game_to_client::ItemUpdate as WireCodec>::WIRE_SIZE, 55, "packet_item_update");
+    assert_eq!(<crate::generated::game_to_client::ItemUpdate as WireCodec>::WIRE_SIZE, 67, "packet_item_update");
     assert_eq!(<crate::generated::game_to_client::ItemGroundAdd as WireCodec>::WIRE_SIZE, 21, "packet_item_ground_add");
     assert_eq!(<crate::generated::game_to_client::ItemOwnership as WireCodec>::WIRE_SIZE, 30, "packet_item_ownership");
     assert_eq!(<crate::generated::game_to_client::ItemGroundDel as WireCodec>::WIRE_SIZE, 5, "packet_item_ground_del");
@@ -368,8 +369,8 @@ fn wire_sizes_match_original_layout() {
     assert_eq!(<crate::generated::client_to_game::ClientVersion2 as WireCodec>::WIRE_SIZE, 67, "command_client_version2");
     assert_eq!(<crate::generated::game_to_client::Channel as WireCodec>::WIRE_SIZE, 2, "packet_channel");
     assert_eq!(<crate::generated::game_to_client::GuildToken as WireCodec>::WIRE_SIZE, 9, "TPacketGCGuildToken");
-    assert_eq!(<crate::generated::tables::EquipmentItemSet as WireCodec>::WIRE_SIZE, 50, "SEquipmentItemSet");
-    assert_eq!(<crate::generated::common_packets::ViewEquip as WireCodec>::WIRE_SIZE, 1605, "pakcet_view_equip");
+    assert_eq!(<crate::generated::tables::EquipmentItemSet as WireCodec>::WIRE_SIZE, 62, "SEquipmentItemSet");
+    assert_eq!(<crate::generated::common_packets::ViewEquip as WireCodec>::WIRE_SIZE, 1989, "pakcet_view_equip");
     assert_eq!(<crate::generated::tables::LandPacketElement as WireCodec>::WIRE_SIZE, 24, "SLandPacketElement");
     assert_eq!(<crate::generated::game_to_client::LandList as WireCodec>::WIRE_SIZE, 3, "packet_land_list");
     assert_eq!(<crate::generated::game_to_client::TargetCreate as WireCodec>::WIRE_SIZE, 43, "SPacketGCTargetCreate");
@@ -424,7 +425,7 @@ fn wire_sizes_match_original_layout() {
     assert_eq!(<crate::generated::game_to_game::Switchbot as WireCodec>::WIRE_SIZE, 188, "TPacketGGSwitchbot");
     assert_eq!(<crate::generated::client_to_game::Switchbot as WireCodec>::WIRE_SIZE, 8, "TPacketCGSwitchbot");
     assert_eq!(<crate::generated::game_to_client::Switchbot as WireCodec>::WIRE_SIZE, 7, "TPacketGCSwitchbot");
-    assert_eq!(<crate::generated::tables::SwitchbotUpdateItem as WireCodec>::WIRE_SIZE, 48, "TSwitchbotUpdateItem");
+    assert_eq!(<crate::generated::tables::SwitchbotUpdateItem as WireCodec>::WIRE_SIZE, 60, "TSwitchbotUpdateItem");
     assert_eq!(<crate::generated::tables::GrowthPetInfoPacket as WireCodec>::WIRE_SIZE, 88, "SPacketGCPetInfoPacket");
     assert_eq!(<crate::generated::client_to_game::BornPet as WireCodec>::WIRE_SIZE, 14, "SPacketCGBornPet");
     assert_eq!(<crate::generated::client_to_game::RenewPetName as WireCodec>::WIRE_SIZE, 22, "SPacketCGRenewPetName");
@@ -481,6 +482,12 @@ fn default_values_round_trip_through_the_codec() {
         let bytes = value.to_wire_bytes();
         assert_eq!(bytes.len(), <crate::generated::tables::PlayerItemAttribute as WireCodec>::WIRE_SIZE);
         assert_eq!(<crate::generated::tables::PlayerItemAttribute>::decode(&mut &bytes[..]).unwrap(), value);
+    }
+    {
+        let value = <crate::generated::tables::PlayerItemApplyRandom>::default();
+        let bytes = value.to_wire_bytes();
+        assert_eq!(bytes.len(), <crate::generated::tables::PlayerItemApplyRandom as WireCodec>::WIRE_SIZE);
+        assert_eq!(<crate::generated::tables::PlayerItemApplyRandom>::decode(&mut &bytes[..]).unwrap(), value);
     }
     {
         let value = <crate::generated::tables::PlayerItem>::default();
@@ -3095,14 +3102,19 @@ fn rust_codec_matches_cpp_memory_images() {
         assert_eq!(decoded.kind, 17u8, "tables::PlayerItemAttribute.bType");
         assert_eq!(decoded.value, 30i16, "tables::PlayerItemAttribute.sValue");
     });
+    check_golden::<crate::generated::tables::PlayerItemApplyRandom>("tables::PlayerItemApplyRandom", |decoded| {
+        assert_eq!(decoded.kind, 17u8, "tables::PlayerItemApplyRandom.bType");
+        assert_eq!(decoded.value, 30i16, "tables::PlayerItemApplyRandom.sValue");
+        assert_eq!(decoded.path, 43u8, "tables::PlayerItemApplyRandom.bPath");
+    });
     check_golden::<crate::generated::tables::PlayerItem>("tables::PlayerItem", |decoded| {
         assert_eq!(decoded.id, 17u32, "tables::PlayerItem.id");
         assert_eq!(decoded.window, 30u8, "tables::PlayerItem.window");
         assert_eq!(decoded.pos, 43u16, "tables::PlayerItem.pos");
         assert_eq!(decoded.count, 56u32, "tables::PlayerItem.count");
         assert_eq!(decoded.vnum, 69u32, "tables::PlayerItem.vnum");
-        assert_eq!(decoded.owner, 108u32, "tables::PlayerItem.owner");
-        assert_eq!(decoded.look, 21u32, "tables::PlayerItem.look");
+        assert_eq!(decoded.owner, 21u32, "tables::PlayerItem.owner");
+        assert_eq!(decoded.look, 34u32, "tables::PlayerItem.look");
     });
     check_golden::<crate::generated::tables::Quickslot>("tables::Quickslot", |decoded| {
         assert_eq!(decoded.kind, 17u8, "tables::Quickslot.type");
@@ -4502,7 +4514,7 @@ fn rust_codec_matches_cpp_memory_images() {
         assert_eq!(decoded.header, 17u8, "game_to_client::ItemDelDeprecated.header");
         assert_eq!(decoded.vnum, 43u32, "game_to_client::ItemDelDeprecated.vnum");
         assert_eq!(decoded.count, 56i16, "game_to_client::ItemDelDeprecated.count");
-        assert_eq!(decoded.look, 95u32, "game_to_client::ItemDelDeprecated.look");
+        assert_eq!(decoded.look, 108u32, "game_to_client::ItemDelDeprecated.look");
     });
     check_golden::<crate::generated::game_to_client::ItemSet>("game_to_client::ItemSet", |decoded| {
         assert_eq!(decoded.header, 17u8, "game_to_client::ItemSet.header");
@@ -4511,7 +4523,7 @@ fn rust_codec_matches_cpp_memory_images() {
         assert_eq!(decoded.flags, 69u32, "game_to_client::ItemSet.flags");
         assert_eq!(decoded.anti_flags, 82u32, "game_to_client::ItemSet.anti_flags");
         assert!(decoded.highlight, "game_to_client::ItemSet.highlight");
-        assert_eq!(decoded.look, 34u32, "game_to_client::ItemSet.look");
+        assert_eq!(decoded.look, 47u32, "game_to_client::ItemSet.look");
     });
     check_golden::<crate::generated::game_to_client::ItemDel>("game_to_client::ItemDel", |decoded| {
         assert_eq!(decoded.header, 17u8, "game_to_client::ItemDel.header");
@@ -4529,7 +4541,7 @@ fn rust_codec_matches_cpp_memory_images() {
     check_golden::<crate::generated::game_to_client::ItemUpdate>("game_to_client::ItemUpdate", |decoded| {
         assert_eq!(decoded.header, 17u8, "game_to_client::ItemUpdate.header");
         assert_eq!(decoded.count, 43i16, "game_to_client::ItemUpdate.count");
-        assert_eq!(decoded.look, 82u32, "game_to_client::ItemUpdate.look");
+        assert_eq!(decoded.look, 95u32, "game_to_client::ItemUpdate.look");
     });
     check_golden::<crate::generated::game_to_client::ItemGroundAdd>("game_to_client::ItemGroundAdd", |decoded| {
         assert_eq!(decoded.header, 17u8, "game_to_client::ItemGroundAdd.bHeader");

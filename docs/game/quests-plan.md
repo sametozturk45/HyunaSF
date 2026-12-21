@@ -138,3 +138,25 @@ Quest scripts: the existing compiled `object/` tree is used now; a Rust port of 
     before the chat menu. Not yet: `target.id`.
   * If NPCs that merely *offer* a quest should show an arrow too, that is a different mechanism (not in this source); to be checked
     against the client during Q6.
+
+* **Q6a done** (2026-12-20): the patrol starter quest (`patrol_townaround`) runs end to end on the live stack (a new level 1
+  warrior of the test account, driven by a throwaway bot built on `hyunasf-client`: soldier 20340 -> patrol entry ->
+  quest button -> five arrows walked to -> reward button: page, 135 experience, quest leaves the list).
+  * **Login fix** (`connection.rs` `on_quests_loaded`): the quest flags of the character may arrive after it entered the
+    game (a fast client sends `CG_ENTERGAME` before the db service's `DG_QUEST_LOAD` is handled). The login scripts and
+    the letters then never ran: no quest list, and a new character never got its starter gift. As in the original
+    (`CInputDB::QuestLoad`: `Login` in the game phase, otherwise `quest_login_event` waits for it), flags that come in
+    the game phase start `Login` now; at enter-game it only runs when the flags are already there. Verified live (the
+    gift and the quest list came); no automated test (the test fixture has no quest engine).
+  * **`set_quest_state(quest, state)`** / **`get_quest_state(quest)`** (`api/dialogue.rs`): for the running quest the
+    same as `set_state`; another quest changes when the running script ends, with its `leave`, `enter` and letter scripts
+    (`runtime.rs` `change_state`, original `PC::SetQuestState` -> `DoQuestStateChange`). The changes travel with the
+    running script (`RunningQuest::state_changes`), so a script that waits keeps its own. As in the original a quest that
+    does not exist is only logged (the patrol reward names `levelup`, which the tree does not have) and an unknown state
+    counts as the start state. Tests: `tests/quest/dialogue.rs` (patrol reward completes the quest; the skill reset
+    scroll 71100 moves `skill_group` back to `run`).
+  * **Findings (data, the user's call):** `find_squareguard` cannot start: its `start` state is empty and no script
+    moves it to `run` (its Korean original was started by another quest). The login scripts of `suffering_souls_zone`
+    (`d.regen_file`, `pc.get_player_id`) and `guild_war_join` (`guild.get_any_war`) stop with "not implemented" at every
+    login (harmless, the scripts just end).
+  * Not yet: `find_senior_soldier` and `skill_group` end to end (both reachable; `skill_group` needs level 5).

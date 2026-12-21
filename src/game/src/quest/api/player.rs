@@ -187,9 +187,10 @@ fn register_items(lua: &Lua, context: &Rc<RefCell<QuestContext>>) {
             let count = arguments.get(1).and_then(Value::to_number).map_or(1, |count| count.max(1.0) as u32);
             let given = with_player(&give_context, move |access| {
                 let tables = access.tables.clone();
-                let template = crate::inventory::new_item(vnum, count, tables.as_deref());
+                // A quest's item is new, without the magic chance (original `pc.give_item2` -> `AutoGiveItem`). The
+                // quest thread has no generator of its own.
                 let item_ids = Arc::clone(&access.item_ids);
-                match access.character.receive_item(template, &item_ids, tables.as_deref()) {
+                match access.character.give_new_item(vnum, count, crate::item_attributes::NewItemBonuses::Addon, &item_ids, tables.as_deref(), &mut fastrand::Rng::new()) {
                     Ok((packets, saves)) => {
                         access.merge_item_change(ItemChange { packets, saves, ..ItemChange::default() });
                         true

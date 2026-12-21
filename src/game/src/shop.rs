@@ -131,7 +131,7 @@ fn price_of(proto: &ItemTable, count: i64) -> i64 {
 
 /// Buying one slot of a shop (original `CShop::Buy`). On success the gold is paid, the item is in the inventory,
 /// and the change holds everything the client and the db service have to hear. On refusal: the sub header of the answer.
-pub fn buy(character: &mut PlayerCharacter, slot: ShopSlot, item_ids: &ItemIdAllocator, tables: &BootTables) -> Result<ItemChange, u8> {
+pub fn buy(character: &mut PlayerCharacter, slot: ShopSlot, item_ids: &ItemIdAllocator, tables: &BootTables, random: &mut fastrand::Rng) -> Result<ItemChange, u8> {
     // Like the original build (`ENABLE_SHOP_USE_CHEQUE`), only a negative price is refused: an item that costs 0 yang
     // is free. Items priced in cheques cannot be paid for, nobody has cheques here.
     if slot.price < 0 || slot.cheque > 0 || i64::from(character.gold()) < slot.price {
@@ -140,8 +140,8 @@ pub fn buy(character: &mut PlayerCharacter, slot: ShopSlot, item_ids: &ItemIdAll
     if tables.item(slot.vnum).is_none() {
         return Err(answer::SOLD_OUT);
     }
-    let template = inventory::new_item(slot.vnum, u32::try_from(slot.count).unwrap_or(1), Some(tables));
-    let (packets, saves) = character.receive_item(template, item_ids, Some(tables)).map_err(|_| answer::INVENTORY_FULL)?;
+    // A bought item is new, without the magic chance (original `CShop::Buy` -> `CreateItem`).
+    let (packets, saves) = character.give_new_item(slot.vnum, u32::try_from(slot.count).unwrap_or(1), crate::item_attributes::NewItemBonuses::Addon, item_ids, Some(tables), random).map_err(|_| answer::INVENTORY_FULL)?;
     character.add_gold(-slot.price);
     let mut change = ItemChange { packets, saves, ..ItemChange::default() };
     change.packets.push(character.points_packet().to_wire_bytes());

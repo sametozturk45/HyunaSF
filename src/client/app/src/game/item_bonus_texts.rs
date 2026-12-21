@@ -1,7 +1,12 @@
 //! Which text of the translation table describes which item bonus (`APPLY_*`): the old client's
 //! `ItemToolTip.AFFECT_DICT` (`uitooltip.py`), copied as it stands. The texts are format strings taking the
 //! bonus's amount (`TOOLTIP_MAX_HP` is `Max. HP +%d`).
+//!
+//! The bonuses this project adds to the original list ([`hyunasf_protocol::apply_types`]; the random base bonuses of
+//! the serpent and Yohara items, `docs/plans/apply-random.md`) are not in the old dictionary: their texts are the
+//! ones the translation table already carries under the official keys ([`ADDED_BONUS_TEXT_KEYS`]).
 
+use hyunasf_protocol::apply_types::{APPLY_ATTBONUS_STONE, APPLY_HIT_PCT, APPLY_SUNGMA_HP, APPLY_SUNGMA_IMMUNE, APPLY_SUNGMA_MOVE, APPLY_SUNGMA_STR};
 use hyunasf_protocol::generated::constants::*;
 
 /// (bonus, key of its text in `locale_game.txt`).
@@ -119,7 +124,19 @@ pub const BONUS_TEXT_KEYS: [(u32, &str); 111] = [
     (APPLY_ENCHANT_DARK, "TOOLTIP_APPLY_ENCHANT_DARK"),
 ];
 
-/// The key of the text that describes the bonus `kind`; `None` for a bonus the old client has no text for.
+/// (added bonus, key of its text): the bonuses of [`hyunasf_protocol::apply_types`] that an item can give. The keys
+/// are the official ones `locale_game.txt` already has (`TOOLTIP_ATTBONUS_STONE` is `+%%%d Metin taşı karşısında
+/// güçlü`); `APPLY_RANDOM` itself is no bonus and has no text.
+pub const ADDED_BONUS_TEXT_KEYS: [(u32, &str); 6] = [
+    (APPLY_ATTBONUS_STONE, "TOOLTIP_ATTBONUS_STONE"),
+    (APPLY_SUNGMA_STR, "TOOLTIP_SUNGMA_STR"),
+    (APPLY_SUNGMA_HP, "TOOLTIP_SUNGMA_HP"),
+    (APPLY_SUNGMA_MOVE, "TOOLTIP_SUNGMA_MOVE"),
+    (APPLY_SUNGMA_IMMUNE, "TOOLTIP_SUNGMA_IMMUNE"),
+    (APPLY_HIT_PCT, "TOOLTIP_HIT_PCT"),
+];
+
+/// The key of the text that describes the bonus `kind`; `None` for a bonus there is no text for.
 pub fn bonus_text_key(kind: u32) -> Option<&'static str> {
-    BONUS_TEXT_KEYS.iter().find(|(bonus, _)| *bonus == kind).map(|(_, key)| *key)
+    BONUS_TEXT_KEYS.iter().chain(ADDED_BONUS_TEXT_KEYS.iter()).find(|(bonus, _)| *bonus == kind).map(|(_, key)| *key)
 }

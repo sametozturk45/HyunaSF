@@ -28,6 +28,7 @@ use hyunasf_protocol::wire::{FixedCString, WireCodec};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tracing::{debug, info, warn};
 
+use crate::item_attributes::NewItemBonuses;
 use crate::auth_sessions::LoginTicket;
 use crate::character_creation::build_new_character;
 use crate::combat;
@@ -756,6 +757,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         };
         let tables = self.context.tables.current();
         character.inventory.load(items, tables.as_deref());
+        // Items of an always magic kind that have no bonuses get them now (original `CreateItem` for a loaded item).
+        if let Some(tables) = tables.as_deref() {
+            for item in character.complete_always_magic_items(tables, &mut self.random) {
+                self.db.send(game_to_db::ITEM_SAVE, Bytes::from(item.to_wire_bytes()));
+            }
+        }
         // Worn weapons and armor decide the look (original `EquipTo` -> `SetPart`).
         character.equipment_loaded(tables.as_deref());
         info!(name = %character.name(), items = character.inventory.len(), "items loaded");
@@ -785,8 +792,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         }
         let rows: Result<Vec<QuestTable>, _> = (0..count).map(|_| QuestTable::decode(&mut input)).collect();
         let Ok(rows) = rows else { return warn!("malformed DG_QUEST_LOAD") };
+        let first_delivery = !character.quests.is_loaded();
         character.quests.load(&rows);
         info!(name = %character.name(), flags = rows.len(), "quests loaded");
+        // Flags that come after the character entered the game start the login scripts and the letters now; the
+        // ones that come before wait for the entering (original: `Login` here in the game phase, otherwise a
+        // `quest_login_event` that waits for it).
+        if first_delivery && self.phase == ConnectionPhase::Game {
+            self.quest_command(|link| QuestCommand::Login { link });
+        }
     }
 
     /// Original `CInputDB::PlayerLoad`: the db service delivered the character. It moves to the loading phase
@@ -872,8 +886,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         if self.character.as_ref().is_some_and(|character| character.gm_level().is_game_master()) {
             self.stream.send(&chat::chat_packet(chat::CHAT_TYPE_COMMAND, 0, 0, "ConsoleEnable")).await?;
         }
-        // Login scripts run and the quests the player is in show their letters (original `CQuestManager::Login`).
-        self.quest_command(|link| QuestCommand::Login { link });
+        // Login scripts run and the quests the player is in show their letters (original `CQuestManager::Login`). When the
+        // quest flags are not there yet, they start it when they come (`on_quests_loaded`).
+        if self.character.as_ref().is_some_and(|character| character.quests.is_loaded()) {
+            self.quest_command(|link| QuestCommand::Login { link });
+        }
         Ok(())
     }
 
@@ -1054,7 +1071,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             return self.stream.send(&shop::answer_packet(shop::answer::INVALID_POS)).await;
         }
         let slot = open.shop.slot(position).unwrap_or(shop::ShopSlot { vnum: 0, count: 0, price: 0, cheque: 0 });
-        match shop::buy(character, slot, &self.context.item_ids, &tables) {
+        match shop::buy(character, slot, &self.context.item_ids, &tables, &mut self.random) {
             Ok(change) => {
                 self.apply_item_change(change).await?;
                 self.save_character();
@@ -1491,6 +1508,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         }
         match character.take_item_to_drop(&cell, count, tables.as_deref()) {
             Ok((dropped, change)) => {
+                // The rolled random base bonuses go with it: they are part of the item.
                 let drop = GroundDrop { original: Some(dropped.clone()), lifetime_ms: PLAYER_DROP_LIFETIME_MS, ..GroundDrop::new(map_index, (x, y), dropped.vnum, dropped.count, None, false) };
                 self.context.ground_items.lock().expect("ground items poisoned").drop_item(&self.context.world, self.context.next_vid(), drop, now);
                 self.apply_item_change(change).await?;
@@ -1533,9 +1551,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             self.context.ground_items.lock().expect("ground items poisoned").remove(&self.context.world, item.vid);
             return self.stream.send(&points).await;
         }
-        // An item a player threw away comes back as it was (sockets, attributes), a monster's drop is new.
-        let template = item.original.clone().map(|original| PlayerItem { count: item.count, ..original }).unwrap_or_else(|| inventory::new_item(item.vnum, item.count, tables.as_deref()));
-        match character.receive_item(template, &self.context.item_ids, tables.as_deref()) {
+        // An item a player threw away comes back as it was (sockets, attributes, rolled bonuses), a monster's drop is
+        // new: it may come out magic (original `CreateItem(..., true)` when it drops) and rolls its random bonuses.
+        let received = match item.original.clone() {
+            Some(original) => character.receive_item(PlayerItem { count: item.count, ..original }, &self.context.item_ids, tables.as_deref()),
+            None => character.give_new_item(item.vnum, item.count, NewItemBonuses::AddonAndMagic, &self.context.item_ids, tables.as_deref(), &mut self.random),
+        };
+        match received {
             Ok((packets, saves)) => {
                 self.context.ground_items.lock().expect("ground items poisoned").remove(&self.context.world, item.vid);
                 // The name goes out as the bytes of the item table (windows-1254 Turkish), not decoded.
@@ -1582,7 +1604,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         // The new level changes the defense, brings a potion gift, and is stored right away.
         self.context.world.update_defense(vid, character.defender_profile(tables.as_deref()));
         let (vnum, count) = PlayerCharacter::level_up_gift(level);
-        let gift = character.give_new_item(vnum, count, &self.context.item_ids, tables.as_deref());
+        let gift = character.give_new_item(vnum, count, NewItemBonuses::Addon, &self.context.item_ids, tables.as_deref(), &mut self.random);
         if let Ok((packets, saves)) = gift {
             self.apply_item_change(ItemChange { packets, saves, ..ItemChange::default() }).await?;
         }
@@ -1615,7 +1637,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let tables = self.context.tables.current();
         let Some(character) = &mut self.character else { return Ok(()) };
         let level = character.gm_level();
-        let mut context = CommandContext { character, tables: tables.as_deref(), item_ids: &self.context.item_ids, world: &self.context.world, regions: &self.context.regions, emotions: &self.context.emotions };
+        let mut context = CommandContext { character, tables: tables.as_deref(), item_ids: &self.context.item_ids, world: &self.context.world, regions: &self.context.regions, emotions: &self.context.emotions, random: &mut self.random };
         let Some(outcome) = self.context.commands.execute(command, level, &mut context) else {
             info!(%command, "unknown command or not enough power");
             return self.send_info("There is no such command.").await;

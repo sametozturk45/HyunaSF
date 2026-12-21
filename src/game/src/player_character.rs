@@ -458,7 +458,9 @@ impl PlayerCharacter {
             tracing::warn!(vnum, "an item the item table does not know is not given");
             return ItemChange::default();
         }
-        match self.give_new_item(vnum, count, item_ids, tables) {
+        // `AutoGiveItem` makes the item without the magic chance.
+        let mut random = fastrand::Rng::new();
+        match self.give_new_item(vnum, count, crate::item_attributes::NewItemBonuses::Addon, item_ids, tables, &mut random) {
             Ok((mut packets, saves)) => {
                 packets.push(crate::chat::chat_packet(crate::chat::CHAT_TYPE_COMMAND, 0, self.empire(), &format!("DropInfo {vnum} {count}")));
                 ItemChange { packets, saves, ..ItemChange::default() }
@@ -1028,6 +1030,7 @@ impl PlayerCharacter {
         profile.attack_bonus_percent = self.total_bonus(POINT_ATT_BONUS as u8);
         profile.monster_bonus_percent = self.total_bonus(POINT_ATTBONUS_MONSTER as u8);
         profile.normal_hit_bonus_percent = self.total_bonus(POINT_NORMAL_HIT_DAMAGE_BONUS as u8);
+        profile.stone_bonus_percent = self.total_bonus(POINT_ATTBONUS_STONE as u8);
         // In the order of `combat::BONUS_RACE_FLAGS`.
         profile.race_bonuses = RaceAttackBonuses([POINT_ATTBONUS_ANIMAL, POINT_ATTBONUS_UNDEAD, POINT_ATTBONUS_DEVIL, POINT_ATTBONUS_HUMAN, POINT_ATTBONUS_ORC, POINT_ATTBONUS_MILGYO, POINT_ATTBONUS_INSECT, POINT_ATTBONUS_DESERT].map(|point| self.total_bonus(point as u8)));
         Some(profile)
@@ -1539,20 +1542,39 @@ impl PlayerCharacter {
     /// Puts new items into the inventory (original `AutoGiveItem`): stackable items join an existing stack that
     /// has room, otherwise they take the first free place. Returns the packets for the client and the items to
     /// store, or why it did not work.
-    pub fn give_new_item(&mut self, vnum: u32, count: u32, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> Result<(Vec<Vec<u8>>, Vec<PlayerItem>), &'static str> {
-        self.receive_item(inventory::new_item(vnum, count, tables), item_ids, tables)
+    /// `bonuses` says whether the item may come out magic (see [`crate::item_attributes::NewItemBonuses`]).
+    /// A brand-new item also rolls its random base bonuses ([`crate::item_apply_random`]).
+    pub fn give_new_item(&mut self, vnum: u32, count: u32, bonuses: crate::item_attributes::NewItemBonuses, item_ids: &ItemIdAllocator, tables: Option<&BootTables>, random: &mut fastrand::Rng) -> Result<(Vec<Vec<u8>>, Vec<PlayerItem>), &'static str> {
+        let mut template = inventory::new_item_with_bonuses(vnum, count, tables, bonuses, random);
+        crate::item_apply_random::set_rolled(&mut template, &inventory::roll_random_applies(vnum, tables, random));
+        self.receive_item(template, item_ids, tables)
+    }
+
+    /// Original `CreateItem` for the loaded items: carried and worn items whose kind is always magic but that have no
+    /// bonuses get them now. Returns the changed items (to store and show).
+    pub fn complete_always_magic_items(&mut self, tables: &BootTables, random: &mut fastrand::Rng) -> Vec<PlayerItem> {
+        let mut changed = Vec::new();
+        for mut item in self.inventory.take_all() {
+            if let Some(proto) = tables.item(item.vnum)
+                && crate::item_attributes::complete_always_magic_item(&mut item.attr, proto, &tables.item_attributes, random)
+            {
+                changed.push(item.clone());
+            }
+            self.inventory.put(item);
+        }
+        changed
     }
 
     /// Takes an item into the inventory (what a pickup does): stackable items without special values join a
     /// stack that has room; otherwise the item takes the first free place and gets a new item id. Sockets,
-    /// attributes and look of `template` are kept.
+    /// attributes, rolled random base bonuses ([`crate::item_apply_random`]) and look of `template` are kept.
     pub fn receive_item(&mut self, template: PlayerItem, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> Result<(Vec<Vec<u8>>, Vec<PlayerItem>), &'static str> {
         use hyunasf_protocol::generated::constants::ITEM_FLAG_STACKABLE;
         let proto = tables.and_then(|tables| tables.item(template.vnum)).ok_or("item does not exist")?;
         let stackable = proto.flags & ITEM_FLAG_STACKABLE != 0;
         let count = if stackable { template.count.max(1) } else { 1 };
         let defaults = PlayerItem::default();
-        let plain = template.sockets == defaults.sockets && template.attr == defaults.attr;
+        let plain = template.sockets == defaults.sockets && template.attr == defaults.attr && template.apply_random == defaults.apply_random;
         let stack = if stackable && plain { self.inventory.stack_with_room(template.vnum, count, STACK_LIMIT) } else { None };
         if let Some(slot) = stack {
             let mut stack = self.inventory.take(slot).expect("the stack was just found");
@@ -1678,6 +1700,7 @@ impl PlayerCharacter {
             normal_hit_resist_percent: self.total_bonus(POINT_NORMAL_HIT_DEFEND_BONUS as u8),
             skill_resist_percent: self.total_bonus(POINT_SKILL_DEFEND_BONUS as u8),
             monster_race_flags: None,
+            is_metin_stone: false,
         }
     }
 
@@ -1763,7 +1786,7 @@ impl PlayerCharacter {
         points.points[POINT_SUB_SKILL] = i64::from(self.table.sub_skill_point);
         points.points[POINT_PLAYTIME] = i64::from(self.table.playtime);
         // The numbers of the character window: attack, defense, magic, weapon damage and the bonus points.
-        for point in [POINT_ATT_GRADE, POINT_DEF_GRADE, POINT_CLIENT_DEF_GRADE, POINT_MAGIC_ATT_GRADE, POINT_MAGIC_DEF_GRADE, POINT_WEAPON_MIN, POINT_WEAPON_MAX].into_iter().chain(BONUS_ONLY_POINTS).chain(ITEM_FIGHT_POINTS) {
+        for point in [POINT_ATT_GRADE, POINT_DEF_GRADE, POINT_CLIENT_DEF_GRADE, POINT_MAGIC_ATT_GRADE, POINT_MAGIC_DEF_GRADE, POINT_WEAPON_MIN, POINT_WEAPON_MAX].into_iter().chain(BONUS_ONLY_POINTS).chain(ITEM_FIGHT_POINTS).chain(ITEM_HELD_POINTS) {
             points.points[point] = self.point_value(point);
         }
         points

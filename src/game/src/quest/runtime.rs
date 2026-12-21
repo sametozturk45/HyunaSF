@@ -70,6 +70,8 @@ struct RunningQuest {
     chat_choices: Vec<ChatChoice>,
     /// What the quest shows in the quest list; it changes while the script runs.
     presentation: QuestPresentation,
+    /// Other quests the script moved to another state (`set_quest_state`); done when the script ends.
+    state_changes: Vec<(String, i32)>,
 }
 
 #[derive(Default)]
@@ -576,7 +578,7 @@ impl QuestRuntime {
             context.script.extend(page);
         }
         session.answered = false;
-        session.running = Some(RunningQuest { thread: None, suspension: Suspension::Select { entries: choices.len() + 1 }, quest_name: CHAT_MENU_QUEST_NAME.to_string(), initial_state: 0, current_state: 0, chat_choices: choices, presentation: QuestPresentation::default() });
+        session.running = Some(RunningQuest { thread: None, suspension: Suspension::Select { entries: choices.len() + 1 }, quest_name: CHAT_MENU_QUEST_NAME.to_string(), initial_state: 0, current_state: 0, chat_choices: choices, presentation: QuestPresentation::default(), state_changes: Vec::new() });
         self.send_page(session, link);
         true
     }
@@ -663,7 +665,7 @@ impl QuestRuntime {
         }
         session.answered = false;
         let presentation = session.presentations.remove(quest_name).unwrap_or_default();
-        let mut running = RunningQuest { thread: Some(lua.spawn(&chunk)), suspension: Suspension::Pause, quest_name: quest_name.to_string(), initial_state: state, current_state: state, chat_choices: Vec::new(), presentation };
+        let mut running = RunningQuest { thread: Some(lua.spawn(&chunk)), suspension: Suspension::Pause, quest_name: quest_name.to_string(), initial_state: state, current_state: state, chat_choices: Vec::new(), presentation, state_changes: Vec::new() };
         if self.run_state(session, link, &mut running, Vec::new()) {
             session.running = Some(running);
         } else {
@@ -686,6 +688,7 @@ impl QuestRuntime {
             let mut context = self.engine.context().borrow_mut();
             running.current_state = context.current_state;
             running.presentation = std::mem::take(&mut context.presentation);
+            running.state_changes.append(&mut context.state_changes);
         }
         match outcome {
             Ok(ResumeOutcome::Yielded(values)) => match self.suspend_request(running, &values) {
@@ -782,18 +785,30 @@ impl QuestRuntime {
             link.send_packet(packet);
         }
         session.presentations.insert(quest_name.clone(), running.presentation);
-        if running.current_state == running.initial_state {
-            return;
+        if running.current_state != running.initial_state {
+            self.change_state(session, link, &quest_name, running.initial_state, running.current_state);
         }
-        let (old_state, new_state) = (running.initial_state, running.current_state);
-        self.run_event_script(session, link, QuestEvent::LeaveState, &quest_name, old_state);
-        let name = quest_name.clone();
+        // Then the other quests the script moved (original `PC::DoQuestStateChange`).
+        for (other_quest, new_state) in std::mem::take(&mut running.state_changes) {
+            let name = other_quest.clone();
+            let old_state = link.run(move |access| access.character.quests.flag(&format!("{name}.__status"))).unwrap_or(START_STATE_INDEX);
+            if old_state != new_state {
+                self.change_state(session, link, &other_quest, old_state, new_state);
+            }
+        }
+    }
+
+    /// A quest leaves a state and enters another one: the `leave` script of the old state, the `enter` script of the
+    /// new one, and the letter of the new one if no script moved the quest on meanwhile (original `PC::EndRunning`).
+    fn change_state(&self, session: &mut DialogueSession, link: &PlayerLink, quest_name: &str, old_state: i32, new_state: i32) {
+        self.run_event_script(session, link, QuestEvent::LeaveState, quest_name, old_state);
+        let name = quest_name.to_string();
         link.run(move |access| access.character.quests.set_quest_state(&name, new_state));
-        self.run_event_script(session, link, QuestEvent::EnterState, &quest_name, new_state);
+        self.run_event_script(session, link, QuestEvent::EnterState, quest_name, new_state);
         // A script of the new state may have moved the quest on; the letter only belongs to the state that stays.
-        let name = quest_name.clone();
+        let name = quest_name.to_string();
         if link.run(move |access| access.character.quests.flag(&format!("{name}.__status"))) == Some(new_state) {
-            self.run_event_script(session, link, QuestEvent::Letter, &quest_name, new_state);
+            self.run_event_script(session, link, QuestEvent::Letter, quest_name, new_state);
         }
     }
 

@@ -7,6 +7,7 @@
 //! | Part | Where |
 //! |---|---|
 //! | title, description, level limit, bonuses, wearers, the look of another item; which kind shows what | here |
+//! | what only a game master sees: the item's vnum, kind and socket values | here |
 //! | attack and defence, potions, tools, stones as items, dragon soul stones | [`values`] |
 //! | the stones in the sockets, the jewels of an accessory | [`sockets`] |
 //! | remaining time | [`durations`] |
@@ -24,6 +25,7 @@ use hyunasf_assets::formats::client_proto::ItemTypedValue;
 use hyunasf_assets::formats::interface_texts::{InterfaceTexts, TextArgument};
 use hyunasf_assets::formats::motion::player_motion_table::{PlayerJob, PlayerRace};
 use hyunasf_client::events::{ItemAttribute, ItemProperties};
+use hyunasf_protocol::apply_types::APPLY_RANDOM;
 use hyunasf_protocol::generated::constants::{
     ACCE_ABSORBED_SOCKET, ACCE_ABSORPTION_SOCKET, APPLY_ACCEDRAIN_RATE, APPLY_MOUNT, ARMOR_EAR, ARMOR_NECK, ARMOR_WRIST, COSTUME_ACCE, ITEM_ANTIFLAG_ASSASSIN, ITEM_ANTIFLAG_FEMALE, ITEM_ANTIFLAG_MALE, ITEM_ANTIFLAG_SHAMAN, ITEM_ANTIFLAG_SURA, ITEM_ANTIFLAG_WARRIOR,
     ITEM_ANTIFLAG_WOLFMAN, ITEM_ARMOR, ITEM_BELT, ITEM_BLEND, ITEM_COSTUME, ITEM_DS, ITEM_FISH, ITEM_LOTTERY, ITEM_METIN, ITEM_PET, ITEM_PICK, ITEM_QUEST, ITEM_RING, ITEM_ROD, ITEM_SHINING, ITEM_UNIQUE, ITEM_USE, ITEM_WEAPON, LIMIT_LEVEL, WEAPON_QUIVER,
@@ -49,6 +51,9 @@ pub mod line_class {
     pub const BONUS: &str = "bonus";
     /// One of the two rare bonuses (the sixth and seventh).
     pub const RARE_BONUS: &str = "rare-bonus";
+    /// A random base bonus, rolled for this one item when it was made (`APPLY_RANDOM`; Owsap's
+    /// `APPLY_RANDOM_TEXT_COLOR`, `0xff7AF6D4`, whatever the sign of the amount).
+    pub const RANDOM_BONUS: &str = "random-bonus";
     pub const NEGATIVE: &str = "negative";
     /// A requirement the character does not meet; every line of an item the character cannot wear.
     pub const DISABLED: &str = "disabled";
@@ -61,6 +66,11 @@ pub mod line_class {
     pub const SOCKET: &str = "socket";
     /// A socket for the better stones.
     pub const GOLD_SOCKET: &str = "gold-socket";
+    /// What only a game master sees under the tooltip (`AdditionalTips`): the item's vnum, its kind and the
+    /// raw values of its sockets. The old client colors them `0xFFf863ff`, `0xFF00cfb6` and `0xFF00b6d6`.
+    pub const GAME_MASTER_VNUM: &str = "game-master-vnum";
+    pub const GAME_MASTER_KIND: &str = "game-master-kind";
+    pub const GAME_MASTER_SOCKETS: &str = "game-master-sockets";
 }
 
 /// Longest line of a description in characters (`DESC_WESTERN_MAX_COLS`).
@@ -124,6 +134,9 @@ pub struct TooltipViewer {
     pub race: Option<PlayerRace>,
     /// The time, in seconds since 1970 (`app.GetGlobalTimeStamp`); remaining times are counted from it.
     pub now_seconds: i64,
+    /// Whether the played character is a game master (`chr.IsGameMaster(0)`: the `AFFECT_YMIR` bit of the main
+    /// character); such a viewer sees the item's numbers under the tooltip.
+    pub game_master: bool,
 }
 
 /// Writes the lines of one item's tooltip.
@@ -231,13 +244,26 @@ impl<'subject> TooltipWriter<'subject> {
 
     /// `__AppendAffectInformation`: the bonuses every item of this kind has. What a sash drains and the mount a
     /// costume calls are told elsewhere.
+    /// A row whose bonus is `APPLY_RANDOM` gives nothing by itself (its value is the number of a group of random
+    /// bonuses); what was rolled for it follows the own bonuses ([`Self::random_bonuses`]).
     fn own_bonuses(&mut self) {
         for apply in self.entry.details.applies {
-            if matches!(u32::from(apply.kind), APPLY_ACCEDRAIN_RATE | APPLY_MOUNT) {
+            if matches!(u32::from(apply.kind), APPLY_ACCEDRAIN_RATE | APPLY_MOUNT | APPLY_RANDOM) {
                 continue;
             }
             if let Some(text) = self.bonus_text(apply.kind, i64::from(apply.value)) {
                 self.line(text, Self::class_of_amount(i64::from(apply.value)));
+            }
+        }
+        self.random_bonuses();
+    }
+
+    /// `__AppendDefaultItemApplyInformation` (Owsap's apply random system): the base bonuses the server rolled for
+    /// this one item, in the order of the table's rows, right before the added bonuses.
+    fn random_bonuses(&mut self) {
+        for ItemAttribute { kind, value } in self.properties.random_bonuses {
+            if let Some(text) = self.bonus_text(kind, i64::from(value)) {
+                self.line(text, line_class::RANDOM_BONUS);
             }
         }
     }
@@ -409,7 +435,26 @@ impl<'subject> TooltipWriter<'subject> {
         self.description(&summary, line_class::CONDITION);
         self.kind_lines();
         self.time_limits();
+        self.game_master_lines();
         self.lines
+    }
+
+    /// `AdditionalTips`: a game master sees the item's vnum, type and sub type, and the values of its sockets.
+    /// The old client writes the socket line whenever it has the item's sockets, which it has for every item in
+    /// hand, so the line is there even when every socket is 0. Its gaps are 5 and 3 points high; here both are the
+    /// theme's gap. The old client's item split hint before these lines is not ported (see the module comment).
+    fn game_master_lines(&mut self) {
+        if !self.viewer.game_master {
+            return;
+        }
+        let (vnum, item_type, sub_type) = (self.entry.vnum, self.entry.details.item_type, self.entry.details.sub_type);
+        self.gap();
+        self.line(format!("VNUM: {vnum}"), line_class::GAME_MASTER_VNUM);
+        self.gap();
+        self.line(format!("TYPE: {item_type} SUBTYPE {sub_type}"), line_class::GAME_MASTER_KIND);
+        self.gap();
+        let sockets: Vec<String> = self.properties.sockets.iter().map(i32::to_string).collect();
+        self.line(format!("SOCKET: {}", sockets.join(",")), line_class::GAME_MASTER_SOCKETS);
     }
 }
 

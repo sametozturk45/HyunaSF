@@ -317,6 +317,9 @@ data-check [DENETİM]... [--all] [--list]
 - **Orijinalin sessiz davranışları:** `Group` adında boşluk olursa orijinal açılmaz (`exit(1)`). Tekrarlanan anahtarda
   yalnız ilki sayılır. Sandık olasılığı `strtol` ile okunur, `2.5` → 2. Dükkan satırları metin sırasıyla dizilir (`10`,
   `2`'den önce gelir). `cube.txt` satır tamponu 255 bayttır.
+- **Efsun tipleri** (`special_item_group.txt` `attr` grupları, `blend.txt`): orijinalin ad listesi ve 1..118 numaraları,
+  bilinçli sapma olarak da HyunaSF'nin eklediği tipler (`hyunasf_protocol::apply_types`: 214, 239..244; numarayla ya da
+  `APPLY_` öneksiz adla, ör. `HIT_PCT`). Aradaki adsız numaralar (119..213, 215..238) geçersizdir.
 
 Mevcut veride (2026-12) 1004 hata çıkıyor. Yaklaşık 990'ı tek haritadan geliyor: `metin2_map_sungzi_desert_01`'in
 kullandığı 6179–6199 grupları ve bazı canavarları (4136, 9331, …) yok. Kalanlar:
@@ -497,7 +500,7 @@ Ortak protokol crate'inin paket tiplerini (`src/shared/protocol/src/generated`) 
 
 ```
 $ hyunasf-tools protocol-gen                 # yalnız karşılaştırır; güncel değilse çıkış kodu 1
-clang: 431 yapı, 138 enum, 573 yerleşim; 1988 sabit doğrulandı
+clang: 432 yapı, 138 enum, 574 yerleşim; 1988 sabit doğrulandı
 dosya                                                    durum   ilk farklı satır
 src/shared/protocol/src/generated/client_to_game.rs      güncel
 ...
@@ -508,11 +511,19 @@ $ hyunasf-tools protocol-gen --write         # başlıklar ya da üretici kurall
 - Durumlar: `güncel`, `farklı` (ilk farklı satırla), `yok` (üretiliyor ama depoda yok), `artık üretilmiyor` (klasörde
   kalmış eski dosya; elle silinmeli), `yazıldı`.
 - Hedefler sunucu tarafının klasörleri; araç oraya yalnız `--write` ile yazar.
+- **Ek tanımlar:** özgün başlıkta olmayan alan ve yapılar `tools/protocol-gen/extensions/*.txt` dosyalarındadır
+  (`[declare after <yapı>]`, `[fields <yapı> after <alan>]` bölümleri; C++ gövdesi). Üretici bunları başlıkların kendi
+  çalışma kopyasına ekler, sonra clang'ı çalıştırır; yerleşim, sabit ve golden doğrulaması eklenenleri de kapsar.
+  Hedef yapı ya da çapa alan bulunamazsa, birden çok kez geçerse ya da ekleme etkin olmayan bir `#ifdef` dalına
+  düşerse üretim dosya:satırla durur. Biçim ve bugünkü tanımlar (rastgele temel efsun, AR4): `docs/architecture/protocol.md`
+  "Ek tanımlar". Bir tanım dosyası değişince `protocol-gen --write` ile yeniden üretilir ve bütün workspace derlenir:
+  yapıyı alan alan kuran sunucu / client kodu yeni alanı ister, client'ın çerçeveleme tablosunda sabit boylar vardır.
 - Eski çağrı da çalışır: `cargo run -p hyunasf-protocol-gen -- <src/Server> <çıktı> <test çıktısı>` (`src/` içinden).
 - Testler: `tests/protocol_gen_real_data.rs` üretilen dosyaların depodakilerle bayt bayt aynı olduğunu denetler
   (orijinal kaynak ya da `clang++` yoksa atlanır).
 
-Kod: `tools/protocol-gen/src/lib.rs` (`generate_protocol` bellekte üretir, `write_protocol` yazar), komut
+Kod: `tools/protocol-gen/src/lib.rs` (`generate_protocol` bellekte üretir, `write_protocol` yazar),
+`tools/protocol-gen/src/extensions.rs` (ek tanımlar), komut
 `src/commands/protocol_gen.rs` (karşılaştırma saf: `compare_folder`).
 
 ## `proto`

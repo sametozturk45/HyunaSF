@@ -9,6 +9,7 @@ use hyunasf_protocol::generated::constants::{ITEM_FLAG_STACKABLE, PLAYER_MAX_LEV
 use hyunasf_protocol::generated::tables::PlayerItem;
 use hyunasf_protocol::wire::WireCodec;
 
+use crate::item_attributes::NewItemBonuses;
 use crate::boot_tables::BootTables;
 use crate::chat;
 use crate::emotions::{self, EmotionActor, EmotionKind, EmotionRefusal, EmotionStage};
@@ -41,6 +42,8 @@ pub struct CommandContext<'a> {
     pub world: &'a World,
     pub regions: &'a MapRegions,
     pub emotions: &'a EmotionStage,
+    /// Randomness for what a command makes (the bonuses of a new item).
+    pub random: &'a mut fastrand::Rng,
 }
 
 /// What a command did: lines for the chat window, packets for the client, and items for the db service.
@@ -152,7 +155,8 @@ impl GameCommand for CreateItem {
         let requested = arguments.get(1).and_then(|count| count.parse::<u32>().ok()).unwrap_or(1).clamp(1, MAX_CREATED_STACK);
         let count = if proto.flags & ITEM_FLAG_STACKABLE != 0 { requested } else { 1 };
 
-        match context.character.give_new_item(vnum, count, context.item_ids, context.tables) {
+        // The game master's items may come out magic (original `do_item`: `CreateItem(..., true)`).
+        match context.character.give_new_item(vnum, count, NewItemBonuses::AddonAndMagic, context.item_ids, context.tables, context.random) {
             Ok((packets, saves)) => CommandOutcome { packets, saves, ..CommandOutcome::default() },
             Err(reason) => CommandOutcome::message(reason),
         }

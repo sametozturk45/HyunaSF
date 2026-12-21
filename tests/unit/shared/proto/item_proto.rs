@@ -59,6 +59,18 @@ fn unknown_type_sub_type_limit_and_apply_abort_the_load() {
 }
 
 #[test]
+fn the_apply_types_added_with_owsap_numbers_are_known() {
+    let set = load(&[row(&[(18, "APPLY_RANDOM"), (19, "18"), (20, "APPLY_SUNGMA_STR"), (21, "10"), (22, "APPLY_ATTBONUS_STONE"), (23, "7")])]).unwrap();
+    let applies: Vec<(u8, i32)> = set.items[0].applies.iter().map(|apply| (apply.kind, apply.value)).collect();
+    assert_eq!(applies, [(244, 18), (239, 10), (214, 7)]);
+    for (name, value) in [("APPLY_SUNGMA_HP", 240), ("APPLY_SUNGMA_MOVE", 241), ("APPLY_SUNGMA_IMMUNE", 242), ("APPLY_HIT_PCT", 243), ("APPLY_MOUNT", 118), ("APPLY_NONE", 0)] {
+        assert_eq!(apply_type_value(name), value, "{name}");
+    }
+    // The unnamed numbers between stay unknown by name.
+    assert_eq!(apply_type_value("APPLY_RESIST_FIST"), -1);
+}
+
+#[test]
 fn unknown_flag_tokens_are_warned_about_not_fatal() {
     let set = load(&[row(&[(5, "ANTI_GET | ANTI_TYPO")])]).unwrap();
     assert_eq!(set.items[0].anti_flags, 1 << 6);

@@ -1,0 +1,37 @@
+# Rolled random base bonuses (APPLY_RANDOM) of an item: docs/plans/apply-random.md, card AR4.
+#
+# Items whose proto bonus is APPLY_RANDOM roll a (type, value, path) triple per bonus slot when they are created
+# (src/game/src/item_apply_random.rs). The triple travels with the item: db <-> game (SPlayerItem) and in every packet
+# that carries an item's bonuses. Placement follows Owsap v6.2.6 (`aApplyRandom` right after `aAttr`). The legacy
+# Wine client cannot read the widened packets; accepted by the user on 2026-12-21 (decision 5 of the plan).
+#
+# Format: tools/protocol-gen/src/extensions.rs; docs/architecture/protocol.md, section "header extensions".
+
+[declare after TPlayerItemAttribute]
+typedef struct SPlayerItemApplyRandom
+{
+	BYTE	bType;	// APPLY_* type (0 = not rolled); 214..244 live in hyunasf_protocol::apply_types
+	short	sValue;	// value at the item's refine level
+	BYTE	bPath;	// path of the type in item_apply_random.txt, counted from 1 (0 = not rolled)
+} TPlayerItemApplyRandom;
+
+[fields SPlayerItem after aAttr]
+	TPlayerItemApplyRandom	aApplyRandom[ITEM_APPLY_MAX_NUM];
+
+[fields SIShopData after aAttr]
+	TPlayerItemApplyRandom	aApplyRandom[ITEM_APPLY_MAX_NUM];
+
+[fields TPacketGCItemDelDeprecated after aAttr]
+	TPlayerItemApplyRandom	aApplyRandom[ITEM_APPLY_MAX_NUM];
+
+[fields packet_item_set after aAttr]
+	TPlayerItemApplyRandom	aApplyRandom[ITEM_APPLY_MAX_NUM];
+
+[fields packet_item_update after aAttr]
+	TPlayerItemApplyRandom	aApplyRandom[ITEM_APPLY_MAX_NUM];
+
+[fields SEquipmentItemSet after aAttr]
+	TPlayerItemApplyRandom	aApplyRandom[ITEM_APPLY_MAX_NUM];
+
+[fields TSwitchbotUpdateItem after aAttr]
+	TPlayerItemApplyRandom	aApplyRandom[ITEM_APPLY_MAX_NUM];

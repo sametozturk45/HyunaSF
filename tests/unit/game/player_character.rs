@@ -246,11 +246,11 @@ fn items_join_a_stack_with_room_or_take_a_free_cell() {
     let ids = ItemIdAllocator::default();
     ids.set_range(&ItemIDRangeTable { min: 100, max: 200, usable_item_id_min: 100 });
     let mut character = warrior();
-    let (_, first) = character.give_new_item(27001, 2, &ids, Some(&tables)).unwrap();
+    let (_, first) = character.give_new_item(27001, 2, crate::item_attributes::NewItemBonuses::Addon, &ids, Some(&tables), &mut fastrand::Rng::with_seed(1)).unwrap();
     assert_eq!((first[0].count, first[0].window), (2, WINDOW_INVENTORY));
-    let (_, second) = character.give_new_item(27001, 3, &ids, Some(&tables)).unwrap();
+    let (_, second) = character.give_new_item(27001, 3, crate::item_attributes::NewItemBonuses::Addon, &ids, Some(&tables), &mut fastrand::Rng::with_seed(1)).unwrap();
     assert_eq!((second[0].count, second[0].id), (5, first[0].id), "the same stack grew");
-    assert_eq!(character.give_new_item(99999, 1, &ids, Some(&tables)).unwrap_err(), "item does not exist");
+    assert_eq!(character.give_new_item(99999, 1, crate::item_attributes::NewItemBonuses::Addon, &ids, Some(&tables), &mut fastrand::Rng::with_seed(1)).unwrap_err(), "item does not exist");
 }
 
 // --- potions -------------------------------------------------------------------------------------------
@@ -614,7 +614,7 @@ fn a_part_of_a_stack_moves_to_a_free_cell_and_stacks_of_a_kind_join() {
     let moved = character.move_item(&cell(3), &cell(10), 2, &ids, Some(&tables));
     assert_eq!(moved.saves.iter().map(|item| (item.id, item.pos, item.count)).collect::<Vec<_>>(), [(4, 10, 5)]);
     // An item given to the character arrives marked as new; one that only moved does not.
-    let (packets, _) = character.give_new_item(27001, 1, &ids, Some(&tables)).unwrap();
+    let (packets, _) = character.give_new_item(27001, 1, crate::item_attributes::NewItemBonuses::Addon, &ids, Some(&tables), &mut fastrand::Rng::with_seed(1)).unwrap();
     assert!(ItemSet::decode(&mut &packets[0][..]).unwrap().highlight);
     let moved_packets = character.move_item(&cell(10), &cell(3), 0, &ids, Some(&tables)).packets;
     assert!(moved_packets.iter().filter_map(|packet| ItemSet::decode(&mut &packet[..]).ok()).all(|set| !set.highlight));
@@ -794,6 +794,53 @@ fn the_time_in_the_socket_of_a_costume_is_not_read_as_a_stone() {
     assert!(equipment::worn_item_bonuses(&worn, tables.item(HAIR).unwrap(), &tables).is_empty());
 }
 
+/// `docs/plans/apply-random.md`: a new serpent weapon rolls its random bonuses, keeps them in the item itself (so
+/// they are in the item saved to the db service and come back when it is loaded again), gives them when it is worn,
+/// and takes them along to the ground and back.
+#[test]
+fn a_new_item_rolls_its_random_bonuses_and_gives_them_when_worn() {
+    use crate::item_apply_random::{self, ItemApplyRandomTable, RandomApplies, RandomApply};
+    use hyunasf_protocol::apply_types::{APPLY_ATTBONUS_STONE, APPLY_RANDOM};
+    use hyunasf_protocol::generated::constants::{ITEM_WEAPON, WEARABLE_WEAPON};
+    use hyunasf_protocol::generated::tables::{ItemApply, ItemIDRangeTable, ItemTable};
+    use hyunasf_protocol::wire::FixedCString;
+    const SERPENT_SWORD: u32 = 363;
+    let values: Vec<String> = (10..26).map(|value: i32| value.to_string()).collect();
+    let random_table = ItemApplyRandomTable::parse(&format!("20\tAPPLY_ATTBONUS_STONE\t1\t{}", values.join("\t"))).unwrap();
+    let mut sword = ItemTable { vnum: SERPENT_SWORD, name: FixedCString::from_text("Serpent Sword+3"), size: 2, kind: ITEM_WEAPON as u8, wear_flags: WEARABLE_WEAPON, values: [0, 0, 0, 13, 15, 0], ..ItemTable::default() };
+    sword.applies[0] = ItemApply { kind: APPLY_RANDOM as u8, value: 20 };
+    let tables = BootTables { items: [(SERPENT_SWORD, sword)].into(), item_apply_random: Arc::new(random_table), ..BootTables::default() };
+    let ids = ItemIdAllocator::default();
+    ids.set_range(&ItemIDRangeTable { min: 100, max: 200, usable_item_id_min: 100 });
+    let mut character = warrior();
+    let rolled = RandomApply { kind: APPLY_ATTBONUS_STONE as u8, value: 13, path: 1 };
+
+    let (_, saves) = character.give_new_item(SERPENT_SWORD, 1, crate::item_attributes::NewItemBonuses::Addon, &ids, Some(&tables), &mut fastrand::Rng::with_seed(3)).unwrap();
+    let id = saves[0].id;
+    let expected: RandomApplies = [rolled, RandomApply::default(), RandomApply::default()];
+    assert_eq!(item_apply_random::rolled(&saves[0]), expected, "+3 reads the fourth value; the saved item carries it");
+    // Until AR3 / AR4 this pinned the opposite (the roll lived in memory beside the inventory, the item loaded again
+    // had none). Since `PlayerItem` carries it and the db service stores it, the same item loaded again (next login,
+    // another core) comes back as rolled.
+    let mut logged_in_again = warrior();
+    logged_in_again.inventory.load(saves.clone(), Some(&tables));
+    assert_eq!(item_apply_random::rolled(logged_in_again.inventory.get((WINDOW_INVENTORY, saves[0].pos)).unwrap()), expected);
+
+    let mut worn = character.inventory.take((WINDOW_INVENTORY, saves[0].pos)).unwrap();
+    (worn.window, worn.pos) = (WINDOW_EQUIPMENT, u16::from(equipment::WEAR_WEAPON));
+    character.inventory.put(worn);
+    character.refresh_parts(Some(&tables));
+    assert_eq!(character.points_packet().points[POINT_ATTBONUS_STONE], 13);
+    assert_eq!(character.attacker_profile(Some(&tables)).unwrap().stone_bonus_percent, 13);
+
+    // To the ground and back: a new item id, the same roll.
+    let mut carried = character.inventory.take((WINDOW_EQUIPMENT, u16::from(equipment::WEAR_WEAPON))).unwrap();
+    carried.window = WINDOW_INVENTORY;
+    let (_, saves) = character.receive_item(carried, &ids, Some(&tables)).unwrap();
+    assert_ne!(saves[0].id, id);
+    assert_eq!(item_apply_random::rolled(&saves[0])[0], rolled);
+}
+
 #[test]
 fn the_health_saved_with_the_gear_on_comes_back_when_the_gear_arrives_after_login() {
     use hyunasf_protocol::generated::constants::{APPLY_MAX_HP, ITEM_WEAPON, WEARABLE_WEAPON};
@@ -893,7 +940,7 @@ fn an_item_that_arrives_goes_to_the_special_pages_of_its_kind() {
     let mut character = warrior();
     // An old stack of stones still lies on the normal pages, where it was put before the pages were sorted.
     character.inventory.load(vec![PlayerItem { id: 1, window: WINDOW_INVENTORY, pos: 4, vnum: STONE, count: 3, ..PlayerItem::default() }], Some(&tables));
-    let received_at = |character: &mut PlayerCharacter, vnum: u32, count: u32| character.give_new_item(vnum, count, &ids, Some(&tables)).map(|(_, saves)| (saves[0].pos, saves[0].count));
+    let received_at = |character: &mut PlayerCharacter, vnum: u32, count: u32| character.give_new_item(vnum, count, crate::item_attributes::NewItemBonuses::Addon, &ids, Some(&tables), &mut fastrand::Rng::with_seed(1)).map(|(_, saves)| (saves[0].pos, saves[0].count));
 
     // Whatever brings it (a pickup, a purchase, a quest), the item lands on the first free cell of its kind.
     assert_eq!(received_at(&mut character, BOOK, 1), Ok((180, 1)));

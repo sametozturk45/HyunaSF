@@ -64,6 +64,8 @@ her seferinde kontrol edilmelidir (bkz. `GD_SETUP`'taki `ENABLE_MOVE_CHANNEL` da
 | Başlangıç efsun parşömenleri (71151, 76023, 71152, 76024) 40 üstü / yanlış eşyada bozuk Korece `LC_TEXT` yolluyor | Okunmaz metin | `[LS;396]` kullanıldı (varsayım, F4.20c) |
 | `AccessorySocketDegrade`: `TEST_SERVER` açıkken düşüşten sonraki aşınma süresi 60'a bölünüyor, ilk takılan mücevherinki bölünmüyor | Test sunucusunda ilk mücevher 24 saat, sonrakiler dakikalar içinde düşer | Süre her zaman tam; test sunucusu kipi yok (kullanıcı, 2026-12-20; F4.20d-2) |
 | `ModifyPoints`: mücevher artışı `MAX(grade, value * pct / 100)` eksi değerli bonusu da yukarı çekiyor | Eksi bonus mücevherle küçülür | Orijinal korundu (F4.20d) |
+| `CInputDB::QuestLoad`: `Login` yalnız quest kayıtları gelince çalışır (oyun aşamasındaysa hemen, değilse olay bekler) | Rust'ta yalnız oyuna girişte çalışıyordu; hızlı client'ta kayıtlar geç gelince giriş betikleri ve görev listesi kayboluyordu | Orijinal gibi yapıldı (Q6a) |
+| `set_quest_state` olmayan görev adında yalnız hata loglar; bilinmeyen durum adı 0 (başlangıç) sayılır | Veri hatası sessizce geçer | Orijinal korundu, uyarı loglanıyor (Q6a) |
 
 ## Item ID aralığı (`ItemIDRangeManager`) bulgusu
 

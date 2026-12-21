@@ -129,6 +129,10 @@ name = "inventory_items"
 path = "inventory/items.rs"
 
 [[test]]
+name = "inventory_random_bonuses"
+path = "inventory/random_bonuses.rs"
+
+[[test]]
 name = "inventory_refine"
 path = "inventory/refine.rs"
 

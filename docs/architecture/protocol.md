@@ -53,7 +53,8 @@ ile bağlar; yol iki klasörden üretici tarafından hesaplanır. Testler yine `
 
 1. `tables.h` + `packet.h` (ve `length.h`, `item_length.h`) bir `stdafx.h` taklidiyle **`clang++ -m32`** ile ayrıştırılır.
    `CommonDefines.h`'deki `#ifdef` anahtarları önişlemcide çözülür; yani üretilen alan kümesi, orijinalin gerçekten
-   derlediği özellik kümesidir.
+   derlediği özellik kümesidir. Bundan önce başlıkların çalışma kopyasına port'un ek tanımları eklenir (aşağıda
+   "Ek tanımlar").
 2. Clang'ın JSON AST'sinden struct/enum/typedef bilgisi, `-fdump-record-layouts`'tan gerçek boyut ve offset alınır.
 3. Rust struct + `WireCodec` + `Default` üretilir.
 
@@ -64,6 +65,50 @@ ile bağlar; yol iki klasörden üretici tarafından hesaplanır. Testler yine `
   dolgu görürse üretimi durdurur (sıkı doğrulama korunur). Golden testlerde C++ görüntüsündeki dolgu baytları sıfırlanır.
 - Yalnızca izin listesindeki ad alanlarına inilir (`INCLUDED_NAMESPACES`, şimdilik `building`); `ikashop` gibi sistemler kendi
   dilimleri başlayınca eklenecek. Ad alanı yeni tip adının parçası olmaz (`building::SLand` → `tables::Land`).
+
+### Ek tanımlar (header extensions): özgün başlıkta olmayan alanlar
+
+Özgün başlıklar (`extern/`) değiştirilmez. Port'un bilerek eklediği alanlar ve yapılar
+`tools/protocol-gen/extensions/*.txt` dosyalarında tanımlanır (depoda durur, dosya adı sırasıyla okunur). Üretici
+başlıkların **kendi çalışma kopyasına** (`$TMPDIR/hyunasf-protocol-gen/inc`) bu tanımları ekler ve clang'ı ondan sonra
+çalıştırır. Yani eklenen alanlar özgün alanlarla aynı yoldan geçer: clang yerleşimi, sabit doğrulaması ve C++ bellek
+görüntüsü (golden) onları da kapsar; elle yazılmış bayt düzeni yoktur.
+
+```text
+# '#' ile başlayan satır açıklamadır (bu yüzden gövdede önişlemci satırı olamaz). Dosya ASCII olmalı.
+[declare after TPlayerItemAttribute]        # bu yapının tanımından sonra (kapanan `};` satırının ardından)
+typedef struct SPlayerItemApplyRandom { ... } TPlayerItemApplyRandom;
+
+[fields SPlayerItem after aAttr]            # bu yapının içinde, `aAttr` alanının satırından sonra
+	TPlayerItemApplyRandom	aApplyRandom[ITEM_APPLY_MAX_NUM];
+```
+
+- Hedef yapı kopyalanan başlıklarda **tam bir kez** tanımlı, çapa alan o yapıda **tam bir kez** geçiyor olmalıdır;
+  `fields` gövdesinde her satır tek bir üye bildirir. Aksi her durumda üretim, dosya:satır gösteren bir hatayla durur.
+- clang'dan sonra her eklemenin modele gerçekten ulaştığı denetlenir (etkin olmayan bir `#ifdef` dalına düşen ekleme
+  sessizce kaybolmaz, hata olur). Eklenen yapılar o noktadaki `#pragma pack`'i alır.
+- Üretilen Rust'ta eklenen alanın yorumu `HyunaSF extension field ... (tools/protocol-gen/extensions/<dosya>)`,
+  eklenen yapınınki `HyunaSF extension struct ...` olur; alan eklenmiş özgün yapının yorumu, özgün C++ sunucu ve
+  client'ın bu düzeni anlamadığını söyler.
+- Kod: `tools/protocol-gen/src/extensions.rs` (ayrıştırma ve ekleme saf, birim testli); `GenerationPaths::extension_directory`.
+
+**Bugünkü ek tanımlar:** `item_apply_random.txt` (rastgele temel efsun, `docs/plans/apply-random.md` AR4, 2026-12-21):
+yeni `tables::PlayerItemApplyRandom` (`kind: u8`, `value: i16`, `path: u8`; 4 bayt) ve `aAttr`'dan sonra
+`apply_random: [PlayerItemApplyRandom; 3]` (+12 bayt):
+
+| Yapı | Önce | Sonra |
+|---|---|---|
+| `tables::PlayerItem` (`SPlayerItem`, db ↔ game) | 68 | 80 |
+| `game_to_client::ItemSet` (`packet_item_set`, başlık 21) | 68 | 80 |
+| `game_to_client::ItemUpdate` (`packet_item_update`, başlık 25) | 55 | 67 |
+| `game_to_client::ItemDelDeprecated` (başlık 20, `ITEM_DEL`) | 59 | 71 |
+| `tables::EquipmentItemSet` | 50 | 62 |
+| `common_packets::ViewEquip` (32 × `EquipmentItemSet`, başlık 99) | 1605 | 1989 |
+| `tables::IShopData` | 79 | 91 |
+| `tables::SwitchbotUpdateItem` | 48 | 60 |
+
+Bu paketleri Wine altındaki özgün client okuyamaz (kabul edilmiş bedel, karar 5, kullanıcı, 2026-12-21). Rust
+client'ın çerçeveleme tablosu (`src/client/core/src/server_packets.rs`) yeni boyları taşır.
 
 ### Üretilen dosyalar
 

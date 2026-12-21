@@ -40,13 +40,13 @@ fn buying_pays_and_hands_over_the_item_and_refusals_name_their_reason() {
     let shop = NpcShop::from_table(&shop_table(&[27001]), &tables);
     let slot = shop.slot(0).unwrap();
     let mut poor = player(10);
-    assert_eq!(buy(&mut poor, slot, &ItemIdAllocator::default(), &tables).unwrap_err(), answer::NOT_ENOUGH_MONEY);
+    assert_eq!(buy(&mut poor, slot, &ItemIdAllocator::default(), &tables, &mut fastrand::Rng::with_seed(1)).unwrap_err(), answer::NOT_ENOUGH_MONEY);
     // The test inventory has not been loaded with a free place and the allocator has no ids: a full bag answers so.
     let mut rich = player(500);
     let free = ShopSlot { price: 0, ..slot };
-    assert_eq!(buy(&mut poor, free, &ItemIdAllocator::default(), &tables).unwrap_err(), answer::INVENTORY_FULL, "a free item is not refused for its price");
-    assert_eq!(buy(&mut poor, ShopSlot { cheque: 5, ..free }, &ItemIdAllocator::default(), &tables).unwrap_err(), answer::NOT_ENOUGH_MONEY);
-    assert_eq!(buy(&mut rich, slot, &ItemIdAllocator::default(), &tables).unwrap_err(), answer::INVENTORY_FULL);
+    assert_eq!(buy(&mut poor, free, &ItemIdAllocator::default(), &tables, &mut fastrand::Rng::with_seed(1)).unwrap_err(), answer::INVENTORY_FULL, "a free item is not refused for its price");
+    assert_eq!(buy(&mut poor, ShopSlot { cheque: 5, ..free }, &ItemIdAllocator::default(), &tables, &mut fastrand::Rng::with_seed(1)).unwrap_err(), answer::NOT_ENOUGH_MONEY);
+    assert_eq!(buy(&mut rich, slot, &ItemIdAllocator::default(), &tables, &mut fastrand::Rng::with_seed(1)).unwrap_err(), answer::INVENTORY_FULL);
     assert_eq!(rich.gold(), 500, "a refused purchase costs nothing");
 }
 

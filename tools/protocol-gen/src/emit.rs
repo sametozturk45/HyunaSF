@@ -41,6 +41,8 @@ struct ResolvedField {
     size: usize,
     offset_key: String,
     c_name: String,
+    /// The extension file that adds this field (`None` for legacy fields).
+    extension_file: Option<String>,
     /// Scalar members (no array, no nested struct) can be pinned in golden vectors.
     scalar_c_type: Option<String>,
     scalar_rust_type: Option<String>,
@@ -232,6 +234,7 @@ fn emit_record(record: &RecordModel, context: &EmitContext, warnings: &mut Vec<S
             size,
             offset_key: field.c_name.clone(),
             c_name: field.c_name.clone(),
+            extension_file: field.extension_file.clone(),
             scalar_c_type: is_scalar.then(|| field.base_type.clone()),
             scalar_rust_type: is_scalar.then(|| element_type.clone()),
             element_bool_offsets,
@@ -272,7 +275,7 @@ fn emit_record(record: &RecordModel, context: &EmitContext, warnings: &mut Vec<S
     let (module, rust_name) = placements[&record.tag_name].clone();
     let qualified_tag = record.namespace.as_ref().map_or_else(|| record.tag_name.clone(), |namespace| format!("{namespace}::{}", record.tag_name));
     let golden = build_golden_case(&qualified_tag, module, &rust_name, &resolved, wire_size, trailing_padding);
-    let source = render_struct(&rust_name, &record.tag_name, &resolved, wire_size, trailing_padding);
+    let source = render_struct(&rust_name, &record.tag_name, record.extension_file.as_deref(), &resolved, wire_size, trailing_padding);
     Ok(Some(EmittedType { module, source, rust_name, wire_size, golden }))
 }
 
@@ -416,12 +419,34 @@ fn default_expression(rust_type: &str) -> String {
     "Default::default()".to_string()
 }
 
-fn render_struct(rust_name: &str, c_tag: &str, fields: &[ResolvedField], wire_size: usize, trailing_padding: usize) -> String {
+/// Where the doc comments say an extension item comes from.
+fn extension_path(file_name: &str) -> String {
+    format!("{}/{file_name}", crate::extensions::EXTENSION_DIRECTORY)
+}
+
+fn render_struct(rust_name: &str, c_tag: &str, extension_file: Option<&str>, fields: &[ResolvedField], wire_size: usize, trailing_padding: usize) -> String {
     let mut out = String::new();
-    let _ = writeln!(out, "/// Wire layout of the C++ struct `{c_tag}` ({wire_size} bytes).");
+    match extension_file {
+        None => {
+            let _ = writeln!(out, "/// Wire layout of the C++ struct `{c_tag}` ({wire_size} bytes).");
+        }
+        Some(file_name) => {
+            let _ = writeln!(out, "/// Wire layout of the HyunaSF extension struct `{c_tag}` ({wire_size} bytes); not in the legacy headers,\n/// declared in `{}`.", extension_path(file_name));
+        }
+    }
+    if extension_file.is_none() && fields.iter().any(|field| field.extension_file.is_some()) {
+        let _ = writeln!(out, "///\n/// Extended by HyunaSF: the fields marked as extensions are not in the legacy headers, so the legacy C++\n/// server and client do not understand this layout.");
+    }
     let _ = writeln!(out, "#[derive(Debug, Clone, PartialEq)]\npub struct {rust_name} {{");
     for field in fields {
-        let _ = writeln!(out, "    /// C++ field `{}`.\n    pub {}: {},", field.c_name, field.rust_name, field.rust_type);
+        match &field.extension_file {
+            None => {
+                let _ = writeln!(out, "    /// C++ field `{}`.\n    pub {}: {},", field.c_name, field.rust_name, field.rust_type);
+            }
+            Some(file_name) => {
+                let _ = writeln!(out, "    /// HyunaSF extension field `{}` (`{}`).\n    pub {}: {},", field.c_name, extension_path(file_name), field.rust_name, field.rust_type);
+            }
+        }
     }
     let _ = writeln!(out, "}}\n");
 

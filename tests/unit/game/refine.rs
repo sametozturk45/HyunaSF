@@ -209,7 +209,7 @@ fn a_free_refine_costs_nothing_and_is_for_low_weapons_only() {
 impl BootTables {
     /// The item and refine tables of a test (the tables are not `Clone`).
     fn copied(&self) -> BootTables {
-        BootTables { items: self.items.clone(), refines: self.refines.clone(), refined_from: self.refined_from.clone(), ..BootTables::default() }
+        BootTables { items: self.items.clone(), refines: self.refines.clone(), refined_from: self.refined_from.clone(), item_apply_random: std::sync::Arc::clone(&self.item_apply_random), ..BootTables::default() }
     }
 }
 
@@ -426,4 +426,43 @@ fn a_scroll_put_on_an_item_offers_its_refine() {
     assert_eq!(window, RefineWindow { cell: 0, item_id: 1, kind: REFINE_TYPE_SCROLL as u8, scroll: Some((5, 6)) });
     assert!(scroll_offer(&character, &place(1), &place(0), &tables).is_none(), "a material is no scroll");
     assert_eq!(scroll_offer(&character, &place(5), &place(9), &tables), Some(Err(None)), "nothing to put it on");
+}
+
+/// `docs/plans/apply-random.md`, rule 2: the refined item keeps the rolled type and path of the old one and takes the
+/// value of its own grade; a failed blessing scroll does the same one grade down. The roll is in the new item itself.
+#[test]
+fn the_rolled_bonuses_go_over_to_the_next_grade_with_its_value() {
+    use crate::item_apply_random::{ItemApplyRandomTable, RandomApply};
+    use hyunasf_protocol::apply_types::{APPLY_ATTBONUS_STONE, APPLY_RANDOM};
+    use hyunasf_protocol::generated::tables::ItemApply;
+    let mut tables = tables_with(100);
+    for vnum in [SWORD_0, SWORD_1, SWORD_2] {
+        tables.items.get_mut(&vnum).unwrap().applies[1] = ItemApply { kind: APPLY_RANDOM as u8, value: 20 };
+    }
+    let path = |first: i32| (first..first + 16).map(|value| value.to_string()).collect::<Vec<_>>().join("\t");
+    let random_table = format!("20\tAPPLY_ATTBONUS_STONE\t1\t{}\n20\tAPPLY_ATTBONUS_STONE\t2\t{}", path(10), path(100));
+    tables.item_apply_random = std::sync::Arc::new(ItemApplyRandomTable::parse(&random_table).unwrap());
+    let stone = APPLY_ATTBONUS_STONE as u8;
+    let rolled_at = |value: i16| [RandomApply::default(), RandomApply { kind: stone, value, path: 2 }, RandomApply::default()];
+
+    let mut character = player_with_sword(10_000);
+    let mut sword = character.inventory.take((WINDOW_INVENTORY, 0)).unwrap();
+    item_apply_random::set_rolled(&mut sword, &rolled_at(100));
+    character.inventory.put(sword);
+    let window = blacksmith_window(&character, &tables);
+    answer(&mut character, &window, &request(0, REFINE_TYPE_NORMAL), &item_ids(), &tables, &mut fastrand::Rng::with_seed(1));
+    let refined = character.inventory.get((WINDOW_INVENTORY, 0)).unwrap().clone();
+    assert_eq!(refined.vnum, SWORD_1);
+    assert_eq!(item_apply_random::rolled(&refined), rolled_at(101), "path 2 at +1");
+    assert!(character.inventory.get((WINDOW_INVENTORY, 0)).is_some_and(|item| item.id != 1), "the old item is gone");
+
+    // A failed blessing scroll: +1 back to +0, same path, the +0 value.
+    character.inventory.put(carried(6, 5, BLESSING_SCROLL, 1));
+    let mut failing = tables.copied();
+    failing.refines.insert(2, recipe(2, 1200, 0, &[]));
+    let window = scroll_window(&character, BLESSING_SCROLL, &failing);
+    answer(&mut character, &window, &request(0, REFINE_TYPE_SCROLL), &item_ids(), &failing, &mut fastrand::Rng::with_seed(1));
+    let back = character.inventory.get((WINDOW_INVENTORY, 0)).unwrap();
+    assert_eq!(back.vnum, SWORD_0);
+    assert_eq!(item_apply_random::rolled(back), rolled_at(100));
 }

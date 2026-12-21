@@ -168,6 +168,45 @@ src/db/scripts/mariadb/
 - `username`'e FK ile bağlanan kolon birebir şu tipte olmalıdır:
   `VARCHAR(50) CHARACTER SET ascii COLLATE ascii_general_ci`.
 
+## 6.2 Henüz betiği olmayan tablolar için kesinleşmiş kolonlar
+
+Bu bölümdeki tablolar **henüz kurulmuyor** (betikleri yok, `rebuild.sh` çıktısında görünmezler). Tablonun kendisi
+tasarlanırken (kullanıcıyla) aşağıdaki kolonlar tasarıma olduğu gibi girer; burada durmalarının nedeni, oyun
+tarafında bir sistem eklenirken verilmiş kararın tablo tasarlanana kadar kaybolmamasıdır.
+
+### Eşya tablosu (oyuncu şeması; adı ve şeması tasarımda kesinleşecek): rastgele temel efsun
+
+Kaynak: `docs/plans/apply-random.md` (kart AR3; kararlar kullanıcının, 2026-12-21). Yılan / Yohara eşyalarının
+temel efsunları yaratılırken bir gruptan rastgele atılır; eşya her proto efsun satırı için atılan (tip, değer, yol)
+üçlüsünü taşır. Satır sayısı sabittir (3 = proto'daki efsun satırı sayısı, `ITEM_APPLY_MAX_NUM`) ve eşya her zaman
+bütün olarak okunup yazılır; bu yüzden ayrı tabloya ayrılmaz, eşya satırında kalır (normalizasyondan bilinçli sapma;
+soket ve efsun kolonları için de aynı soru tasarımda sorulacak).
+
+| Kolon | Tip | Boş? | Varsayılan | Açıklama |
+|---|---|---|---|---|
+| `random_apply_type_0..2` | `TINYINT UNSIGNED` | hayır | `0` | Atılan efsun tipi (`APPLY_*` numarası; yeni tipler 214..244, bir bayta sığar). `0` = `APPLY_NONE`, atılmamış |
+| `random_apply_value_0..2` | `SMALLINT` (işaretli) | hayır | `0` | Eşyanın şimdiki yükseltme seviyesindeki değer. İşaretli: Yılan zırhının hareket hızı düşük seviyelerde eksidir (+0'da −15) |
+| `random_apply_path_0..2` | `TINYINT UNSIGNED` | hayır | `0` | Atılan yol (1'den başlar; bir grupta 11 yola kadar). Yükseltmede taşınır, değer yeni seviyede bu yoldan okunur |
+
+Önerilen kısıt (her satır için bir tane; tablo tasarımında onaylanacak):
+
+```sql
+CONSTRAINT ck_item_random_apply_0 CHECK (
+    (random_apply_type_0 = 0 AND random_apply_value_0 = 0 AND random_apply_path_0 = 0)  -- atılmamış: üçü de boş
+    OR (random_apply_type_0 NOT IN (0, 244) AND random_apply_path_0 >= 1)               -- atılmış: gerçek tip + yol
+)
+```
+
+- "Atılmamış" için `NULL` yerine `0` kullanılır: `0` burada sihirli değer değil, oyunun kendi `APPLY_NONE`
+  değeridir; paket de aynı değeri taşır ve eski eşyalar (karar: düzeltilmez) bu hâlde kalır.
+- `244` (`APPLY_RANDOM`) yazılamaz: o tip proto'da "buradan at" demektir; eşyada kalması atışın yapılmadığı bir
+  hatadır.
+- Değer için kısıt konmaz: aralığı tablodaki veriye bağlıdır (eksi değerler var) ve tablo değişebilir.
+- Kısıt MariaDB 12.3'te geçici bir sunucuda denendi: boş üçlü ve gerçek tipler kabul edildi; `(0, 5, 0)`,
+  `(0, 0, 1)`, `(244, 5, 1)`, `(18, 5, 0)` reddedildi.
+- Uygulamadan beklenen: eşya yaratılırken atış ve yükseltmede taşıma oyun çekirdeğinde yapılır; db servisi yalnız
+  üç üçlüyü okuyup yazar.
+
 ## 7. Yeni script ekleme kuralları
 
 - Dosyalar `NNN_aciklama.sql` şeklinde adlandırılır (`010_`, `020_` ...); klasör içinde bu sırayla çalışır.

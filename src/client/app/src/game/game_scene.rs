@@ -674,7 +674,13 @@ impl GameScene {
     /// Who looks at an item's tooltip: what the played character is too low for, or of the wrong race for, is
     /// marked there. `now_seconds` is the time remaining times are counted from, in seconds since 1970.
     fn tooltip_viewer(&self, now_seconds: i64) -> TooltipViewer {
-        TooltipViewer { level: self.state.status.level, race: self.state.player_actor().and_then(|actor| PlayerRace::from_vnum(actor.race)), now_seconds }
+        let player = self.state.player_actor();
+        TooltipViewer {
+            level: self.state.status.level,
+            race: player.and_then(|actor| PlayerRace::from_vnum(actor.race)),
+            now_seconds,
+            game_master: player.is_some_and(|actor| actor.has_affect(affect_bit::GAME_MASTER)),
+        }
     }
 
     /// An item of the played character as the interface shows it; `None` for an item the client's tables have no

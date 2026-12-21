@@ -10,6 +10,7 @@ use std::rc::Rc;
 use hyunasf_lua::{Lua, LuaError, NativeReturn, Value};
 
 use super::super::context::QuestContext;
+use super::super::registry::START_STATE_INDEX;
 use super::super::native_names::define;
 use super::combine_text;
 
@@ -80,6 +81,50 @@ pub fn register(lua: &Lua, context: &Rc<RefCell<QuestContext>>) {
         }),
     );
     }
+
+    // set_quest_state(quest, state): moves any quest to a state (original `_set_quest_state`). For the running quest it
+    // is `set_state`; another quest changes when the running script ends, with its `leave`, `enter` and letter
+    // scripts (original `PC::SetQuestState` -> `DoQuestStateChange`). As in the original a quest that does not exist
+    // is only logged (the patrol starter quest names a `levelup` quest the tree does not have), and a state the quest
+    // does not have counts as its start state (`GetQuestStateIndex` reads nil as 0).
+    let quest_state_context = Rc::clone(context);
+    define(
+        lua,
+        "set_quest_state",
+        lua.native_values("set_quest_state", move |_, arguments| {
+            let (Some(quest), Some(state)) = (arguments.first().and_then(Value::to_text), arguments.get(1).and_then(Value::to_text)) else { return Ok(Vec::new()) };
+            let (quest, state) = (String::from_utf8_lossy(&quest).into_owned(), String::from_utf8_lossy(&state).into_owned());
+            let mut context = quest_state_context.borrow_mut();
+            let Some(quest_index) = context.registry.quest_index(&quest) else {
+                tracing::warn!(quest, state, "QUEST wrong quest state file: set_quest_state names a quest that does not exist");
+                return Ok(Vec::new());
+            };
+            let state_index = context.registry.state_index(quest_index, &state).unwrap_or_else(|| {
+                tracing::warn!(quest, state, "QUEST set_quest_state names a state the quest does not have: its start state counts");
+                START_STATE_INDEX
+            });
+            if quest == context.current_quest {
+                context.current_state = state_index;
+            } else {
+                context.state_changes.push((quest, state_index));
+            }
+            Ok(Vec::new())
+        }),
+    );
+
+    // get_quest_state(quest): the state number the player is in for a quest, 0 for the start (original
+    // `_get_quest_state`: the `<quest>.__status` flag).
+    let get_state_context = Rc::clone(context);
+    define(
+        lua,
+        "get_quest_state",
+        lua.native_values("get_quest_state", move |_, arguments| {
+            let Some(quest) = arguments.first().and_then(Value::to_text) else { return Ok(Vec::new()) };
+            let flag = format!("{}.__status", String::from_utf8_lossy(&quest));
+            let state = super::with_player(&get_state_context, move |access| access.character.quests.flag(&flag))?;
+            Ok(vec![Value::Number(f64::from(state))])
+        }),
+    );
 
     // q.no_send(): the page built so far is dropped instead of sent.
     let no_send_context = Rc::clone(context);

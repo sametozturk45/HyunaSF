@@ -50,11 +50,21 @@ pub fn leading_integer(text: &str) -> i64 {
     sign * digits.parse::<i64>().unwrap_or(0)
 }
 
-/// Whether `name` is an apply type name (`FN_get_apply_type` != 0) or an apply number in range.
+/// Whether `name` is an apply type name (`FN_get_apply_type` != 0) or an apply number in range. Deliberate deviation
+/// from the original: the apply types HyunaSF adds (`hyunasf_protocol::apply_types`, 214..244, Owsap's numbers; see
+/// `docs/plans/apply-random.md`) are known too, by number and by name without the `APPLY_` prefix (`HIT_PCT`).
 pub fn is_known_apply_type(name: &str) -> bool {
     match name.parse::<usize>() {
-        Ok(number) => number > 0 && number < hyunasf_proto::tables::ITEM_APPLY_TYPE_NAMES.len(),
-        Err(_) => APPLY_TYPE_SCRIPT_NAMES.iter().any(|known| known.eq_ignore_ascii_case(name)),
+        Ok(number) => {
+            (number > 0 && number < hyunasf_proto::tables::ITEM_APPLY_TYPE_NAMES.len())
+                || u32::try_from(number).is_ok_and(|number| hyunasf_protocol::apply_types::extension_name(number).is_some())
+        }
+        Err(_) => {
+            APPLY_TYPE_SCRIPT_NAMES.iter().any(|known| known.eq_ignore_ascii_case(name))
+                || hyunasf_protocol::apply_types::APPLY_TYPE_EXTENSIONS
+                    .iter()
+                    .any(|(_, known)| known.strip_prefix("APPLY_").is_some_and(|short| short.eq_ignore_ascii_case(name)))
+        }
     }
 }
 
@@ -168,5 +178,17 @@ mod tests {
         assert_eq!((leading_integer("2.5"), leading_integer("-7x"), leading_integer("x")), (2, -7, 0));
         assert!(is_known_apply_type("critical_pct"));
         assert!(!is_known_apply_type("0"));
+    }
+
+    #[test]
+    fn the_apply_types_hyunasf_adds_are_known_by_number_and_by_name() {
+        assert!(is_known_apply_type("214"));
+        assert!(is_known_apply_type("244"));
+        assert!(is_known_apply_type("hit_pct"));
+        assert!(is_known_apply_type("SUNGMA_STR"));
+        // The unnamed numbers between the original list and the additions stay unknown.
+        assert!(!is_known_apply_type("119"));
+        assert!(!is_known_apply_type("215"));
+        assert!(!is_known_apply_type("245"));
     }
 }

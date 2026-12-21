@@ -115,3 +115,29 @@ fn the_jewels_of_an_accessory_make_its_own_bonuses_stronger_and_are_not_read_as_
     let worn = PlayerItem { vnum: 14000, count: 1, sockets: [2, 3, 3600, 0, 0, 0], ..PlayerItem::default() };
     assert_eq!(worn_item_bonuses(&worn, &bracelet, &tables), vec![(crate::point_types::POINT_MAX_HP, 120)], "two jewels: 20% more, and no stone");
 }
+
+/// `docs/plans/apply-random.md`, rule 4: a random slot gives what this item rolled, like any bonus of its kind (the
+/// jewels of an accessory make it stronger too); the group number of the row gives nothing by itself.
+#[test]
+fn a_random_slot_gives_the_rolled_bonus_and_the_jewels_make_it_stronger() {
+    use crate::item_apply_random::RandomApply;
+    use crate::point_types::{POINT_ATTBONUS_STONE, POINT_HIT_PCT, POINT_MAX_HP, POINT_SUNGMA_STR};
+    use hyunasf_protocol::apply_types::{APPLY_ATTBONUS_STONE, APPLY_HIT_PCT, APPLY_RANDOM, APPLY_SUNGMA_STR};
+    use hyunasf_protocol::generated::constants::ARMOR_WRIST;
+    use hyunasf_protocol::generated::tables::ItemApply;
+    let random = |group: i32| ItemApply { kind: APPLY_RANDOM as u8, value: group };
+    let bracelet = ItemTable { vnum: 14580, kind: ITEM_ARMOR as u8, sub_type: ARMOR_WRIST as u8, applies: [random(5), random(6), ItemApply { kind: APPLY_MAX_HP as u8, value: 100 }], ..ItemTable::default() };
+    let tables = BootTables { items: [(14580, bracelet.clone())].into(), ..BootTables::default() };
+    let rolled = [RandomApply { kind: APPLY_HIT_PCT as u8, value: 10, path: 2 }, RandomApply::default(), RandomApply::default()];
+    let bare = PlayerItem { vnum: 14580, count: 1, ..PlayerItem::default() };
+    let mut rolled_bracelet = bare.clone();
+    item_apply_random::set_rolled(&mut rolled_bracelet, &rolled);
+    assert_eq!(worn_item_bonuses(&rolled_bracelet, &bracelet, &tables), vec![(POINT_HIT_PCT, 10), (POINT_MAX_HP, 100)], "the unrolled second slot gives nothing");
+    let jeweled = PlayerItem { sockets: [2, 3, 0, 0, 0, 0], ..rolled_bracelet.clone() };
+    assert_eq!(worn_item_bonuses(&jeweled, &bracelet, &tables), vec![(POINT_HIT_PCT, 12), (POINT_MAX_HP, 120)]);
+    assert_eq!(worn_item_bonuses(&bare, &bracelet, &tables), vec![(POINT_MAX_HP, 100)], "an item made before rolling existed");
+
+    assert_eq!(point_of_item_apply(APPLY_ATTBONUS_STONE as u8), Some(POINT_ATTBONUS_STONE));
+    assert_eq!(point_of_item_apply(APPLY_SUNGMA_STR as u8), Some(POINT_SUNGMA_STR));
+    assert_eq!(point_of_item_apply(APPLY_RANDOM as u8), None, "the group number is no bonus");
+}

@@ -2304,7 +2304,7 @@ impl WireCodec for QuestInfo {
     }
 }
 
-/// Wire layout of the C++ struct `pakcet_view_equip` (1605 bytes).
+/// Wire layout of the C++ struct `pakcet_view_equip` (1989 bytes).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ViewEquip {
     /// C++ field `header`.

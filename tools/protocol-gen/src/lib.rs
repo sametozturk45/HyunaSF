@@ -10,6 +10,7 @@
 
 mod clang;
 mod emit;
+mod extensions;
 mod golden;
 mod model;
 mod naming;
@@ -21,6 +22,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 
 pub use emit::{GOLDEN_VECTORS_FILE_NAME, LAYOUT_TESTS_FILE_NAME};
+pub use extensions::EXTENSION_DIRECTORY;
 
 /// Where the generator reads and writes.
 #[derive(Debug, Clone)]
@@ -31,6 +33,9 @@ pub struct GenerationPaths {
     pub output_directory: PathBuf,
     /// Receives `layout_tests.rs` and `golden_vectors.txt` (`tests/unit/shared/protocol/generated`).
     pub test_output_directory: PathBuf,
+    /// HyunaSF additions to the legacy headers (`tools/protocol-gen/extensions/*.txt`, see `extensions.rs`). A missing
+    /// folder means no additions.
+    pub extension_directory: PathBuf,
     /// Scratch folder for the stub headers and the compiled C++ probes.
     pub work_directory: PathBuf,
 }
@@ -42,6 +47,7 @@ impl GenerationPaths {
             server_source_directory: repository_root.join("extern/legacy/server/src/Server"),
             output_directory: repository_root.join("src/shared/protocol/src/generated"),
             test_output_directory: repository_root.join("tests/unit/shared/protocol/generated"),
+            extension_directory: repository_root.join(EXTENSION_DIRECTORY),
             work_directory: std::env::temp_dir().join("hyunasf-protocol-gen"),
         }
     }
@@ -61,13 +67,16 @@ pub struct GeneratedProtocol {
     pub layout_count: usize,
     /// Enum constants whose values clang confirmed.
     pub verified_constant_count: usize,
+    /// Sections of the header extension files that were spliced in.
+    pub extension_count: usize,
 }
 
 /// Runs clang over the legacy headers and builds every generated file in memory. Both output folders must exist,
 /// because the generated `mod.rs` reaches the test folder through a relative `#[path]` computed from them.
 pub fn generate_protocol(paths: &GenerationPaths) -> Result<GeneratedProtocol> {
     std::fs::create_dir_all(&paths.work_directory).with_context(|| format!("cannot create {}", paths.work_directory.display()))?;
-    let headers = clang::extract(&paths.server_source_directory, &paths.work_directory).context("header extraction failed")?;
+    let header_extensions = extensions::load_extensions(&paths.extension_directory)?;
+    let headers = clang::extract(&paths.server_source_directory, &paths.work_directory, &header_extensions).context("header extraction failed")?;
 
     let constants = qualified_constants(&headers);
     clang::verify_constants(&paths.work_directory, &constants)?;
@@ -86,6 +95,7 @@ pub fn generate_protocol(paths: &GenerationPaths) -> Result<GeneratedProtocol> {
         enum_count: headers.enums.len(),
         layout_count: headers.layouts.len(),
         verified_constant_count: constants.len(),
+        extension_count: header_extensions.len(),
     })
 }
 

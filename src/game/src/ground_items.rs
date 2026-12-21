@@ -47,7 +47,8 @@ pub struct GroundItem {
     pub x: i32,
     pub y: i32,
     pub owner: Option<Owner>,
-    /// The item as a player dropped it (sockets, attributes, look); `None` for what monsters drop.
+    /// The item as a player dropped it (sockets, attributes, rolled random base bonuses, look); `None` for what
+    /// monsters drop, which is made (and rolls) when it is picked up.
     pub original: Option<PlayerItem>,
     ownership_ends_at_ms: u32,
     destroy_at_ms: u32,

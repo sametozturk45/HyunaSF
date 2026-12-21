@@ -1,10 +1,12 @@
 //! Wire protocol definitions shared between the db, auth and game services.
 //!
+//! * [`apply_types`]: the item apply types added to the original list (Owsap numbers).
 //! * [`db_frame`]: framing of the game/auth <-> db link.
 //! * [`wire`]: serialisation primitives.
 //! * [`generated`]: packet structs, header ids and constants produced from the
 //!   original C++ headers by `tools/protocol-gen`. Do not edit by hand.
 
+pub mod apply_types;
 pub mod db_frame;
 pub mod generated;
 pub mod wire;

@@ -113,3 +113,21 @@ fn the_store_is_empty_until_a_boot_arrives() {
     store.publish(BootTables::default());
     assert!(store.current().is_some());
 }
+
+/// `docs/plans/apply-random.md`: every delivery is joined to the random bonus table this core read, and an item that
+/// rolls from a group the table does not have is refused (the core stops instead of running with it).
+#[test]
+fn a_delivery_is_joined_to_the_random_bonus_table_and_refused_when_a_group_is_missing() {
+    use hyunasf_protocol::apply_types::APPLY_RANDOM;
+    use hyunasf_protocol::generated::tables::ItemApply;
+    let values = vec!["5"; crate::item_apply_random::REFINE_LEVELS].join("\t");
+    let store = BootTableStore::default();
+    store.set_item_apply_random(ItemApplyRandomTable::parse(&format!("18\tAPPLY_MAX_HP\t1\t{values}")).unwrap());
+    let rolling = |group: i32| ItemTable { applies: [ItemApply { kind: APPLY_RANDOM as u8, value: group }, ItemApply::default(), ItemApply::default()], ..item(360, 0) };
+
+    let completed = store.complete(BootTables { items: [(360, rolling(18))].into(), ..BootTables::default() }).unwrap();
+    assert_eq!(completed.item_apply_random.group_count(), 1);
+    let refused = store.complete(BootTables { items: [(360, rolling(19))].into(), ..BootTables::default() }).unwrap_err();
+    assert_eq!(refused, ItemApplyRandomError::MissingGroup { vnum: 360, group: 19 });
+    assert_eq!(refused.to_string(), "item 360 rolls from group 19, which item_apply_random.txt does not have");
+}

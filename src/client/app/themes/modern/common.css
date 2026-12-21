@@ -40,8 +40,14 @@ tooltip { left: 0; top: 22; padding: 6 9; background: #10141cf5; radius: 7; bord
 .item-tooltip .condition { text-color: #c5ae74; }
 .item-tooltip .positive, .item-tooltip .bonus { text-color: #8fd0a0; }
 .item-tooltip .rare-bonus { text-color: #b7e9bb; }
+/* Yılan / Yohara eşyalarının rastgele temel efsunu; renk Owsap'taki sabit (APPLY_RANDOM_TEXT_COLOR). */
+.item-tooltip .random-bonus { text-color: #7af6d4; }
 .item-tooltip .negative, .item-tooltip .disabled { text-color: #ed8989; }
 .item-tooltip .look-title { text-color: #9fb9e5; }
 .item-tooltip .look-name { text-color: #c7d982; }
+/* Yalnız GM karakterin gördüğü satırlar (VNUM, TYPE, SOCKET); renkler orijinaldeki sabitler. */
+.item-tooltip .game-master-vnum { text-color: #f863ff; }
+.item-tooltip .game-master-kind { text-color: #00cfb6; }
+.item-tooltip .game-master-sockets { text-color: #00b6d6; }
 .item-tooltip .socket { image: "d:/ymir work/ui/game/windows/metin_slot_silver.sub"; left: -1; top: -1; padding: 2 0 1 40; height: 35; line-height: 16; text-align: start; text-color: #c7d0dc; }
 .item-tooltip .gold-socket { image: "d:/ymir work/ui/game/windows/metin_slot_gold.sub"; left: -1; top: -1; padding: 2 0 1 40; height: 35; line-height: 16; text-align: start; text-color: #c7d0dc; }

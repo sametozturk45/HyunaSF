@@ -268,7 +268,10 @@ impl Population {
 
     /// What the damage formula needs to know about the victim.
     pub fn defender_profile(&self, vid: u32) -> Option<DefenderProfile> {
-        self.mobs.get(&vid).map(|mob| DefenderProfile::monster(mob.dexterity, mob.defense_grade, mob.race_flags()))
+        self.mobs.get(&vid).map(|mob| match mob.kind {
+            MOB_KIND_STONE => DefenderProfile::metin_stone(mob.dexterity, mob.defense_grade, mob.race_flags()),
+            _ => DefenderProfile::monster(mob.dexterity, mob.defense_grade, mob.race_flags()),
+        })
     }
 
     /// `GC_TARGET` (health bar) of a living mob, for a client that selected it.

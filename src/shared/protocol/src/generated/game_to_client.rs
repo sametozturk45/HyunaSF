@@ -1227,7 +1227,10 @@ impl WireCodec for Dead {
     }
 }
 
-/// Wire layout of the C++ struct `TPacketGCItemDelDeprecated` (59 bytes).
+/// Wire layout of the C++ struct `TPacketGCItemDelDeprecated` (71 bytes).
+///
+/// Extended by HyunaSF: the fields marked as extensions are not in the legacy headers, so the legacy C++
+/// server and client do not understand this layout.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemDelDeprecated {
     /// C++ field `header`.
@@ -1242,6 +1245,8 @@ pub struct ItemDelDeprecated {
     pub sockets: [i32; 6],
     /// C++ field `aAttr`.
     pub attr: [crate::generated::tables::PlayerItemAttribute; 7],
+    /// HyunaSF extension field `aApplyRandom` (`tools/protocol-gen/extensions/item_apply_random.txt`).
+    pub apply_random: [crate::generated::tables::PlayerItemApplyRandom; 3],
     /// C++ field `look`.
     pub look: u32,
 }
@@ -1255,13 +1260,14 @@ impl Default for ItemDelDeprecated {
             count: Default::default(),
             sockets: std::array::from_fn::<_, 6, _>(|_| Default::default()),
             attr: std::array::from_fn::<_, 7, _>(|_| Default::default()),
+            apply_random: std::array::from_fn::<_, 3, _>(|_| Default::default()),
             look: Default::default(),
         }
     }
 }
 
 impl WireCodec for ItemDelDeprecated {
-    const WIRE_SIZE: usize = <u8 as WireCodec>::WIRE_SIZE + <crate::generated::tables::ItemPos as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <i16 as WireCodec>::WIRE_SIZE + <[i32; 6] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemAttribute; 7] as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE;
+    const WIRE_SIZE: usize = <u8 as WireCodec>::WIRE_SIZE + <crate::generated::tables::ItemPos as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <i16 as WireCodec>::WIRE_SIZE + <[i32; 6] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemAttribute; 7] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemApplyRandom; 3] as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE;
 
     fn encode(&self, output: &mut impl BufMut) {
         self.header.encode(output);
@@ -1270,6 +1276,7 @@ impl WireCodec for ItemDelDeprecated {
         self.count.encode(output);
         self.sockets.encode(output);
         self.attr.encode(output);
+        self.apply_random.encode(output);
         self.look.encode(output);
     }
 
@@ -1280,12 +1287,16 @@ impl WireCodec for ItemDelDeprecated {
         let count = WireCodec::decode(input)?;
         let sockets = WireCodec::decode(input)?;
         let attr = WireCodec::decode(input)?;
+        let apply_random = WireCodec::decode(input)?;
         let look = WireCodec::decode(input)?;
-        Ok(Self { header, cell, vnum, count, sockets, attr, look })
+        Ok(Self { header, cell, vnum, count, sockets, attr, apply_random, look })
     }
 }
 
-/// Wire layout of the C++ struct `packet_item_set` (68 bytes).
+/// Wire layout of the C++ struct `packet_item_set` (80 bytes).
+///
+/// Extended by HyunaSF: the fields marked as extensions are not in the legacy headers, so the legacy C++
+/// server and client do not understand this layout.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemSet {
     /// C++ field `header`.
@@ -1306,6 +1317,8 @@ pub struct ItemSet {
     pub sockets: [i32; 6],
     /// C++ field `aAttr`.
     pub attr: [crate::generated::tables::PlayerItemAttribute; 7],
+    /// HyunaSF extension field `aApplyRandom` (`tools/protocol-gen/extensions/item_apply_random.txt`).
+    pub apply_random: [crate::generated::tables::PlayerItemApplyRandom; 3],
     /// C++ field `look`.
     pub look: u32,
 }
@@ -1322,13 +1335,14 @@ impl Default for ItemSet {
             highlight: Default::default(),
             sockets: std::array::from_fn::<_, 6, _>(|_| Default::default()),
             attr: std::array::from_fn::<_, 7, _>(|_| Default::default()),
+            apply_random: std::array::from_fn::<_, 3, _>(|_| Default::default()),
             look: Default::default(),
         }
     }
 }
 
 impl WireCodec for ItemSet {
-    const WIRE_SIZE: usize = <u8 as WireCodec>::WIRE_SIZE + <crate::generated::tables::ItemPos as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <i16 as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <bool as WireCodec>::WIRE_SIZE + <[i32; 6] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemAttribute; 7] as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE;
+    const WIRE_SIZE: usize = <u8 as WireCodec>::WIRE_SIZE + <crate::generated::tables::ItemPos as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <i16 as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <bool as WireCodec>::WIRE_SIZE + <[i32; 6] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemAttribute; 7] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemApplyRandom; 3] as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE;
 
     fn encode(&self, output: &mut impl BufMut) {
         self.header.encode(output);
@@ -1340,6 +1354,7 @@ impl WireCodec for ItemSet {
         self.highlight.encode(output);
         self.sockets.encode(output);
         self.attr.encode(output);
+        self.apply_random.encode(output);
         self.look.encode(output);
     }
 
@@ -1353,8 +1368,9 @@ impl WireCodec for ItemSet {
         let highlight = WireCodec::decode(input)?;
         let sockets = WireCodec::decode(input)?;
         let attr = WireCodec::decode(input)?;
+        let apply_random = WireCodec::decode(input)?;
         let look = WireCodec::decode(input)?;
-        Ok(Self { header, cell, vnum, count, flags, anti_flags, highlight, sockets, attr, look })
+        Ok(Self { header, cell, vnum, count, flags, anti_flags, highlight, sockets, attr, apply_random, look })
     }
 }
 
@@ -1391,7 +1407,10 @@ impl WireCodec for ItemDel {
     }
 }
 
-/// Wire layout of the C++ struct `packet_item_update` (55 bytes).
+/// Wire layout of the C++ struct `packet_item_update` (67 bytes).
+///
+/// Extended by HyunaSF: the fields marked as extensions are not in the legacy headers, so the legacy C++
+/// server and client do not understand this layout.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemUpdate {
     /// C++ field `header`.
@@ -1404,6 +1423,8 @@ pub struct ItemUpdate {
     pub sockets: [i32; 6],
     /// C++ field `aAttr`.
     pub attr: [crate::generated::tables::PlayerItemAttribute; 7],
+    /// HyunaSF extension field `aApplyRandom` (`tools/protocol-gen/extensions/item_apply_random.txt`).
+    pub apply_random: [crate::generated::tables::PlayerItemApplyRandom; 3],
     /// C++ field `look`.
     pub look: u32,
 }
@@ -1416,13 +1437,14 @@ impl Default for ItemUpdate {
             count: Default::default(),
             sockets: std::array::from_fn::<_, 6, _>(|_| Default::default()),
             attr: std::array::from_fn::<_, 7, _>(|_| Default::default()),
+            apply_random: std::array::from_fn::<_, 3, _>(|_| Default::default()),
             look: Default::default(),
         }
     }
 }
 
 impl WireCodec for ItemUpdate {
-    const WIRE_SIZE: usize = <u8 as WireCodec>::WIRE_SIZE + <crate::generated::tables::ItemPos as WireCodec>::WIRE_SIZE + <i16 as WireCodec>::WIRE_SIZE + <[i32; 6] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemAttribute; 7] as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE;
+    const WIRE_SIZE: usize = <u8 as WireCodec>::WIRE_SIZE + <crate::generated::tables::ItemPos as WireCodec>::WIRE_SIZE + <i16 as WireCodec>::WIRE_SIZE + <[i32; 6] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemAttribute; 7] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemApplyRandom; 3] as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE;
 
     fn encode(&self, output: &mut impl BufMut) {
         self.header.encode(output);
@@ -1430,6 +1452,7 @@ impl WireCodec for ItemUpdate {
         self.count.encode(output);
         self.sockets.encode(output);
         self.attr.encode(output);
+        self.apply_random.encode(output);
         self.look.encode(output);
     }
 
@@ -1439,8 +1462,9 @@ impl WireCodec for ItemUpdate {
         let count = WireCodec::decode(input)?;
         let sockets = WireCodec::decode(input)?;
         let attr = WireCodec::decode(input)?;
+        let apply_random = WireCodec::decode(input)?;
         let look = WireCodec::decode(input)?;
-        Ok(Self { header, cell, count, sockets, attr, look })
+        Ok(Self { header, cell, count, sockets, attr, apply_random, look })
     }
 }
 

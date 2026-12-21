@@ -10,6 +10,8 @@ pub struct FieldModel {
     pub base_type: String,
     /// Array dimensions, outermost first. Empty for scalars.
     pub dimensions: Vec<usize>,
+    /// Set when the field is a HyunaSF addition from an extension file (its file name); `None` for legacy fields.
+    pub extension_file: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -22,6 +24,8 @@ pub struct RecordModel {
     pub packed: bool,
     /// Enclosing C++ namespace; the golden C++ program needs the qualified name.
     pub namespace: Option<String>,
+    /// Set when the whole struct is declared by an extension file (its file name).
+    pub extension_file: Option<String>,
 }
 
 #[derive(Debug, Clone)]

@@ -100,6 +100,25 @@ fn the_first_free_cell_looks_for_room_for_the_whole_item() {
     assert_eq!(inventory.first_free_cell(2, &[], Some(&tables)), Some(5));
 }
 
+/// `docs/plans/apply-random.md` AR4: the item packet carries the rolled random base bonuses (type, value, path per
+/// apply slot) as they are in the item, the minus value of the serpent armour and the new apply types included; an
+/// emptied cell carries none.
+#[test]
+fn the_item_packet_carries_the_rolled_random_bonuses_of_the_item() {
+    use hyunasf_protocol::apply_types::APPLY_SUNGMA_IMMUNE;
+    use hyunasf_protocol::generated::tables::PlayerItemApplyRandom;
+    let mut rolled = item(3, WINDOW_INVENTORY, 2, 11);
+    rolled.apply_random[0] = PlayerItemApplyRandom { kind: hyunasf_protocol::generated::constants::APPLY_MOV_SPEED as u8, value: -15, path: 1 };
+    rolled.apply_random[2] = PlayerItemApplyRandom { kind: APPLY_SUNGMA_IMMUNE as u8, value: 7, path: 11 };
+    let packet = item_set_packet(&rolled, None);
+    assert_eq!(packet.apply_random, rolled.apply_random);
+    assert_eq!(new_item_set_packet(&rolled, None).apply_random, rolled.apply_random);
+    let decoded = ItemSet::decode(&mut &packet.to_wire_bytes()[..]).unwrap();
+    assert_eq!(decoded.apply_random, rolled.apply_random, "through the wire too");
+    assert_eq!(item_set_packet(&item(4, WINDOW_INVENTORY, 3, 11), None).apply_random, PlayerItem::default().apply_random);
+    assert_eq!(item_delete_packet((WINDOW_INVENTORY, 2)).apply_random, ItemDelDeprecated::default().apply_random);
+}
+
 #[test]
 fn worn_items_sit_behind_the_carried_cells_for_the_client() {
     let worn = item(2, WINDOW_EQUIPMENT, 4, 12);

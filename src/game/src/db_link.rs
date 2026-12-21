@@ -85,7 +85,7 @@ pub async fn run_db_link(
                 let frame = frame?;
                 // Answers go back to the connection that asked; everything else is an announcement.
                 if !client.route(frame.clone()) {
-                    handle_announcement(&frame, locations, tables, item_ids);
+                    handle_announcement(&frame, locations, tables, item_ids)?;
                 }
             }
             Some(request) = outbound.recv() => link.send(request).await?,
@@ -94,13 +94,14 @@ pub async fn run_db_link(
 }
 
 /// Announcements of the db service (frames nobody asked for): map locations feed the location table, the rest is
-/// logged until the phases that need it are ported.
-fn handle_announcement(frame: &DbFrame, locations: &MapLocations, tables: &BootTableStore, item_ids: &ItemIdAllocator) {
+/// logged until the phases that need it are ported. An item table the random bonus table does not cover is an
+/// error: the core stops with the reason instead of running with items that roll nothing.
+fn handle_announcement(frame: &DbFrame, locations: &MapLocations, tables: &BootTableStore, item_ids: &ItemIdAllocator) -> Result<()> {
     match frame.header {
         db_to_game::MAP_LOCATIONS => {
             let mut payload = &frame.payload[..];
             if payload.is_empty() {
-                return;
+                return Ok(());
             }
             let count = payload.get_u8();
             for _ in 0..count {
@@ -111,7 +112,7 @@ fn handle_announcement(frame: &DbFrame, locations: &MapLocations, tables: &BootT
                     }
                     Err(error) => {
                         warn!(%error, "truncated DG_MAP_LOCATIONS");
-                        return;
+                        return Ok(());
                     }
                 }
             }
@@ -123,15 +124,17 @@ fn handle_announcement(frame: &DbFrame, locations: &MapLocations, tables: &BootT
         db_to_game::BOOT => match BootTables::decode(&frame.payload) {
             Ok(decoded) => {
                 info!(items = decoded.item_count(), mobs = decoded.mob_names.len(), banned_words = decoded.banned_words.len(), admins = decoded.admins.len(), skills = decoded.skills.len(), refines = decoded.refines.len(), "boot tables received");
-                if let Some(range) = &decoded.item_id_range {
+                let completed = tables.complete(decoded)?;
+                if let Some(range) = &completed.item_id_range {
                     item_ids.set_range(range);
                 }
-                tables.publish(decoded);
+                tables.publish(completed);
             }
             Err(error) => warn!(%error, "DG_BOOT refused"),
         },
         other => info!(header = other, length = frame.payload.len(), "db packet ignored (not ported yet)"),
     }
+    Ok(())
 }
 
 #[cfg(test)]

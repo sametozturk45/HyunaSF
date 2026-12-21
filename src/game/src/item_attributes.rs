@@ -271,6 +271,40 @@ pub fn alter_to_magic_item(attributes: &mut [PlayerItemAttribute], proto: &ItemT
     }
 }
 
+/// How a brand-new item gets its bonuses (original `ITEM_MANAGER::CreateItem`: `bTryMagic`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NewItemBonuses {
+    /// Only the damage bonuses of an item with an addon type (shops, quests, gifts, `AutoGiveItem`).
+    Addon,
+    /// Those, and by the item's own chance (`alter_to_magic_item_pct`) the bonuses of a magic item (monster drops,
+    /// the game master's `/item`).
+    AddonAndMagic,
+}
+
+/// Original `CreateItem` for an item that did not exist before: the addon bonuses of its kind, then perhaps the
+/// bonuses of a magic item.
+pub fn bless_new_item(attributes: &mut [PlayerItemAttribute], proto: &ItemTable, table: &AttributeTable, bonuses: NewItemBonuses, random: &mut fastrand::Rng) {
+    if proto.addon_type != 0 {
+        apply_addon(attributes, proto, random);
+    }
+    if bonuses == NewItemBonuses::AddonAndMagic && random.u32(1..=100) <= u32::from(proto.alter_to_magic_item_pct) {
+        alter_to_magic_item(attributes, proto, table, random);
+    }
+}
+
+/// Original `CreateItem` for an item that is loaded: one whose kind is always magic (`alter_to_magic_item_pct` of
+/// 100) but that has no bonuses gets them now. Returns whether it changed.
+pub fn complete_always_magic_item(attributes: &mut [PlayerItemAttribute], proto: &ItemTable, table: &AttributeTable, random: &mut fastrand::Rng) -> bool {
+    if proto.alter_to_magic_item_pct != ALWAYS_MAGIC_PERCENT || attribute_count(attributes) != 0 || attribute_set(proto).is_none() {
+        return false;
+    }
+    alter_to_magic_item(attributes, proto, table, random);
+    attribute_count(attributes) != 0
+}
+
+/// The magic chance of kinds of items that always have bonuses.
+const ALWAYS_MAGIC_PERCENT: u8 = 100;
+
 /// A normally distributed number (original `gauss_random`, Marsaglia's polar method; the original kept the second
 /// value of each pair for the next call, which only saves work).
 fn gaussian(random: &mut fastrand::Rng, mean: f32, deviation: f32) -> f32 {

@@ -5,7 +5,7 @@ use hyunasf_protocol::generated::game_to_client::{AuthSuccess, ChangeSkillGroup,
 use hyunasf_protocol::generated::common_packets::{QuickslotAdd, QuickslotDel, QuickslotSwap};
 use hyunasf_protocol::generated::constants::{QUICKSLOT_TYPE_COMMAND, QUICKSLOT_TYPE_ITEM, QUICKSLOT_TYPE_SKILL};
 use hyunasf_protocol::generated::headers::game_to_client as header;
-use hyunasf_protocol::generated::tables::{ItemPos, PlayerItemAttribute, Quickslot};
+use hyunasf_protocol::generated::tables::{ItemPos, PlayerItemApplyRandom, PlayerItemAttribute, Quickslot};
 use hyunasf_protocol::wire::WireCodec;
 
 use crate::error::ClientResult;
@@ -15,6 +15,8 @@ use crate::quest_script::QuestScript;
 /// Sockets and bonuses an item carries (`ITEM_SOCKET_MAX_NUM`, `ITEM_ATTRIBUTE_MAX_NUM` of this server).
 pub const ITEM_SOCKET_COUNT: usize = 6;
 pub const ITEM_ATTRIBUTE_COUNT: usize = 7;
+/// Bonus rows of the item table (`ITEM_APPLY_MAX_NUM`); each may be a random one, rolled when the item was made.
+pub const ITEM_APPLY_COUNT: usize = 3;
 
 /// Where an item of the played character lies: a window (`INVENTORY`, `DRAGON_SOUL_INVENTORY`, ...) and a cell of
 /// it. Worn items lie in the inventory window, behind the carried cells.
@@ -48,13 +50,23 @@ pub struct ItemProperties {
     pub count: u16,
     pub sockets: [i32; ITEM_SOCKET_COUNT],
     pub attributes: [ItemAttribute; ITEM_ATTRIBUTE_COUNT],
+    /// The random base bonuses (`APPLY_RANDOM`, `docs/plans/apply-random.md`), one per bonus row of the item
+    /// table, in the rows' order: what the server rolled for a row whose table bonus is `APPLY_RANDOM`; kind 0 for
+    /// a row that is not random (or not rolled). The roll's path (how good it is) only matters to the server.
+    pub random_bonuses: [ItemAttribute; ITEM_APPLY_COUNT],
     /// The vnum of the item this one looks like (`look`, the change look system); 0 for its own look.
     pub look: u32,
 }
 
 impl ItemProperties {
-    fn from_wire(count: i16, sockets: [i32; ITEM_SOCKET_COUNT], attributes: &[PlayerItemAttribute; ITEM_ATTRIBUTE_COUNT], look: u32) -> Self {
-        Self { look, count: u16::try_from(count).unwrap_or(0), sockets, attributes: std::array::from_fn(|index| ItemAttribute { kind: attributes[index].kind, value: attributes[index].value }) }
+    fn from_wire(count: i16, sockets: [i32; ITEM_SOCKET_COUNT], attributes: &[PlayerItemAttribute; ITEM_ATTRIBUTE_COUNT], random_bonuses: &[PlayerItemApplyRandom; ITEM_APPLY_COUNT], look: u32) -> Self {
+        Self {
+            look,
+            count: u16::try_from(count).unwrap_or(0),
+            sockets,
+            attributes: std::array::from_fn(|index| ItemAttribute { kind: attributes[index].kind, value: attributes[index].value }),
+            random_bonuses: std::array::from_fn(|index| ItemAttribute { kind: random_bonuses[index].kind, value: random_bonuses[index].value }),
+        }
     }
 }
 
@@ -271,13 +283,13 @@ pub fn decode_server_packet(bytes: Bytes) -> ClientResult<ServerEvent> {
         }
         header::ITEM_SET => {
             let set = ItemSet::decode(&mut input)?;
-            ServerEvent::ItemPlaced { place: ItemPlace::from_wire(&set.cell), vnum: set.vnum, properties: ItemProperties::from_wire(set.count, set.sockets, &set.attr, set.look), is_new: set.highlight }
+            ServerEvent::ItemPlaced { place: ItemPlace::from_wire(&set.cell), vnum: set.vnum, properties: ItemProperties::from_wire(set.count, set.sockets, &set.attr, &set.apply_random, set.look), is_new: set.highlight }
         }
         // The packet looks like an item with nothing in it; only its place matters.
         header::ITEM_DEL => ServerEvent::ItemRemoved { place: ItemPlace::from_wire(&ItemDelDeprecated::decode(&mut input)?.cell) },
         header::ITEM_UPDATE => {
             let update = ItemUpdate::decode(&mut input)?;
-            ServerEvent::ItemChanged { place: ItemPlace::from_wire(&update.cell), properties: ItemProperties::from_wire(update.count, update.sockets, &update.attr, update.look) }
+            ServerEvent::ItemChanged { place: ItemPlace::from_wire(&update.cell), properties: ItemProperties::from_wire(update.count, update.sockets, &update.attr, &update.apply_random, update.look) }
         }
         header::ITEM_GROUND_ADD => {
             let added = ItemGroundAdd::decode(&mut input)?;

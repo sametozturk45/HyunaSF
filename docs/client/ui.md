@@ -310,8 +310,8 @@ listesidir, düz yazılı ipuçları satır sonlarından bölünür.
 **İçerik (`app/src/game/item_tooltip.rs`,** kaynak `uitooltip.py` `AddItemData`**).** Sırayla: ad (eklenmiş efsunu
 varsa `special-title`), açıklama ve özet (`itemdesc.txt`; 35 harfte ve `|` işaretinde bölünür), seviye şartı
 (karşılanmıyorsa `disabled`), silahta saldırı / büyülü saldırı değeri (yelpazede önce büyü), zırhta savunma / büyü
-savunması, eşyanın kendi bonusları, bu eşyaya eklenmiş efsunlar (6. ve 7. `rare-bonus`), giyebilen sınıflar ve
-cinsiyet.
+savunması, eşyanın kendi bonusları, sunucunun bu eşyaya attığı rastgele temel efsunlar (`random-bonus`), bu eşyaya
+eklenmiş efsunlar (6. ve 7. `rare-bonus`), giyebilen sınıflar ve cinsiyet.
 
 **Kalan satırlar (U6b-2).** Dosyalar: `item_tooltip.rs` (hangi tür neyi gösterir: `kind_lines`),
 `item_tooltip/values.rs` (saldırı / savunma, iksir, olta / kazma, taş, ejderha taşı), `item_tooltip/sockets.rs`
@@ -340,7 +340,14 @@ cinsiyet.
   `TextArgument::Decimal` + `%.2f` biçimi.
 * **Taşınmadı:** beceri kitapları (beceri adı gerekir), altın külçesinin (50026) başlıktaki değeri, arındırma
   iksirlerinin ve buffi parşömeninin kendi metinleri, büyüyen evcil hayvan, ışınlanma parşömeninin hatırladığı yer,
-  saç önizleme resmi, GM satırları; başka sistemlerin ipuçları (yığın bölme tuşları, wiki, önizleme) o sistemlerle.
+  saç önizleme resmi; başka sistemlerin ipuçları (yığın bölme tuşları, wiki, önizleme) o sistemlerle.
+* **GM satırları (U8i, `game_master_lines`;** kaynak `AdditionalTips`**).** Ana karakter GM ise (`TooltipViewer::game_master`:
+  ana karakterin `AFFECT_YMIR` biti, `affect_bit::GAME_MASTER`; `chr.IsGameMaster(0)`) ipucunun en sonuna, her biri
+  bir boşlukla: `VNUM: <vnum>`, `TYPE: <tür> SUBTYPE <alt tür>`, `SOCKET: <6 soketin değeri virgülle>`. Orijinal
+  soket satırını eşyanın soket listesi varken yazar; elimizdeki her eşyanın listesi olduğu için satır, bütün
+  soketler 0 olsa da çıkar (`SOCKET: 0,0,0,0,0,0`). Giyilemeyen eşyada bu satırlar da `disabled` olur (orijinalde
+  de `AppendTextLine` rengi ezer). **Farklar:** orijinaldeki boşluklar 5 ve 3 nokta, bizde ikisi de temanın `gap`
+  değeri.
 
 | Sınıf | Anlamı | Klasik renk |
 |---|---|---|
@@ -349,12 +356,16 @@ cinsiyet.
 | `normal` | şart, giyebilenler | `#c2c2c2` |
 | `positive` / `negative` | yararlı / zararlı değer | `#8ab98e` / `#e67976` |
 | `bonus` / `rare-bonus` | eklenmiş efsun / nadir efsun | `#b0dfb4` / `#e1fae1` |
+| `random-bonus` | rastgele temel efsun (Yılan / Yohara eşyaları, AR5); eksi değerde de aynı renk | `#7af6d4` (Owsap'taki sabit; klasikte henüz yok, bkz. AR5) |
 | `disabled` | karşılanmayan şart; giyilemeyen eşyanın her satırı | `#e67976` |
 | `look-title` / `look-name` | görünüm değiştirme başlığı / o eşyanın adı | `#a3b5d9` / `#c6d874` |
 | `socket` / `gold-socket` | soket girdisi (çerçeve resmi `metin_slot_silver.sub` / `metin_slot_gold.sub`) | `#c2c2c2` |
+| `game-master-vnum` / `game-master-kind` / `game-master-sockets` | yalnız GM'nin gördüğü VNUM / TYPE / SOCKET satırları | `#f863ff` / `#00cfb6` / `#00b6d6` (klasikte henüz yok, bkz. U8i) |
 
 * Bonus metinleri: `app/src/game/item_bonus_texts.rs` (orijinaldeki `AFFECT_DICT`, 111 satır: `APPLY_*` ->
-  `locale_game.txt` anahtarı). Biçim metinleri `InterfaceTexts::format` ile doldurulur (`%d`, `%s`, `%%`).
+  `locale_game.txt` anahtarı). Projenin eklediği efsunlar (`hyunasf_protocol::apply_types`: metin taşına karşı güç, isabet,
+  SungMa) `ADDED_BONUS_TEXT_KEYS` içinde, `locale_game.txt`'nin zaten taşıdığı resmi anahtarlarla (`TOOLTIP_ATTBONUS_STONE`,
+  `TOOLTIP_HIT_PCT`, `TOOLTIP_SUNGMA_STR` ...). Biçim metinleri `InterfaceTexts::format` ile doldurulur (`%d`, `%s`, `%%`).
 * Yeni veriler: `ClientItemDetails::limits` / `applies` (`item_proto`), `ItemEntry::description` / `summary`.
 * Klasik görünüm üreticidedir (`item-tooltip` ortak kuralı + ad tablosundaki ek parçalar): ince tahta, en az 190
   genişlik, ortalı satırlar, satır aralığı 17.
@@ -1231,6 +1242,39 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
         (`[QUESTBUTTON]`), onay sayacı, `[WINDOW_SIZE]`, harf harf yazım.
   - [ ] ~~U8d-2 Görev sayfası~~ (yukarıdaki üç parçaya bölündü; eski not: sunucu `QUEST_INFO` yolluyor; client paketi okumuyor, sayfa temanın çizdiğini
         gösteriyor; kaydırma çubuğu ve görev penceresi de gerekiyor).
+  - [x] **AR5 İpucunda rastgele temel efsun** (2026-12-21; plan `docs/plans/apply-random.md`, **kararlar (kullanıcı,
+        2026-12-21)** orada). Sunucu Yılan / Yohara eşyalarının `APPLY_RANDOM` satırları için efsun atıyor ve eşya
+        paketlerinde (`ItemSet`, `ItemUpdate`: `apply_random`, AR4) yolluyor. Client: `events.rs` `ItemProperties::random_bonuses`
+        (satır başına tür + değer; atışın "yolu" yalnız sunucunun işi); ipucunda (`item_tooltip.rs` `random_bonuses`)
+        kendi bonuslardan hemen sonra, eklenmiş efsunlardan önce, sınıf `random-bonus` (Owsap'ın sırası ve rengi).
+        Tablo satırının kendisi (`APPLY_RANDOM` + grup no) yazılmaz; atılmamış eski eşyada o satırlar boş geçer.
+        Yeni altı efsunun metinleri `ADDED_BONUS_TEXT_KEYS`. Modern temada üç ipucuna `text.random-bonus` + renk.
+        Doğrulama: birim testleri (`events.rs` paket -> özellik; ipucu sırası, sınıf, eksi değer, atılmamış eşya,
+        metin anahtarları; kural bilerek bozulunca kırmızı), clippy sıfır uyarı. **Doğrulanmadı:** canlıda (sunucunun
+        paketleri doldurması Files Geliştirici'de sürüyor), görüntüleyicide ve gerçek pencerede.
+        **İstek (Tool Developer):** klasik temanın `item-tooltip` kuralına `.random-bonus { text-color: #7af6d4; }` ve ad
+        tablosundaki ipucu ek parçalarına (`inventory`, `special-inventory`, `task-bar`) `text.random-bonus`.
+        **Arayüz Tasarımcısı'na:** `neo` ve `obsidian` temalarında aynı sınıf (isteğe bağlı; yoksa satır varsayılan renkte).
+  - [x] **U8i GM eşya ipucu satırları** (2026-12-20; devir: Files Geliştirici, 2026-12-20; **karar (kullanıcı, 2026-12-20):**
+        orijinaldeki gibi üç satır da gelir). Orijinal: `root/uitooltip.py` `AdditionalTips` (paketten çıkmış kopya
+        `build/tmp/t2/root/uitooltip.py:2043`). Ana karakter GM ise (`chr.IsGameMaster(0)` = ana karakterin
+        `AFFECT_YMIR` biti, `InstanceBase.cpp:528`) ipucunun sonuna: 5 boşluk + `VNUM: <vnum>` (`0xFFf863ff`);
+        3 boşluk + `TYPE: <tür> SUBTYPE <alt tür>` (`0xFF00cfb6`); soket varsa 3 boşluk +
+        `SOCKET: <değerler virgülle>` (`0xFF00b6d6`). Sunucu tarafı hazır: bit GM seviyesi `LOW_WIZARD`'dan büyükse
+        yollanıyor (`src/game/src/player_character.rs` `affect_flags`); client biti tanıyor
+        (`world_state.rs` `affect_bit::GAME_MASTER`). Yapılacak: `TooltipViewer`'a (`item_tooltip.rs`) GM alanı,
+        `game_scene.rs` `tooltip_viewer` içinde ana karakterin bitinden doldurulması, `item_tooltip_lines` sonunda
+        satırlar; test `tests/unit/client/app/game/item_tooltip.rs` (GM'de var, oyuncuda yok, soketsiz eşyada
+        `SOCKET` yok).
+        **Yapıldı:** ayrıntı "Eşya ipucu" bölümünde "GM satırları". Karttaki "soketsiz eşyada `SOCKET` yok" ölçütü
+        orijinale uymuyor: Python'daki `if metinSlot` her eşya için dolu bir liste görür, satır bütün soketler 0
+        olsa da yazılır; orijinal izlendi, test bunu sabitliyor. Satır sınıfları: `game-master-vnum`,
+        `game-master-kind`, `game-master-sockets`; modern temada `.ui` ipucu çocukları + renkler eklendi. Klasik ve
+        neo / obsidian temalarında sınıflar yok, satırlar temanın varsayılan renginde çıkar (klasik: üreticinin
+        `item-tooltip` kuralı ve ek parçaları, Tool Developer'a istek). Doğrulama: birim testleri (kural bozulunca
+        kırmızı), clippy + workspace testleri, başsız canlı koşu (test hesabının GM karakteri, envanterde Kılıç+9 üstünde
+        imleç: modern temada üç satır orijinal renklerde, klasikte gri). **Doğrulanmadı:** gerçek pencerede; GM
+        olmayan bir karakterle canlıda (birim testinde sınandı).
 
 Paralel (tool-developer-nu0s):
 

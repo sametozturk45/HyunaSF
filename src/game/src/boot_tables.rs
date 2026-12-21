@@ -14,6 +14,7 @@ use hyunasf_protocol::generated::tables::{AdminInfo, BanwordTable, ItemAttrTable
 use hyunasf_protocol::wire::{WireCodec, WireError};
 use thiserror::Error;
 
+use crate::item_apply_random::{ItemApplyRandomError, ItemApplyRandomTable};
 use crate::item_attributes::AttributeTable;
 
 /// Packet format version this service understands (original `bPacketVersion`).
@@ -58,6 +59,9 @@ pub struct BootTables {
     pub item_id_range: Option<ItemIDRangeTable>,
     /// The bonuses weapons and armors can get (`item_attr`, original `g_map_itemAttr`).
     pub item_attributes: AttributeTable,
+    /// The groups the random base bonuses roll from (`item_apply_random.txt`; not part of the boot packet: this core
+    /// reads the file at start and joins it to every delivery, see [`BootTableStore::complete`]).
+    pub item_apply_random: Arc<ItemApplyRandomTable>,
 }
 
 impl BootTables {
@@ -137,7 +141,7 @@ impl BootTables {
         }
         let shops = shops.into_iter().map(|shop| (shop.vnum, shop)).collect();
         let item_attributes = AttributeTable::new(item_attributes);
-        Ok(Self { items, item_ranges, refines, refined_from, shops, shop_by_npc, skills, mobs, mob_names, banned_words, admins, item_id_range: Some(item_id_range), item_attributes })
+        Ok(Self { items, item_ranges, refines, refined_from, shops, shop_by_npc, skills, mobs, mob_names, banned_words, admins, item_id_range: Some(item_id_range), item_attributes, item_apply_random: Arc::default() })
     }
 }
 
@@ -178,9 +182,26 @@ pub struct BootTableStore {
     current: RwLock<Option<Arc<BootTables>>>,
     /// Woken when tables are published, for tasks that wait for the first delivery.
     published: tokio::sync::Notify,
+    /// The random bonus table this core read at start (empty until [`Self::set_item_apply_random`]).
+    item_apply_random: RwLock<Arc<ItemApplyRandomTable>>,
 }
 
 impl BootTableStore {
+    /// The random bonus table of this core; every later delivery of the db service is joined to it.
+    pub fn set_item_apply_random(&self, table: ItemApplyRandomTable) {
+        *self.item_apply_random.write().expect("boot tables poisoned") = Arc::new(table);
+    }
+
+    /// Joins a delivery of the db service to the random bonus table and checks that every item rolling from a group
+    /// finds it there. An item table the random table does not cover is refused: the core must not run with items
+    /// that silently roll nothing (`docs/plans/apply-random.md`).
+    pub fn complete(&self, mut tables: BootTables) -> Result<BootTables, ItemApplyRandomError> {
+        let random = Arc::clone(&self.item_apply_random.read().expect("boot tables poisoned"));
+        random.check_items(tables.items.values())?;
+        tables.item_apply_random = random;
+        Ok(tables)
+    }
+
     pub fn publish(&self, tables: BootTables) {
         *self.current.write().expect("boot tables poisoned") = Some(Arc::new(tables));
         self.published.notify_waiters();

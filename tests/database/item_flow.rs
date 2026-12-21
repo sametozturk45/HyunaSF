@@ -124,3 +124,65 @@ async fn shutdown_flush_persists_cached_items() {
     wait_for_row(&server, id, true).await;
     cleanup(&server, id).await;
 }
+
+/// `docs/plans/apply-random.md` AR3: the rolled random base bonuses of an item go to their nine columns as they are
+/// (a minus value, the new apply types 214..244, a path above 2) and come back the same when the item is loaded.
+#[tokio::test]
+#[ignore = "needs MariaDB: run tools/test-db.sh"]
+async fn rolled_random_bonuses_are_stored_in_their_columns_and_load_back() {
+    use hyunasf_protocol::apply_types::{APPLY_ATTBONUS_STONE, APPLY_SUNGMA_IMMUNE};
+    use hyunasf_protocol::generated::tables::PlayerItemApplyRandom;
+    let server = start_server_with_database().await;
+    let mut peer = TestPeer::connect(&server).await;
+    let id = 900_000_040;
+    cleanup(&server, id).await;
+
+    let mut rolled = item(id, SAFEBOX, 9_000_063);
+    rolled.apply_random = [
+        PlayerItemApplyRandom { kind: 8, value: -15, path: 1 },
+        PlayerItemApplyRandom { kind: APPLY_ATTBONUS_STONE as u8, value: 32767, path: 2 },
+        PlayerItemApplyRandom { kind: APPLY_SUNGMA_IMMUNE as u8, value: 7, path: 11 },
+    ];
+    peer.send_packet(game_to_db::ITEM_SAVE, 0, &rolled).await;
+    wait_for_row(&server, id, true).await;
+    let columns = sqlx::query(
+        "SELECT random_apply_type0, random_apply_value0, random_apply_path0, random_apply_type1, random_apply_value1, random_apply_path1, \
+         random_apply_type2, random_apply_value2, random_apply_path2 FROM item WHERE id=?",
+    )
+    .bind(id)
+    .fetch_one(&server.state.pools.player)
+    .await
+    .unwrap();
+    let stored: Vec<(u8, i16, u8)> = (0..3).map(|slot| (columns.get::<u8, _>(slot * 3), columns.get::<i16, _>(slot * 3 + 1), columns.get::<u8, _>(slot * 3 + 2))).collect();
+    assert_eq!(stored, vec![(8, -15, 1), (214, 32767, 2), (242, 7, 11)]);
+
+    let loaded = server.state.items.load_for_window(9_000_063, "SAFEBOX").await.unwrap();
+    assert_eq!(loaded, vec![rolled.clone()], "the whole item comes back, the rolls and the look after them included");
+
+    // Saving again overwrites them (the UPDATE half of the upsert binds them too).
+    let mut cleared = rolled.clone();
+    cleared.apply_random[2] = PlayerItemApplyRandom::default();
+    server.state.items.save(&cleared).await.unwrap();
+    assert_eq!(server.state.items.load_for_window(9_000_063, "SAFEBOX").await.unwrap(), vec![cleared]);
+    cleanup(&server, id).await;
+}
+
+/// A row from before the columns existed (written without them, so they hold their default 0) loads as an item that
+/// rolled nothing (decision 4 of the plan: old items are not repaired).
+#[tokio::test]
+#[ignore = "needs MariaDB: run tools/test-db.sh"]
+async fn an_item_row_without_rolls_loads_as_not_rolled() {
+    let server = start_server_with_database().await;
+    let id = 900_000_050;
+    cleanup(&server, id).await;
+    sqlx::query("INSERT INTO item (id, owner_id, `window`, pos, count, vnum, attrtype6, attrvalue6, look) VALUES (?, 9000064, 'INVENTORY', 4, 1, 363, 5, -3, 9)")
+        .bind(id)
+        .execute(&server.state.pools.player)
+        .await
+        .unwrap();
+    let loaded = server.state.items.load_for_owner(9_000_064).await.unwrap();
+    assert_eq!(loaded.len(), 1);
+    assert_eq!(loaded[0].apply_random, PlayerItem::default().apply_random);
+    assert_eq!((loaded[0].attr[6].kind, loaded[0].attr[6].value, loaded[0].look), (5, -3, 9), "the columns around them still line up");
+    cleanup(&server, id).await;
+}

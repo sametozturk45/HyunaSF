@@ -348,7 +348,49 @@ impl WireCodec for PlayerItemAttribute {
     }
 }
 
-/// Wire layout of the C++ struct `SPlayerItem` (68 bytes).
+/// Wire layout of the HyunaSF extension struct `SPlayerItemApplyRandom` (4 bytes); not in the legacy headers,
+/// declared in `tools/protocol-gen/extensions/item_apply_random.txt`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlayerItemApplyRandom {
+    /// C++ field `bType`.
+    pub kind: u8,
+    /// C++ field `sValue`.
+    pub value: i16,
+    /// C++ field `bPath`.
+    pub path: u8,
+}
+
+impl Default for PlayerItemApplyRandom {
+    fn default() -> Self {
+        Self {
+            kind: Default::default(),
+            value: Default::default(),
+            path: Default::default(),
+        }
+    }
+}
+
+impl WireCodec for PlayerItemApplyRandom {
+    const WIRE_SIZE: usize = <u8 as WireCodec>::WIRE_SIZE + <i16 as WireCodec>::WIRE_SIZE + <u8 as WireCodec>::WIRE_SIZE;
+
+    fn encode(&self, output: &mut impl BufMut) {
+        self.kind.encode(output);
+        self.value.encode(output);
+        self.path.encode(output);
+    }
+
+    fn decode(input: &mut impl Buf) -> Result<Self, WireError> {
+        let kind = WireCodec::decode(input)?;
+        let value = WireCodec::decode(input)?;
+        let path = WireCodec::decode(input)?;
+        Ok(Self { kind, value, path })
+    }
+}
+
+/// Wire layout of the C++ struct `SPlayerItem` (80 bytes).
+///
+/// Extended by HyunaSF: the fields marked as extensions are not in the legacy headers, so the legacy C++
+/// server and client do not understand this layout.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlayerItem {
     /// C++ field `id`.
@@ -365,6 +407,8 @@ pub struct PlayerItem {
     pub sockets: [i32; 6],
     /// C++ field `aAttr`.
     pub attr: [crate::generated::tables::PlayerItemAttribute; 7],
+    /// HyunaSF extension field `aApplyRandom` (`tools/protocol-gen/extensions/item_apply_random.txt`).
+    pub apply_random: [crate::generated::tables::PlayerItemApplyRandom; 3],
     /// C++ field `owner`.
     pub owner: u32,
     /// C++ field `look`.
@@ -381,6 +425,7 @@ impl Default for PlayerItem {
             vnum: Default::default(),
             sockets: std::array::from_fn::<_, 6, _>(|_| Default::default()),
             attr: std::array::from_fn::<_, 7, _>(|_| Default::default()),
+            apply_random: std::array::from_fn::<_, 3, _>(|_| Default::default()),
             owner: Default::default(),
             look: Default::default(),
         }
@@ -388,7 +433,7 @@ impl Default for PlayerItem {
 }
 
 impl WireCodec for PlayerItem {
-    const WIRE_SIZE: usize = <u32 as WireCodec>::WIRE_SIZE + <u8 as WireCodec>::WIRE_SIZE + <u16 as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <[i32; 6] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemAttribute; 7] as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE;
+    const WIRE_SIZE: usize = <u32 as WireCodec>::WIRE_SIZE + <u8 as WireCodec>::WIRE_SIZE + <u16 as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <[i32; 6] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemAttribute; 7] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemApplyRandom; 3] as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE;
 
     fn encode(&self, output: &mut impl BufMut) {
         self.id.encode(output);
@@ -398,6 +443,7 @@ impl WireCodec for PlayerItem {
         self.vnum.encode(output);
         self.sockets.encode(output);
         self.attr.encode(output);
+        self.apply_random.encode(output);
         self.owner.encode(output);
         self.look.encode(output);
     }
@@ -410,9 +456,10 @@ impl WireCodec for PlayerItem {
         let vnum = WireCodec::decode(input)?;
         let sockets = WireCodec::decode(input)?;
         let attr = WireCodec::decode(input)?;
+        let apply_random = WireCodec::decode(input)?;
         let owner = WireCodec::decode(input)?;
         let look = WireCodec::decode(input)?;
-        Ok(Self { id, window, pos, count, vnum, sockets, attr, owner, look })
+        Ok(Self { id, window, pos, count, vnum, sockets, attr, apply_random, owner, look })
     }
 }
 
@@ -3087,7 +3134,10 @@ impl WireCodec for GiftCodeData {
     }
 }
 
-/// Wire layout of the C++ struct `SIShopData` (79 bytes).
+/// Wire layout of the C++ struct `SIShopData` (91 bytes).
+///
+/// Extended by HyunaSF: the fields marked as extensions are not in the legacy headers, so the legacy C++
+/// server and client do not understand this layout.
 #[derive(Debug, Clone, PartialEq)]
 pub struct IShopData {
     /// C++ field `id`.
@@ -3116,6 +3166,8 @@ pub struct IShopData {
     pub sockets: [i32; 3],
     /// C++ field `aAttr`.
     pub attr: [crate::generated::tables::PlayerItemAttribute; 6],
+    /// HyunaSF extension field `aApplyRandom` (`tools/protocol-gen/extensions/item_apply_random.txt`).
+    pub apply_random: [crate::generated::tables::PlayerItemApplyRandom; 3],
 }
 
 impl Default for IShopData {
@@ -3134,12 +3186,13 @@ impl Default for IShopData {
             max_sell_count: Default::default(),
             sockets: std::array::from_fn::<_, 3, _>(|_| Default::default()),
             attr: std::array::from_fn::<_, 6, _>(|_| Default::default()),
+            apply_random: std::array::from_fn::<_, 3, _>(|_| Default::default()),
         }
     }
 }
 
 impl WireCodec for IShopData {
-    const WIRE_SIZE: usize = <u32 as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <i64 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <u8 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <i64 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <[i32; 3] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemAttribute; 6] as WireCodec>::WIRE_SIZE;
+    const WIRE_SIZE: usize = <u32 as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <i64 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <u8 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <i64 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <[i32; 3] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemAttribute; 6] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemApplyRandom; 3] as WireCodec>::WIRE_SIZE;
 
     fn encode(&self, output: &mut impl BufMut) {
         self.id.encode(output);
@@ -3155,6 +3208,7 @@ impl WireCodec for IShopData {
         self.max_sell_count.encode(output);
         self.sockets.encode(output);
         self.attr.encode(output);
+        self.apply_random.encode(output);
     }
 
     fn decode(input: &mut impl Buf) -> Result<Self, WireError> {
@@ -3171,7 +3225,8 @@ impl WireCodec for IShopData {
         let max_sell_count = WireCodec::decode(input)?;
         let sockets = WireCodec::decode(input)?;
         let attr = WireCodec::decode(input)?;
-        Ok(Self { id, item_vnum, item_price, top_selling_index, discount, offer_time, added_time, sell_count, week_limit, month_limit, max_sell_count, sockets, attr })
+        let apply_random = WireCodec::decode(input)?;
+        Ok(Self { id, item_vnum, item_price, top_selling_index, discount, offer_time, added_time, sell_count, week_limit, month_limit, max_sell_count, sockets, attr, apply_random })
     }
 }
 
@@ -5530,7 +5585,10 @@ impl WireCodec for NPCPosition {
     }
 }
 
-/// Wire layout of the C++ struct `SEquipmentItemSet` (50 bytes).
+/// Wire layout of the C++ struct `SEquipmentItemSet` (62 bytes).
+///
+/// Extended by HyunaSF: the fields marked as extensions are not in the legacy headers, so the legacy C++
+/// server and client do not understand this layout.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EquipmentItemSet {
     /// C++ field `vnum`.
@@ -5541,6 +5599,8 @@ pub struct EquipmentItemSet {
     pub sockets: [i32; 6],
     /// C++ field `aAttr`.
     pub attr: [crate::generated::tables::PlayerItemAttribute; 7],
+    /// HyunaSF extension field `aApplyRandom` (`tools/protocol-gen/extensions/item_apply_random.txt`).
+    pub apply_random: [crate::generated::tables::PlayerItemApplyRandom; 3],
 }
 
 impl Default for EquipmentItemSet {
@@ -5550,18 +5610,20 @@ impl Default for EquipmentItemSet {
             count: Default::default(),
             sockets: std::array::from_fn::<_, 6, _>(|_| Default::default()),
             attr: std::array::from_fn::<_, 7, _>(|_| Default::default()),
+            apply_random: std::array::from_fn::<_, 3, _>(|_| Default::default()),
         }
     }
 }
 
 impl WireCodec for EquipmentItemSet {
-    const WIRE_SIZE: usize = <u32 as WireCodec>::WIRE_SIZE + <u8 as WireCodec>::WIRE_SIZE + <[i32; 6] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemAttribute; 7] as WireCodec>::WIRE_SIZE;
+    const WIRE_SIZE: usize = <u32 as WireCodec>::WIRE_SIZE + <u8 as WireCodec>::WIRE_SIZE + <[i32; 6] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemAttribute; 7] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemApplyRandom; 3] as WireCodec>::WIRE_SIZE;
 
     fn encode(&self, output: &mut impl BufMut) {
         self.vnum.encode(output);
         self.count.encode(output);
         self.sockets.encode(output);
         self.attr.encode(output);
+        self.apply_random.encode(output);
     }
 
     fn decode(input: &mut impl Buf) -> Result<Self, WireError> {
@@ -5569,7 +5631,8 @@ impl WireCodec for EquipmentItemSet {
         let count = WireCodec::decode(input)?;
         let sockets = WireCodec::decode(input)?;
         let attr = WireCodec::decode(input)?;
-        Ok(Self { vnum, count, sockets, attr })
+        let apply_random = WireCodec::decode(input)?;
+        Ok(Self { vnum, count, sockets, attr, apply_random })
     }
 }
 
@@ -5795,7 +5858,10 @@ impl WireCodec for VoiceChatPacket {
     }
 }
 
-/// Wire layout of the C++ struct `TSwitchbotUpdateItem` (48 bytes).
+/// Wire layout of the C++ struct `TSwitchbotUpdateItem` (60 bytes).
+///
+/// Extended by HyunaSF: the fields marked as extensions are not in the legacy headers, so the legacy C++
+/// server and client do not understand this layout.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SwitchbotUpdateItem {
     /// C++ field `slot`.
@@ -5808,6 +5874,8 @@ pub struct SwitchbotUpdateItem {
     pub sockets: [i32; 6],
     /// C++ field `aAttr`.
     pub attr: [crate::generated::tables::PlayerItemAttribute; 7],
+    /// HyunaSF extension field `aApplyRandom` (`tools/protocol-gen/extensions/item_apply_random.txt`).
+    pub apply_random: [crate::generated::tables::PlayerItemApplyRandom; 3],
 }
 
 impl Default for SwitchbotUpdateItem {
@@ -5818,12 +5886,13 @@ impl Default for SwitchbotUpdateItem {
             count: Default::default(),
             sockets: std::array::from_fn::<_, 6, _>(|_| Default::default()),
             attr: std::array::from_fn::<_, 7, _>(|_| Default::default()),
+            apply_random: std::array::from_fn::<_, 3, _>(|_| Default::default()),
         }
     }
 }
 
 impl WireCodec for SwitchbotUpdateItem {
-    const WIRE_SIZE: usize = <u8 as WireCodec>::WIRE_SIZE + <u8 as WireCodec>::WIRE_SIZE + <u8 as WireCodec>::WIRE_SIZE + <[i32; 6] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemAttribute; 7] as WireCodec>::WIRE_SIZE;
+    const WIRE_SIZE: usize = <u8 as WireCodec>::WIRE_SIZE + <u8 as WireCodec>::WIRE_SIZE + <u8 as WireCodec>::WIRE_SIZE + <[i32; 6] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemAttribute; 7] as WireCodec>::WIRE_SIZE + <[crate::generated::tables::PlayerItemApplyRandom; 3] as WireCodec>::WIRE_SIZE;
 
     fn encode(&self, output: &mut impl BufMut) {
         self.slot.encode(output);
@@ -5831,6 +5900,7 @@ impl WireCodec for SwitchbotUpdateItem {
         self.count.encode(output);
         self.sockets.encode(output);
         self.attr.encode(output);
+        self.apply_random.encode(output);
     }
 
     fn decode(input: &mut impl Buf) -> Result<Self, WireError> {
@@ -5839,7 +5909,8 @@ impl WireCodec for SwitchbotUpdateItem {
         let count = WireCodec::decode(input)?;
         let sockets = WireCodec::decode(input)?;
         let attr = WireCodec::decode(input)?;
-        Ok(Self { slot, vnum, count, sockets, attr })
+        let apply_random = WireCodec::decode(input)?;
+        Ok(Self { slot, vnum, count, sockets, attr, apply_random })
     }
 }
 

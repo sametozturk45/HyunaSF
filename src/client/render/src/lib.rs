@@ -14,6 +14,7 @@
 //! * [`particle`]: the quads of effect particles, turned toward the camera and blended over the world.
 //! * [`text`]: font rasterizing, the glyph atlas and text layout (pure).
 //! * [`interface_pass`]: the overlay of pictures, plain rectangles and text, drawn in submission order.
+//! * [`visibility`]: which boxes a camera or a shadow map can see at all (pure).
 //! * [`draw_list`], [`renderer`]: what a frame contains, and the object that turns it into GPU work.
 
 pub mod camera;
@@ -24,6 +25,7 @@ pub mod mesh;
 mod mesh_pass;
 pub mod particle;
 pub mod renderer;
+mod resource_factory;
 pub mod shadow;
 mod shadow_maps;
 mod shared_bindings;
@@ -34,15 +36,17 @@ pub mod terrain;
 pub mod text;
 pub mod texture;
 pub mod tree;
+pub mod visibility;
 pub mod water;
 
 pub use camera::{Camera, CameraPose, FreeCameraController, OrbitCameraController, PerspectiveProjection, WORLD_UP};
 pub use draw_list::{AlphaMode, DirectionalLight, DrawList, Fog, FrameView, InterfaceCut, InterfaceDraw, InterfaceDrawContent, InterfacePicture, InterfaceQuad, MeshDraw, PixelRectangle, TerrainLight, TerrainPatchDraw, TextDraw, WaterDraw};
-pub use gpu_context::{AcquiredFrame, CapturedImage, FrameAcquisition, GpuContext, GpuContextError, SurfaceSize};
+pub use gpu_context::{AcquiredFrame, CapturedImage, FrameAcquisition, GpuContext, GpuContextError, GpuHandle, SurfaceSize};
 pub use interface_pass::InterfaceImage;
 pub use mesh::{GpuMesh, MeshVertex};
 pub use particle::{CameraAxes, ParticleBlend, ParticleBlendFactor, ParticleColorOperation, ParticleDraw, ParticleFacing, ParticleQuad};
 pub use renderer::{FrameOutcome, MeshMaterial, Renderer};
+pub use resource_factory::WorldResourceFactory;
 pub use shadow::ShadowView;
 pub use draw_list::{SkinnedMeshDraw, SurfaceShine};
 pub use skinned_mesh::{BONES_PER_VERTEX, GpuSkinnedMesh, SkinnedMeshVertex};
@@ -52,4 +56,5 @@ pub use terrain::{GpuTerrainGrid, GpuTerrainPatch, TerrainLayerDescription, Terr
 pub use text::font_face::FontFace;
 pub use texture::{BlockCompression, GpuTexture, MipMapping, TextureError};
 pub use tree::{GpuTreeInstances, GpuTreeMesh, TREE_ALPHA_REFERENCE, TreeDraw, TreeSurface, TreeVertex, TreeView, WIND_MATRIX_COUNT, wind_matrices};
+pub use visibility::{BoundingBox, ViewVolume};
 pub use water::{GpuWaterMesh, WaterVertex};

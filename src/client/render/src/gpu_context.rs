@@ -100,14 +100,30 @@ pub enum FrameAcquisition {
     Skipped,
 }
 
-pub struct GpuContext {
+/// The device and its queue: all that making GPU resources takes. Clones share them, so another thread can upload
+/// while this one draws.
+#[derive(Clone)]
+pub struct GpuHandle {
     pub device: wgpu::Device,
     pub queue: wgpu::Queue,
+}
+
+/// The device together with what frames are drawn into. It stands in for its [`GpuHandle`] wherever one is asked for.
+pub struct GpuContext {
+    handle: GpuHandle,
     target: FrameTarget,
     color_format: wgpu::TextureFormat,
     size: SurfaceSize,
     depth_view: wgpu::TextureView,
     adapter_description: String,
+}
+
+impl std::ops::Deref for GpuContext {
+    type Target = GpuHandle;
+
+    fn deref(&self) -> &GpuHandle {
+        &self.handle
+    }
 }
 
 impl GpuContext {
@@ -140,7 +156,7 @@ impl GpuContext {
         let size = SurfaceSize::new(configuration.width, configuration.height);
         let depth_view = Self::create_depth_view(&device, size);
         let adapter_description = format!("{} · yüzey {color_format:?} (sunulanlar: {:?})", Self::describe(&adapter), capabilities.formats);
-        Ok(Self { device, queue, target: FrameTarget::Surface { surface, configuration }, color_format, size, depth_view, adapter_description })
+        Ok(Self { handle: GpuHandle { device, queue }, target: FrameTarget::Surface { surface, configuration }, color_format, size, depth_view, adapter_description })
     }
 
     /// Opens the default GPU without any window: frames are drawn into a texture of `size` and read back with
@@ -151,7 +167,7 @@ impl GpuContext {
         Self::validate_offscreen_size(&device, size)?;
         let texture = Self::create_offscreen_texture(&device, size);
         let depth_view = Self::create_depth_view(&device, size);
-        Ok(Self { device, queue, target: FrameTarget::Offscreen { texture }, color_format: Self::OFFSCREEN_COLOR_FORMAT, size, depth_view, adapter_description: Self::describe(&adapter) })
+        Ok(Self { handle: GpuHandle { device, queue }, target: FrameTarget::Offscreen { texture }, color_format: Self::OFFSCREEN_COLOR_FORMAT, size, depth_view, adapter_description: Self::describe(&adapter) })
     }
 
     fn create_instance() -> wgpu::Instance {
@@ -230,11 +246,11 @@ impl GpuContext {
             FrameTarget::Surface { surface, configuration } => {
                 configuration.width = self.size.width;
                 configuration.height = self.size.height;
-                surface.configure(&self.device, configuration);
+                surface.configure(&self.handle.device, configuration);
             }
-            FrameTarget::Offscreen { texture } => *texture = Self::create_offscreen_texture(&self.device, self.size),
+            FrameTarget::Offscreen { texture } => *texture = Self::create_offscreen_texture(&self.handle.device, self.size),
         }
-        self.depth_view = Self::create_depth_view(&self.device, self.size);
+        self.depth_view = Self::create_depth_view(&self.handle.device, self.size);
     }
 
     pub fn size(&self) -> SurfaceSize {

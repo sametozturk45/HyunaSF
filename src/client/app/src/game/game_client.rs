@@ -52,6 +52,10 @@ use crate::interface_theme::ThemeLibrary;
 const WINDOW_MARGIN: f32 = 24.0;
 /// How often the item tooltips are written anew: they show remaining times to the minute.
 const SECONDS_PER_TOOLTIP_REFRESH: i64 = 60;
+/// How often what the quick slot bar and the character window tell (levels, rests, tooltips) is put together anew:
+/// more often than this nobody can tell the difference, and doing it for every frame costs more the more frames
+/// there are.
+const SECONDS_PER_SHEET_REFRESH: f64 = 1.0 / 60.0;
 /// Text sizes in logical pixels; scaled by the monitor's scale factor.
 const TITLE_FONT_SIZE: f32 = 22.0;
 const TEXT_FONT_SIZE: f32 = 14.0;
@@ -206,6 +210,13 @@ pub struct QuestTalkStatistics {
     pub last_page: String,
 }
 
+/// What decides which facts [`GameClient::show_sheets`] has to tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SheetWindows {
+    quick_slot_page: Option<usize>,
+    is_character_shown: bool,
+}
+
 pub struct GameClient {
     scene: GameScene,
     address: ServerAddress,
@@ -283,6 +294,9 @@ pub struct GameClient {
     /// What the inventory window was last told (`None` when it has to be told the items anew): the items' revision, the character's level (a tooltip marks
     /// what the character is too low for) and the minute (a tooltip counts remaining times down).
     shown_items_revision: Option<(u64, i64, i64)>,
+    /// When the sheets of the quick slot bar and the character window were last put together
+    /// ([`SECONDS_PER_SHEET_REFRESH`]), and for which page and state of the windows.
+    shown_sheets: Option<(f64, SheetWindows)>,
 }
 
 impl GameClient {
@@ -359,6 +373,7 @@ impl GameClient {
             seconds_since_theme_files_check: 0.0,
             interface_notice: None,
             shown_items_revision: None,
+            shown_sheets: None,
         };
         if let Some(credentials) = &options.credentials {
             client.start_login(credentials.clone());
@@ -548,6 +563,7 @@ impl GameClient {
         }
         // A screen opened only now knows no items yet.
         self.shown_items_revision = None;
+        self.shown_sheets = None;
         let screens: [Option<&dyn ThemedScreen>; 15] = [
             self.mouse_buttons.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.chat.as_ref().map(|screen| screen as &dyn ThemedScreen),
@@ -888,6 +904,23 @@ impl GameClient {
         }
     }
 
+    /// Tells the quick slot bar and the open character window what they show, when it is time to or when a window
+    /// was opened or turned to another page since.
+    fn show_sheets(&mut self) {
+        let windows = SheetWindows { quick_slot_page: self.task_bar.as_ref().map(TaskBarScreen::page), is_character_shown: self.is_character_shown() };
+        let now = self.scene.now();
+        if self.shown_sheets.is_some_and(|(shown_at, shown_windows)| shown_windows == windows && now - shown_at < SECONDS_PER_SHEET_REFRESH) {
+            return;
+        }
+        self.shown_sheets = Some((now, windows));
+        self.show_task_bar();
+        // A closed window has nobody to tell; it is told in the frame it opens in.
+        if let Some(character) = self.character.as_mut().filter(|_| windows.is_character_shown) {
+            let sheet = self.scene.character_sheet(self.interface.texts());
+            character.set_sheet(&mut self.interface, sheet);
+        }
+    }
+
     fn show_task_bar(&mut self) {
         let Some(task_bar) = &mut self.task_bar else { return };
         // The time of this machine, as for the inventory's tooltips.
@@ -1176,7 +1209,7 @@ impl GameClient {
         self.handle_interface_events();
         self.mark_new_items();
         self.show_owned_items();
-        self.show_task_bar();
+        self.show_sheets();
         self.show_target_board();
         self.show_mini_map_texts();
         if let Some(chat) = &mut self.chat {
@@ -1188,10 +1221,6 @@ impl GameClient {
             // The money panel keeps the inventory company, however that was opened or closed.
             money.set_shown(&mut self.interface, is_inventory_shown);
             money.set_money(&mut self.interface, self.scene.state.status.gold, self.scene.state.status.cheque);
-        }
-        if let Some(character) = &mut self.character {
-            let sheet = self.scene.character_sheet(self.interface.texts());
-            character.set_sheet(&mut self.interface, sheet);
         }
         for order in std::mem::take(&mut self.pending_mouse_orders) {
             self.carry_out_mouse_order(context, order);

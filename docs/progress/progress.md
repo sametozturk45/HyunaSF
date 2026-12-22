@@ -1,6 +1,6 @@
 # İlerleme ve kararlar
 
-Son güncelleme: 2026-12-22 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
+Son güncelleme: 2026-12-23 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
 
 ## Faz durumu
 
@@ -589,6 +589,51 @@ akışı bozmadan atlanıyor; bunu sabitleyen test eklendi (`tests/unit/client/c
 yapılacaklarına yazıldı (`docs/client/game.md` "Eksikler"); **önceliği kullanıcının kararı**. Doğrulama: clippy sıfır uyarı,
 `cargo test --workspace` 2029 geçti / 0 kaldı / 61 atlandı; yeni ikili canlıda başsız girip oynadı (0 uyarı). **Doğrulanmadı:**
 canlıda gerçek bir uçan ışık paketi, gerçek pencere. Release client yeniden kuruldu; Docker yığınına dokunulmadı.
+
+**2026-12-22 (kare hızı incelemesi, Client Geliştirici, kod değişmedi):** kullanıcı 208 FPS'in nedenini sordu. Açık
+client'ta ekran kartı %100, işlemci çekirdeği ~%54 dolu (RX 9070 XT, 5120x1440): sınır ekran kartında. Geçici bir kopyada
+GPU zaman damgalarıyla ölçüldü (c1, test karakteri, ~120 varlık; kullanıcının client'ı da açıkken, yani mutlak süreler
+şişkin, oranlar geçerli). Ana geçiş 12,2 ms, gölge haritaları 0,6 ms; zemin çizilmeyince ana geçiş 0,3 ms. Neden: her blok
+kendi bütün doku katmanlarını (c1'de blok başına ~11) baştan sona çiziyor ve `terrain.wgsl` maskesi boş pikselde de 60
+gölge okuması yapıyor. Özgün client boş katmanı atlıyor (`PatchTileCount == 0`). Denenen üç değişiklik: (1) katmanı yalnız
+maskesinin dolu olduğu hücrelerde çizmek: 2,2 ms; (2) buna ek maske 0 ise gölge hesabını atlamak ve (3) iki gölge
+haritasından yalnız ağırlığı 0 olmayanı okumak: 1,5 ms. `map_viewer` karesi, değişmemiş kodun iki koşusu arasındaki fark
+(~127 piksel) düzeyinde aynı kaldı. **Doğrulanmadı:** gerçek pencerede FPS kazancı. Sonraki sınır işlemci olacak (kare
+başına ~2,6 ms, kabaca 380 FPS). **Karar (kullanıcı, 12-23):** üç değişiklik koda alınsın.
+
+**2026-12-23 (zemin çizimi hızlandırıldı, Client Geliştirici):** yukarıdaki üç değişiklik kodda
+(`render/src/terrain.rs`, `shaders/terrain.wgsl`, `shaders/frame.wgsl`; ayrıntı `docs/client/game.md` "Gölge haritaları").
+Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2033 geçti / 0 kaldı / 61 atlandı (yeni: 3 birim testi, 1 ekran dışı
+çizim testi); `map_viewer` c1 karesi bilgi yazısı dışında eskisiyle piksel piksel aynı, a1'deki fark iki eski koşunun
+kendi arasındaki farktan küçük; 5120x1440 c1 karesi (gönderimden bitişe, kullanıcının client'ı da açıkken) 20 ms -> 11 ms;
+oyun başsız girip yürüdü (0 uyarı). **Doğrulanmadı:** gerçek pencerede FPS. Release client yeniden kuruldu; Docker
+yığınına dokunulmadı. Sıradaki sınır büyük olasılıkla işlemci (kare başına ~2,6 ms).
+
+**2026-12-23 (işlemci tarafı: görünmeyeni çizmemek, Client Geliştirici):** kullanıcı 208 -> 410 FPS gördü ve
+"hâlâ yanlış" dedi. Açık client'ta tek çekirdek %98, ekran kartı %59: sınır işlemcide. Zamanlayıcılarla (c1, ~120 varlık):
+kare başına 2,66 ms; yarısı `encoder.finish` (996 bina parçası + 213 ağaç grubu, görünmese de 3 geçişte), 0,34 ms
+kapalı karakter penceresinin ve görev çubuğunun içeriği. Düzeltme: (1) görüş hacmi denetimi (`render/src/visibility.rs`,
+`docs/client/render.md` "Görünürlük"); (2) bu içerikler saniyede en çok 60 kez, karakter penceresininki yalnız açıkken
+hazırlanır (`GameClient::show_sheets`). Sonuç 1,27 ms. Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2039 geçti /
+0 kaldı / 61 atlandı; rüzgâr ve su dondurulmuş üç `map_viewer` karesi eskisiyle piksel piksel aynı; canlıda başsız: karakter
+penceresi aç / kapa / aç (0 uyarı). **Doğrulanmadı:** gerçek pencerede FPS. Release client yeniden kuruldu; Docker'a
+dokunulmadı. Kalan en büyük parçalar: çizim komutları ~0,5 ms, gövde animasyonları ~0,3 ms (ekran dışındakiler de oynatılıyor).
+
+**2026-12-23 (görünmeyen varlıklar, Client Geliştirici):** kullanıcı isteği: ekranda görünmeyen canavarların
+gövdesi ve animasyonu hesaplanmıyor (`app/src/game/actor_sight.rs`, `docs/client/render.md` "Görünürlük"). c1'de 54 gövdeden
+yöne göre 8-41'i işleniyor; işlemci süresi 1,28 -> 1,0 ms. Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2043 geçti /
+0 kaldı / 61 atlandı; 8 kamera yönünde "hepsi" ile "elenmiş" kare FPS yazısı dışında piksel piksel aynı; canlıda başsız dövüş
+(0 uyarı). **Doğrulanmadı:** gerçek pencere. Release client yeniden kuruldu; Docker'a dokunulmadı.
+Haritanın tamamı zaten yüklenmiyor (c1'de karakterin çevresindeki 3 x 3 blok). **Bulgu:** yeni bloğa
+geçerken yükleme oyun döngüsünde yapılıyor; ölçülen iki geçiş 99 ve 31 ms sürdü (kısa takılma). **Karar (kullanıcı, 12-23):**
+bloklar arka planda yüklensin.
+
+**2026-12-23 (harita blokları arka planda yükleniyor, Client Geliştirici):** yürürken yaklaşılan bloklar ayrı bir iş
+parçacığında yükleniyor (`MapWorld::follow`, `background_loader.rs`; ayrıntı `docs/client/render.md`). Ölçüm (c1, `map_viewer`
+kopyası, iki sınır geçişi, ikişer koşu): geçişteki en uzun işlemci karesi 24-46 ms -> 1,2-1,6 ms; blokların tamamlanma süresi aynı
+(25-47 ms). Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2048 geçti / 0 kaldı / 61 atlandı; canlıda başsız koşuda
+karakter blok sınırını yürüyerek iki yönde geçti (0 uyarı). **Doğrulanmadı:** gerçek pencerede takılma ve FPS. Release client
+yeniden kuruldu; Docker'a dokunulmadı. Bu dört dilim (zemin, işlemci, varlıklar, bloklar) tek commit'tedir.
 
 **Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~, ~~F4.21a binek kostümleri~~ (2026-12-22; ardından öneri F4.21b at) (2026-12-21; canlıya geçti, 2026-12-22; sırada AR7 ve `item_award` atışı kararı), ~~Q6 köy başlangıç görevleri~~ (Q6a 2026-12-20, Q6b 2026-12-22), F4.12b kalanları, araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
 kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2

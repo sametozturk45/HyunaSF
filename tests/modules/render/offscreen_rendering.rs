@@ -2,7 +2,7 @@
 //! without any usable GPU (or software rasterizer) skip them.
 
 use glam::{Mat4, Vec3};
-use hyunasf_render::{AlphaMode, BlockCompression, BoneMatrix, Camera, CameraPose, CapturedImage, DirectionalLight, DrawList, FrameOutcome, FrameView, GpuContext, GpuMesh, GpuSkinnedMesh, GpuTexture, InterfaceDrawContent, InterfacePicture, InterfaceQuad, MeshDraw, MeshVertex, MipMapping, PerspectiveProjection, PixelRectangle, Renderer, SkinnedMeshDraw, SkinnedMeshVertex, SkyBoxDescription, SurfaceShine, SurfaceSize, TerrainLight, TextureError, TREE_ALPHA_REFERENCE, TreeDraw, TreeSurface, TreeVertex, TreeView, GpuTreeInstances, GpuTreeMesh, WORLD_UP};
+use hyunasf_render::{AlphaMode, BlockCompression, BoneMatrix, Camera, CameraPose, CapturedImage, DirectionalLight, DrawList, FrameOutcome, FrameView, GpuContext, GpuMesh, GpuSkinnedMesh, GpuTerrainGrid, GpuTexture, InterfaceDrawContent, InterfacePicture, InterfaceQuad, MeshDraw, MeshVertex, MipMapping, PerspectiveProjection, PixelRectangle, Renderer, SkinnedMeshDraw, SkinnedMeshVertex, SkyBoxDescription, SurfaceShine, SurfaceSize, TerrainLayerDescription, TerrainLight, TerrainPatchDescription, TerrainVertex, TextureError, TREE_ALPHA_REFERENCE, TreeDraw, TreeSurface, TreeVertex, TreeView, GpuTreeInstances, GpuTreeMesh, WORLD_UP};
 
 const TARGET_SIZE: SurfaceSize = SurfaceSize { width: 64, height: 64 };
 const CLEAR_COLOR: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
@@ -397,4 +397,37 @@ fn interface_quads_are_drawn_in_order_with_pictures_frames_round_corners_and_cli
     // The clipped square.
     assert_pixel_near(&image_pixels, 44, 48, [0, 255, 0, 255]);
     assert_pixel_near(&image_pixels, 52, 48, CLEAR_PIXEL);
+}
+
+#[test]
+fn a_ground_texture_shows_where_its_mask_says_and_an_unused_one_does_not_disturb_the_others() {
+    let Some(mut context) = offscreen_context() else { return };
+    let mut renderer = Renderer::new(&context);
+    const VERTICES_PER_SIDE: u32 = 5;
+    const MASK_SIDE: usize = 16;
+    let plain_texture = |color: [u8; 4]| GpuTexture::from_rgba8(&context.device, &context.queue, "plain", 1, 1, &color, MipMapping::Disabled).unwrap();
+    let (red, green, blue, flat_normal) = (plain_texture([255, 0, 0, 255]), plain_texture([0, 255, 0, 255]), plain_texture([0, 0, 255, 255]), plain_texture([128, 128, 255, 255]));
+    // Red everywhere, green nowhere, blue on the eastern half.
+    let (everywhere, nowhere) = (vec![255; MASK_SIDE * MASK_SIDE], vec![0; MASK_SIDE * MASK_SIDE]);
+    let eastern_half: Vec<u8> = (0..MASK_SIDE * MASK_SIDE).map(|texel| if texel % MASK_SIDE >= MASK_SIDE / 2 { 255 } else { 0 }).collect();
+    let layers = [(&red, &everywhere), (&green, &nowhere), (&blue, &eastern_half)].map(|(diffuse, alpha_mask)| TerrainLayerDescription { diffuse, normal_map: &flat_normal, texture_transform: [1.0, 1.0, 0.0, 0.0], alpha_mask });
+    let vertices: Vec<TerrainVertex> = (0..VERTICES_PER_SIDE).flat_map(|row| (0..VERTICES_PER_SIDE).map(move |column| TerrainVertex { position: [column as f32, -(row as f32), 0.0], normal: [0.0, 0.0, 1.0] })).collect();
+    let grid = GpuTerrainGrid::new(&context.device, VERTICES_PER_SIDE);
+    let patch = renderer
+        .create_terrain_patch(&context, &TerrainPatchDescription { label: "ground", origin: Vec3::new(-2.0, 2.0, 0.0), side_length: 4.0, grid: &grid, vertices: &vertices, layers: &layers, mask_side: MASK_SIDE as u32, detail_normal_map: &flat_normal })
+        .unwrap();
+
+    // Straight down from above, north up.
+    let mut view = front_view();
+    view.camera.pose = CameraPose { eye: Vec3::new(0.0, 0.0, 10.0), target: Vec3::ZERO, up: Vec3::Y };
+    let mut draw_list = DrawList::new();
+    draw_list.draw_terrain_patch(&patch);
+    assert_eq!(renderer.render(&mut context, &view, &draw_list), FrameOutcome::Presented);
+    let image = context.capture_image().unwrap();
+    for y in [25, 32, 39] {
+        let ([west_red, west_green, west_blue, _], [east_red, east_green, east_blue, _]) = (image.pixel(26, y), image.pixel(38, y));
+        assert!(west_red > 0 && west_green == 0 && west_blue == 0, "batı: {:?}", image.pixel(26, y));
+        assert!(east_red == 0 && east_green == 0 && east_blue > 0, "doğu: {:?}", image.pixel(38, y));
+    }
+    assert_eq!(image.pixel(2, 2), CLEAR_PIXEL);
 }

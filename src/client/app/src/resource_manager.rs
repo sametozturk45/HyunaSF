@@ -12,7 +12,7 @@ use hyunasf_assets::decoded_image::DecodedImage;
 use hyunasf_assets::formats::granny::animation::Animation;
 use hyunasf_assets::formats::granny::model::StaticModel;
 use hyunasf_assets::formats::object::attribute_data::AttributeData;
-use hyunasf_render::{BlockCompression, GpuContext, GpuTexture, MipMapping, Renderer};
+use hyunasf_render::{BlockCompression, GpuContext, GpuHandle, GpuTexture, MipMapping, Renderer, WorldResourceFactory};
 
 use crate::animated_model::AnimationClip;
 use crate::interface_pictures::{InterfaceSheet, LoadedInterfacePicture, PictureLocation};
@@ -104,8 +104,8 @@ impl ResourceManager {
     /// Uploads the image file `bytes` as a world texture. A block compressed DDS file stays compressed on the
     /// graphics card (a quarter to an eighth of the memory of plain pixels) when the card can take it and the file
     /// carries its smaller copies; every other file is decoded and gets its smaller copies made here.
-    fn upload_world_texture(context: &GpuContext, pack_path: &str, bytes: &[u8]) -> Result<GpuTexture> {
-        let stored_blocks = BlockCompressedImage::read(bytes).filter(|image| image.has_full_chain() && GpuTexture::supports_block_compression(&context.device));
+    fn upload_world_texture(gpu: &GpuHandle, pack_path: &str, bytes: &[u8]) -> Result<GpuTexture> {
+        let stored_blocks = BlockCompressedImage::read(bytes).filter(|image| image.has_full_chain() && GpuTexture::supports_block_compression(&gpu.device));
         if let Some(image) = stored_blocks {
             let compression = match image.compression {
                 block_compressed_image::BlockCompression::Dxt1 => BlockCompression::Bc1,
@@ -113,28 +113,28 @@ impl ResourceManager {
                 block_compressed_image::BlockCompression::Dxt5 => BlockCompression::Bc3,
             };
             let levels: Vec<&[u8]> = image.levels.iter().map(|level| level.blocks.as_slice()).collect();
-            return Ok(GpuTexture::from_block_compressed(&context.device, &context.queue, pack_path, image.width, image.height, compression, &levels)?);
+            return Ok(GpuTexture::from_block_compressed(&gpu.device, &gpu.queue, pack_path, image.width, image.height, compression, &levels)?);
         }
         let image = DecodedImage::decode(bytes, pack_path)?;
-        Ok(GpuTexture::from_rgba8(&context.device, &context.queue, pack_path, image.width, image.height, &image.rgba, MipMapping::Generated)?)
+        Ok(GpuTexture::from_rgba8(&gpu.device, &gpu.queue, pack_path, image.width, image.height, &image.rgba, MipMapping::Generated)?)
     }
 
     /// The texture at `pack_path` (TGA, DDS, ...), with mip levels, as world surfaces use it.
-    pub fn texture(&self, context: &GpuContext, pack_path: &str) -> Result<Arc<GpuTexture>> {
+    pub fn texture(&self, gpu: &GpuHandle, pack_path: &str) -> Result<Arc<GpuTexture>> {
         let pack_path = normalized_pack_path(pack_path);
         self.textures.get_or_load(&pack_path, || {
             let bytes = self.packs.read(&pack_path).with_context(|| format!("doku bulunamadı: {pack_path}"))?;
-            let texture = Self::upload_world_texture(context, &pack_path, &bytes)?;
+            let texture = Self::upload_world_texture(gpu, &pack_path, &bytes)?;
             let size_bytes = texture.memory_bytes;
             Ok((texture, size_bytes))
         })
     }
 
     /// A 1x1 texture of one color (stand-in for missing textures, untextured surfaces).
-    pub fn solid_color_texture(&self, context: &GpuContext, rgba: [u8; 4]) -> Result<Arc<GpuTexture>> {
+    pub fn solid_color_texture(&self, gpu: &GpuHandle, rgba: [u8; 4]) -> Result<Arc<GpuTexture>> {
         // A name no pack path can collide with.
         let name = format!("<solid color {:02x}{:02x}{:02x}{:02x}>", rgba[0], rgba[1], rgba[2], rgba[3]);
-        self.textures.get_or_load(&name, || Ok((GpuTexture::solid_color(&context.device, &context.queue, &name, rgba), 4)))
+        self.textures.get_or_load(&name, || Ok((GpuTexture::solid_color(&gpu.device, &gpu.queue, &name, rgba), 4)))
     }
 
     /// The interface picture at `pack_path`: an image file, or a `.sub` file naming a part of one (item icons,
@@ -162,12 +162,12 @@ impl ResourceManager {
     }
 
     /// The meshes of the Granny model at `pack_path`, uploaded once.
-    pub fn model_geometry(&self, context: &GpuContext, pack_path: &str) -> Result<Arc<ModelGeometry>> {
+    pub fn model_geometry(&self, gpu: &GpuHandle, pack_path: &str) -> Result<Arc<ModelGeometry>> {
         let pack_path = normalized_pack_path(pack_path);
         self.model_geometries.get_or_load(&pack_path, || {
             let bytes = self.packs.read(&pack_path).with_context(|| format!("'{pack_path}' paketlerden okunamadı"))?;
             let model = StaticModel::parse(&bytes).with_context(|| format!("'{pack_path}' Granny modeli olarak çözülemedi"))?;
-            let geometry = ModelGeometry::upload(&context.device, &pack_path, &model)?;
+            let geometry = ModelGeometry::upload(&gpu.device, &pack_path, &model)?;
             let size_bytes = geometry.memory_bytes();
             Ok((geometry, size_bytes))
         })
@@ -175,17 +175,17 @@ impl ResourceManager {
 
     /// The model at `pack_path` ready to draw, shared by every place it stands (a building placed a hundred times
     /// on a map has one set of materials).
-    pub fn loaded_model(&self, context: &GpuContext, renderer: &Renderer, pack_path: &str) -> Result<Arc<LoadedModel>> {
+    pub fn loaded_model(&self, gpu: &GpuHandle, factory: &WorldResourceFactory, pack_path: &str) -> Result<Arc<LoadedModel>> {
         let pack_path = normalized_pack_path(pack_path);
-        self.loaded_models.get_or_load(&pack_path, || Ok((LoadedModel::load(self, &pack_path, context, renderer)?, LoadedModel::CACHE_COST_BYTES)))
+        self.loaded_models.get_or_load(&pack_path, || Ok((LoadedModel::load(self, &pack_path, gpu, factory)?, LoadedModel::CACHE_COST_BYTES)))
     }
 
     /// The tree of the SpeedTree file at `pack_path` ready to draw, grown and uploaded once; every place it stands
     /// on a map shares it.
-    pub fn loaded_tree(&self, context: &GpuContext, renderer: &Renderer, pack_path: &str) -> Result<Arc<LoadedTree>> {
+    pub fn loaded_tree(&self, gpu: &GpuHandle, factory: &WorldResourceFactory, pack_path: &str) -> Result<Arc<LoadedTree>> {
         let pack_path = normalized_pack_path(pack_path);
         self.loaded_trees.get_or_load(&pack_path, || {
-            let tree = LoadedTree::load(self, &pack_path, context, renderer)?;
+            let tree = LoadedTree::load(self, &pack_path, gpu, factory)?;
             let size_bytes = tree.memory_bytes();
             Ok((tree, size_bytes))
         })

@@ -13,7 +13,7 @@ use hyunasf_assets::formats::terrain::map::{TerrainBlock, block_file_path};
 use hyunasf_assets::formats::terrain::map_setting::{MapProperty, MapSetting};
 use hyunasf_assets::formats::terrain::texture_set::TextureSet;
 use hyunasf_assets::formats::terrain::tile_map::ALPHA_TEXTURE_SIDE;
-use hyunasf_render::{DirectionalLight, Fog, GpuContext, GpuTerrainGrid, GpuTerrainPatch, GpuTexture, GpuWaterMesh, Renderer, TerrainLayerDescription, TerrainLight, TerrainPatchDescription};
+use hyunasf_render::{DirectionalLight, Fog, GpuHandle, GpuTerrainGrid, GpuTerrainPatch, GpuTexture, GpuWaterMesh, TerrainLayerDescription, TerrainLight, TerrainPatchDescription, WorldResourceFactory};
 
 use crate::map_coordinates::{BLOCK_SIDE_LENGTH, BlockCoordinates, MapPosition};
 use crate::map_objects::BlockObjects;
@@ -210,8 +210,8 @@ impl EnvironmentView {
 
 /// What the block loader needs besides the block's own files; shared by every block of a scene.
 pub struct TerrainBlockContext<'scene> {
-    pub context: &'scene GpuContext,
-    pub renderer: &'scene Renderer,
+    pub gpu: &'scene GpuHandle,
+    pub factory: &'scene WorldResourceFactory,
     pub grid: &'scene GpuTerrainGrid,
     pub map: &'scene MapDescription,
 }
@@ -244,7 +244,7 @@ impl LoadedTerrainBlock {
 
     /// Reads the block's files from the packs and uploads its ground, masks, shadow and water.
     pub fn load(resources: &ResourceManager, block_context: &TerrainBlockContext<'_>, coordinates: BlockCoordinates) -> Result<Self> {
-        let TerrainBlockContext { context, renderer, grid, map } = *block_context;
+        let TerrainBlockContext { gpu, factory, grid, map } = *block_context;
         let mut problems = Vec::new();
         let mut read_file = |path: &str| resources.packs().read(path).ok();
         let Some(block) = TerrainBlock::load(&mut read_file, &map.data_directory, coordinates.x, coordinates.y, &mut problems) else {
@@ -260,39 +260,39 @@ impl LoadedTerrainBlock {
         let mut transforms = Vec::with_capacity(texture_numbers.len());
         for texture_number in &texture_numbers {
             let set_texture = map.texture_set.as_ref().and_then(|set| set.texture(*texture_number));
-            let texture = match set_texture.map(|set_texture| resources.texture(context, &set_texture.file_name)) {
+            let texture = match set_texture.map(|set_texture| resources.texture(gpu, &set_texture.file_name)) {
                 Some(Ok(texture)) => texture,
                 unusable => {
                     problems.push(match unusable {
                         Some(Err(error)) => format!("{error:#}"),
                         _ => format!("doku setinde {texture_number} numaralı doku yok"),
                     });
-                    resources.solid_color_texture(context, Self::MISSING_TEXTURE_COLOR)?
+                    resources.solid_color_texture(gpu, Self::MISSING_TEXTURE_COLOR)?
                 }
             };
             // The relief that goes with the texture; ground without a texture is flat.
-            normal_maps.push(match set_texture.map(|set_texture| resources.texture(context, &normal_map_path(&set_texture.file_name))) {
+            normal_maps.push(match set_texture.map(|set_texture| resources.texture(gpu, &normal_map_path(&set_texture.file_name))) {
                 Some(Ok(normal_map)) => normal_map,
                 unusable => {
                     problems.extend(unusable.and_then(Result::err).map(|error| format!("{error:#}")));
-                    resources.solid_color_texture(context, Self::FLAT_NORMAL_COLOR)?
+                    resources.solid_color_texture(gpu, Self::FLAT_NORMAL_COLOR)?
                 }
             });
             transforms.push(set_texture.map_or([0.0; 4], texture_transform));
             textures.push(texture);
         }
-        let detail_normal_map = match resources.texture(context, DETAIL_NORMAL_MAP_PATH) {
+        let detail_normal_map = match resources.texture(gpu, DETAIL_NORMAL_MAP_PATH) {
             Ok(detail_normal_map) => detail_normal_map,
             Err(error) => {
                 problems.push(format!("{error:#}"));
-                resources.solid_color_texture(context, Self::FLAT_NORMAL_COLOR)?
+                resources.solid_color_texture(gpu, Self::FLAT_NORMAL_COLOR)?
             }
         };
         let alpha_masks: Vec<Vec<u8>> = texture_numbers.iter().map(|texture_number| block.tile_map.splat_alpha_texture(*texture_number)).collect();
         let layers: Vec<TerrainLayerDescription<'_>> = textures.iter().zip(&normal_maps).zip(&transforms).zip(&alpha_masks).map(|(((diffuse, normal_map), texture_transform), alpha_mask)| TerrainLayerDescription { diffuse, normal_map, texture_transform: *texture_transform, alpha_mask }).collect();
 
-        let patch = renderer.create_terrain_patch(
-            context,
+        let patch = factory.create_terrain_patch(
+            gpu,
             &TerrainPatchDescription {
                 label: &label,
                 origin: coordinates.world_origin(),
@@ -307,8 +307,8 @@ impl LoadedTerrainBlock {
         textures.extend(normal_maps);
         textures.push(detail_normal_map);
         let (water_vertices, water_indices) = water_surface(&block.water_map, &block.height_map, height_scale);
-        let water = (!water_indices.is_empty()).then(|| GpuWaterMesh::new(&context.device, &label, &water_vertices, &water_indices));
-        let mut objects = BlockObjects::load(resources, context, renderer, &block.area_data);
+        let water = (!water_indices.is_empty()).then(|| GpuWaterMesh::new(&gpu.device, &label, &water_vertices, &water_indices));
+        let mut objects = BlockObjects::load(resources, gpu, factory, &block.area_data);
         problems.append(&mut objects.problems);
         Ok(Self { coordinates, patch, water, objects, height_map: block.height_map, attribute_map: block.attribute_map, textures, problems })
     }

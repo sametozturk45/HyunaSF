@@ -11,7 +11,7 @@ use anyhow::{Result, bail};
 use glam::{Mat4, Vec3};
 use hyunasf_assets::formats::granny::model::{ModelMesh, StaticModel, texture_pack_path};
 use hyunasf_assets::formats::motion::race_data::SkinReplacement;
-use hyunasf_render::{AlphaMode, DrawList, GpuContext, GpuMesh, GpuTexture, MeshDraw, MeshMaterial, MeshVertex, Renderer};
+use hyunasf_render::{AlphaMode, DrawList, GpuHandle, GpuMesh, GpuTexture, MeshDraw, MeshMaterial, MeshVertex, WorldResourceFactory};
 
 use crate::resource_manager::ResourceManager;
 
@@ -138,7 +138,7 @@ impl ModelMaterials {
 
     /// Gets the textures the parts name from `resources` and makes their materials. `parts_of_meshes` yields the
     /// parts of every mesh of the model, in mesh order.
-    pub fn load<'parts>(resources: &ResourceManager, context: &GpuContext, renderer: &Renderer, parts_of_meshes: impl IntoIterator<Item = &'parts [GeometryPart]>) -> Result<Self> {
+    pub fn load<'parts>(resources: &ResourceManager, gpu: &GpuHandle, factory: &WorldResourceFactory, parts_of_meshes: impl IntoIterator<Item = &'parts [GeometryPart]>) -> Result<Self> {
         let mut loaded = Self { materials: Vec::new(), part_materials: Vec::new(), textures: Vec::new(), texture_paths: Vec::new(), warnings: Vec::new() };
         // One material per distinct (texture, alpha use); a `None` texture is the stand-in for missing ones.
         let mut material_by_texture: HashMap<MaterialKey<'parts>, usize> = HashMap::new();
@@ -149,7 +149,7 @@ impl ModelMaterials {
                 let material_index = match material_by_texture.get(&key) {
                     Some(index) => *index,
                     None => {
-                        let index = loaded.create_material(resources, context, renderer, &mut material_by_texture, key)?;
+                        let index = loaded.create_material(resources, gpu, factory, &mut material_by_texture, key)?;
                         material_by_texture.insert(key, index);
                         index
                     }
@@ -162,8 +162,8 @@ impl ModelMaterials {
     }
 
     /// The material for `key`; an unusable texture is reported and shares the stand-in material.
-    fn create_material<'key>(&mut self, resources: &ResourceManager, context: &GpuContext, renderer: &Renderer, material_by_texture: &mut HashMap<MaterialKey<'key>, usize>, key: MaterialKey<'key>) -> Result<usize> {
-        let texture = match key.texture_path.map(|path| resources.texture(context, path)) {
+    fn create_material<'key>(&mut self, resources: &ResourceManager, gpu: &GpuHandle, factory: &WorldResourceFactory, material_by_texture: &mut HashMap<MaterialKey<'key>, usize>, key: MaterialKey<'key>) -> Result<usize> {
+        let texture = match key.texture_path.map(|path| resources.texture(gpu, path)) {
             Some(Ok(texture)) => {
                 self.texture_paths.extend(key.texture_path.map(str::to_string));
                 texture
@@ -175,18 +175,18 @@ impl ModelMaterials {
                 if let Some(index) = material_by_texture.get(&MaterialKey::STAND_IN) {
                     return Ok(*index);
                 }
-                let stand_in = resources.solid_color_texture(context, Self::MISSING_TEXTURE_COLOR)?;
-                let index = self.push_material(context, renderer, stand_in, AlphaMode::Opaque);
+                let stand_in = resources.solid_color_texture(gpu, Self::MISSING_TEXTURE_COLOR)?;
+                let index = self.push_material(gpu, factory, stand_in, AlphaMode::Opaque);
                 material_by_texture.insert(MaterialKey::STAND_IN, index);
                 return Ok(index);
             }
         };
         let alpha_mode = if key.uses_opacity { AlphaMode::Cutout { threshold: OPACITY_CUTOUT_THRESHOLD } } else { AlphaMode::Opaque };
-        Ok(self.push_material(context, renderer, texture, alpha_mode))
+        Ok(self.push_material(gpu, factory, texture, alpha_mode))
     }
 
-    fn push_material(&mut self, context: &GpuContext, renderer: &Renderer, texture: Arc<GpuTexture>, alpha_mode: AlphaMode) -> usize {
-        self.materials.push(renderer.create_material(context, &texture, alpha_mode));
+    fn push_material(&mut self, gpu: &GpuHandle, factory: &WorldResourceFactory, texture: Arc<GpuTexture>, alpha_mode: AlphaMode) -> usize {
+        self.materials.push(factory.create_material(gpu, &texture, alpha_mode));
         self.textures.push(texture);
         self.materials.len() - 1
     }
@@ -234,9 +234,9 @@ impl LoadedModel {
     pub const CACHE_COST_BYTES: u64 = 4096;
 
     /// Gets the model at `pack_path` (a `.gr2` file) and the textures it names from `resources`.
-    pub fn load(resources: &ResourceManager, pack_path: &str, context: &GpuContext, renderer: &Renderer) -> Result<Self> {
-        let geometry = resources.model_geometry(context, pack_path)?;
-        let ModelMaterials { materials, part_materials, textures, texture_paths, warnings } = ModelMaterials::load(resources, context, renderer, geometry.meshes.iter().map(|mesh| mesh.parts.as_slice()))?;
+    pub fn load(resources: &ResourceManager, pack_path: &str, gpu: &GpuHandle, factory: &WorldResourceFactory) -> Result<Self> {
+        let geometry = resources.model_geometry(gpu, pack_path)?;
+        let ModelMaterials { materials, part_materials, textures, texture_paths, warnings } = ModelMaterials::load(resources, gpu, factory, geometry.meshes.iter().map(|mesh| mesh.parts.as_slice()))?;
         Ok(Self { geometry, materials, part_materials, textures, texture_paths, warnings })
     }
 

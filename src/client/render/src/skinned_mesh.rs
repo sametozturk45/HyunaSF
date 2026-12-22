@@ -1,6 +1,9 @@
 //! Triangle meshes on the GPU whose vertices follow the bones of a skeleton.
 
+use glam::Vec3;
+
 use crate::mesh::GpuMesh;
+use crate::visibility::BoundingBox;
 
 /// Bones that can move one vertex.
 pub const BONES_PER_VERTEX: usize = 4;
@@ -39,7 +42,7 @@ pub struct GpuSkinnedMesh {
 
 impl GpuSkinnedMesh {
     pub fn new(device: &wgpu::Device, label: &str, vertices: &[SkinnedMeshVertex], indices: &[u32]) -> Self {
-        Self { buffers: GpuMesh::from_vertices(device, label, vertices, indices) }
+        Self { buffers: GpuMesh::from_vertices(device, label, vertices, indices, BoundingBox::around(vertices.iter().map(|vertex| Vec3::from(vertex.position)))) }
     }
 
     pub fn index_count(&self) -> u32 {

@@ -2,6 +2,8 @@
 //! pipelines the world passes draw their geometry into them with. Where the maps look from is decided by
 //! [`ShadowView`]; how surfaces read them is in `shaders/frame.wgsl`.
 
+use glam::Mat4;
+
 use crate::gpu_context::GpuContext;
 use crate::shadow::{SHADOW_MAP_SIDE, ShadowView};
 use crate::shared_bindings::depth_state;
@@ -17,6 +19,14 @@ pub(crate) enum ShadowCascade {
 
 impl ShadowCascade {
     pub(crate) const ALL: [Self; 2] = [Self::Wide, Self::Local];
+
+    /// World space to this map's clip space.
+    pub(crate) fn view_projection(self, view: &ShadowView) -> Mat4 {
+        match self {
+            Self::Wide => view.wide_view_projection,
+            Self::Local => view.local_view_projection,
+        }
+    }
 
     fn label(self) -> &'static str {
         match self {
@@ -107,8 +117,8 @@ impl ShadowMaps {
 
     /// Uploads where the frame's shadow maps look from.
     pub(crate) fn upload(&self, queue: &wgpu::Queue, view: &ShadowView) {
-        for (cascade, view_projection) in [(ShadowCascade::Wide, view.wide_view_projection), (ShadowCascade::Local, view.local_view_projection)] {
-            queue.write_buffer(&self.map(cascade).light_buffer, 0, bytemuck::bytes_of(&ShadowLightUniform { view_projection: view_projection.to_cols_array_2d() }));
+        for cascade in ShadowCascade::ALL {
+            queue.write_buffer(&self.map(cascade).light_buffer, 0, bytemuck::bytes_of(&ShadowLightUniform { view_projection: cascade.view_projection(view).to_cols_array_2d() }));
         }
     }
 

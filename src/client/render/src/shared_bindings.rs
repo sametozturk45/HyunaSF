@@ -3,11 +3,9 @@
 
 use glam::Mat4;
 
-use crate::draw_list::{AlphaMode, FrameView};
+use crate::draw_list::FrameView;
 use crate::gpu_context::GpuContext;
-use crate::renderer::MeshMaterial;
 use crate::shadow_maps::{ShadowCascade, ShadowMaps};
-use crate::texture::GpuTexture;
 
 /// WGSL source of a world shader: the shared frame declarations followed by the pass's own code (one file, or
 /// several where a pass builds on another pass's shader).
@@ -164,15 +162,6 @@ impl SharedBindings {
         if let Some(shadows) = &view.shadows {
             self.shadow_maps.upload(&context.queue, shadows);
         }
-    }
-
-    pub(crate) fn create_material(&self, device: &wgpu::Device, texture: &GpuTexture, alpha_mode: AlphaMode) -> MeshMaterial {
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("material"),
-            layout: &self.material_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&texture.view) }, wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.repeating_sampler) }],
-        });
-        MeshMaterial { bind_group, alpha_mode }
     }
 
     /// The layout of a world pipeline: frame, per-draw uniform, material, then the pass's own groups.

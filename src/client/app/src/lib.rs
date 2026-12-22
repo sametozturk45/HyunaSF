@@ -23,6 +23,7 @@
 //!   command line pieces.
 
 pub mod animated_model;
+pub mod background_loader;
 pub mod client_settings;
 pub mod command_line;
 pub mod effect_loading;

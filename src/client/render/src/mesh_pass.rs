@@ -7,6 +7,7 @@ use crate::gpu_context::GpuContext;
 use crate::mesh::MeshVertex;
 use crate::shadow_maps::DepthPipelineDescription;
 use crate::shared_bindings::{DrawUniformPool, SharedBindings, depth_state, world_shader_source};
+use crate::visibility::ViewVolume;
 
 /// Mirrors `ObjectUniform` in `shaders/mesh.wgsl`. The skinned mesh pass uses the same uniform (its shader builds on
 /// `mesh.wgsl`).
@@ -122,8 +123,9 @@ impl MeshPass {
         self.object_uniforms.upload(context, shared, &uniforms);
     }
 
-    /// Issues the draws [`prepare`](Self::prepare) was called with, in the same order.
-    pub(crate) fn draw(&self, render_pass: &mut wgpu::RenderPass<'_>, shared: &SharedBindings, draws: &[MeshDraw<'_>]) {
+    /// Issues the draws [`prepare`](Self::prepare) was called with, in the same order; those `camera_volume` cannot show
+    /// are left out.
+    pub(crate) fn draw(&self, render_pass: &mut wgpu::RenderPass<'_>, shared: &SharedBindings, camera_volume: &ViewVolume, draws: &[MeshDraw<'_>]) {
         if draws.is_empty() {
             return;
         }
@@ -131,7 +133,7 @@ impl MeshPass {
         render_pass.set_bind_group(0, &shared.frame_bind_group, &[]);
         for (index, draw) in draws.iter().enumerate() {
             let index_range = draw.index_range.start.min(draw.mesh.index_count())..draw.index_range.end.min(draw.mesh.index_count());
-            if index_range.is_empty() {
+            if index_range.is_empty() || !camera_volume.may_show(&draw.mesh.bounds, &draw.model_matrix) {
                 continue;
             }
             self.object_uniforms.bind(render_pass, index);
@@ -146,7 +148,8 @@ impl MeshPass {
 impl MeshPass {
     /// Draws the meshes [`prepare`](Self::prepare) was called with into a shadow map, as seen from the light in
     /// `light_bind_group`. Cut-out parts of a texture cast a shadow like the rest of the mesh, as in the old client.
-    pub(crate) fn draw_shadow(&self, render_pass: &mut wgpu::RenderPass<'_>, light_bind_group: &wgpu::BindGroup, draws: &[MeshDraw<'_>]) {
+    /// Meshes outside the map's `light_volume` are left out.
+    pub(crate) fn draw_shadow(&self, render_pass: &mut wgpu::RenderPass<'_>, light_bind_group: &wgpu::BindGroup, light_volume: &ViewVolume, draws: &[MeshDraw<'_>]) {
         if draws.is_empty() {
             return;
         }
@@ -154,7 +157,7 @@ impl MeshPass {
         render_pass.set_bind_group(0, light_bind_group, &[]);
         for (index, draw) in draws.iter().enumerate() {
             let index_range = draw.index_range.start.min(draw.mesh.index_count())..draw.index_range.end.min(draw.mesh.index_count());
-            if index_range.is_empty() {
+            if index_range.is_empty() || !light_volume.may_show(&draw.mesh.bounds, &draw.model_matrix) {
                 continue;
             }
             self.object_uniforms.bind(render_pass, index);

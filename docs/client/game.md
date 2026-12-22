@@ -250,6 +250,12 @@ düşürür hem alır; haritanın pişmiş gölge resmi (`shadowmap.dds`) orijin
 Yakın harita, kenarına 0,15–0,2 kala geniş haritaya karışır. Doku kesmeli (çit) bina modelleri orijinaldeki gibi
 bütün yüzeyleriyle gölge düşürür; ağaçlar ise dokularının biçimiyle (alfa testi açık çizilirler).
 
+Zeminin maliyeti (2026-12-23): bir bloğun ~11 doku katmanı vardır ve zemin pikseli gölge için 60 okuma yapabilir; ekran
+kartı süresinin neredeyse tamamı buydu. Bu yüzden (1) katman yalnız maskesinin dolu olduğu hücrelerde çizilir
+(`render/src/terrain.rs` `covered_triangle_indices`; özgün client aynı atlamayı daha iri parçalarla yapar,
+`PatchTileCount == 0`), (2) maskenin 0 olduğu pikselde ışık ve gölge hesaplanmaz, (3) sonuçta payı olmayan gölge haritası
+okunmaz. Üçü de görüntüyü değiştirmez. Bedeli: blok başına yaklaşık 1 MB indeks tamponu.
+
 Bilinçli eksikler: arazide kar, su birikintisi, parlama yok; binada / ağaç gövdesinde parlama (specular) ve kar yok.
 
 ### Ekipman parlaması

@@ -4,11 +4,13 @@
 //! This module knows nothing about the game's map files: a patch is built from plain arrays
 //! ([`TerrainPatchDescription`]); who reads `height.raw` and `tile.raw` lives above this crate.
 
+use std::ops::Range;
+
 use glam::Vec3;
 use wgpu::util::DeviceExt;
 
 use crate::draw_list::TerrainPatchDraw;
-use crate::gpu_context::GpuContext;
+use crate::gpu_context::{GpuContext, GpuHandle};
 use crate::shadow_maps::DepthPipelineDescription;
 use crate::shared_bindings::{DrawUniformPool, SharedBindings, depth_state, world_shader_source};
 use crate::texture::{GpuTexture, TextureError};
@@ -37,9 +39,42 @@ pub fn grid_triangle_indices(vertices_per_side: u32) -> Vec<u32> {
     let mut indices = Vec::with_capacity((cells_per_side * cells_per_side * 6) as usize);
     for row in 0..cells_per_side {
         for column in 0..cells_per_side {
-            let near = row * vertices_per_side + column;
-            let (next_column, next_row, far) = (near + 1, near + vertices_per_side, near + vertices_per_side + 1);
-            indices.extend_from_slice(&[near, next_row, far, near, far, next_column]);
+            indices.extend_from_slice(&cell_triangle_indices(vertices_per_side, column, row));
+        }
+    }
+    indices
+}
+
+/// The two triangles of one grid cell.
+fn cell_triangle_indices(vertices_per_side: u32, column: u32, row: u32) -> [u32; 6] {
+    let near = row * vertices_per_side + column;
+    let (next_column, next_row, far) = (near + 1, near + vertices_per_side, near + vertices_per_side + 1);
+    [near, next_row, far, near, far, next_column]
+}
+
+/// The triangles of [`grid_triangle_indices`] a layer can be seen on: the cells where its alpha mask
+/// (`mask_side` squared bytes, stretched once over the grid) is not empty. Most textures of a patch cover a small
+/// part of it, and every pixel drawn for nothing costs a full lighting and shadow calculation. The old client skips
+/// empty parts too, in coarser steps (`PatchTileCount == 0` in `__HardwareTransformPatch_RenderPatchSplat`).
+fn covered_triangle_indices(vertices_per_side: u32, mask_side: u32, alpha_mask: &[u8]) -> Vec<u32> {
+    let cells_per_side = vertices_per_side.saturating_sub(1);
+    // The mask texels a row or column of cells can show. One more on either side: the sampler blends neighbors.
+    let texels_of = |cell: u32| {
+        let first = (cell * mask_side / cells_per_side).saturating_sub(1);
+        let last = ((cell + 1) * mask_side / cells_per_side + 1).min(mask_side - 1);
+        first as usize..last as usize + 1
+    };
+    let mut indices = Vec::new();
+    for row in 0..cells_per_side {
+        for column in 0..cells_per_side {
+            let is_covered = texels_of(row).any(|mask_row| {
+                let row_start = mask_row * mask_side as usize;
+                let columns = texels_of(column);
+                alpha_mask[row_start + columns.start..row_start + columns.end].iter().any(|alpha| *alpha != 0)
+            });
+            if is_covered {
+                indices.extend_from_slice(&cell_triangle_indices(vertices_per_side, column, row));
+            }
         }
     }
     indices
@@ -101,6 +136,8 @@ struct TerrainLayer {
     /// Ground texture, its sampler and its normal map.
     bind_group: wgpu::BindGroup,
     texture_transform: [f32; 4],
+    /// The layer's part of the patch's `layer_index_buffer`; empty when its mask is.
+    index_range: Range<u32>,
 }
 
 /// A terrain patch on the GPU.
@@ -108,8 +145,12 @@ pub struct GpuTerrainPatch {
     origin: Vec3,
     side_length: f32,
     vertex_buffer: wgpu::Buffer,
+    /// The whole grid, shared with other patches: what casts the ground's shadow.
     index_buffer: wgpu::Buffer,
     index_count: u32,
+    /// The covered triangles of every layer, one layer after the other. `None` when no layer covers anything
+    /// (a buffer can not be empty).
+    layer_index_buffer: Option<wgpu::Buffer>,
     /// Alpha mask array and detail normal map.
     patch_bind_group: wgpu::BindGroup,
     layers: Vec<TerrainLayer>,
@@ -125,7 +166,7 @@ impl GpuTerrainPatch {
         self.layers.len()
     }
 
-    /// GPU memory of the vertices and alpha masks (shared textures and the shared index buffer not counted).
+    /// GPU memory of the vertices, the layers' indices and the alpha masks (shared textures and the shared index buffer not counted).
     pub fn memory_bytes(&self) -> u64 {
         self.memory_bytes
     }
@@ -140,15 +181,107 @@ struct TerrainLayerUniform {
     parameters: [f32; 4],
 }
 
-pub(crate) struct TerrainPass {
-    pipeline: wgpu::RenderPipeline,
-    /// Draws the ground into a shadow map.
-    shadow_pipeline: wgpu::RenderPipeline,
+/// Makes the patches the terrain pass draws. Apart from the pass, so that they can be made while it draws.
+#[derive(Clone)]
+pub(crate) struct TerrainPatchFactory {
     /// A layer's textures: binding 0 ground texture, 1 its sampler, 2 normal map.
     layer_layout: wgpu::BindGroupLayout,
     patch_layout: wgpu::BindGroupLayout,
     /// Masks are stretched once over a patch; their edges must not wrap around.
     patch_sampler: wgpu::Sampler,
+    repeating_sampler: wgpu::Sampler,
+}
+
+impl TerrainPatchFactory {
+    pub(crate) fn create_patch(&self, gpu: &GpuHandle, description: &TerrainPatchDescription<'_>) -> Result<GpuTerrainPatch, TextureError> {
+        let (device, queue) = (&gpu.device, &gpu.queue);
+        let expected_vertex_count = (description.grid.vertices_per_side * description.grid.vertices_per_side) as usize;
+        if description.vertices.len() != expected_vertex_count {
+            return Err(TextureError::WrongDataLength { expected: expected_vertex_count, actual: description.vertices.len() });
+        }
+        let mask_bytes = (description.mask_side * description.mask_side) as usize;
+        if let Some(layer) = description.layers.iter().find(|layer| layer.alpha_mask.len() != mask_bytes) {
+            return Err(TextureError::WrongDataLength { expected: mask_bytes, actual: layer.alpha_mask.len() });
+        }
+        let maximum_side = device.limits().max_texture_dimension_2d;
+        if description.mask_side == 0 || description.mask_side > maximum_side {
+            return Err(TextureError::InvalidSize { width: description.mask_side, height: description.mask_side, maximum_side });
+        }
+
+        let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(description.label), contents: bytemuck::cast_slice(description.vertices), usage: wgpu::BufferUsages::VERTEX });
+        // A patch without layers still needs a (never sampled) mask array to bind.
+        let mask_layer_count = description.layers.len().max(1) as u32;
+        let mask_size = wgpu::Extent3d { width: description.mask_side, height: description.mask_side, depth_or_array_layers: 1 };
+        let mask_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(description.label),
+            size: wgpu::Extent3d { depth_or_array_layers: mask_layer_count, ..mask_size },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        for (layer_index, layer) in description.layers.iter().enumerate() {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo { texture: &mask_texture, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: 0, z: layer_index as u32 }, aspect: wgpu::TextureAspect::All },
+                layer.alpha_mask,
+                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(description.mask_side), rows_per_image: Some(description.mask_side) },
+                mask_size,
+            );
+        }
+        let mask_view = mask_texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
+        let patch_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(description.label),
+            layout: &self.patch_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&mask_view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.patch_sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&description.detail_normal_map.view) },
+            ],
+        });
+        let layer_bind_group = |layer: &TerrainLayerDescription<'_>| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(description.label),
+                layout: &self.layer_layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&layer.diffuse.view) },
+                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.repeating_sampler) },
+                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&layer.normal_map.view) },
+                ],
+            })
+        };
+        let mut layer_indices: Vec<u32> = Vec::new();
+        let layers = description
+            .layers
+            .iter()
+            .map(|layer| {
+                let first_index = layer_indices.len() as u32;
+                layer_indices.extend(covered_triangle_indices(description.grid.vertices_per_side, description.mask_side, layer.alpha_mask));
+                TerrainLayer { bind_group: layer_bind_group(layer), texture_transform: layer.texture_transform, index_range: first_index..layer_indices.len() as u32 }
+            })
+            .collect();
+        let layer_index_buffer = (!layer_indices.is_empty()).then(|| device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(description.label), contents: bytemuck::cast_slice(&layer_indices), usage: wgpu::BufferUsages::INDEX }));
+        let memory_bytes = std::mem::size_of_val(description.vertices) as u64 + std::mem::size_of_val(layer_indices.as_slice()) as u64 + u64::from(mask_layer_count) * mask_bytes as u64;
+        Ok(GpuTerrainPatch {
+            origin: description.origin,
+            side_length: description.side_length,
+            vertex_buffer,
+            index_buffer: description.grid.index_buffer.clone(),
+            index_count: description.grid.index_count,
+            layer_index_buffer,
+            patch_bind_group,
+            layers,
+            memory_bytes,
+        })
+    }
+}
+
+pub(crate) struct TerrainPass {
+    pipeline: wgpu::RenderPipeline,
+    /// Draws the ground into a shadow map.
+    shadow_pipeline: wgpu::RenderPipeline,
+    patch_factory: TerrainPatchFactory,
     layer_uniforms: DrawUniformPool<TerrainLayerUniform>,
 }
 
@@ -214,79 +347,11 @@ impl TerrainPass {
                 cull_mode: Some(wgpu::Face::Back),
             },
         );
-        Self { pipeline, shadow_pipeline, layer_layout, patch_layout, patch_sampler, layer_uniforms: DrawUniformPool::new(context, shared, "terrain layer uniforms") }
+        Self { pipeline, shadow_pipeline, patch_factory: TerrainPatchFactory { layer_layout, patch_layout, patch_sampler, repeating_sampler: shared.repeating_sampler.clone() }, layer_uniforms: DrawUniformPool::new(context, shared, "terrain layer uniforms") }
     }
 
-    pub(crate) fn create_patch(&self, context: &GpuContext, shared: &SharedBindings, description: &TerrainPatchDescription<'_>) -> Result<GpuTerrainPatch, TextureError> {
-        let (device, queue) = (&context.device, &context.queue);
-        let expected_vertex_count = (description.grid.vertices_per_side * description.grid.vertices_per_side) as usize;
-        if description.vertices.len() != expected_vertex_count {
-            return Err(TextureError::WrongDataLength { expected: expected_vertex_count, actual: description.vertices.len() });
-        }
-        let mask_bytes = (description.mask_side * description.mask_side) as usize;
-        if let Some(layer) = description.layers.iter().find(|layer| layer.alpha_mask.len() != mask_bytes) {
-            return Err(TextureError::WrongDataLength { expected: mask_bytes, actual: layer.alpha_mask.len() });
-        }
-        let maximum_side = device.limits().max_texture_dimension_2d;
-        if description.mask_side == 0 || description.mask_side > maximum_side {
-            return Err(TextureError::InvalidSize { width: description.mask_side, height: description.mask_side, maximum_side });
-        }
-
-        let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(description.label), contents: bytemuck::cast_slice(description.vertices), usage: wgpu::BufferUsages::VERTEX });
-        // A patch without layers still needs a (never sampled) mask array to bind.
-        let mask_layer_count = description.layers.len().max(1) as u32;
-        let mask_size = wgpu::Extent3d { width: description.mask_side, height: description.mask_side, depth_or_array_layers: 1 };
-        let mask_texture = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some(description.label),
-            size: wgpu::Extent3d { depth_or_array_layers: mask_layer_count, ..mask_size },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::R8Unorm,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        for (layer_index, layer) in description.layers.iter().enumerate() {
-            queue.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: &mask_texture, mip_level: 0, origin: wgpu::Origin3d { x: 0, y: 0, z: layer_index as u32 }, aspect: wgpu::TextureAspect::All },
-                layer.alpha_mask,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(description.mask_side), rows_per_image: Some(description.mask_side) },
-                mask_size,
-            );
-        }
-        let mask_view = mask_texture.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::D2Array), ..Default::default() });
-        let patch_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some(description.label),
-            layout: &self.patch_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&mask_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.patch_sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&description.detail_normal_map.view) },
-            ],
-        });
-        let layer_bind_group = |layer: &TerrainLayerDescription<'_>| {
-            device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some(description.label),
-                layout: &self.layer_layout,
-                entries: &[
-                    wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&layer.diffuse.view) },
-                    wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&shared.repeating_sampler) },
-                    wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&layer.normal_map.view) },
-                ],
-            })
-        };
-        let layers = description.layers.iter().map(|layer| TerrainLayer { bind_group: layer_bind_group(layer), texture_transform: layer.texture_transform }).collect();
-        let memory_bytes = std::mem::size_of_val(description.vertices) as u64 + u64::from(mask_layer_count) * mask_bytes as u64;
-        Ok(GpuTerrainPatch {
-            origin: description.origin,
-            side_length: description.side_length,
-            vertex_buffer,
-            index_buffer: description.grid.index_buffer.clone(),
-            index_count: description.grid.index_count,
-            patch_bind_group,
-            layers,
-            memory_bytes,
-        })
+    pub(crate) fn patch_factory(&self) -> &TerrainPatchFactory {
+        &self.patch_factory
     }
 
     /// Uploads one uniform per layer of every patch, in draw order.
@@ -314,14 +379,19 @@ impl TerrainPass {
         let mut uniform_index = 0;
         for draw in draws {
             let patch = draw.patch;
+            // Every layer has a uniform, also those that are not drawn.
+            let first_layer_uniform = uniform_index;
+            uniform_index += patch.layers.len();
+            let Some(layer_index_buffer) = &patch.layer_index_buffer else {
+                continue;
+            };
             render_pass.set_bind_group(3, &patch.patch_bind_group, &[]);
             render_pass.set_vertex_buffer(0, patch.vertex_buffer.slice(..));
-            render_pass.set_index_buffer(patch.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-            for layer in &patch.layers {
-                self.layer_uniforms.bind(render_pass, uniform_index);
+            render_pass.set_index_buffer(layer_index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+            for (layer_index, layer) in patch.layers.iter().enumerate().filter(|(_, layer)| !layer.index_range.is_empty()) {
+                self.layer_uniforms.bind(render_pass, first_layer_uniform + layer_index);
                 render_pass.set_bind_group(2, &layer.bind_group, &[]);
-                render_pass.draw_indexed(0..patch.index_count, 0, 0..1);
-                uniform_index += 1;
+                render_pass.draw_indexed(layer.index_range.clone(), 0, 0..1);
             }
         }
     }

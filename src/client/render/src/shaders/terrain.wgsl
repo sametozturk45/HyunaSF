@@ -58,11 +58,18 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let texel = textureSample(diffuse_texture, diffuse_sampler, input.diffuse_coordinates);
     // Layers end with a harder edge than their masks say.
     let coverage = min(textureSample(alpha_masks, patch_sampler, input.patch_coordinates, i32(layer.parameters.x)).r * 1.5, 1.0);
-    let base_normal = normalize(unpacked_normal(textureSample(normal_map, diffuse_sampler, input.diffuse_coordinates).rgb));
+    let base_normal_texel = textureSample(normal_map, diffuse_sampler, input.diffuse_coordinates).rgb;
     // The original samples the detail map twice at one place (the two samples drift apart only in puddles) and
     // normalizes the sum.
     let detail_coordinates = 0.01 + 0.98 * input.world_position.xy * 0.001;
-    let detail_normal = normalize(2.0 * unpacked_normal(textureSample(detail_normal_map, diffuse_sampler, detail_coordinates).rgb));
+    let detail_normal_texel = textureSample(detail_normal_map, diffuse_sampler, detail_coordinates).rgb;
+    // Nothing of the layer shows here: its light and its sixty shadow map reads would be thrown away. (Only after
+    // the last `textureSample`, which every pixel has to reach.)
+    if (coverage <= 0.0) {
+        return vec4<f32>(0.0);
+    }
+    let base_normal = normalize(unpacked_normal(base_normal_texel));
+    let detail_normal = normalize(2.0 * unpacked_normal(detail_normal_texel));
     let relief_normal = normalize(base_normal + detail_normal * 0.35);
     let lit = texel.rgb * terrain_brightness(relief_normal) * (1.0 - terrain_shadow(input.world_position));
     return vec4<f32>(fogged(lit, input.world_position), coverage);

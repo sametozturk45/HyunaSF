@@ -1,6 +1,9 @@
 //! Triangle meshes on the GPU.
 
+use glam::Vec3;
 use wgpu::util::DeviceExt;
+
+use crate::visibility::BoundingBox;
 
 /// One corner of a lit, textured triangle.
 #[repr(C)]
@@ -25,18 +28,20 @@ pub struct GpuMesh {
     pub(crate) vertex_buffer: wgpu::Buffer,
     pub(crate) index_buffer: wgpu::Buffer,
     index_count: u32,
+    /// Around the vertices as they were given: a pass whose shader moves them has to allow for it.
+    pub(crate) bounds: BoundingBox,
 }
 
 impl GpuMesh {
     pub fn new(device: &wgpu::Device, label: &str, vertices: &[MeshVertex], indices: &[u32]) -> Self {
-        Self::from_vertices(device, label, vertices, indices)
+        Self::from_vertices(device, label, vertices, indices, BoundingBox::around(vertices.iter().map(|vertex| Vec3::from(vertex.position))))
     }
 
     /// The buffers of a mesh in any vertex format; the mesh types of the other passes are built on it.
-    pub(crate) fn from_vertices<Vertex: bytemuck::Pod>(device: &wgpu::Device, label: &str, vertices: &[Vertex], indices: &[u32]) -> Self {
+    pub(crate) fn from_vertices<Vertex: bytemuck::Pod>(device: &wgpu::Device, label: &str, vertices: &[Vertex], indices: &[u32], bounds: BoundingBox) -> Self {
         let vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(vertices), usage: wgpu::BufferUsages::VERTEX });
         let index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(indices), usage: wgpu::BufferUsages::INDEX });
-        Self { vertex_buffer, index_buffer, index_count: indices.len() as u32 }
+        Self { vertex_buffer, index_buffer, index_count: indices.len() as u32, bounds }
     }
 
     pub fn index_count(&self) -> u32 {

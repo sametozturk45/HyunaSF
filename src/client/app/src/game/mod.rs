@@ -27,6 +27,7 @@
 
 pub mod actor_animation;
 pub mod actor_catalog;
+pub mod actor_sight;
 pub mod area_map;
 pub mod atlas;
 pub mod character_status;

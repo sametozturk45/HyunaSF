@@ -12,7 +12,7 @@ use anyhow::{Context, Result};
 use hyunasf_assets::formats::object::speed_tree::{SpeedTree, TreeMaterial};
 use hyunasf_assets::formats::object::speed_tree_geometry::{GenerationOptions, LeafCard, TreeGeometry, TreeMesh, TreeTexturePaths};
 use hyunasf_assets::formats::object::speed_tree_parameters::SpeedTreeParameters;
-use hyunasf_render::{AlphaMode, DrawList, GpuContext, GpuTexture, GpuTreeInstances, GpuTreeMesh, MeshMaterial, Renderer, TREE_ALPHA_REFERENCE, TreeDraw, TreeSurface, TreeVertex};
+use hyunasf_render::{AlphaMode, DrawList, GpuHandle, GpuTexture, GpuTreeInstances, GpuTreeMesh, MeshMaterial, TREE_ALPHA_REFERENCE, TreeDraw, TreeSurface, TreeVertex, WorldResourceFactory};
 
 use crate::resource_manager::ResourceManager;
 
@@ -92,13 +92,13 @@ pub struct LoadedTree {
 
 impl LoadedTree {
     /// Reads the `.spt` file at `pack_path`, grows its tree and gets its textures from `resources`.
-    pub fn load(resources: &ResourceManager, pack_path: &str, context: &GpuContext, renderer: &Renderer) -> Result<Self> {
+    pub fn load(resources: &ResourceManager, pack_path: &str, gpu: &GpuHandle, factory: &WorldResourceFactory) -> Result<Self> {
         let bytes = resources.packs().read(pack_path).with_context(|| format!("'{pack_path}' paketlerden okunamadı"))?;
         let tree = SpeedTree::parse(&bytes).with_context(|| format!("'{pack_path}' SpeedTree dosyası olarak çözülemedi"))?;
         let parameters = SpeedTreeParameters::from_tree(&tree).with_context(|| format!("'{pack_path}' ağacının parametreleri eksik"))?;
         let data = TreeMeshData::from_geometry(&TreeGeometry::generate(&parameters, &GenerationOptions::default()));
         let textures = TreeTexturePaths::resolve(pack_path, &tree);
-        let mesh = GpuTreeMesh::new(&context.device, pack_path, &data.vertices, &data.indices);
+        let mesh = GpuTreeMesh::new(&gpu.device, pack_path, &data.vertices, &data.indices);
 
         let mut parts = Vec::new();
         let mut warnings = Vec::new();
@@ -112,9 +112,9 @@ impl LoadedTree {
                 warnings.push(format!("'{pack_path}': {surface:?} parçasının dokusu dosyada yazmıyor, parça çizilmiyor"));
                 continue;
             };
-            match resources.texture(context, texture_path) {
+            match resources.texture(gpu, texture_path) {
                 // The alpha mode of a tree material is not looked at; the tree pass always cuts out.
-                Ok(texture) => parts.push(TreePart { index_range, material: renderer.create_material(context, &texture, AlphaMode::Cutout { threshold: TREE_ALPHA_REFERENCE }), surface, texture }),
+                Ok(texture) => parts.push(TreePart { index_range, material: factory.create_material(gpu, &texture, AlphaMode::Cutout { threshold: TREE_ALPHA_REFERENCE }), surface, texture }),
                 Err(error) => warnings.push(format!("'{pack_path}': {error:#}")),
             }
         }

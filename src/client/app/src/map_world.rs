@@ -1,12 +1,14 @@
 //! A map being shown: its description, the blocks loaded around a focus point (terrain, water, buildings), its
 //! light, fog and sky box. The map viewer focuses it on a free camera, the game on the player's character.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use hyunasf_render::{AlphaMode, Camera, DrawList, FrameView, GpuContext, GpuSkyBox, GpuTerrainGrid, MeshMaterial, Renderer, ShadowView, TreeView, WaterDraw, wind_matrices};
+use hyunasf_render::{AlphaMode, Camera, DrawList, FrameView, GpuContext, GpuHandle, GpuSkyBox, GpuTerrainGrid, MeshMaterial, Renderer, ShadowView, TreeView, WaterDraw, WorldResourceFactory, wind_matrices};
 
+use crate::background_loader::BackgroundLoader;
 use crate::map_coordinates::{BLOCK_SIDE_LENGTH, BlockCoordinates, MapPosition, blocks_around};
 use crate::map_loading::{EnvironmentView, LoadedTerrainBlock, MapDescription, TerrainBlockContext};
 use crate::map_objects::UndrawnObjectCounts;
@@ -47,9 +49,12 @@ pub struct MapWorldStatistics {
     pub undrawn: UndrawnObjectCounts,
 }
 
+/// Hands out a block, or `None` for one the map does not have or that can not be read.
+type BlockLoader = BackgroundLoader<BlockCoordinates, Option<Arc<LoadedTerrainBlock>>>;
+
 pub struct MapWorld {
-    grid: GpuTerrainGrid,
-    map: MapDescription,
+    grid: Arc<GpuTerrainGrid>,
+    map: Arc<MapDescription>,
     environment: EnvironmentView,
     /// `None` for a map whose environment draws no sky; the frame's clear color is its background then.
     sky_box: Option<GpuSkyBox>,
@@ -58,6 +63,10 @@ pub struct MapWorld {
     block_radius: u16,
     /// The blocks drawn this frame, nearest to the focus first.
     visible_blocks: Vec<Arc<LoadedTerrainBlock>>,
+    /// Brings the blocks [`Self::follow`] comes near; started when it first needs one.
+    block_loader: Option<BlockLoader>,
+    /// Blocks the loader could not bring; they are not asked for again.
+    unavailable_blocks: HashSet<BlockCoordinates>,
     /// One material per water animation frame, made on first use.
     water_materials: Vec<Option<MeshMaterial>>,
     /// The water material of the frame being drawn, set by [`Self::prepare_frame`].
@@ -80,13 +89,15 @@ impl MapWorld {
         };
         let block_radius = block_radius.unwrap_or_else(|| environment.fog.map_or(BLOCK_RADIUS_WITHOUT_FOG, |fog| block_radius_for_view_distance(fog.far_distance)));
         Ok(Self {
-            grid: GpuTerrainGrid::new(&context.device, BLOCK_VERTICES_PER_SIDE),
-            map,
+            grid: Arc::new(GpuTerrainGrid::new(&context.device, BLOCK_VERTICES_PER_SIDE)),
+            map: Arc::new(map),
             environment,
             sky_box,
             sky_box_problems,
             block_radius,
             visible_blocks: Vec::new(),
+            block_loader: None,
+            unavailable_blocks: HashSet::new(),
             water_materials: vec![None; WATER_FRAME_COUNT],
             current_water_material: None,
             opened_at: Instant::now(),
@@ -136,8 +147,9 @@ impl MapWorld {
         clamped.locate_block((count_x, count_y)).map_or(BlockCoordinates { x: 0, y: 0 }, |(block, _)| block)
     }
 
-    /// Makes the visible blocks the ring around `position`. Blocks already in the cache cost a lookup; new ones are
-    /// read and uploaded here. Blocks the map does not have are simply absent.
+    /// Makes the visible blocks the ring around `position` at once. Blocks already in the cache cost a lookup; new
+    /// ones are read and uploaded here, which stops the frame: for entering a map. Blocks the map does not have are
+    /// simply absent.
     pub fn focus_on(&mut self, context: &GpuContext, renderer: &Renderer, resources: &ResourceManager, position: MapPosition) {
         let wanted = blocks_around(self.block_at(position), self.block_radius, self.map.block_count());
         if wanted.iter().eq(self.visible_blocks.iter().map(|block| &block.coordinates)) {
@@ -145,12 +157,54 @@ impl MapWorld {
         }
         let started = Instant::now();
         let loads_before = resources.terrain_block_statistics().loads;
-        let block_context = TerrainBlockContext { context, renderer, grid: &self.grid, map: &self.map };
+        let block_context = TerrainBlockContext { gpu: context, factory: renderer, grid: &self.grid, map: &self.map };
         let visible_blocks: Vec<Arc<LoadedTerrainBlock>> = wanted.into_iter().filter_map(|coordinates| resources.terrain_block(&block_context, coordinates).ok()).collect();
         if resources.terrain_block_statistics().loads > loads_before {
             self.last_block_load_duration = started.elapsed();
         }
         self.visible_blocks = visible_blocks;
+    }
+
+    /// Keeps the visible blocks the ring around `position` while it moves, without stopping the frame: blocks that
+    /// come into the ring are loaded in the background and appear when they are ready. They enter it at the far end
+    /// of the view, where the fog is complete. Only a jump onto a block that is not there yet waits for the whole
+    /// ring, as entering the map does: a character needs ground to stand on.
+    pub fn follow(&mut self, context: &GpuContext, renderer: &Renderer, resources: &Arc<ResourceManager>, position: MapPosition) {
+        for (coordinates, block) in self.block_loader.as_mut().map(BlockLoader::take_finished).unwrap_or_default() {
+            match block {
+                // One that the ring has left meanwhile goes below; the cache of the resources still has it.
+                Some(block) => self.visible_blocks.push(block),
+                None => {
+                    self.unavailable_blocks.insert(coordinates);
+                }
+            }
+        }
+        let center = self.block_at(position);
+        let mut wanted = blocks_around(center, self.block_radius, self.map.block_count());
+        wanted.retain(|coordinates| !self.unavailable_blocks.contains(coordinates));
+        if wanted.iter().eq(self.visible_blocks.iter().map(|block| &block.coordinates)) {
+            return;
+        }
+        let present: Vec<Option<Arc<LoadedTerrainBlock>>> = wanted.iter().map(|coordinates| self.visible_blocks.iter().find(|block| block.coordinates == *coordinates).cloned()).collect();
+        let is_ground_missing = wanted.first() == Some(&center) && present.first().is_some_and(Option::is_none);
+        let missing = wanted.iter().zip(&present).filter(|(_, block)| block.is_none()).map(|(coordinates, _)| *coordinates);
+        if is_ground_missing || !self.request_blocks(context, renderer, resources, missing) {
+            self.focus_on(context, renderer, resources, position);
+            return;
+        }
+        self.visible_blocks = present.into_iter().flatten().collect();
+    }
+
+    /// Asks the background loader for blocks; `false` when there is none to ask (the system gave it no thread, or it
+    /// broke down).
+    fn request_blocks(&mut self, context: &GpuContext, renderer: &Renderer, resources: &Arc<ResourceManager>, mut missing: impl Iterator<Item = BlockCoordinates>) -> bool {
+        if self.block_loader.is_none() {
+            let (gpu, factory): (GpuHandle, WorldResourceFactory) = ((**context).clone(), (**renderer).clone());
+            let (grid, map, resources) = (self.grid.clone(), self.map.clone(), resources.clone());
+            let load = move |coordinates| resources.terrain_block(&TerrainBlockContext { gpu: &gpu, factory: &factory, grid: &grid, map: &map }, coordinates).ok();
+            self.block_loader = BlockLoader::start("map blocks", load).ok();
+        }
+        self.block_loader.as_mut().is_some_and(|loader| missing.all(|coordinates| loader.request(coordinates)))
     }
 
     /// The height (world z) a character stands at on a map position, when its block is among the visible ones:

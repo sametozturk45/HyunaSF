@@ -7,7 +7,7 @@ use std::sync::Arc;
 use glam::{Mat4, Vec2, Vec3};
 use hyunasf_assets::formats::terrain::area_data::{AreaData, AreaObject};
 use hyunasf_assets::formats::terrain::property::PropertyKind;
-use hyunasf_render::{DrawList, GpuContext, GpuTreeInstances, Renderer};
+use hyunasf_render::{DrawList, GpuHandle, GpuTreeInstances, WorldResourceFactory};
 
 use crate::model_loading::LoadedModel;
 use crate::resource_manager::ResourceManager;
@@ -71,7 +71,7 @@ impl BlockObjects {
     /// Resolves the block's placed objects through the property catalog and loads the models of its buildings and
     /// dungeon blocks and its trees. A model or tree that can not be loaded is reported once and its objects are
     /// left out.
-    pub fn load(resources: &ResourceManager, context: &GpuContext, renderer: &Renderer, area_data: &AreaData) -> Self {
+    pub fn load(resources: &ResourceManager, gpu: &GpuHandle, factory: &WorldResourceFactory, area_data: &AreaData) -> Self {
         let mut objects = Self::default();
         let mut tree_places: Vec<TreePlaces> = Vec::new();
         for object in &area_data.objects {
@@ -88,7 +88,7 @@ impl BlockObjects {
                         places.positions.push(position);
                         continue;
                     }
-                    match resources.loaded_tree(context, renderer, tree_file) {
+                    match resources.loaded_tree(gpu, factory, tree_file) {
                         Ok(tree) => {
                             for warning in &tree.warnings {
                                 objects.report(warning.clone());
@@ -114,7 +114,7 @@ impl BlockObjects {
                 }
             };
             let model_matrix = placement_matrix(object);
-            match resources.loaded_model(context, renderer, model_path) {
+            match resources.loaded_model(gpu, factory, model_path) {
                 Ok(model) => objects.models.push(PlacedModel { model, model_matrix }),
                 Err(error) => objects.report(format!("{error:#}")),
             }
@@ -125,7 +125,7 @@ impl BlockObjects {
                 None => {}
             }
         }
-        objects.trees = tree_places.into_iter().map(|places| PlacedTrees { instances: GpuTreeInstances::new(&context.device, &places.tree_file, &places.positions), tree: places.tree }).collect();
+        objects.trees = tree_places.into_iter().map(|places| PlacedTrees { instances: GpuTreeInstances::new(&gpu.device, &places.tree_file, &places.positions), tree: places.tree }).collect();
         objects
     }
 

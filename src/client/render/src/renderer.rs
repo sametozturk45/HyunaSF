@@ -8,13 +8,14 @@ use crate::draw_list::{AlphaMode, DrawList, FrameView};
 use crate::gpu_context::{FrameAcquisition, GpuContext};
 use crate::mesh_pass::MeshPass;
 use crate::particle::ParticlePass;
+use crate::resource_factory::WorldResourceFactory;
 use crate::shadow_maps::ShadowCascade;
 use crate::shared_bindings::SharedBindings;
 use crate::skinned_mesh_pass::SkinnedMeshPass;
 use crate::sky_box::{GpuSkyBox, SkyBoxDescription, SkyBoxPass};
 use crate::tree::TreePass;
-use crate::terrain::{GpuTerrainPatch, TerrainPass, TerrainPatchDescription};
-use crate::texture::TextureError;
+use crate::terrain::TerrainPass;
+use crate::visibility::ViewVolume;
 use crate::water::WaterPass;
 use crate::text::font_face::FontFace;
 use crate::text::glyph_atlas::{GlyphRasterizer, LineMetrics, RasterizedGlyph};
@@ -37,6 +38,7 @@ pub enum FrameOutcome {
 }
 
 pub struct Renderer {
+    factory: WorldResourceFactory,
     shared: SharedBindings,
     sky_box_pass: SkyBoxPass,
     terrain_pass: TerrainPass,
@@ -62,13 +64,23 @@ impl GlyphRasterizer for NoGlyphs {
     }
 }
 
+impl std::ops::Deref for Renderer {
+    type Target = WorldResourceFactory;
+
+    fn deref(&self) -> &WorldResourceFactory {
+        &self.factory
+    }
+}
+
 impl Renderer {
     /// A renderer without a font: meshes are drawn, text draws are ignored.
     pub fn new(context: &GpuContext) -> Self {
         let shared = SharedBindings::new(context);
+        let terrain_pass = TerrainPass::new(context, &shared);
         Self {
+            factory: WorldResourceFactory { material_layout: shared.material_layout.clone(), repeating_sampler: shared.repeating_sampler.clone(), terrain_patches: terrain_pass.patch_factory().clone() },
             sky_box_pass: SkyBoxPass::new(context, &shared),
-            terrain_pass: TerrainPass::new(context, &shared),
+            terrain_pass,
             mesh_pass: MeshPass::new(context, &shared),
             tree_pass: TreePass::new(context, &shared),
             skinned_mesh_pass: SkinnedMeshPass::new(context, &shared),
@@ -85,11 +97,6 @@ impl Renderer {
         Self { font: Some(font), ..Self::new(context) }
     }
 
-    /// Makes `texture` usable by mesh, terrain and water draws.
-    pub fn create_material(&self, context: &GpuContext, texture: &GpuTexture, alpha_mode: AlphaMode) -> MeshMaterial {
-        self.shared.create_material(&context.device, texture, alpha_mode)
-    }
-
     /// Sets what polished equipment mirrors: the sphere map of armor and the one of weapons. Until this is called
     /// nothing is mirrored.
     pub fn set_sphere_maps(&mut self, context: &GpuContext, armor_sphere_map: &GpuTexture, weapon_sphere_map: &GpuTexture) {
@@ -104,11 +111,6 @@ impl Renderer {
     /// Makes `texture` drawable by interface quads.
     pub fn create_interface_image(&self, context: &GpuContext, texture: &GpuTexture) -> InterfaceImage {
         self.interface_pass.create_image(context, texture)
-    }
-
-    /// Uploads a terrain patch.
-    pub fn create_terrain_patch(&self, context: &GpuContext, description: &TerrainPatchDescription<'_>) -> Result<GpuTerrainPatch, TextureError> {
-        self.terrain_pass.create_patch(context, &self.shared, description)
     }
 
     pub fn font(&self) -> Option<&FontFace> {
@@ -141,17 +143,19 @@ impl Renderer {
 
         let mut encoder = context.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("frame") });
         // Everything solid is first drawn from the sun's side into the shadow maps the lit passes read.
-        if view.shadows.is_some() {
+        if let Some(shadows) = &view.shadows {
             for cascade in ShadowCascade::ALL {
+                let light_volume = ViewVolume::of(cascade.view_projection(shadows));
                 let mut shadow_pass = self.shared.shadow_maps.begin_pass(&mut encoder, cascade);
                 let light_bind_group = self.shared.shadow_maps.light_bind_group(cascade);
                 self.terrain_pass.draw_shadow(&mut shadow_pass, light_bind_group, &draw_list.terrain_patches);
-                self.mesh_pass.draw_shadow(&mut shadow_pass, light_bind_group, &draw_list.meshes);
-                self.tree_pass.draw_shadow(&mut shadow_pass, light_bind_group, &draw_list.trees);
+                self.mesh_pass.draw_shadow(&mut shadow_pass, light_bind_group, &light_volume, &draw_list.meshes);
+                self.tree_pass.draw_shadow(&mut shadow_pass, light_bind_group, &light_volume, &draw_list.trees);
                 self.skinned_mesh_pass.draw_shadow(&mut shadow_pass, light_bind_group, &draw_list.skinned_meshes);
             }
         }
         {
+            let camera_volume = ViewVolume::of(view.camera.view_projection_matrix());
             let [red, green, blue, alpha] = view.clear_color.map(f64::from);
             let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("frame pass"),
@@ -174,8 +178,8 @@ impl Renderer {
                 self.sky_box_pass.draw(&mut render_pass, &self.shared, sky_box);
             }
             self.terrain_pass.draw(&mut render_pass, &self.shared, &draw_list.terrain_patches);
-            self.mesh_pass.draw(&mut render_pass, &self.shared, &draw_list.meshes);
-            self.tree_pass.draw(&mut render_pass, &self.shared, &draw_list.trees);
+            self.mesh_pass.draw(&mut render_pass, &self.shared, &camera_volume, &draw_list.meshes);
+            self.tree_pass.draw(&mut render_pass, &self.shared, &camera_volume, &draw_list.trees);
             self.skinned_mesh_pass.draw(&mut render_pass, &self.shared, &draw_list.skinned_meshes);
             self.water_pass.draw(&mut render_pass, &self.shared, &draw_list.waters);
             self.particle_pass.draw(&mut render_pass, &self.shared, &draw_list.particles);

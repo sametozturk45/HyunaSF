@@ -7,7 +7,7 @@
 
 use std::ops::Range;
 
-use glam::{Mat4, Vec3};
+use glam::{Mat4, Vec2, Vec3};
 use wgpu::util::DeviceExt;
 
 use crate::camera::CameraPose;
@@ -18,6 +18,7 @@ use crate::mesh_pass::SHADOW_CULL_MODE;
 use crate::renderer::MeshMaterial;
 use crate::shadow_maps::DepthPipelineDescription;
 use crate::shared_bindings::{DrawUniformPool, SharedBindings, depth_state, world_shader_source};
+use crate::visibility::{BoundingBox, ViewVolume};
 
 /// How many wind matrices the trees of a frame share (`c_nNumWindMatrices`); a vertex names one of them.
 pub const WIND_MATRIX_COUNT: usize = 4;
@@ -84,6 +85,13 @@ pub struct TreeVertex {
 }
 
 impl TreeVertex {
+    /// The farthest from the foot of the tree `tree_world_position` (`shaders/tree_common.wgsl`) can put the vertex:
+    /// the wind turns it around the foot and moves it part of the way there; a leaf's corner is then spread around it.
+    fn reach(&self) -> f32 {
+        let [_, wind_share] = self.wind;
+        Vec3::from(self.position).length() * ((1.0 - wind_share).abs() + wind_share.abs()) + Vec2::from(self.card_offset).length()
+    }
+
     const ATTRIBUTES: [wgpu::VertexAttribute; 5] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x2, 3 => Float32x2, 4 => Float32x2];
 
     fn buffer_layout() -> wgpu::VertexBufferLayout<'static> {
@@ -94,12 +102,15 @@ impl TreeVertex {
 /// The triangles of one kind of tree; its bark, fronds and leaves are index ranges of it.
 pub struct GpuTreeMesh {
     mesh: GpuMesh,
+    /// How far from its foot the tree reaches in any direction, however the wind bends it and its leaves turn.
+    reach: f32,
     memory_bytes: u64,
 }
 
 impl GpuTreeMesh {
     pub fn new(device: &wgpu::Device, label: &str, vertices: &[TreeVertex], indices: &[u32]) -> Self {
-        Self { mesh: GpuMesh::from_vertices(device, label, vertices, indices), memory_bytes: (size_of_val(vertices) + size_of_val(indices)) as u64 }
+        let bounds = BoundingBox::around(vertices.iter().map(|vertex| Vec3::from(vertex.position)));
+        Self { mesh: GpuMesh::from_vertices(device, label, vertices, indices, bounds), reach: vertices.iter().map(TreeVertex::reach).fold(0.0, f32::max), memory_bytes: (size_of_val(vertices) + size_of_val(indices)) as u64 }
     }
 
     pub fn index_count(&self) -> u32 {
@@ -115,14 +126,17 @@ impl GpuTreeMesh {
 pub struct GpuTreeInstances {
     buffer: wgpu::Buffer,
     count: u32,
+    /// Around the feet of the trees.
+    bounds: BoundingBox,
 }
 
 impl GpuTreeInstances {
     const ATTRIBUTES: [wgpu::VertexAttribute; 1] = wgpu::vertex_attr_array![5 => Float32x3];
 
     pub fn new(device: &wgpu::Device, label: &str, positions: &[Vec3]) -> Self {
+        let bounds = BoundingBox::around(positions.iter().copied());
         let positions: Vec<[f32; 3]> = positions.iter().map(Vec3::to_array).collect();
-        Self { buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(&positions), usage: wgpu::BufferUsages::VERTEX }), count: positions.len() as u32 }
+        Self { buffer: device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents: bytemuck::cast_slice(&positions), usage: wgpu::BufferUsages::VERTEX }), count: positions.len() as u32, bounds }
     }
 
     pub fn count(&self) -> u32 {
@@ -276,18 +290,20 @@ impl TreePass {
         self.draw_uniforms.upload(context, shared, &uniforms);
     }
 
-    /// Issues the draws [`prepare`](Self::prepare) was called with, in the same order.
-    pub(crate) fn draw(&self, render_pass: &mut wgpu::RenderPass<'_>, shared: &SharedBindings, draws: &[TreeDraw<'_>]) {
-        self.draw_with(render_pass, &self.pipeline, &shared.frame_bind_group, draws);
+    /// Issues the draws [`prepare`](Self::prepare) was called with, in the same order; groups of trees `camera_volume`
+    /// cannot show are left out.
+    pub(crate) fn draw(&self, render_pass: &mut wgpu::RenderPass<'_>, shared: &SharedBindings, camera_volume: &ViewVolume, draws: &[TreeDraw<'_>]) {
+        self.draw_with(render_pass, &self.pipeline, &shared.frame_bind_group, camera_volume, draws);
     }
 
-    /// Draws the same trees into a shadow map, as seen from the light in `light_bind_group`.
-    pub(crate) fn draw_shadow(&self, render_pass: &mut wgpu::RenderPass<'_>, light_bind_group: &wgpu::BindGroup, draws: &[TreeDraw<'_>]) {
-        self.draw_with(render_pass, &self.shadow_pipeline, light_bind_group, draws);
+    /// Draws the same trees into a shadow map, as seen from the light in `light_bind_group`; groups
+    /// outside the map's `light_volume` are left out.
+    pub(crate) fn draw_shadow(&self, render_pass: &mut wgpu::RenderPass<'_>, light_bind_group: &wgpu::BindGroup, light_volume: &ViewVolume, draws: &[TreeDraw<'_>]) {
+        self.draw_with(render_pass, &self.shadow_pipeline, light_bind_group, light_volume, draws);
     }
 
     /// The frame and the shadow pipelines differ only in their group 0 (the frame, or a shadow map's light).
-    fn draw_with(&self, render_pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline, first_bind_group: &wgpu::BindGroup, draws: &[TreeDraw<'_>]) {
+    fn draw_with(&self, render_pass: &mut wgpu::RenderPass<'_>, pipeline: &wgpu::RenderPipeline, first_bind_group: &wgpu::BindGroup, volume: &ViewVolume, draws: &[TreeDraw<'_>]) {
         if draws.is_empty() {
             return;
         }
@@ -296,7 +312,7 @@ impl TreePass {
         render_pass.set_bind_group(3, &self.frame_bind_group, &[]);
         for (index, draw) in draws.iter().enumerate() {
             let index_range = draw.index_range.start.min(draw.mesh.index_count())..draw.index_range.end.min(draw.mesh.index_count());
-            if index_range.is_empty() || draw.instances.count == 0 {
+            if index_range.is_empty() || draw.instances.count == 0 || !volume.may_show(&draw.instances.bounds.grown_by(draw.mesh.reach), &Mat4::IDENTITY) {
                 continue;
             }
             self.draw_uniforms.bind(render_pass, index);

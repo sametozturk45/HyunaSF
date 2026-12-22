@@ -101,9 +101,16 @@ fn terrain_shadow(world_position: vec3<f32>) -> f32 {
     }
     let wide_position = shadow_map_position(frame.shadow_wide_view_projection, world_position);
     let local_position = shadow_map_position(frame.shadow_local_view_projection, world_position);
-    let wide = ring_shadow(shadow_map_wide, wide_position, 0.0005, 1.0 / 2048.0);
-    let local = ring_shadow(shadow_map_local, local_position, 0.00004, 1.0 / 1024.0);
     let local_share = smoothstep(0.0, 0.2, shadow_map_border_distance(local_position.xy));
+    // Each map costs thirty reads: one that has no share in the result is not read.
+    var wide = 0.0;
+    if (local_share < 1.0) {
+        wide = ring_shadow(shadow_map_wide, wide_position, 0.0005, 1.0 / 2048.0);
+    }
+    var local = 0.0;
+    if (local_share > 0.0) {
+        local = ring_shadow(shadow_map_local, local_position, 0.00004, 1.0 / 1024.0);
+    }
     return mix(wide, local, local_share) * 0.5;
 }
 
@@ -115,9 +122,17 @@ fn object_shadow(world_position: vec3<f32>) -> f32 {
     }
     let wide_position = shadow_map_position(frame.shadow_wide_view_projection, world_position);
     let local_position = shadow_map_position(frame.shadow_local_view_projection, world_position);
-    let wide = ring_shadow(shadow_map_wide, wide_position, 0.0002, 1.0 / 512.0) * smoothstep(0.0, 0.1, shadow_map_border_distance(wide_position.xy));
-    let local = ring_shadow(shadow_map_local, local_position, 0.00004, 1.0 / 1024.0);
+    let wide_strength = smoothstep(0.0, 0.1, shadow_map_border_distance(wide_position.xy));
     let local_share = smoothstep(0.0, 0.15, shadow_map_border_distance(local_position.xy));
+    // As for the ground: a map without a share in the result is not read.
+    var wide = 0.0;
+    if (local_share < 1.0 && wide_strength > 0.0) {
+        wide = ring_shadow(shadow_map_wide, wide_position, 0.0002, 1.0 / 512.0) * wide_strength;
+    }
+    var local = 0.0;
+    if (local_share > 0.0) {
+        local = ring_shadow(shadow_map_local, local_position, 0.00004, 1.0 / 1024.0);
+    }
     return mix(wide, local, local_share) * (1.0 - 70.0 / 120.0);
 }
 

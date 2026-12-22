@@ -33,6 +33,7 @@ use super::actor_animation::{ActorAnimator, ActorSignals, MotionRequest};
 use super::area_map::{AreaMapView, AreaMark, PLAYER_MARK_PICTURE_PATH as AREA_MAP_PLAYER_MARK_PICTURE_PATH, area_mark, area_picture_paths, is_player_mark_shown};
 use super::quest_dialogue::{DialogueNames, DialoguePage, write_out_names};
 use super::actor_catalog::{ActorAssets, ActorCatalog, ActorMotions, CLIENT_LANGUAGE, MotionClip, PlayerLook, SADDLE_BONE_NAME};
+use super::actor_sight::ActorSight;
 use super::atlas::{ATLAS_FILE, AtlasEntry, MapAtlas};
 use super::character_status::{BattleValues, WeaponPower, skill_formula_values};
 use super::emotions::{ALLOW_EMOTION_COMMAND, CHOOSE_PARTNER_TEXT_KEY, EMOTIONS, Emotion, emotion_of};
@@ -346,6 +347,8 @@ struct ActorVisual {
     mount: Option<MountVisual>,
     /// A dead rider lies on the ground beside the saddle (`CInstanceBase::Die` takes it off).
     is_on_saddle: bool,
+    /// Whether this frame can show the actor or its shadow ([`ActorSight`]); it is neither posed nor drawn otherwise.
+    is_in_sight: bool,
 }
 
 impl ActorVisual {
@@ -355,7 +358,7 @@ impl ActorVisual {
             Ok(model) => ActorBody::Animated(Box::new(model)),
             Err(_) => ActorBody::Still(resources.loaded_model(context, renderer, &assets.model_path)?),
         };
-        Ok(Self { body, motions: assets.motions.clone(), animator: ActorAnimator::new(signals), parts, mount_vnum: 0, mount: None, is_on_saddle: false })
+        Ok(Self { body, motions: assets.motions.clone(), animator: ActorAnimator::new(signals), parts, mount_vnum: 0, mount: None, is_on_saddle: false, is_in_sight: false })
     }
 
     /// Loads a player as it looks with what it wears: the armour's body, the hair, the weapon in its hands
@@ -380,7 +383,7 @@ impl ActorVisual {
                 }
             }
         }
-        Ok(Self { body: ActorBody::Animated(Box::new(model)), motions: look.motions.clone(), animator: ActorAnimator::new(signals), parts, mount_vnum: 0, mount: None, is_on_saddle: false })
+        Ok(Self { body: ActorBody::Animated(Box::new(model)), motions: look.motions.clone(), animator: ActorAnimator::new(signals), parts, mount_vnum: 0, mount: None, is_on_saddle: false, is_in_sight: false })
     }
 
     /// Smallest box around the actor's own body in its bind pose, in the body's space.
@@ -441,24 +444,35 @@ impl ActorVisual {
         }
     }
 
-    /// Plays the motion that fits `signals` `elapsed_seconds` further and poses the body. Motions that can not
-    /// be loaded are reported and treated as missing.
+    /// Plays the motion that fits `signals` `elapsed_seconds` further and, while the actor is in sight, poses the
+    /// body. The motion of an unseen actor goes on, so that it is where it should be when it comes into view. Motions
+    /// that can not be loaded are reported and treated as missing.
     fn animate(&mut self, resources: &ResourceManager, signals: &ActorSignals, elapsed_seconds: f32, problems: &mut Vec<String>) {
         self.is_on_saddle = !signals.is_dead;
         if let Some(mount) = &mut self.mount {
-            Self::play(&mut mount.model, &mut mount.animator, &mount.motions, resources, signals, elapsed_seconds, problems);
+            Self::play(&mut mount.animator, &mount.motions, resources, signals, elapsed_seconds, problems);
+            if self.is_in_sight {
+                Self::pose(&mut mount.model, &mut mount.animator);
+            }
         }
         if let ActorBody::Animated(model) = &mut self.body {
-            Self::play(model, &mut self.animator, &self.motions, resources, signals, elapsed_seconds, problems);
+            Self::play(&mut self.animator, &self.motions, resources, signals, elapsed_seconds, problems);
+            if self.is_in_sight {
+                Self::pose(model, &mut self.animator);
+            }
         }
     }
 
-    /// Plays the one of `motions` that fits `signals` on one model.
-    fn play(model: &mut AnimatedModel, animator: &mut ActorAnimator, motions: &ActorMotions, resources: &ResourceManager, signals: &ActorSignals, elapsed_seconds: f32, problems: &mut Vec<String>) {
+    /// Plays the one of `motions` that fits `signals` on one model's animator.
+    fn play(animator: &mut ActorAnimator, motions: &ActorMotions, resources: &ResourceManager, signals: &ActorSignals, elapsed_seconds: f32, problems: &mut Vec<String>) {
         animator.update(signals, elapsed_seconds, |request| {
             let motion = Self::motion_for(motions, request)?;
             resources.animation_clip(&motion.animation_path).map_err(|error| problems.push(format!("{error:#}"))).ok()
         });
+    }
+
+    /// Gives a model the pose its animator has come to.
+    fn pose(model: &mut AnimatedModel, animator: &mut ActorAnimator) {
         if let Some(local_transforms) = animator.local_transforms(model.skeleton()) {
             model.apply_local_transforms(local_transforms);
         }
@@ -488,7 +502,7 @@ struct PlayedMap {
 
 pub struct GameScene {
     renderer: Renderer,
-    resources: ResourceManager,
+    resources: Arc<ResourceManager>,
     atlas: MapAtlas,
     actor_catalog: ActorCatalog,
     /// The map blocks that turned out to have no picture for the mini map (pack paths).
@@ -592,7 +606,7 @@ impl GameScene {
         let monster_names = MonsterNameTable::from_packs(&packs, CLIENT_LANGUAGE).map_err(|error| catalog_problems.push(format!("{error:#}"))).unwrap_or_default();
         let skill_catalog = SkillCatalog::from_packs(&packs, CLIENT_LANGUAGE).map_err(|error| catalog_problems.push(format!("{error:#}"))).unwrap_or_default();
         let server_texts = ServerTexts::from_packs(&packs, CLIENT_LANGUAGE).map_err(|error| catalog_problems.push(format!("{error:#}"))).unwrap_or_default();
-        let resources = ResourceManager::new(packs, ResourceBudgets::default());
+        let resources = Arc::new(ResourceManager::new(packs, ResourceBudgets::default()));
         let DiscoveredFont { face, .. } = discover_interface_font()?;
         let mut renderer = Renderer::with_font(context, face);
         // What polished armor and polished weapons mirror (`CPythonApplication::Create` → `CreateSphereMap`).
@@ -1766,7 +1780,7 @@ impl GameScene {
             self.state.advance(now);
             report
         };
-        map.world.focus_on(context, &self.renderer, &self.resources, map.entry.to_map_position(movement.position));
+        map.world.follow(context, &self.renderer, &self.resources, map.entry.to_map_position(movement.position));
         let player_position = movement.position;
         self.follow_player();
         self.animate_actors(context, player_position, elapsed_seconds);
@@ -1909,6 +1923,9 @@ impl GameScene {
     /// further, and forgets the bodies of actors that are gone.
     fn animate_actors(&mut self, context: &GpuContext, player_position: Vec2, elapsed_seconds: f32) {
         let player_vid = self.state.player_vid();
+        let sight = self.map.as_ref().map(|map| ActorSight::new(&self.camera(), map.world.environment().light_travel));
+        // The far ones are left out below; what was in sight before is not any more.
+        self.actor_visuals.values_mut().flatten().for_each(|visual| visual.is_in_sight = false);
         // The played character's attack speed comes with its points; everybody else's with their description.
         let player_attack_speed = u8::try_from(self.state.status.attack_speed).ok().filter(|speed| *speed > 0);
         let nearby: Vec<(u32, u32, [u32; 5], u32, ActorSignals)> = self
@@ -1943,6 +1960,10 @@ impl GameScene {
                 self.actor_visuals.insert(vid, visual);
             }
             if let Some(Some(visual)) = self.actor_visuals.get_mut(&vid) {
+                visual.is_in_sight = match (&self.map, &sight, self.state.actor(vid)) {
+                    (Some(map), Some(sight), Some(actor)) => sight.reaches(visual.bounds(), &Self::actor_matrix(map, actor)),
+                    _ => false,
+                };
                 visual.animate(&self.resources, &signals, elapsed_seconds, &mut problems);
             }
         }
@@ -2178,7 +2199,9 @@ impl GameScene {
                     }
                 }
                 for actor in self.state.actors() {
-                    if let Some(Some(visual)) = self.actor_visuals.get(&actor.vid) {
+                    if let Some(Some(visual)) = self.actor_visuals.get(&actor.vid)
+                        && visual.is_in_sight
+                    {
                         visual.draw(&mut draw_list, Self::actor_matrix(map, actor));
                     }
                 }

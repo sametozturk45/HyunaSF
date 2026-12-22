@@ -43,6 +43,20 @@ Oyun kodu yalnızca `DrawList` doldurur; pipeline ve render pass'e dokunmaz. Yen
 Mesh hattı: grup 0 kare uniform'u (görüş-izdüşüm, ışık), grup 1 nesne uniform'u (model matrisi, normal matrisi, renk çarpanı, alfa eşiği; tek tamponda,
 dinamik ofsetle), grup 2 malzeme (doku + örnekleyici: tekrar, trilinear, 8x anizotropik). Shader'lar: `src/client/render/src/shaders/mesh.wgsl`, `text.wgsl`.
 
+Görünürlük (2026-12-23, `visibility.rs`, saf): bina parçaları ve ağaç grupları, sınır kutuları kameranın ya da çizilen gölge
+haritasının görüş hacmiyle kesişmiyorsa o geçişte çizilmez (kamera, geniş ve yakın gölge haritası ayrı ayrı denetlenir;
+arkadaki bir binanın görünen gölgesi bu yüzden kaybolmaz). Ağacın kutusu rüzgârı ve kameraya dönen yaprakları kapsar
+(`TreeVertex::reach`). Zemin elenmez. Varlıkları (oyuncu, canavar, NPC, binek) oyun tarafı eler (`app/src/game/actor_sight.rs`):
+kendisi de, güneşin yönünde 30 m aşağıya kadar izlenen gölgesi de kameraya girmeyen varlığa poz verilmez, varlık çizilmez;
+hareketinin saati işlemeye devam eder, görüşe girince doğru yerinden sürer. Köşeleri oynatan yeni bir shader, kutusunu da ona göre büyütmelidir.
+
+Harita bloklarının yüklenmesi (2026-12-23): haritanın yalnız karakterin çevresindeki blokları yüklüdür. Karakter yürürken
+(`MapWorld::follow`) halkaya giren yeni bloklar ayrı bir iş parçacığında okunup ekran kartına yüklenir
+(`app/src/background_loader.rs`) ve hazır olunca görünür; kare beklemez. Haritaya girişte ve zemini henüz yüklenmemiş bir bloğa
+sıçramada bütün halka beklenir (`focus_on`): karakterin basacağı zemin gerekir. Yüklenemeyen blok yeniden istenmez. Bu yolda
+kaynak üreten kod `GpuContext` ve `Renderer` değil, kopyalanabilen `GpuHandle` (aygıt + kuyruk) ve `WorldResourceFactory`
+(malzeme, zemin parçası; `resource_factory.rs`) alır. `map_viewer` serbest kamerasıyla bekleyen yolda kalır.
+
 Görsel testler: `tests/modules/render/offscreen_rendering.rs` gerçek GPU'da ekran dışı hedefe çizip pikselleri denetler (dokulu kare dik ve aynasız mı,
 arka yüz ayıklama, derinlik, renk çarpanı, alfa kesme, yeniden boyutlandırma). GPU açılamazsa testler kendini atlar.
 
@@ -52,6 +66,7 @@ arka yüz ayıklama, derinlik, renk çarpanı, alfa kesme, yeniden boyutlandırm
 |---|---|
 | `pack_location` | Pack klasörünü bulur (`HYUNASF_PACK_DIR` ya da depo). |
 | `font_discovery` | Arayüz yazı tipini seçer; Türkçe harflerin hepsini içermeyen aday atlanır. |
+| `background_loader` | Saf: istenenleri kendi iş parçacığında sırayla yükler, bitenleri beklemeden verir (harita blokları). |
 | `resource_cache` | Saf, genel önbellek (aşağıda). |
 | `resource_manager` | `ResourceManager`: pack yolu → `Arc<GpuTexture>` / `Arc<ModelGeometry>`. |
 | `model_loading` | `ModelGeometry` (bir `.gr2`'nin `GpuMesh`'leri + parça → doku yolu; paylaşılır) ve `LoadedModel` (paylaşılan geometri + bu kullanıma özel malzemeler). Eksik/çözülemeyen doku gri yedekle değişir ve uyarı olarak listelenir. |

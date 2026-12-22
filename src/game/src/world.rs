@@ -16,6 +16,7 @@ use hyunasf_protocol::wire::WireCodec;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::combat::DefenderProfile;
+use crate::job::CharacterJob;
 use crate::vitals::Vitals;
 
 /// Players closer than this on both axes (world units) see each other.
@@ -60,6 +61,39 @@ struct Entry {
     removal: Option<Vec<u8>>,
     /// The race (class and sex) of a player, once its connection told it; `None` for everything else.
     race: Option<u16>,
+    /// Whether a player sits on a mount (emotions ask for it).
+    is_riding: bool,
+    /// How far a player has come, once its connection told it (quests look for players by it); `None` for everything else.
+    progress: Option<PlayerProgress>,
+}
+
+/// The level and the skill group of a player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerProgress {
+    pub level: u8,
+    pub skill_group: u8,
+}
+
+/// What kind of player a quest looks for (original `CHARACTER_MANAGER::FindSpecifyPC`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlayerSearch {
+    /// The player who asks; never found.
+    pub except_vid: u32,
+    pub map_index: i32,
+    pub minimum_level: i32,
+    pub maximum_level: i32,
+    /// Accepted classes and skill groups (`CharacterJob::quest_condition_bit`); 0 accepts all.
+    pub job_conditions: u32,
+}
+
+/// Where a player is and what it looks like, however far away.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerPlace {
+    pub map_index: i32,
+    pub x: i32,
+    pub y: i32,
+    /// `None` when the player's connection has not told its race.
+    pub race: Option<u16>,
 }
 
 /// A player somebody sees, as far as the world knows it.
@@ -70,6 +104,7 @@ pub struct SeenPlayer {
     pub y: i32,
     /// `None` when the player's connection has not told its race.
     pub race: Option<u16>,
+    pub is_riding: bool,
 }
 
 /// A player as the world tick sees it.
@@ -203,7 +238,7 @@ impl World {
     /// Puts a character into the world. Everybody within sight appears on its client and it appears on theirs.
     pub fn join(self: &Arc<Self>, vid: u32, name: &str, map_index: i32, x: i32, y: i32, appearance: Vec<u8>) -> (WorldMember, UnboundedReceiver<Vec<u8>>) {
         let (outbox, inbox) = unbounded_channel();
-        let entry = Entry { name: name.to_string(), map_index, x, y, outbox: Some(outbox), appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal: None, race: None };
+        let entry = Entry { name: name.to_string(), map_index, x, y, outbox: Some(outbox), appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal: None, race: None, is_riding: false, progress: None };
         let mut space = self.lock();
         for other_vid in space.near(map_index, x, y, false) {
             let other = &space.entries[&other_vid];
@@ -226,7 +261,7 @@ impl World {
     }
 
     fn spawn_entry(&self, vid: u32, map_index: i32, x: i32, y: i32, appearance: Vec<u8>, removal: Option<Vec<u8>>) {
-        let entry = Entry { name: String::new(), map_index, x, y, outbox: None, appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal, race: None };
+        let entry = Entry { name: String::new(), map_index, x, y, outbox: None, appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal, race: None, is_riding: false, progress: None };
         let mut space = self.lock();
         for other_vid in space.near(map_index, x, y, true) {
             space.entries[&other_vid].deliver(entry.appearance.clone());
@@ -360,13 +395,47 @@ impl World {
         }
     }
 
+    /// Tells the world whether the player `vid` sits on a mount.
+    pub fn update_riding(&self, vid: u32, is_riding: bool) {
+        if let Some(entry) = self.lock().entries.get_mut(&vid) {
+            entry.is_riding = is_riding;
+        }
+    }
+
+    /// Tells the world the level and the skill group of the player `vid`.
+    pub fn update_progress(&self, vid: u32, progress: PlayerProgress) {
+        if let Some(entry) = self.lock().entries.get_mut(&vid) {
+            entry.progress = Some(progress);
+        }
+    }
+
+    /// A random player among those that fit (original `FindSpecifyPC`: every one is as likely as the others).
+    pub fn find_player(&self, search: &PlayerSearch, random: &mut fastrand::Rng) -> Option<u32> {
+        let space = self.lock();
+        let fits = |vid: &u32| {
+            let Some(entry) = space.entries.get(vid) else { return false };
+            let (Some(progress), Some(race)) = (entry.progress, entry.race) else { return false };
+            let has_wanted_job = search.job_conditions == 0 || CharacterJob::from_race(race).is_some_and(|job| search.job_conditions & job.quest_condition_bit(progress.skill_group) != 0);
+            *vid != search.except_vid && entry.map_index == search.map_index && (search.minimum_level..=search.maximum_level).contains(&i32::from(progress.level)) && has_wanted_job
+        };
+        let candidates: Vec<u32> = space.player_cells.values().flatten().copied().filter(fits).collect();
+        random.choice(candidates)
+    }
+
+    /// Where the player `vid` is; `None` when it is not in the world or not a player.
+    pub fn place_of_player(&self, vid: u32) -> Option<PlayerPlace> {
+        let space = self.lock();
+        let entry = space.entries.get(&vid).filter(|entry| entry.outbox.is_some())?;
+        Some(PlayerPlace { map_index: entry.map_index, x: entry.x, y: entry.y, race: entry.race })
+    }
+
     /// The player called `name` among those the entry `vid` sees, itself included (original
     /// `FindCharacterInView` for players only; names are compared without regard to case).
     pub fn player_in_sight(&self, vid: u32, name: &str) -> Option<SeenPlayer> {
         let space = self.lock();
         space.around(vid, true).into_iter().find_map(|seen_vid| {
             let entry = space.entries.get(&seen_vid).filter(|entry| entry.name.eq_ignore_ascii_case(name))?;
-            Some(SeenPlayer { vid: seen_vid, x: entry.x, y: entry.y, race: entry.race })
+            Some(SeenPlayer { vid: seen_vid, x: entry.x, y: entry.y, race: entry.race, is_riding: entry.is_riding })
         })
     }
 

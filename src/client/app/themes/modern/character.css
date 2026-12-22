@@ -1,12 +1,11 @@
-/* Karakter penceresi: özet, ilerleme ve istatistikleri tek bakışta okunur tutar. */
-#character { left: 22; top: 50%; margin: -212 0 0 0; width: 282; gap: 10; }
-#header { direction: row; justify: between; align: center; drag: window; min-height: 24; padding: 0 1 4 1; }
-#page-tabs { direction: row; gap: 4; }
-.page { direction: column; gap: 9; min-height: 300; }
-.well { background: #111722; radius: 9; border-color: #2c3543; }
-.caption { font-size: 10; text-color: $muted; }
-#identity { direction: row; align: center; gap: 11; padding: 10; background: #111722; radius: 9; border-color: #2c3543; }
-#face { width: 48; height: 53; radius: 7; background: #222936; }
+/* Karakter penceresi: solda, dört sayfa aynı boyda ki pencere sayfa değişince zıplamasın. */
+#character { left: 20; top: 50%; margin: -250 0 0 0; width: 304; }
+#page-tabs { direction: row; gap: 2; }
+.page { direction: column; gap: 7; height: 404; }
+
+#identity { direction: row; align: center; gap: 12; padding: 8 12 8 8; }
+#face-frame { padding: 2; background: #0a0807; border-color: $bronze; }
+#face { width: 48; height: 53; }
 #face.warrior-male { image: "icon/face/warrior_m.tga"; }
 #face.warrior-female { image: "icon/face/warrior_w.tga"; }
 #face.assassin-male { image: "icon/face/assassin_m.tga"; }
@@ -16,77 +15,56 @@
 #face.shaman-male { image: "icon/face/shaman_m.tga"; }
 #face.shaman-female { image: "icon/face/shaman_w.tga"; }
 #face.wolfman-male { image: "icon/face/wolfman_m.tga"; }
-#names { direction: column; gap: 5; grow: 1; }
-#character-name { font-size: 14; text-color: #f2f5fa; }
-#guild-name { font-size: 11; text-color: $muted; }
-#level-box { direction: column; align: center; gap: 3; padding: 7 11; background: #282a28; radius: 8; border-color: #514532; }
-#level-box .caption { text-color: $accent; }
-#level { font-size: 15; text-color: #ffffff; }
-#experience-row { direction: row; align: center; gap: 6; padding: 8 10; background: #111722; radius: 8; border-color: #2c3543; }
-#experience, #remaining-experience { text-color: #ffffff; }
-#stat-points-label { direction: row; align: center; align-self: start; gap: 5; padding: 4 10; background: #443925; radius: 6; border-color: #8e7140; }
-#stat-points-label text { text-color: $accent; }
-.stat-grid { display: grid; columns: 2; gap: 6 9; padding: 9; }
-.stat-row { direction: row; align: center; gap: 6; height: 27; }
-.stat-value { grow: 1; height: 23; justify: center; align: center; background: #202735; radius: 5; }
-.stat-value text { text-color: #f0f3f7; }
-.raise-button { image: "d:/ymir work/ui/game/windows/btn_plus_up.sub"; }
-.raise-button:hover { image: "d:/ymir work/ui/game/windows/btn_plus_over.sub"; }
-.raise-button:pressed { image: "d:/ymir work/ui/game/windows/btn_plus_down.sub"; }
-#vitality-icon { image: "d:/ymir work/ui/game/windows/char_info_con.sub"; }
-#intelligence-icon { image: "d:/ymir work/ui/game/windows/char_info_int.sub"; }
-#strength-icon { image: "d:/ymir work/ui/game/windows/char_info_str.sub"; }
-#dexterity-icon { image: "d:/ymir work/ui/game/windows/char_info_dex.sub"; }
-#hit-points-icon { image: "d:/ymir work/ui/game/windows/char_info_hp.sub"; }
-#spell-points-icon { image: "d:/ymir work/ui/game/windows/char_info_sp.sub"; }
-#attack-icon { image: "d:/ymir work/ui/game/windows/char_info_att.sub"; }
-#defence-icon { image: "d:/ymir work/ui/game/windows/char_info_def.sub"; }
-#moving-speed-icon { image: "d:/ymir work/ui/game/windows/char_info_movespeed.sub"; }
-#attack-speed-icon { image: "d:/ymir work/ui/game/windows/char_info_attspeed.sub"; }
-#casting-speed-icon { image: "d:/ymir work/ui/game/windows/char_info_magspeed.sub"; }
-#magic-attack-icon { image: "d:/ymir work/ui/game/windows/char_info_magatt.sub"; }
-#magic-defence-icon { image: "d:/ymir work/ui/game/windows/char_info_magdef.sub"; }
-#evade-rate-icon { image: "d:/ymir work/ui/game/windows/char_info_hitpct.sub"; }
-#skill-header { direction: row; align: center; gap: 5; }
-#skill-group-name { grow: 1; font-size: 13; text-color: $accent; }
-#skill-points-label { direction: row; align: center; gap: 5; padding: 4 9; background: #202735; radius: 6; }
-#skill-points { text-color: #ffffff; }
-#job-skills { display: grid; columns: 2; gap: 7 8; padding: 9; }
-.skill-row { direction: row; align: center; gap: 2; }
-.skill-row .raise-button { margin: 0 0 0 2; }
-#skill-page slot, #support-skills { item-dim: #000000a0; }
-#support-skills { columns: 6; rows: 2; cell-size: 32; gap: 4 5; align-self: center; }
-#skill-tooltip { position: absolute; }
-/* Duygu sayfası: tek başına gösterilenler üstte, bir oyuncuyla gösterilenler altta. */
-#solo-emotions, #dual-emotions { direction: column; padding: 9; }
-#solo-emotion-slot { columns: 6; rows: 3; cell-size: 32; gap: 4 5; align-self: center; }
-#dual-emotion-slot { columns: 6; rows: 1; cell-size: 32; gap: 4 5; align-self: center; }
-#emotion-tooltip { position: absolute; }
+#names { direction: column; gap: 6; grow: 1; }
+#character-name { font-size: 16; text-color: $bone-bright; }
+#guild-name { font-size: 11; text-color: $bronze-bright; }
+#level-box { direction: column; align: center; gap: 3; min-width: 46; }
+#level { font-size: 24; text-color: $bronze-bright; }
 
-/* Görev sayfası: liste kutuyu doldurur, sığmayan satırlar kaydırılır (kaydırma çubuğu yalnız o zaman görünür). */
-#quest-well { direction: row; grow: 1; height: 300; padding: 7; gap: 5; }
+.label { font-size: 11; text-color: $muted; }
+.value { font-size: 12; text-color: $bone-bright; }
+#experience-row, .stats { display: grid; columns: 2; gap: 3 14; }
+.stat { direction: row; justify: between; align: center; height: 20; border-color: #00000000 #00000000 #2a221d #00000000; }
+.points { direction: row; align: center; gap: 5; padding: 2 8; background: #86171a #4a0b0e; border-color: #b0493c; }
+.points text { font-size: 11; text-color: #fbe9dc; }
+
+#attributes { direction: column; gap: 3; }
+.attribute { direction: row; align: center; gap: 8; height: 24; padding: 0 3 0 10; background: $well; border-color: #2a221d; }
+.attribute .label { grow: 1; font-size: 12; text-color: $bone; }
+.attribute .value { font-size: 14; }
+.raise-place { width: 18; height: 18; }
+
+#skill-header { direction: row; gap: 2; }
+#job-skills { display: grid; columns: 2; gap: 16 16; padding: 4 0; }
+.skill-row { direction: row; align: center; gap: 3; }
+#support-skills { columns: 6; rows: 2; cell-size: 32; gap: 8; align-self: center; }
+#solo-emotion-slot { columns: 6; rows: 3; cell-size: 32; gap: 8; align-self: center; }
+#dual-emotion-slot { columns: 6; rows: 1; cell-size: 32; gap: 8; align-self: center; }
+
+/* Görev sayfası: sığmayan satırlar kaydırılır (çubuk yalnız o zaman görünür). */
+#quest-well { direction: row; grow: 1; height: 100%; padding: 6; gap: 5; }
 #quest-list { grow: 1; height: 100%; }
-#quest-list .category { direction: row; align: center; gap: 8; height: 24; margin: 0 0 3 0; padding: 0 8; radius: 6; background: #1a2230; }
-#quest-list .category:hover { background: #222c3d; }
-#quest-list .category.open { background: #263247; }
-#quest-list .category .label { width: 4; height: 12; radius: 2; background: $muted; pointer: none; }
-#quest-list .category-0 .label { background: #c9504c; }
-#quest-list .category-1 .label { background: #6d7fd6; }
-#quest-list .category-2 .label { background: #c98b4c; }
-#quest-list .category-3 .label { background: #4cc9a4; }
-#quest-list .category-4 .label { background: #8bc94c; }
-#quest-list .category-5 .label { background: #9aa3b2; }
-#quest-list .category-6 .label { background: #c9b84c; }
-#quest-list .category-7 .label { background: #b06dd6; }
-#quest-list .category .title { font-size: 12; pointer: none; }
-#quest-list .category.empty .title { text-color: $muted; }
-#quest-list .quest { direction: column; gap: 3; padding: 6 8 7 20; margin: 0 0 3 0; radius: 6; }
-#quest-list .quest:hover { background: #161d2a; }
-#quest-list .quest .title { font-size: 12; text-color: $accent; pointer: none; }
-#quest-list .quest.blue .title { text-color: #6f9fd8; }
-#quest-list .quest.green .title { text-color: #83c055; }
-#quest-list .quest.golden .title { text-color: #cab62f; }
+#quest-list .category { direction: row; align: center; gap: 9; height: 27; margin: 0 0 3 0; padding: 0 9; background: #241d19 #151110; border-color: #332a23; }
+#quest-list .category:hover { border-color: $bronze; }
+#quest-list .category.open { background: #5e1013 #2c0a0b; border-color: #a3443a; }
+#quest-list .category .label { width: 3; height: 13; background: $muted; pointer: none; }
+#quest-list .category-0 .label { background: #c23a30; }
+#quest-list .category-1 .label { background: #6c7cc4; }
+#quest-list .category-2 .label { background: #c27a3c; }
+#quest-list .category-3 .label { background: #4fa88c; }
+#quest-list .category-4 .label { background: #86a84e; }
+#quest-list .category-5 .label { background: #9a8d7c; }
+#quest-list .category-6 .label { background: #c7a24e; }
+#quest-list .category-7 .label { background: #9a62b4; }
+#quest-list .category .title { font-size: 12; text-color: $bone; pointer: none; }
+#quest-list .category.open .title { text-color: $bone-bright; }
+#quest-list .category.empty .title { text-color: #7a6f62; }
+#quest-list .quest { direction: column; gap: 4; padding: 7 8 8 21; margin: 0 0 2 0; border-color: #00000000 #00000000 #2a221d #00000000; }
+#quest-list .quest.last { border-color: #00000000; }
+#quest-list .quest:hover { background: #a5855822; }
+#quest-list .quest .title { font-size: 12; text-color: $bone-bright; pointer: none; }
+#quest-list .quest.blue .title { text-color: #83a8dc; }
+#quest-list .quest.green .title { text-color: #94bf6e; }
+#quest-list .quest.golden .title { text-color: #e6b95a; }
 #quest-list .quest .counter, #quest-list .quest .clock { pointer: none; }
-#quest-scroll-bar { position: flow; width: 6; height: 100%; radius: 3; background: $well; }
-#quest-scroll-bar-handle { position: absolute; left: 0; top: 0; width: 6; height: 44; radius: 3; background: #3a4558; }
-#quest-scroll-bar-handle:hover { background: #56637b; }
+#quest-scroll-bar { height: 100%; }

@@ -30,6 +30,8 @@ pub enum ConnectionRequest {
     Warp { x: i32, y: i32 },
     /// A quest rewards experience points (`pc.give_exp2`).
     GiveExperience { amount: u32 },
+    /// A quest gave the player a timed bonus (`affect.add`): the look and the defense follow.
+    AffectsChanged,
 }
 
 /// What a task may touch on the connection side.
@@ -46,13 +48,15 @@ pub struct PlayerAccess<'a> {
     pub tables: Option<Arc<BootTables>>,
     /// Where the monsters and NPCs are (quest targets follow them).
     pub population: Option<Arc<std::sync::Mutex<crate::population::Population>>>,
+    /// The players in the game (quests look for them and point at them).
+    pub world: Option<Arc<crate::world::World>>,
     /// The map layout (which map a position is on).
     pub regions: Arc<crate::map_regions::MapRegions>,
 }
 
 impl<'a> PlayerAccess<'a> {
     pub fn new(character: &'a mut PlayerCharacter, item_ids: Arc<ItemIdAllocator>, tables: Option<Arc<BootTables>>, regions: Arc<crate::map_regions::MapRegions>) -> Self {
-        Self { character, packets: Vec::new(), item_change: ItemChange::default(), requests: Vec::new(), item_ids, tables, population: None, regions }
+        Self { character, packets: Vec::new(), item_change: ItemChange::default(), requests: Vec::new(), item_ids, tables, population: None, world: None, regions }
     }
 }
 
@@ -63,12 +67,21 @@ impl PlayerAccess<'_> {
         self
     }
 
-    /// Where the non-player `vid` stands, and on which map.
-    pub fn npc_position(&self, vid: u32) -> Option<(i32, i32, i32)> {
-        let (x, y) = self.population.as_ref()?.lock().expect("population poisoned").position_of(vid)?;
-        Some((x, y, self.regions.map_index_at(x, y)))
+    /// Gives the task a view of the other players.
+    pub fn with_world(mut self, world: Arc<crate::world::World>) -> Self {
+        self.world = Some(world);
+        self
     }
 
+    /// Where the character `vid` (a non-player or another player) stands, and on which map.
+    pub fn character_position(&self, vid: u32) -> Option<(i32, i32, i32)> {
+        let non_player = self.population.as_ref().and_then(|population| population.lock().expect("population poisoned").position_of(vid));
+        if let Some((x, y)) = non_player {
+            return Some((x, y, self.regions.map_index_at(x, y)));
+        }
+        let player = self.world.as_ref()?.place_of_player(vid)?;
+        Some((player.x, player.y, player.map_index))
+    }
 
     /// Adds what another item action did to the pending change.
     pub fn merge_item_change(&mut self, other: ItemChange) {

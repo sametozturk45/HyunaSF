@@ -7,6 +7,7 @@
 //!   original C++ headers by `tools/protocol-gen`. Do not edit by hand.
 
 pub mod apply_types;
+pub mod battle_codes;
 pub mod db_frame;
 pub mod generated;
 pub mod wire;

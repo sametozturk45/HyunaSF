@@ -1,0 +1,20 @@
+// Sohbet, obsidian tema. Kimlikler: docs/client/ui.md "Kimlik sözleşmesi".
+// Zorunlu: recent-lines, typing-panel, chat-lines, chat-input, chat-mode, chat-mode-name; iki listede de satır şablonu `line`.
+window#chat {
+    // Kimse yazmıyorken dünyanın üstünde sönen son satırlar.
+    list#recent-lines { text.line }
+    // Yazma penceresi; üst kenarındaki tutamak satır alanını büyütür.
+    panel#typing-panel.hud-box {
+        panel#chat-grip { panel#chat-grip-mark }
+        panel#chat-lines-row {
+            list#chat-lines { text.line }
+            panel#chat-scroll-bar { panel#chat-scroll-bar-handle }
+        }
+        panel.section-divider
+        panel#chat-input-bar {
+            button#chat-mode.chip { text#chat-mode-name }
+            input#chat-input
+            button#chat-send.chip-primary { text "›" tooltip "@CHAT_SEND_CHAT" }
+        }
+    }
+}

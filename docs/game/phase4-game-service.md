@@ -138,7 +138,7 @@ Orijinal `WarpSet` gibi: `/goto <x> <y>` (harita köşesinden metre; LOW_WIZARD)
 - `non_player.rs`: `NonPlayer::think` — hedefi koru/bırak, agresifse 1 sn'de bir çevreye bak (`regen` kuralındaki `a` soneki veya mob `AIFLAG_AGGRESSIVE`), menzildeyse vur (menzil ×1.15, bekleme = 1500 ms × 100/saldırı hızı), değilse hedefe koş (en çok 600 birimlik adımlar), hedef kaybolunca eve dön. Vurulan canavar (kind=canavar) saldırgana döner. `strike_player`: saldırı hareketi (`FUNC_ATTACK`), hasar sayısı, oyuncuya can değişimi, öldürücü vuruşta `GC_DEAD`.
 - **Metin taşı:** canı %30/%20/%10'un altına inince (bir kez) çevresine 500/1000/1500 birim yarıçapta üç grup çağırır (grup vnum'u = taşın `attack_speed`..`move_speed` aralığından rastgele); çağrılanlar agresif ve saldırgana döner, öldüklerinde geri gelmez.
 - **Oyuncu ölümü:** `/restart_here` (düştüğü yerde, tam can) ve `/restart_town` (haritanın şehrinde, tam can; ışınlanma). Ölüm cezası (exp kaybı) henüz yok. Ölü oyuncu saldıramaz.
-- **Can yenilenmesi:** 3 sn'de bir maksimumun %2'si (basitleştirilmiş).
+- **Can yenilenmesi:** 3 sn'de bir maksimumun %2'si (basitleştirilmiş; orijinal: 15 + maksimumun hareket ederken %1'i, 3 sn durunca %5'i). `POINT_HP_REGEN` yüzdesi üstüne eklenir (2026-12-22, Q6b).
 - Dünya tik'i 250 ms.
 - Henüz yok: mob becerileri, korkak/kaçan mob, party/koruma, oyuncu hasarında direnç/bonuslar, mob'ların birbirine saldırısı.
 
@@ -299,7 +299,7 @@ Buff / destek (`skill_casting::support_effects` → `PlayerCharacter::apply_skil
   update paketindeki `moving_speed/attack_speed`'e yansır. Etki bitince (`on_potion_tick`) görünüm yeniden yayınlanır.
 * Toggle becerileri tekrar basınca kapanır. Başka oyuncuya atılan destek `PlayerEvent::SkillEffects` ile o oyuncunun bağlantısına gider.
 * Sunucunun modellediği noktalar: hız (ATT/MOV/CAST), MAX_HP/MAX_SP, ATT/DEF_GRADE_BONUS; diğer noktalar (kritik, blok, kaçınma,
-  yansıtma...) listeye girer ama savaş formüllerine henüz bağlı değil.
+  yansıtma...) listeye girer; savaş formüllerine F4.17a ve F4.22 ile bağlandı.
 
 Henüz yok: `CG_SHOOT` (ok becerileri, `USE_ARROW_DAMAGE`), yavaşlatma/sersemletme/zehir/yanma/kanama etkileri ve bağışıklıkları,
 parti buff'ları, `MUYEONG`/charge becerileri, `AMSEOP` arkadan vuruş çarpanı, zincir şimşek, buff'ların DB'ye kaydedilmesi (oturum kapanınca
@@ -310,7 +310,7 @@ buff'lar kaybolur), süre başına SP maliyetinin (`sp_cost`) düşülmesi.
   buff noktaları (`BONUS_ONLY_POINTS`: kritik, kaçınma, blok, yansıtma, hasar direnci...) `GC_CHARACTER_POINTS` ile gidiyor ve buff
   başlayınca/bitince `GC_CHARACTER_POINT_CHANGE` ile güncelleniyor (öncesinde bu noktalar hiç gönderilmiyordu: pencere sıfır gösteriyordu).
 * Savaşa bağlı olanlar: `ATT_GRADE`, `DEF_GRADE` (zaten), `RESIST_NORMAL` (gelen vuruştan yüzde düşer), `DODGE` (vuruş ıskalar),
-  `CRITICAL` (vuruş iki katı). Sadece gösterilenler (formüle bağlı değil): blok, yansıtma, mana kalkanı, vuruşta HP/SP kazanma, öldürmede kazanma.
+  `CRITICAL` (vuruş iki katı). Blok F4.17a, yansıtma ve vuruşta / öldürmede kazanma F4.22 ile bağlandı (kaçınma artık yalnız oklara); mana kalkanı hâlâ yalnız gösterilir.
 * Giyilen eşyanın zırh/silah değerleri `refresh_parts` ile önbelleğe alınır (`GearStats`).
 
 ### F4.10c — iksir etkileri, etki kaldırma, benzersiz eşya, özütler (2026-11-29)
@@ -351,7 +351,7 @@ tablo) ve eşya tablosu; eski sunucu koduna bakılmadı.
   (`costume_fits_weapon`).
 * **Bonuslar**: eşya tablosundaki `APPLY_*` satırları diğer giyilen eşyalar gibi sayılır (`worn_gear` bütün giyme
   hücrelerini gezer).
-* **Henüz yok**: binek kostümleri (`COSTUME_MOUNT`; binme sistemi yok, giyilmez), aura kıyafeti (alt tür 5), kuşağın
+* **Henüz yok** (binek kostümleri F4.21a ile geldi): aura kıyafeti (alt tür 5), kuşağın
   emdiği bonuslar (`APPLY_ACCEDRAIN_RATE`, soketteki emilmiş silah), süreli kostümün süresi dolunca silinmesi
   (`LIMIT_REAL_TIME`; kalan süre ipucunda görünür ama sunucu saymıyor), kostüm bonus eşyaları
   (`USE_*_COSTUME_*`). Rust client kuşağı henüz çizmiyor (ölçek + kendi hareketi gerekir; parça değeri gidiyor).
@@ -375,7 +375,7 @@ Yapılan (`equipment::worn_item_bonuses`, `PlayerCharacter::strength / health / 
 
 ### F4.17a — hasar çarpanları (2026-12-06, kullanıcı onaylı kurallar; oyun içi testi kullanıcı yapacak)
 
-Formüllerin Rust tarafında ve DB'de kaynağı yoktu; aşağıdaki kurallar kullanıcıya sunuldu ve onaylandı. Kod: `combat.rs` (`normal_hit_damage`, `melee_damage`, `RaceAttackBonuses`), `skill_casting::attack_skill_damage`.
+Formüllerin Rust tarafında ve DB'de kaynağı yoktu; aşağıdaki kurallar kullanıcıya sunuldu ve onaylandı. Kod: `combat.rs` (`plain_hit`, `melee_damage`, `RaceAttackBonuses`), `skill_casting::attack_skill_hit`. Kritik ve delicinin sırası, dirençler ve hasar bayrakları F4.22 ile özgüne uyduruldu.
 
 | Bonus | Etki |
 |---|---|
@@ -383,17 +383,17 @@ Formüllerin Rust tarafında ve DB'de kaynağı yoktu; aşağıdaki kurallar kul
 | `ATTBONUS_MONSTER` | Irk bonusundan sonra saldırı bir kez daha `× (100 + bonus) / 100` |
 | `MALL_ATTBONUS` (`POINT_ATT_BONUS`) | Savunma düşülmeden önce saldırı `× (100 + bonus) / 100` |
 | `MALL_DEFBONUS` (`POINT_DEF_BONUS`) | Savunma `× (100 + bonus) / 100` |
-| Delici vuruş | `bonus` % ihtimalle savunma yok sayılır |
+| Delici vuruş | `bonus` % ihtimalle savunma sonuca geri eklenir (F4.22) |
 | Ortalama zarar / karşı koyma | Düz vuruşta son hasar `× (100 + bonus) / 100`, alınan `× (100 − bonus) / 100` |
 | Beceri hasarı / karşı koyma | Skill vuruşunda aynı kural |
 | Blok | Düz vuruş `bonus` % ihtimalle 0 hasar |
 
-Dışarıda: zehir / sersemletme / yavaşlatma, HP / SP emme, silah ve büyü dirençleri, sınıf bonusları (oyuncuya karşı dövüş yok), element bonusları, `ATTBONUS_CZ` (puan numarası bilinmiyor).
+Dışarıda: zehir / yavaşlatma, sınıf bonusları (oyuncuya karşı dövüş yok), `ATTBONUS_CZ`. Sersemletme, HP / SP emme, silah / büyü dirençleri ve elementler F4.22 ile geldi.
 
 Açık:
 
 - [ ] F4.17b — azami HP / SP yüzdesi (`APPLY_MAX_HP_PCT / MAX_SP_PCT`): formülde özel iksir için 3500 sınırı var, eşya için aynı sınır mı?
-- [ ] F4.17c — skill hasarında savunma iki kez düşülüyor olabilir (`atk` içinde ve sonunda); doğrulanacak.
+- [x] F4.17c — skill hasarında savunma iki kez düşülüyordu; özgünde `atk` savunmasızdır, savunma bir kez, sonda düşer (2026-12-22, F4.22).
 - [ ] F4.17d — giyme şartı (`check_wearable`) hâlâ verilen statlara bakıyor, bonuslu toplamlara değil.
 
 ## F4.18 — `/mob` (`/m`) ile canavar çağırma (2026-12-06)
@@ -417,7 +417,7 @@ kurallar, izinler), `commands.rs` (`ActEmotion`, `AllowEmotion`), `world.rs` (`p
   demiş olmalıdır (`[LS;481]`); gösteren de böylece izin vermiş sayılır. İzinler çekirdek yeniden başlayana kadar
   durur (orijinaldeki gibi; VID yeniden kullanılmaz).
 - **Taşınmayan:** Korece komut adları, evli çiftin izinsiz öpüşmesi ve düğün haritası istisnası (evlilik yok),
-  binekteyken ret (binek yok), arena reddi, savaş bileti görevi (`ENABLE_BATTLE_PASS`).
+  arena reddi (binekteyken ret F4.21a ile geldi), savaş bileti görevi (`ENABLE_BATTLE_PASS`).
 
 ## F4.20a — eşya yükseltme: demirci ve yükseltme parşömenleri (2026-12-17)
 
@@ -731,6 +731,43 @@ ve yüklenince bütün eşya aynı; yeniden kayıt üstüne yazar), `an_item_row
 yazılmış satır atılmamış; çevresindeki kolonlar kaymadı). **Doğrulanmadı:** canlı veritabanında `ALTER` ve yeni imaj
 (kullanıcının kararı; yapılmadı), gerçek client'ta görünüm (AR5, Client Geliştirici).
 
+## F4.21a — binek kostümleri: binme ve inme (2026-12-22, commit'lenmedi)
+
+Kaynak: `char.cpp` (`MountVnum`, `IsRiding`, `UnEquipSpecialRideUniqueItem`), `char_item.cpp` (`EquipItem`,
+`UnequipItem`), `cmd_general.cpp` (`do_ride`, `do_unmount`), `char_battle.cpp` (`NEW_GET_EXP`), `cmd_emotion.cpp`.
+Kod: `mounts.rs` (saf kurallar), `equipment.rs`, `player_character.rs` (`mount_vnum`, `dismount`,
+`ride_carried_mount`), `commands.rs` (`/ride`, `/unmount`), `connection.rs`, `world.rs`. Testler:
+`tests/unit/game/mounts.rs`, `tests/player/mounts.rs` ve değişen modüllerin birim testleri.
+
+- **Binmek = binek kostümünü giymek** (`ENABLE_MOUNT_COSTUME_EX_SYSTEM`): `COSTUME_MOUNT` eşyası 21. giyme hücresine
+  (`WEAR_COSTUME_MOUNT`) girer; `APPLY_MOUNT` değeri hayvanın mob numarasıdır (`POINT_MOUNT`). Binme durumu
+  saklanmaz, giyilenden türer: yeniden girişte karakter bineklidir, ölünce inmez (`DISABLE_STOP_RIDING_WHEN_DIE`).
+  Tablodaki 245 bineğin hepsi bu türdür.
+- **`/ride`** (özgün client'ta Ctrl+G): binekteyse iner, değilse normal envanter sayfalarındaki ilk bineğe biner; binek
+  yoksa `[LS;501]`. **`/unmount`** yalnız iner. İnerken envanterde yer yoksa binek kalır, `[LS;1130]`.
+- **Görünüm:** özgün client binek numarasını yalnız karakter yeniden eklenirken okur (`CHARACTER_UPDATE`'tekini yok
+  sayar). Bu yüzden binince / inince karakterin kendisine ve görenlere `CHARACTER_ADD` + `CHAR_ADDITIONAL_INFO` +
+  `CHARACTER_UPDATE` gider; binekten bineğe geçişte arada yaya görünüm yollanır.
+- **Dövüş:** binekteyken güçten gelen saldırı en az 2 × güçtür. **Beceri:** binekteyken yalnız kendi atı 3. derece
+  (seviye 21-30) olan beceri kullanır. At henüz taşınmadığı için bugün binekte beceri kullanılamaz.
+- **Tecrübe:** 20114 ve 20120-20125 bineklerinde +%30; giyilenlerin `APPLY_MALL_EXPBONUS` toplamı da artık sayılır.
+- **Retler:** duygu binekte `[LS;1043]`, eş binekteyse `[LS;1044]`; 218, 110, 103 haritalarına ışınlanma `[LS;4257]`;
+  düğün kıyafeti (11901-11904) binekteyken giyilmez (`[LS;883]`; orijinalin satırı kaynakta bozuk, aynı anlamlısı
+  seçildi: varsayım).
+- **Düzeltilen eski hata:** görünüm paketleri tablodaki `mount_vnum`'u (karakter oluştururken seçilen binek *eşyası*)
+  binilen hayvan diye yolluyordu; artık türetilen mob numarası gidiyor.
+
+**Taşınmayanlar:** ahırdaki at (F4.21b önerisi: `/user_horse_ride|back|feed`, dayanıklılık ve sağlık, atın puanları,
+137-140 becerileri, at adı, `horse.*`, `pc.mount`, inme quest olayı); süreli bineğin süresinin dolması (süre sistemi
+yok); 20110-20113 için +%10 tecrübe (orijinalde yalnız benzersiz eşya hücresinden geçerli, kostüm oraya giremez);
+ilk girişte seçilen binek / evcil hayvan / kostüm hediyesi (`intromount.*`; karar kullanıcının) ve onunla birlikte
+`UseItem`'ın tablodaki `mount_vnum`'u değiştirmesi; `/mount_test`.
+
+**Doğrulama:** birim testleri, 3 uçtan uca test (biri iki oyuncuyla). Canlı (Docker, test hesabı, başsız Rust client):
+`/item 71124`, `/ride` ile eşya 21. hücreye geçti; yeniden girişten sonra `/ride` ile çantaya döndü, ardından duygu
+gösterildi. **Doğrulanmadı:** hayvanın görünümü (Rust client bineği çizmiyor; özgün client'ta denenmedi), canlıda ikinci
+oyuncu, canlıda ret mesajları ve hasar / tecrübe artışı.
+
 ## Düzeltmeler — 2026-12-18 (kullanıcı geri bildirimi)
 
 - **Yeni eşyaların soketleri** (`inventory::new_item`, orijinal `CreateItem` → `AlterToSocketItem`): yeni yaratılan
@@ -750,3 +787,59 @@ yazılmış satır atılmamış; çevresindeki kolonlar kaymadı). **Doğrulanma
   windows-1254 harfleri (ş, ğ, ı, ...) herkese "?" olarak gidiyordu. Artık konuşma, konuşanın adı ve yerden alınan
   eşyanın adı (`[LS;444;ad]`) orijinaldeki gibi bayt olarak iletilir (`chat_packet_bytes`, `speech_line`). Quest'in
   `chat` / `notice` fonksiyonlarındaki aynı dönüşüm kaldı ama bugünkü quest verisinde ASCII dışı bayt yok.
+
+## F4.22 — hasar hesabı ve etkisiz efsunlar özgüne uyduruldu (2026-12-22, commit'lenmedi)
+
+Kullanıcı kararı (2026-12-22): "Orijinale uygun olsun". Özgün: `battle.cpp` (`CalcMeleeDamage`, `NormalAttackAffect`,
+`CalcDamBonus`), `char_battle.cpp` (`CHARACTER::Damage`), `char_skill.cpp` (`FuncSplashDamage`).
+
+**Düz vuruşun sırası** (`combat::plain_hit`, sonuç `HitOutcome`):
+
+1. saldırı, bonuslarıyla (ırk, canavar, taş, element); savunma düşer; 3'ün altı 1-5 olur;
+2. sersemletme atılır (blok onu engellemez); kurbanın silah / ok / büyü direnci düşer;
+3. blok (yalnız yakın dövüş) ya da kaçınma (yalnız ok): hasar 0, kendi bayrağı;
+4. yansıtma; **kritik kalanı ikiye katlar; delici savunmayı geri ekler** (eklenen savunma katlanmaz);
+5. çalma (on vuruşta bir), vuruşta geri kazanım (%80); en son ortalama zarar bonusu ve direnci (en çok %99).
+
+**Beceri** (`skill_casting::attack_skill_hit`, `combat::skill_hit`): `atk` savunmasız hesaplanır (F4.17c). Yakın dövüş becerisi
+silah direncine ve çıplak savunmaya, ok becerisi ok direncine, büyü büyü direncine (direnç kırma düşülür) takılır; rüzgâr /
+elektrik / ateş becerileri canavarın element direncine de. Kritik ve delici yüzdesi küçülür (`x >= 10`: `5 + (x - 10) / 4`,
+değilse `x / 2`), sonra `RESIST_CRITICAL / PENETRATE` düşer. Hasar türü olmayan beceride kritik yoktur.
+
+**Client'a giden:** `GC_DAMAGE_INFO` bayrağı (`hyunasf_protocol::battle_codes`: normal 1, kaçınma 4, blok 8, delici 16,
+kritik 32) ve kurbanı gören herkese `GC_SPECIAL_EFFECT` (`SE_CRITICAL` 5, `SE_PENETRATE` 6). Çalınan ve geri kazanılan puan
+için `GC_CREATE_FLY` gider.
+
+**Canavarın dirençleri** `mob_proto`'dan gelir (`NonPlayer::defender_profile`); pençe hançer sayılır, eksi direnç hasarı artırır.
+Örnek (hançer): 2493 %25, 2091 %35, 2191 / 101 / 114 %0.
+
+| Efsun | Durum |
+|---|---|
+| `STUN_PCT` 13 | Canavar 4 saniye durur, `AFF_STUN` görünür; bağışık canavar (`IMMUNE_STUN`) etkilenmez |
+| `STEAL_HP` 23, `STEAL_SP` 24 | On vuruşta bir, hasarın yüzdesi; kurbanın canından fazlası çalınmaz |
+| `MANA_BURN_PCT` 25 | Puanı sayılır; canavarın manası olmadığı için yalnız oyuncuya karşı işler (dövüş yok) |
+| `RESIST_SWORD` ... `RESIST_FAN` 29-33, pençe | Hesapta; canavarın elinde silah olmadığından özgündeki gibi yalnız oyuncuya karşı işler |
+| `RESIST_BOW`, `RESIST_MAGIC` 37 | Ok atan / büyü yapan canavarlara karşı işler |
+| `ITEM_DROP_BONUS` 45 | Puanı sayılır ama özgünde de hiçbir yerde kullanılmaz: etkisiz |
+| `IMMUNE_STUN` 48, `ANTI_CRITICAL / PENETRATE` | Hesapta; bugün oyuncuyu sersemleten ya da kritik vuran canavar yok (aşağıda) |
+| `REFLECT_MELEE` | Alınan yakın dövüş hasarının yüzdesi canavara döner (öldürebilir) |
+| `KILL_HP / SP_RECOVER` | On öldürmede bir, azaminin yüzdesi |
+| `ENCHANT_*` (element gücü), element dirençleri, `RESIST_HUMAN`, büyü saldırısı yüzdeleri, büyü direnci kırma | Hesapta |
+
+**Özgünden bilinçli farklar:** beceri hasarı 0'ın altına inmez (özgünde savunması yüksek kurbanı iyileştiriyordu);
+`MALL_DEFBONUS` F4.17a'da onaylandığı gibi savunmayı artırır (özgünde hasardan düşer); `SPECIAL` savaş türündeki
+canavarlar yakın dövüş vurur (özgünde düz vuruşları yok); hasar sayısı görüş alanındaki herkese gider.
+
+**Taşınmayanlar:**
+
+- canavarların kendi kritik / delici / sersemletme / zehir / yavaşlatma şansları (`mob_proto` `ENCHANT_*`; kritik 959, delici
+  1259, sersemletme 516 canavarda var): oyunu zorlaştırır, karar kullanıcının;
+- oyuncunun sersemlemesi; zehir, kanama, yavaşlatma (`SLOW_PCT`, `POISON_PCT`, `POISON_REDUCE`); mana kalkanı;
+- `EXP_DOUBLE_BONUS`, `GOLD_DOUBLE_BONUS`, `POTION_BONUS`, `MALL_ITEMBONUS / GOLDBONUS`, sınıf bonusları ve dirençleri,
+  `ATTBONUS_CZ`, `DAMAGE_SP_RECOVER`, `REFLECT_CURSE`, `SKILL_RESIST_PENETRATE`, `FLAG_IGNORE_TARGET_RATING` (beceri 62).
+
+**Test:** `tests/unit/game/{combat,skill_casting,population,non_player,equipment,player_character}.rs` (beklenen değerler özgün
+formülden elle hesaplandı), `tests/in-game/combat.rs` (iki oyuncu: izleyen, bayrağı ve iki efekti görür).
+**Doğrulama:** clippy sıfır uyarı, `cargo test --workspace` 2028 geçti / 0 kaldı / 61 atlandı. Canlıda (`channel-1` yeniden kuruldu)
+test hesabı kaplanlara vururken client `EFFECT_CRITICAL` x1, `EFFECT_DAMAGE_CRITICAL` x1, `EFFECT_PENETRATE` x8 çizdi.
+**Doğrulanmadı:** canlıda çalma, sersemletme, yansıtma, dirençli canavara vuruş ve beceri kritiği; gerçek pencere.

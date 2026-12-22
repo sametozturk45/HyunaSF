@@ -10,8 +10,11 @@
 //! The gauges show how full the character's hit points and spell points are and how far it is on its way to the
 //! next level: the logic says the share ([`TaskBarGauges`]), the theme what a gauge of that share looks like.
 //!
-//! Not here yet: the stamina gauge, the recovery bars behind the gauges, the mouse button modes, and the chat,
-//! messenger, system, pet and experience lock buttons (they are drawn and do nothing).
+//! The buttons that choose what the mouse buttons do are a screen of their own ([`super::mouse_buttons_screen`]); the ones
+//! a theme draws here stay hidden.
+//!
+//! Not here yet: the stamina gauge, the recovery bars behind the gauges, and the chat, messenger, system, pet and
+//! experience lock buttons (they are drawn and do nothing).
 
 use anyhow::Result;
 use hyunasf_ui::{CellAddress, InterfaceEvent, ScreenHandle, ScreenRole, SlotItem, TooltipLine};
@@ -46,8 +49,9 @@ const SPELL_POINTS_GAUGE_ID: &str = "sp-gauge";
 pub const EXPERIENCE_GAUGE_COUNT: usize = 4;
 const EXPERIENCE_GAUGE_IDS: [&str; EXPERIENCE_GAUGE_COUNT] = ["exp-gauge-01", "exp-gauge-02", "exp-gauge-03", "exp-gauge-04"];
 /// Parts of things that are not here yet and would look wrong left as the theme draws them (marks that stand for
-/// an amount, shown full: the recovery bars, the event gauges); a theme may leave them out. They stay hidden.
-const NEVER_SHOWN_IDS: [&str; 4] = ["rampage-gauge", "rampage-gauge2", "hp-recovery-gauge-bar", "sp-recovery-gauge-bar"];
+/// an amount, shown full: the recovery bars, the event gauges), and of what another screen shows (the mouse buttons); a
+/// theme may leave them out. They stay hidden.
+const NEVER_SHOWN_IDS: [&str; 6] = ["left-mouse-button", "right-mouse-button", "rampage-gauge", "rampage-gauge2", "hp-recovery-gauge-bar", "sp-recovery-gauge-bar"];
 
 /// How full each of the experience gauges is for a character that has `experience` of the `next_experience` its
 /// next level takes (`TaskBar.SetExperience`, with its whole number arithmetic: a quarter is the whole divided by

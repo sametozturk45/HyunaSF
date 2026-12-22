@@ -172,9 +172,43 @@ fn a_player_in_sight_is_found_by_name_with_its_place_and_race() {
     let (_far, _far_inbox) = world.join(3, "Far", 1, VISIBLE_DISTANCE * 3, 0, Vec::new());
     world.spawn_non_player(4, 1, 10, 10, Vec::new());
     world.attach_race(2, 5);
-    assert_eq!(world.player_in_sight(1, "nova"), Some(SeenPlayer { vid: 2, x: 300, y: 400, race: Some(5) }));
+    assert_eq!(world.player_in_sight(1, "nova"), Some(SeenPlayer { vid: 2, x: 300, y: 400, race: Some(5), is_riding: false }));
     // The asker itself is in its own sight; its race is unknown until its connection tells it.
-    assert_eq!(world.player_in_sight(1, "Hyuna"), Some(SeenPlayer { vid: 1, x: 0, y: 0, race: None }));
+    assert_eq!(world.player_in_sight(1, "Hyuna"), Some(SeenPlayer { vid: 1, x: 0, y: 0, race: None, is_riding: false }));
+    world.update_riding(2, true);
+    assert!(world.player_in_sight(1, "Nova").unwrap().is_riding);
     assert_eq!(world.player_in_sight(1, "Far"), None, "out of sight");
     assert_eq!(world.player_in_sight(1, ""), None, "monsters have no name to be found by");
+}
+
+#[test]
+fn a_quest_finds_a_player_of_the_wanted_level_class_and_group_on_the_same_map() {
+    let world = world();
+    let mut random = fastrand::Rng::with_seed(1);
+    let warrior_of_group_one = CharacterJob::Warrior.quest_condition_bit(1);
+    assert_eq!(warrior_of_group_one, 16, "COND_WARRIOR_1 of the quest library");
+    let search = PlayerSearch { except_vid: 1, map_index: 1, minimum_level: 5, maximum_level: 100, job_conditions: warrior_of_group_one };
+    let mut members = Vec::new();
+    // The asker fits too but is never found; the others miss one condition each.
+    for (vid, map_index, race, level, skill_group) in [(1, 1, 0, 30, 1), (2, 2, 0, 30, 1), (3, 1, 1, 30, 1), (4, 1, 0, 4, 1), (5, 1, 0, 30, 2)] {
+        members.push(world.join(vid, "p", map_index, 0, 0, Vec::new()));
+        world.attach_race(vid, race);
+        world.update_progress(vid, PlayerProgress { level, skill_group });
+    }
+    assert_eq!(world.find_player(&search, &mut random), None);
+    // A warrior woman, far away on the same map.
+    members.push(world.join(6, "p", 1, 90_000, 0, Vec::new()));
+    world.attach_race(6, 4);
+    world.update_progress(6, PlayerProgress { level: 5, skill_group: 1 });
+    assert_eq!(world.find_player(&search, &mut random), Some(6));
+    assert!(world.find_player(&PlayerSearch { job_conditions: 0, ..search }, &mut random).is_some(), "0 accepts every class");
+    assert_eq!(world.place_of_player(6), Some(PlayerPlace { map_index: 1, x: 90_000, y: 0, race: Some(4) }));
+}
+
+#[test]
+fn only_players_have_a_player_place() {
+    let world = world();
+    world.spawn_non_player(3, 1, 80, 0, b"wolf".to_vec());
+    assert_eq!(world.place_of_player(3), None);
+    assert_eq!(world.place_of_player(99), None);
 }

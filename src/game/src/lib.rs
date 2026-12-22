@@ -34,6 +34,7 @@ pub mod job;
 pub mod map_locations;
 pub mod map_regions;
 pub mod mob_ai;
+pub mod mounts;
 pub mod motion_data;
 pub mod metin_stone;
 pub mod non_player;

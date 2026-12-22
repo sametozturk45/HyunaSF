@@ -203,3 +203,29 @@ fn a_row_gives_the_text_of_a_part_its_own_color() {
     view.layout(SURFACE, &FixedSizes);
     assert_eq!(text_colors(&view), [("Kurt Avı".to_owned(), [1.0, 0.0, 0.0, 1.0]), ("Yan".to_owned(), [0.0, 0.0, 1.0, 1.0])]);
 }
+
+#[test]
+fn a_list_read_from_its_end_stands_at_the_bottom_and_follows_new_rows_unless_scrolled_back() {
+    let mut view = log_view();
+    view.anchor_list_to_end("quests");
+    view.set_list_rows("quests", vec![quest("one")]);
+    view.layout(SURFACE, &FixedSizes);
+    // One row of 60 in a box of 100.
+    assert_eq!(row_tops(&view), [40.0]);
+    view.set_list_rows("quests", long_rows());
+    view.layout(SURFACE, &FixedSizes);
+    assert_eq!((view.list_scroll("quests").offset, view.list_scroll("quests").maximum), (100.0, 100.0));
+    let longer = |count: usize| long_rows().into_iter().chain((0..count).map(|_| quest("new"))).collect::<Vec<_>>();
+    view.set_list_rows("quests", longer(1));
+    view.layout(SURFACE, &FixedSizes);
+    assert_eq!(view.list_scroll("quests").offset, 160.0);
+    // Scrolled back, the user reads on in peace.
+    view.set_list_scroll("quests", 20.0);
+    view.layout(SURFACE, &FixedSizes);
+    view.set_list_rows("quests", longer(2));
+    view.layout(SURFACE, &FixedSizes);
+    assert_eq!((view.list_scroll("quests").offset, view.list_scroll("quests").maximum), (40.0, 220.0));
+    view.scroll_list_to_end("quests");
+    view.layout(SURFACE, &FixedSizes);
+    assert_eq!(view.list_scroll("quests").offset, 220.0);
+}

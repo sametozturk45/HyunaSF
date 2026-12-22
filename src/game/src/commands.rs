@@ -15,9 +15,11 @@ use crate::chat;
 use crate::emotions::{self, EmotionActor, EmotionKind, EmotionRefusal, EmotionStage};
 use crate::equipment;
 use crate::gm::GmLevel;
+use crate::inventory::ItemChange;
 
 use crate::item_ids::ItemIdAllocator;
 use crate::map_regions::MapRegions;
+use crate::mounts;
 use crate::player_character::PlayerCharacter;
 use crate::vitals::REVIVE_PROTECTION;
 use crate::world::World;
@@ -62,6 +64,8 @@ pub struct CommandOutcome {
     pub revived: bool,
     /// Effects of the character ended: its look and defense are refreshed.
     pub affects_changed: bool,
+    /// What the command did to the items (a mount put on or taken off).
+    pub item_change: Option<ItemChange>,
     /// Monsters that are to appear around the character.
     pub summon: Option<MonsterSummon>,
 }
@@ -115,6 +119,8 @@ impl CommandRegistry {
             commands.insert(kind.command, Box::new(ActEmotion { kind }));
         }
         commands.insert("emotion_allow", Box::new(AllowEmotion));
+        commands.insert("ride", Box::new(Ride));
+        commands.insert("unmount", Box::new(Unmount));
         Self { commands }
     }
 
@@ -479,14 +485,17 @@ impl GameCommand for ActEmotion {
     fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
         let character = &*context.character;
         let refuse = |refusal: EmotionRefusal| refusal.line().map_or_else(CommandOutcome::default, CommandOutcome::message);
+        if character.is_riding() {
+            return refuse(EmotionRefusal::OnAMount);
+        }
         // Original `CHARACTER_CanEmotion`, as far as this service goes: wedding maps are not here yet.
         if context.emotions.is_mask_required && !emotions::EMOTION_MASK_ITEM_VNUMS.into_iter().any(|vnum| character.wears_unique_item(vnum)) {
             return refuse(EmotionRefusal::MaskNeeded);
         }
         let (x, y, _) = character.position();
-        let actor = EmotionActor { vid: character.vid(), x, y, is_male: equipment::is_male(character.job_index()) };
+        let actor = EmotionActor { vid: character.vid(), x, y, is_male: equipment::is_male(character.job_index()), is_riding: false };
         // A partner is whoever of that name the character sees; its sex is known once its connection told its race.
-        let partner = arguments.first().and_then(|name| context.world.player_in_sight(actor.vid, name)).map(|seen| EmotionActor { vid: seen.vid, x: seen.x, y: seen.y, is_male: seen.race.is_some_and(equipment::is_male) });
+        let partner = arguments.first().and_then(|name| context.world.player_in_sight(actor.vid, name)).map(|seen| EmotionActor { vid: seen.vid, x: seen.x, y: seen.y, is_male: seen.race.is_some_and(equipment::is_male), is_riding: seen.is_riding });
         match emotions::act(self.kind, actor, partner, &context.emotions.consents) {
             Ok(line) => CommandOutcome { packets_around: vec![chat::chat_packet(chat::CHAT_TYPE_COMMAND, 0, 0, &line)], ..CommandOutcome::default() },
             Err(refusal) => refuse(refusal),
@@ -513,6 +522,49 @@ impl GameCommand for AllowEmotion {
             context.emotions.consents.agree(context.character.vid(), partner_vid);
         }
         CommandOutcome::default()
+    }
+}
+
+/// `/ride`: gets off the mount, or on the first one the character carries (original `do_ride`; the client sends it for
+/// Ctrl+G). The horse of the stable, which the original rides first, is not in this service yet.
+struct Ride;
+
+impl GameCommand for Ride {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: ride"
+    }
+
+    fn run(&self, context: &mut CommandContext, _arguments: &[&str]) -> CommandOutcome {
+        let character = &mut *context.character;
+        if character.vitals.is_dead() {
+            return CommandOutcome::default();
+        }
+        let change = if character.is_riding() { Some(character.dismount(context.tables)) } else { character.ride_carried_mount(context.tables) };
+        match change {
+            Some(change) => CommandOutcome { item_change: Some(change), ..CommandOutcome::default() },
+            None => CommandOutcome::message(mounts::LOCALE_NOTHING_TO_RIDE),
+        }
+    }
+}
+
+/// `/unmount`: gets off the mount (original `do_unmount`); nothing happens on foot.
+struct Unmount;
+
+impl GameCommand for Unmount {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: unmount"
+    }
+
+    fn run(&self, context: &mut CommandContext, _arguments: &[&str]) -> CommandOutcome {
+        CommandOutcome { item_change: Some(context.character.dismount(context.tables)), ..CommandOutcome::default() }
     }
 }
 

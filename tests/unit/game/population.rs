@@ -73,8 +73,12 @@ impl Arena {
     }
 
     fn hit(&mut self, vid: u32, damage: i32, now_ms: u32) -> Option<HitReport> {
+        self.hit_with(vid, &HitOutcome::plain(damage), now_ms)
+    }
+
+    fn hit_with(&mut self, vid: u32, hit: &HitOutcome, now_ms: u32) -> Option<HitReport> {
         let mut next = self.next;
-        let report = self.population.hit(&self.world, vid, 1, damage, now_ms, || {
+        let report = self.population.hit(&self.world, vid, 1, hit, now_ms, || {
             next += 1;
             next
         });
@@ -349,4 +353,56 @@ fn summoned_monsters_appear_around_the_caller_and_do_not_come_back() {
     assert!(arena.hit(victim, 1_000_000, 0).unwrap().kill.is_some());
     arena.tick(600_000);
     assert_eq!(arena.population.mobs.values().filter(|mob| mob.life == Life::Alive).count(), 2);
+}
+
+#[test]
+fn a_hit_that_steals_takes_more_health_and_lets_lights_fly() {
+    let mut arena = Arena::new([(101, wolf())].into(), &[spawn_at(101, 1_000, 1_000, false, 10, None)]);
+    headers(&mut arena.inbox);
+    let wolf = arena.mobs[0];
+    let hit = HitOutcome { stolen_hit_points: 10, gains: vec![HitGain::HitPoints(10), HitGain::SpellPoints(4)], ..HitOutcome::plain(30) };
+    arena.hit_with(wolf, &hit, 0).unwrap();
+    assert_eq!(arena.population.hit_points_of(wolf), 60);
+    assert_eq!(arena.population.mobs[&wolf].damage_by_player[&1], 30, "what was stolen brings no experience");
+    let packets: Vec<Vec<u8>> = std::iter::from_fn(|| arena.inbox.try_recv().ok()).collect();
+    assert_eq!(packets[..2], [combat::fly_packet(FLY_HP_SMALL, wolf, 1), combat::fly_packet(FLY_SP_SMALL, wolf, 1)]);
+    assert_eq!(packets[2][0], game_to_client::DAMAGE_INFO);
+}
+
+#[test]
+fn a_stunned_monster_does_nothing_for_four_seconds() {
+    let mut arena = Arena::new([(101, wolf())].into(), &[spawn_at(101, 1_000, 1_000, true, 0, None)]);
+    headers(&mut arena.inbox);
+    let wolf = arena.mobs[0];
+    arena.hit_with(wolf, &HitOutcome { stuns: true, ..HitOutcome::plain(1) }, 1_000).unwrap();
+    assert!(arena.population.defender_profile(wolf).unwrap().is_stunned);
+    headers(&mut arena.inbox);
+    arena.tick(4_999);
+    assert_eq!(headers(&mut arena.inbox), [], "it neither walks nor strikes");
+    arena.tick(5_000);
+    let seen = headers(&mut arena.inbox);
+    assert_eq!(seen[0], game_to_client::CHARACTER_UPDATE, "the stars over its head go away");
+    assert!(seen.contains(&game_to_client::DAMAGE_INFO), "and it strikes again: {seen:?}");
+}
+
+#[test]
+fn what_a_player_throws_back_hurts_and_can_kill_the_monster() {
+    let mut arena = Arena::new([(101, wolf())].into(), &[spawn_at(101, 1_000, 1_000, true, 0, None)]);
+    arena.hero.defender.reflect_percent = 1_000;
+    headers(&mut arena.inbox);
+    arena.tick(1_000);
+    assert!(headers(&mut arena.inbox).contains(&game_to_client::DEAD), "ten times its own blow is more than it has");
+    assert_eq!(arena.population.attackable_position(arena.mobs[0]), None);
+    assert!(!arena.hero.vitals.is_dead());
+}
+
+#[test]
+fn a_blow_that_is_blocked_shows_and_changes_nothing_else() {
+    let mut arena = Arena::new([(101, wolf())].into(), &[spawn_at(101, 1_000, 1_000, true, 0, None)]);
+    arena.hero.defender.block_percent = 100;
+    headers(&mut arena.inbox);
+    arena.tick(1_000);
+    let seen = headers(&mut arena.inbox);
+    assert!(seen.contains(&game_to_client::DAMAGE_INFO) && !seen.contains(&game_to_client::CHARACTER_POINT_CHANGE), "{seen:?}");
+    assert_eq!(arena.hero.vitals.snapshot().hit_points, 1_000);
 }

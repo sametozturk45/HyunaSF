@@ -1,13 +1,8 @@
-/* Para paneli (won + yang), modern tema. ELLE YAZILMIŞ (bkz. money.ui).
-   Kutular en uzun değerlere göre: won 999.999, yang 999.999.999.999. Ortak kurallar: common.css */
-
-/* İlk açılışta envanterin altında, sağ kenarları aynı hizada. */
-#money-panel { right: 22; bottom: 14; direction: row; align: center; gap: 8; padding: 9 11; }
-
+/* Para paneli: envanterin altında, onunla aynı genişlikte. Kutular en uzun değerlere göredir (won 999.999, yang 999.999.999.999). */
+#money-panel { right: 16; bottom: 12; width: 234; height: 36; direction: row; align: center; gap: 7; padding: 0 12; }
 #cheque-icon { image: "d:/ymir work/ui/game/windows/cheque_icon.sub"; }
-#money-icon  { image: "d:/ymir work/ui/game/windows/money_icon.sub"; }
-
-/* Sayı kutusu: yazı sağa yaslanır. */
-.amount { height: 22; padding: 0 7; justify: end; align: center; background: $well; radius: 5; border-color: #2c3543; }
-#cheque-slot { width: 52; }
-#money-slot  { width: 104; }
+#money-icon { image: "d:/ymir work/ui/game/windows/money_icon.sub"; }
+#cheque-slot { width: 48; justify: end; align: center; }
+#money-slot { grow: 1; justify: end; align: center; }
+#money-rule { width: 1; height: 18; background: $line; pointer: none; }
+#money { text-color: #f0cf8e; }

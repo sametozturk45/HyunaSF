@@ -1,0 +1,17 @@
+// Fare düğmelerinin işini gösteren ve seçtiren iki düğme, obsidian tema. Kimliklerin hepsi zorunludur, ipuçları hariç.
+// Mantık iki ana düğmeye seçili işin adını sınıf olarak verir: move-and-attack, automatic-attack, camera.
+window#mouse-buttons {
+    panel#mouse-box.hud-box {
+        panel.mouse-column { text.section-label "SOL"  button#left-mouse-button { tooltip#left-mouse-tooltip } }
+        panel.mouse-column { text.section-label "SAĞ"  button#right-mouse-button { tooltip#right-mouse-tooltip } }
+    }
+    panel#left-choices.hud-box {
+        button#left-move-and-attack.move-and-attack { panel.choice-mark  tooltip "@MOUSEBUTTON_ATTACK" }
+        button#left-automatic-attack.automatic-attack { panel.choice-mark  tooltip "@MOUSEBUTTON_AUTO_ATTACK" }
+        button#left-camera.camera { panel.choice-mark  tooltip "@MOUSEBUTTON_CAMERA" }
+    }
+    panel#right-choices.hud-box {
+        button#right-move-and-attack.move-and-attack { panel.choice-mark  tooltip "@MOUSEBUTTON_ATTACK" }
+        button#right-camera.camera { panel.choice-mark  tooltip "@MOUSEBUTTON_CAMERA" }
+    }
+}

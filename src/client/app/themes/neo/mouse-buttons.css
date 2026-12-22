@@ -1,0 +1,23 @@
+/* Fare düğmeleri, neo teması: görev çubuğunun solunda, onunla aynı boyda ve aynı çerçevede kutu. Çubuk dar olduğu için
+   sohbet kutunun üstüne kadar uzanır; seçenekler bu yüzden üstte değil, kutunun solunda açılır. */
+
+/* Kök yalnız yerleştirir; fare arkadaki dünyaya geçer. Çubuğun sol kenarı ortadan 224 pikseldedir. */
+#mouse-buttons { position: absolute; left: 50%; bottom: 12; width: 90; height: 46; margin: 0 0 0 -322; pointer: none; }
+.carved-box { position: absolute; height: 46; direction: row; align: center; gap: 6; padding: 7 10; background: $surface; radius: 4; border-color: $stroke; shadow: #050404c9 18 0 4; frame-corners: "d:/ymir work/ui/pattern/board_corner_lefttop.tga" "d:/ymir work/ui/pattern/board_corner_righttop.tga" "d:/ymir work/ui/pattern/board_corner_rightbottom.tga" "d:/ymir work/ui/pattern/board_corner_leftbottom.tga"; frame-edges: "d:/ymir work/ui/pattern/board_line_top.tga" "d:/ymir work/ui/pattern/board_line_right.tga" "d:/ymir work/ui/pattern/board_line_bottom.tga" "d:/ymir work/ui/pattern/board_line_left.tga"; frame-fill: $surface; }
+#mouse-box { left: 0; top: 0; width: 90; }
+#left-choices, #right-choices { right: 96; top: 0; }
+.carved-box button { width: 32; height: 32; }
+
+.choice-mark { position: absolute; left: -2; top: -2; right: -2; bottom: -2; radius: 3; pointer: none; }
+#left-choices :selected .choice-mark, #right-choices :selected .choice-mark { border-color: $mint; border-width: 2; }
+
+/* İşlerin resimleri (oyunun paketlerinden): ana düğmeler ve seçenekler aynı sınıfları taşır. */
+.move-and-attack { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Attack_01.sub"; }
+.move-and-attack:hover { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Attack_02.sub"; }
+.move-and-attack:pressed { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Attack_03.sub"; }
+.automatic-attack { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Auto_Attack_01.sub"; }
+.automatic-attack:hover { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Auto_Attack_02.sub"; }
+.automatic-attack:pressed { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Auto_Attack_03.sub"; }
+.camera { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Camera_01.sub"; }
+.camera:hover { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Camera_02.sub"; }
+.camera:pressed { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Camera_03.sub"; }

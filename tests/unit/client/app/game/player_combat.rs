@@ -9,7 +9,7 @@ fn wolf(x: f32) -> Opponent {
 }
 
 fn situation(pursued: Option<Opponent>, attack_held: bool) -> CombatSituation<'static> {
-    CombatSituation { position: Vec2::ZERO, facing_degrees: 0.0, attack_pace: 1.0, combo: &COMBO, pursued, attack_held, steered_facing_degrees: None, can_fight: true }
+    CombatSituation { position: Vec2::ZERO, facing_degrees: 0.0, attack_pace: 1.0, combo: &COMBO, pursued, attack_held, steered_facing_degrees: None, can_fight: true, is_riding: false }
 }
 
 #[test]
@@ -88,14 +88,14 @@ fn without_a_combo_nothing_is_swung() {
 #[test]
 fn a_swing_connects_in_front_and_within_reach() {
     // Looking along +y (0 degrees).
-    assert!(swing_connects(Vec2::ZERO, 0.0, Vec2::new(0.0, 200.0), 0.0));
-    assert!(swing_connects(Vec2::ZERO, 0.0, Vec2::new(150.0, 20.0), 0.0), "to the side is still in the arc");
-    assert!(!swing_connects(Vec2::ZERO, 0.0, Vec2::new(0.0, -200.0), 0.0), "behind");
-    assert!(!swing_connects(Vec2::ZERO, 0.0, Vec2::new(0.0, 300.0), 0.0), "too far");
-    assert!(swing_connects(Vec2::ZERO, 0.0, Vec2::new(0.0, 300.0), 100.0), "a big body is reached earlier");
-    assert!(swing_connects(Vec2::ZERO, 0.0, Vec2::new(0.0, -30.0), 60.0), "standing inside the body");
+    assert!(swing_connects(Vec2::ZERO, 0.0, MELEE_HIT_REACH, Vec2::new(0.0, 200.0), 0.0));
+    assert!(swing_connects(Vec2::ZERO, 0.0, MELEE_HIT_REACH, Vec2::new(150.0, 20.0), 0.0), "to the side is still in the arc");
+    assert!(!swing_connects(Vec2::ZERO, 0.0, MELEE_HIT_REACH, Vec2::new(0.0, -200.0), 0.0), "behind");
+    assert!(!swing_connects(Vec2::ZERO, 0.0, MELEE_HIT_REACH, Vec2::new(0.0, 300.0), 0.0), "too far");
+    assert!(swing_connects(Vec2::ZERO, 0.0, MELEE_HIT_REACH, Vec2::new(0.0, 300.0), 100.0), "a big body is reached earlier");
+    assert!(swing_connects(Vec2::ZERO, 0.0, MELEE_HIT_REACH, Vec2::new(0.0, -30.0), 60.0), "standing inside the body");
     // The arc wraps around 0 / 360 degrees.
-    assert!(swing_connects(Vec2::ZERO, 350.0, Vec2::new(20.0, 200.0), 0.0));
+    assert!(swing_connects(Vec2::ZERO, 350.0, MELEE_HIT_REACH, Vec2::new(20.0, 200.0), 0.0));
 }
 
 #[test]
@@ -154,4 +154,26 @@ fn a_faster_attack_carries_the_character_sooner_but_no_further() {
     assert!(combat.advance(0.0, &fast(Some(wolf(100.0)))).started.is_some());
     let carried: f32 = (0..100).map(|_| combat.advance(0.01, &fast(None)).carry_distance).sum();
     assert!((carried - 120.0).abs() < 0.01);
+}
+
+#[test]
+fn a_riders_combo_goes_on_with_its_second_step() {
+    let mut fight = PlayerCombat::default();
+    let mut started = Vec::new();
+    for _ in 0..400 {
+        let riding = CombatSituation { is_riding: true, ..situation(None, true) };
+        started.extend(fight.advance(0.05, &riding).started.map(|swing| swing.motion_name));
+    }
+    let steps: Vec<u16> = COMBO.iter().map(|step| step.motion_name).collect();
+    let expected: Vec<u16> = steps.iter().chain(steps[1..].iter().cycle()).copied().take(started.len()).collect();
+    assert!(started.len() > steps.len() * 2);
+    assert_eq!(started, expected);
+}
+
+#[test]
+fn short_weapons_reach_further_from_a_mount() {
+    assert_eq!(swing_reach(Some(WeaponType::Dagger), false), MELEE_HIT_REACH);
+    assert_eq!(swing_reach(Some(WeaponType::Dagger), true), MELEE_HIT_REACH + 160.0);
+    assert_eq!(swing_reach(Some(WeaponType::Sword), true), MELEE_HIT_REACH);
+    assert_eq!(swing_reach(None, true), MELEE_HIT_REACH);
 }

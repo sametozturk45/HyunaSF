@@ -11,6 +11,7 @@ okunan veri `data/` altındadır (aşağıda "Oyun verisi (`data/`)").
 | `extern/legacy/mysql` | Orijinal MariaDB veri dizini | `tools/docker/mariadb/init` dökümlerinin kaynağı |
 | `extern/Source/Gelismis_Nidavelir2/Client` | Windows client ve paketleri (`pack/`) | `tools/wine-client.sh`, `tools/set-client-server-ip.sh`, `tools/install-client-fix-pack.sh` |
 | `extern/Source/Gelismis_Nidavelir2/Client Src` | Client kaynağı (Crypto++ dahil) | `tools/crypto-oracle`, client davranışı araştırmaları |
+| `extern/Source/Owsap_v6.2.6_Renewal` | Başka bir dağıtımın client'ı, kaynağı ve araçları (2026-12-22, kullanıcının izniyle) | Yalnız karşılaştırma; `.eix` / `.epk` paketleri elimizdeki anahtarlarla açılamadı |
 
 Dizin yoksa: üretici araçlar (`protocol-gen`, `generate`, `proto-tables`, `crypto-oracle`) ve Wine client betikleri
 çalışmaz; üretilmiş kod depoda olduğu için derleme, testler, Docker yığını ve Rust client bundan etkilenmez.

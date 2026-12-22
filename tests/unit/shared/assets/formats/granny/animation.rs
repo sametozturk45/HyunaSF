@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::formats::granny::model::Bone;
+use crate::formats::test_packs::packs;
 
 fn linear_curve(degree: u8) -> Curve {
     Curve { format: CurveFormat::DaK32fC32f, degree, dimension: 3, knots: vec![0.0, 1.0, 3.0], controls: vec![0.0, 0.0, 0.0, 10.0, 20.0, 30.0, 30.0, 20.0, 10.0] }
@@ -72,8 +73,46 @@ fn quantized_controls_expand_to_the_full_dimension() {
     assert_eq!(CurveFormat::from_header_member_name("Degree"), None);
 }
 
+/// A rest pose that differs from identity in every part.
+fn distinct_rest() -> BoneTransform {
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    BoneTransform { position: [1.0, 2.0, 3.0], orientation: [0.0, 0.0, half, half], scale_shear: [[2.0, 0.0, 0.0], [0.0, 2.0, 0.0], [0.0, 0.0, 2.0]] }
+}
+
 #[test]
-fn tracks_fall_back_to_the_rest_pose() {
+fn an_identity_curve_means_identity_and_an_unreadable_one_the_rest_pose() {
+    let rest = distinct_rest();
+    let track_of = |curve: &dyn Fn(usize) -> Curve| TransformTrack { name: "Bip01".into(), position: curve(3), orientation: curve(4), scale_shear: curve(9) };
+    // Granny 2.4 files say identity with an empty `granny_curve`, newer ones with `DaIdentity`.
+    for format in [CurveFormat::DaIdentity, CurveFormat::Legacy] {
+        assert!(Curve::identity(format, 3).is_identity());
+        assert_eq!(track_of(&|dimension| Curve::identity(format, dimension)).sample(0.3, &rest), BoneTransform::IDENTITY, "{format:?}");
+    }
+    assert!(!Curve::unreadable(3).is_identity());
+    assert_eq!(track_of(&Curve::unreadable).sample(0.3, &rest), rest);
+    let not_finite = track_of(&|dimension| Curve::constant(CurveFormat::DaConstant32f, vec![f32::NAN; dimension]));
+    assert_eq!(not_finite.sample(0.3, &rest), rest);
+}
+
+/// The rider's wait stores the position of `Bip01` as identity. Armour bodies have the bone at zero anyway; this
+/// costume body rests it 93 cm up, and a rider in it stood in the air above the saddle.
+#[test]
+fn a_rider_in_a_costume_body_sits_in_the_saddle_while_waiting() {
+    let Some(packs) = packs() else { return };
+    let body = packs.read("d:/ymir work/pc/plechito/halloween2022_1/assassin_w.gr2").unwrap();
+    let skeleton = Skeleton::all_from_file(&GrannyFile::parse(&body).unwrap()).unwrap().into_iter().find(|skeleton| skeleton.bones.iter().any(|bone| bone.name == "Bip01 Pelvis")).expect("the body's skeleton");
+    let index_of = |name: &str| skeleton.bones.iter().position(|bone| bone.name == name).unwrap();
+    assert!(skeleton.bones[index_of("Bip01")].rest_transform.position[2] > 90.0, "the body no longer shows the case");
+    for motion in ["wait", "wait_1", "wait_2", "run", "damage"] {
+        let animation = Animation::all_from_bytes(&packs.read(&format!("d:/ymir work/pc/assassin/horse/{motion}.gr2")).unwrap()).unwrap().remove(0);
+        let world = skeleton.world_transforms(&animation.sample_skeleton(&skeleton, 0.0));
+        let height = world[index_of("Bip01 Pelvis")].translation[2];
+        assert!(height.abs() < 10.0, "{motion}: the pelvis is {height} cm above the saddle");
+    }
+}
+
+#[test]
+fn bones_without_a_track_or_a_usable_value_keep_the_rest_pose() {
     let rest = BoneTransform { position: [1.0, 2.0, 3.0], ..BoneTransform::IDENTITY };
     let track = TransformTrack {
         name: "Bip01".into(),
@@ -82,7 +121,8 @@ fn tracks_fall_back_to_the_rest_pose() {
         scale_shear: Curve::identity(CurveFormat::DaIdentity, 9),
     };
     let sample = track.sample(0.3, &rest);
-    assert_eq!(sample.position, [1.0, 2.0, 3.0]);
+    // The track is there and says identity: zero, not the rest position (Granny's meaning of a curve without knots).
+    assert_eq!(sample.position, [0.0, 0.0, 0.0]);
     let broken = TransformTrack { position: Curve::constant(CurveFormat::D3Constant32f, vec![f32::NAN; 3]), ..track.clone() };
     assert_eq!(broken.sample(0.0, &rest).position, rest.position);
     assert_eq!(sample.orientation, [0.0, 0.0, 0.0, 1.0]);
@@ -93,7 +133,7 @@ fn tracks_fall_back_to_the_rest_pose() {
         bones: vec![Bone::new("Bip01", None, rest), Bone::new("Hand", Some(0), BoneTransform { position: [0.0, 0.0, 1.0], ..BoneTransform::IDENTITY })],
         ..Skeleton::default()
     };
-    let mut animation = Animation { name: "wait".into(), duration: 2.0, track_groups: vec![TrackGroup { name: "g".into(), transform_tracks: vec![track] }], ..Animation::default() };
+    let mut animation = Animation { name: "wait".into(), duration: 2.0, track_groups: vec![TrackGroup { name: "g".into(), transform_tracks: vec![track], ..TrackGroup::default() }], ..Animation::default() };
     animation.track_groups[0].transform_tracks[0].position = Curve { format: CurveFormat::DaK32fC32f, degree: 1, dimension: 3, knots: vec![0.0, 2.0], controls: vec![0.0, 0.0, 0.0, 0.0, 0.0, 10.0] };
     let locals = animation.sample_skeleton(&skeleton, 1.0);
     assert_eq!(locals[0].position, [0.0, 0.0, 5.0]);
@@ -101,4 +141,13 @@ fn tracks_fall_back_to_the_rest_pose() {
     let world = skeleton.world_transforms(&locals);
     assert_eq!(world[1].translation, [0.0, 0.0, 6.0]);
     assert_eq!(animation.looped_time(5.0), 1.0);
+}
+
+#[test]
+fn an_animation_carries_its_model_as_fast_as_its_longest_way() {
+    let group = |loop_translation| TrackGroup { loop_translation, ..TrackGroup::default() };
+    let run = Animation { duration: 0.5, track_groups: vec![group([0.0; 3]), group([0.0, -400.0, 300.0])], ..Animation::default() };
+    assert_eq!(run.carrying_speed(), 1000.0);
+    assert_eq!(Animation { duration: 0.0, ..run.clone() }.carrying_speed(), 0.0);
+    assert_eq!(Animation { track_groups: Vec::new(), ..run }.carrying_speed(), 0.0);
 }

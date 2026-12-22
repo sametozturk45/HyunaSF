@@ -1,53 +1,123 @@
-/* Modern tema: sakin gece tonları, okunaklı metin ve sıcak metal vurguları. */
-$panel: #171b24f5;
-$well: #10141c;
-$cell: #222936;
-$line: #354052;
-$accent: #e7bd72;
-$text: #d9e0e9;
-$muted: #8793a5;
+/* Modern tema: karanlık gotik aksiyon-RPG havası (kullanıcı isteği, 2026-12-22). ELLE YAZILMIŞ.
+   Sıcak siyah taş zemin, kemik rengi yazı, kan kırmızısı vurgu, ince eskitilmiş bronz çizgi; köşeler keskindir.
+   Kırmızı yalnız "seçili / asıl eylem / can" demektir, bronz yalnız süs ve üzerine gelme.
+   Çizgiler, düğmeler ve hücreler stille çizilir (her ölçekte keskin); resim yalnız süs, küre, doku ve simge içindir.
+   Simgeler beyazdır, rengini `color` verir. Resimlerin hepsi bu tema için çizildi (assets/).
+   Kendi `chat` / `mouse-buttons` ekranı olmayan temalar onları buradan ödünç alır (interface_host.rs). */
+$stone-top: #1b1614fa;
+$stone-bottom: #0b0908fa;
+$well: #070505b8;
+$cell: #0a0807;
+$cell-line: #372d26;
+$line: #4a3c31;
+$bronze: #a58558;
+$bronze-bright: #dcbc88;
+$bone: #d9cfbf;
+$bone-bright: #f6eddd;
+$muted: #9a8d7c;
+$blood: #8e1519;
+$ember: #e2503c;
 
-.window { position: absolute; direction: column; gap: 10; padding: 12; background: $panel; radius: 12; border-color: $line; shadow: #05070bc9 22 0 5; drag: window; }
-text { font-size: 12; text-color: $text; pointer: none; }
-.window-title { font-size: 15; text-color: $accent; }
+/* Pencere: taş doku, bronz köşeler. width / height auto: boyu dokudan değil içerikten gelsin. */
+.window { position: absolute; width: auto; height: auto; direction: column; gap: 8; padding: 12 14 14 14; background: $stone-top $stone-bottom; image: "theme:modern/assets/stone-grain.png"; image-fit: tile; border-color: $line; shadow: #000000d0 26 0 6; drag: window; }
+.corner { position: absolute; width: 26; height: 26; pointer: none; }
+.corner-top-left { left: -2; top: -2; image: "theme:modern/assets/corner-top-left.png"; }
+.corner-top-right { right: -2; top: -2; image: "theme:modern/assets/corner-top-right.png"; }
+.corner-bottom-left { left: -2; bottom: -2; image: "theme:modern/assets/corner-bottom-left.png"; }
+.corner-bottom-right { right: -2; bottom: -2; image: "theme:modern/assets/corner-bottom-right.png"; }
+.crest { position: absolute; left: 50%; top: -9; width: 132; height: 18; margin: 0 0 0 -66; image: "theme:modern/assets/crest.png"; pointer: none; }
+
+/* Başlık satırı: ad ortada, düğmeler iki uçta. */
+.header { height: 24; justify: center; align: center; drag: window; }
+.header .close-button { position: absolute; right: -2; top: 1; }
+.divider { direction: row; align: center; gap: 5; height: 9; pointer: none; }
+.line-left { grow: 1; basis: 0; width: auto; height: 1; image: "theme:modern/assets/line-from-left.png"; pointer: none; }
+.line-right { grow: 1; basis: 0; width: auto; height: 1; image: "theme:modern/assets/line-from-right.png"; pointer: none; }
+.gem { width: 9; height: 9; image: "theme:modern/assets/gem.png"; pointer: none; }
+.section { direction: row; align: center; gap: 8; height: 16; }
+
+text { font-size: 12; text-color: $bone; pointer: none; }
+.window-title { font-size: 15; text-color: $bone-bright; }
+.section-title { font-size: 11; text-color: $bronze-bright; }
 .caption { font-size: 10; text-color: $muted; }
 
-.chip { min-width: 68; height: 28; padding: 4 12; justify: center; align: center; background: $cell; radius: 7; border-color: $line; }
-.chip:hover { background: #303b4b; border-color: #56647a; }
-.chip:pressed { background: $accent; border-color: $accent; }
-.chip:pressed text { text-color: #171b24; }
-.chip:disabled { opacity: 0.48; }
+.well { background: $well; border-color: #2a221d; }
 
-.tab { grow: 1; basis: 0; min-width: 0; height: 27; justify: center; align: center; background: $well; radius: 7; border-color: #27303d; }
-.tab:hover { background: $cell; }
-.tab:pressed { background: #303b4b; }
-.tab:selected { background: #403725; border-color: #8e7140; }
+/* Düğmeler: `chip` sıradan, `primary` ile birlikte asıl eylem. */
+.chip { min-width: 84; height: 30; padding: 4 14; justify: center; align: center; background: #2a231f #161210; border-color: $line; }
+.chip:hover { background: #3a2f28 #1e1815; border-color: $bronze; }
+.chip:hover text { text-color: $bone-bright; }
+.chip:pressed { background: #0f0c0b #1c1613; border-color: $bronze-bright; }
+.chip:disabled { opacity: 0.45; }
+.chip:disabled text { text-color: #6b6156; }
+.primary { background: #86171a #4a0b0e; border-color: #b0493c; }
+.primary text { text-color: #fbe9dc; }
+.primary:hover { background: #a82022 #640f12; border-color: #ee8a68; }
+.primary:pressed { background: #3c090b #6e1215; border-color: #ee8a68; }
+.button-row { direction: row; justify: center; gap: 10; }
+
+/* Sekme: seçili olanın altı kızarır. */
+.tab { grow: 1; basis: 0; min-width: 0; height: 26; justify: center; align: center; border-color: #00000000 #00000000 #3a2f27 #00000000; }
+.tab:hover { background: #ffffff00 #a5855826; border-color: #00000000 #00000000 $bronze #00000000; }
+.tab:pressed { background: #8e151900 #8e151955; }
+.tab:selected { background: #8e151900 #8e151980; border-color: #00000000 #00000000 $ember #00000000; border-width: 0 0 2 0; }
 .tab text { font-size: 11; text-color: $muted; }
-.tab:selected text { text-color: $accent; }
-.button-row { direction: row; justify: center; gap: 8; }
+.tab:hover text { text-color: $bone; }
+.tab:selected text { text-color: $bone-bright; }
 
-.close-button { image: "d:/ymir work/ui/public/close_button_01.sub"; }
-.close-button:hover { image: "d:/ymir work/ui/public/close_button_02.sub"; }
-.close-button:pressed { image: "d:/ymir work/ui/public/close_button_03.sub"; }
+/* Dik sayfa sekmeleri (çantaların solunda). */
+.side-tabs { direction: column; gap: 4; width: 26; }
+.side-tab { width: 26; height: 40; justify: center; align: center; background: $well; border-color: #2a221d; }
+.side-tab text { font-size: 11; text-color: $muted; }
+.side-tab:hover { background: #2a231f; border-color: $bronze; }
+.side-tab:hover text { text-color: $bone-bright; }
+.side-tab:selected { background: #8e1519b0 #4a0b0eb0; border-color: #b0493c; }
+.side-tab:selected text { text-color: $bone-bright; }
 
-slot, slots { image: "d:/ymir work/ui/public/Slot_Base.sub"; image-fit: tile; cell-highlight: #e7bd7255; item-mark: "d:/ymir work/ui/public/slotactiveeffect/00.sub"; font-size: 11; text-color: #ffffff; }
-slot { width: 32; height: 32; }
-tooltip { left: 0; top: 22; padding: 6 9; background: #10141cf5; radius: 7; border-color: $line; text-color: #ffffff; shadow: #00000099 12 0 3; }
-.item-tooltip { min-width: 190; padding: 10 10 6 10; line-height: 17; gap: 5; text-align: center; background: #10141cf7; radius: 9; border-color: $line; shadow: #000000aa 14 0 3; text-color: #c7d0dc; }
-.item-tooltip .title { text-color: #f4e4bd; }
-.item-tooltip .special-title { text-color: #ffd56f; }
-.item-tooltip .description, .item-tooltip .normal { text-color: #c7d0dc; }
-.item-tooltip .condition { text-color: #c5ae74; }
-.item-tooltip .positive, .item-tooltip .bonus { text-color: #8fd0a0; }
-.item-tooltip .rare-bonus { text-color: #b7e9bb; }
+/* Simge düğmeleri: resim beyaz, rengi durumdan. */
+.icon-button { width: 22; height: 22; color: $muted; }
+.icon-button:hover { color: $bone-bright; }
+.icon-button:pressed { color: $ember; }
+.close-button { width: 22; height: 22; image: "theme:modern/assets/icon-close.png"; color: $muted; }
+.close-button:hover { color: $ember; }
+.close-button:pressed { color: $blood; }
+.raise-button { width: 18; height: 18; image: "theme:modern/assets/icon-plus.png"; color: #ffd9c4; background: #86171a #4a0b0e; border-color: #b0493c; }
+.raise-button:hover { background: #b82a28 #7a1417; color: #ffffff; border-color: #ee8a68; }
+.raise-button:pressed { background: #3c090b; }
+
+/* Eylem çerçevesi: görev çubuğunun ve fare düğmelerinin 40 piksellik kutusu. */
+.action { width: 40; height: 40; background: #241d19 #0b0908; border-color: $line; }
+.key-tag { position: absolute; padding: 1 4; background: #0b0908; border-color: $line; font-size: 9; text-color: $bronze-bright; }
+
+.scroll-bar { width: 6; background: #070505; border-color: #2a221d; }
+.scroll-handle { position: absolute; left: 0; top: 0; width: 6; height: 40; background: #6f5a3f; }
+.scroll-handle:hover { background: $bronze-bright; }
+.scroll-handle:pressed { background: $ember; }
+
+input { padding: 0 9; text-align: start center; background: #070505; border-color: $line; font-size: 12; text-color: $bone-bright; caret-color: $ember; }
+input:focus { border-color: $bronze; }
+
+/* Eşya hücreleri 32 pikseldir: eşya resimleri 1x'te büyütülmeden çizilir. */
+slot, slots { cell-background: $cell; cell-border-color: $cell-line; cell-highlight: #dcbc8833; item-mark: #e2503c4d; item-dim: #050303b0; item-rest: #050303c4; font-size: 11; text-color: #ffffff; }
+/* Tek hücreli `slot` parçasında `cell-background` çizilmez: zemini ve kenarlığı parçanın kendisinindir. */
+slot { width: 32; height: 32; background: $cell; border-color: $cell-line; }
+
+tooltip { left: 0; top: 22; padding: 6 10; background: #0d0a09f7; border-color: $line; text-color: $bone; shadow: #000000b0 14 0 3; }
+.item-tooltip { position: absolute; min-width: 210; padding: 12 14 10 14; line-height: 17; gap: 5; text-align: center; background: #1a1411fa #090706fa; border-color: #7d6443 $line $line $line; border-width: 2 1 1 1; shadow: #000000cc 20 0 4; text-color: $bone; }
+.item-tooltip .title { font-size: 14; text-color: $bone-bright; }
+.item-tooltip .special-title { font-size: 14; text-color: #f0b45c; }
+.item-tooltip .description, .item-tooltip .normal { text-color: #c9bfb0; }
+.item-tooltip .condition { text-color: #c7a26a; }
+.item-tooltip .positive, .item-tooltip .bonus { text-color: #9ccf8e; }
+.item-tooltip .rare-bonus { text-color: #c8ecb4; }
 /* Yılan / Yohara eşyalarının rastgele temel efsunu; renk Owsap'taki sabit (APPLY_RANDOM_TEXT_COLOR). */
 .item-tooltip .random-bonus { text-color: #7af6d4; }
-.item-tooltip .negative, .item-tooltip .disabled { text-color: #ed8989; }
-.item-tooltip .look-title { text-color: #9fb9e5; }
-.item-tooltip .look-name { text-color: #c7d982; }
+.item-tooltip .negative, .item-tooltip .disabled { text-color: #ef7362; }
+.item-tooltip .look-title { text-color: #9db6d8; }
+.item-tooltip .look-name { text-color: #cfd98a; }
 /* Yalnız GM karakterin gördüğü satırlar (VNUM, TYPE, SOCKET); renkler orijinaldeki sabitler. */
 .item-tooltip .game-master-vnum { text-color: #f863ff; }
 .item-tooltip .game-master-kind { text-color: #00cfb6; }
 .item-tooltip .game-master-sockets { text-color: #00b6d6; }
-.item-tooltip .socket { image: "d:/ymir work/ui/game/windows/metin_slot_silver.sub"; left: -1; top: -1; padding: 2 0 1 40; height: 35; line-height: 16; text-align: start; text-color: #c7d0dc; }
-.item-tooltip .gold-socket { image: "d:/ymir work/ui/game/windows/metin_slot_gold.sub"; left: -1; top: -1; padding: 2 0 1 40; height: 35; line-height: 16; text-align: start; text-color: #c7d0dc; }
+.item-tooltip .socket { image: "d:/ymir work/ui/game/windows/metin_slot_silver.sub"; left: -1; top: -1; padding: 2 0 1 40; height: 35; line-height: 16; text-align: start; text-color: #c9bfb0; }
+.item-tooltip .gold-socket { image: "d:/ymir work/ui/game/windows/metin_slot_gold.sub"; left: -1; top: -1; padding: 2 0 1 40; height: 35; line-height: 16; text-align: start; text-color: #c9bfb0; }

@@ -19,6 +19,11 @@
 //! knots are the stored knots. Here every control is treated as the value at its knot (as LSLib's exporters do):
 //! degree 0 holds the value, higher degrees interpolate linearly between neighbouring knots, quaternions with a
 //! normalized, shortest arc blend. For the densely sampled curves of the game the difference is small.
+//!
+//! A curve without knots is a value, not a gap: the exporter drops a curve that stays at identity, so the bone sits
+//! at position zero, unrotated and unscaled, wherever the model's own rest pose has it. The rest pose stands in only
+//! for what is not there: a bone without a track, a curve that could not be read ([`CurveFormat::Unreadable`]) and
+//! values that are not finite.
 
 use super::GrannyError;
 use super::container::GrannyFile;
@@ -50,6 +55,9 @@ const SEVEN_BIT_STEP: f32 = 1.0 / 127.0;
 pub enum CurveFormat {
     /// Granny 2.4 `granny_curve`: float knots and controls.
     Legacy,
+    /// Not a stored format: stands for a curve whose format or size could not be used, so its value is unknown
+    /// (unlike [`CurveFormat::DaIdentity`], whose value is known to be identity).
+    Unreadable,
     DaKeyframes32f,
     DaK32fC32f,
     DaIdentity,
@@ -108,16 +116,21 @@ pub struct Curve {
     pub degree: u8,
     /// Floats per knot.
     pub dimension: usize,
-    /// Knot times in seconds, ascending. Empty for an identity curve.
+    /// Knot times in seconds, ascending. Empty for an identity curve and for an unreadable one.
     pub knots: Vec<f32>,
     /// `knots.len() * dimension` floats.
     pub controls: Vec<f32>,
 }
 
 impl Curve {
-    /// A curve that leaves the value at its default (identity / rest).
+    /// A curve whose value is identity at all times (position zero, no rotation, scale one).
     pub fn identity(format: CurveFormat, dimension: usize) -> Self {
         Self { format, degree: 0, dimension, knots: Vec::new(), controls: Vec::new() }
+    }
+
+    /// The stand-in for a curve that could not be read; the bone keeps its rest value.
+    pub fn unreadable(dimension: usize) -> Self {
+        Self { format: CurveFormat::Unreadable, degree: 0, dimension, knots: Vec::new(), controls: Vec::new() }
     }
 
     /// A curve with one value for all times.
@@ -126,7 +139,7 @@ impl Curve {
     }
 
     pub fn is_identity(&self) -> bool {
-        self.knots.is_empty()
+        self.knots.is_empty() && self.format != CurveFormat::Unreadable
     }
 
     /// True when the value changes over time.
@@ -138,8 +151,8 @@ impl Curve {
         &self.controls[index * self.dimension..(index + 1) * self.dimension]
     }
 
-    /// The value at `time` (clamped to the first and last knot), `None` for an identity curve. `normalize` blends
-    /// as quaternions (shortest arc, unit length).
+    /// The value at `time` (clamped to the first and last knot), `None` for a curve without knots (identity or
+    /// unreadable, see [`Curve::is_identity`]). `normalize` blends as quaternions (shortest arc, unit length).
     pub fn sample(&self, time: f32, normalize: bool) -> Option<Vec<f32>> {
         let count = self.knots.len();
         if count == 0 {
@@ -190,14 +203,18 @@ pub struct TransformTrack {
 }
 
 impl TransformTrack {
-    /// The bone's local transform at `time`. Identity curves, and curves that yield non finite values (a few
-    /// exported files store NaN controls), fall back to `rest` (pass the bone's rest pose, or
+    /// The bone's local transform at `time`. An identity curve gives identity even where the bone's rest pose is
+    /// something else: `pc/assassin/horse/wait.gr2` seats the rider by an identity position of `Bip01`, which costume
+    /// bodies keep 93 cm up in their rest pose. Curves that could not be read, and curves that yield non finite values
+    /// (a few exported files store NaN controls), fall back to `rest` (pass the bone's rest pose, or
     /// [`BoneTransform::IDENTITY`]).
     pub fn sample(&self, time: f32, rest: &BoneTransform) -> BoneTransform {
         let usable = |curve: &Curve, normalize: bool, dimension: usize| curve.sample(time, normalize).filter(|values| values.len() == dimension && values.iter().all(|value| value.is_finite()));
-        let position = usable(&self.position, false, POSITION_DIMENSION).map_or(rest.position, |values| [values[0], values[1], values[2]]);
-        let orientation = usable(&self.orientation, true, ORIENTATION_DIMENSION).map_or(rest.orientation, |values| normalized_quaternion([values[0], values[1], values[2], values[3]]));
-        let scale_shear = usable(&self.scale_shear, false, SCALE_SHEAR_DIMENSION).map_or(rest.scale_shear, |values| std::array::from_fn(|row| std::array::from_fn(|column| values[row * 3 + column])));
+        // What a curve without usable values stands for.
+        let default_of = |curve: &Curve| if curve.is_identity() { BoneTransform::IDENTITY } else { *rest };
+        let position = usable(&self.position, false, POSITION_DIMENSION).map_or_else(|| default_of(&self.position).position, |values| [values[0], values[1], values[2]]);
+        let orientation = usable(&self.orientation, true, ORIENTATION_DIMENSION).map_or_else(|| default_of(&self.orientation).orientation, |values| normalized_quaternion([values[0], values[1], values[2], values[3]]));
+        let scale_shear = usable(&self.scale_shear, false, SCALE_SHEAR_DIMENSION).map_or_else(|| default_of(&self.scale_shear).scale_shear, |values| std::array::from_fn(|row| std::array::from_fn(|column| values[row * 3 + column])));
         BoneTransform { position, orientation, scale_shear }
     }
 }
@@ -207,6 +224,10 @@ impl TransformTrack {
 pub struct TrackGroup {
     pub name: String,
     pub transform_tracks: Vec<TransformTrack>,
+    /// Where one play of the animation carries the model (`LoopTranslation`): the bones run on the spot, and whoever
+    /// plays the animation moves the model by this much per play (`GrannyUpdateModelMatrix`). Zero for animations
+    /// that stay in place.
+    pub loop_translation: [f32; 3],
 }
 
 impl TrackGroup {
@@ -246,6 +267,15 @@ impl Animation {
         self.track_groups.iter().find_map(|group| group.track(name))
     }
 
+    /// How fast the animation carries its model when it plays at its own pace, in model units per second
+    /// (`CActorInstance::__AccumulationMovement`); zero for an animation that stays in place. A file can have groups
+    /// for helper objects of the exported scene besides the model's own; those carry nothing.
+    pub fn carrying_speed(&self) -> f32 {
+        let distances = self.track_groups.iter().map(|group| group.loop_translation.iter().map(|part| part * part).sum::<f32>().sqrt());
+        let distance = distances.fold(0.0, f32::max);
+        if self.duration > 0.0 && distance.is_finite() { distance / self.duration } else { 0.0 }
+    }
+
     /// `time` wrapped into `0..duration`, for looping playback.
     pub fn looped_time(&self, time: f32) -> f32 {
         if self.duration > 0.0 && time.is_finite() { time.rem_euclid(self.duration) } else { 0.0 }
@@ -267,6 +297,7 @@ fn read_animation(animation: &ObjectView<'_>) -> Animation {
         .iter()
         .map(|group| TrackGroup {
             name: group.text("Name").unwrap_or_default(),
+            loop_translation: group.field("LoopTranslation").and_then(|field| <[f32; 3]>::try_from(field.numbers()).ok()).unwrap_or_default(),
             transform_tracks: group
                 .objects("TransformTracks")
                 .iter()
@@ -275,7 +306,7 @@ fn read_animation(animation: &ObjectView<'_>) -> Animation {
                         Some(curve) if curve.dimension == dimension => curve,
                         _ => {
                             unreadable_curve_count += 1;
-                            Curve::identity(CurveFormat::DaIdentity, dimension)
+                            Curve::unreadable(dimension)
                         }
                     };
                     TransformTrack {
@@ -430,7 +461,7 @@ fn read_curve_data(data: &ObjectView<'_>, expected_dimension: usize, duration: f
     let curve = |dimension: usize, knots: Vec<f32>, controls: Vec<f32>| (knots.len() * dimension == controls.len() && dimension > 0).then_some(Curve { format, degree, dimension, knots, controls });
 
     match format {
-        CurveFormat::Legacy => None,
+        CurveFormat::Legacy | CurveFormat::Unreadable => None,
         CurveFormat::DaIdentity => Some(Curve::identity(format, expected_dimension)),
         CurveFormat::DaConstant32f => {
             let values = array("Controls")?;

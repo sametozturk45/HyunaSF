@@ -1,0 +1,15 @@
+// Fare düğmelerinin işini gösteren ve seçtiren iki düğme, modern tema. ELLE YAZILMIŞ. İpuçları dışında hepsi zorunludur.
+// Mantık düğmeye seçili işin adını sınıf olarak verir: move-and-attack, automatic-attack, camera.
+window#mouse-buttons {
+    button#left-mouse-button.action { text.key-tag "Sol"  tooltip#left-mouse-tooltip }
+    button#right-mouse-button.action { text.key-tag "Sağ"  tooltip#right-mouse-tooltip }
+    panel#left-choices {
+        button#left-move-and-attack.action.move-and-attack { tooltip "@MOUSEBUTTON_ATTACK" }
+        button#left-automatic-attack.action.automatic-attack { tooltip "@MOUSEBUTTON_AUTO_ATTACK" }
+        button#left-camera.action.camera { tooltip "@MOUSEBUTTON_CAMERA" }
+    }
+    panel#right-choices {
+        button#right-move-and-attack.action.move-and-attack { tooltip "@MOUSEBUTTON_ATTACK" }
+        button#right-camera.action.camera { tooltip "@MOUSEBUTTON_CAMERA" }
+    }
+}

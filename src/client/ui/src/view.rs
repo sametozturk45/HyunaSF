@@ -90,6 +90,8 @@ pub struct ScreenView {
     filled_shares: Vec<f32>,
     /// How large what the program draws inside each part is, at interface scale 1 ([`Self::set_content_size`]).
     content_sizes: Vec<Option<[f32; 2]>>,
+    /// How tall the logic wants parts to be whose style does not say it, in theme pixels ([`Self::set_content_height`]).
+    content_heights: HashMap<ElementId, f32>,
     /// How far the user dragged the screen from where its theme puts it, in theme pixels.
     offset: [f32; 2],
     hovered: Option<HitTarget>,
@@ -103,6 +105,8 @@ pub struct ScreenView {
     list_scroll_offsets: HashMap<ElementId, f32>,
     /// How far each list with rows is scrolled and can be, as of the last [`Self::layout`].
     list_scrolls: HashMap<ElementId, ListScroll>,
+    /// The lists whose newest row is the last one ([`Self::anchor_list_to_end`]).
+    lists_anchored_to_end: Vec<ElementId>,
     /// The scroll bars the logic tied to lists ([`Self::bind_scroll_bar`]).
     scroll_bars: Vec<BoundScrollBar>,
     /// The box each part is cut off at, for the parts of list rows: their list's.
@@ -128,6 +132,7 @@ impl ScreenView {
             hidden_by_logic: vec![false; count],
             filled_shares: vec![1.0; count],
             content_sizes: vec![None; count],
+            content_heights: HashMap::new(),
             offset: [0.0, 0.0],
             hovered: None,
             carried_cell: None,
@@ -137,6 +142,7 @@ impl ScreenView {
             rectangles: vec![LayoutRectangle::default(); count],
             list_scroll_offsets: HashMap::new(),
             list_scrolls: HashMap::new(),
+            lists_anchored_to_end: Vec::new(),
             scroll_bars: Vec::new(),
             clips: vec![None; count],
             is_layout_stale: true,
@@ -207,6 +213,11 @@ impl ScreenView {
 
     pub fn focused_input(&self) -> Option<ElementId> {
         self.focused_input
+    }
+
+    /// The character of the focused input's text the caret stands before.
+    pub fn caret(&self) -> usize {
+        self.caret
     }
 
     /// Gives the keyboard to the `input` part `input`, the caret after its text, or takes it from the screen.
@@ -359,6 +370,19 @@ impl ScreenView {
         }
     }
 
+    /// Makes the part `id` this tall (theme pixels) wherever its style sets no height: for a part the user may make
+    /// taller, whose height the logic therefore keeps. `None` leaves the height to the layout again.
+    pub fn set_content_height(&mut self, id: &str, height: Option<f32>) {
+        let Some(element) = self.structure.find(id) else { return };
+        let previous = match height {
+            Some(height) => self.content_heights.insert(element, height),
+            None => self.content_heights.remove(&element),
+        };
+        if previous != height {
+            self.touch();
+        }
+    }
+
     /// Where `point` (physical pixels on the surface) lies inside the part `id`, from the part's top left corner
     /// in the part's own units (pixels at interface scale 1); `None` when the point is outside the part or the
     /// part is not shown. The places of what the program draws inside a part are told the same way.
@@ -502,6 +526,25 @@ impl ScreenView {
         }
     }
 
+    /// Makes the list `id` one that is read from its end (a chat): few rows stand at the bottom of its box, and a
+    /// list that is scrolled to its end stays there when rows are added. One the user scrolled back stays where
+    /// it is.
+    pub fn anchor_list_to_end(&mut self, id: &str) {
+        if let Some(list) = self.structure.find(id).filter(|list| !self.lists_anchored_to_end.contains(list)) {
+            self.lists_anchored_to_end.push(list);
+            self.scroll_list_to_end(id);
+        }
+    }
+
+    /// Scrolls the list `id` to its last row.
+    pub fn scroll_list_to_end(&mut self, id: &str) {
+        if let Some(list) = self.structure.find(id) {
+            // How far that is shows when the rows have their places; the layout takes the largest offset there is.
+            self.list_scroll_offsets.insert(list, f32::MAX);
+            self.touch();
+        }
+    }
+
     fn scroll_list_to(&mut self, list: ElementId, offset: f32) {
         let scale = self.surface.map_or(1.0, |surface| surface.scale);
         let maximum = self.list_scrolls.get(&list).map_or(f32::MAX, |scroll| scroll.maximum / scale);
@@ -569,19 +612,28 @@ impl ScreenView {
     fn place_list_rows(&mut self, scale: f32) {
         let count = self.structure.elements().len();
         self.clips = vec![None; count];
-        self.list_scrolls.clear();
+        let previous_scrolls = std::mem::take(&mut self.list_scrolls);
         let written_count = self.structure.written_count();
         let owners: Vec<Option<ElementId>> = (written_count..count).map(|index| self.structure.list_row_of(ElementId(index)).map(|(list, _)| list)).collect();
-        // How far below each list's box its last row ends.
+        // How far below each list's box its last row ends, and how far above it that of a list read from its end.
+        let mut rooms_below: HashMap<ElementId, f32> = HashMap::new();
         for (index, owner) in (written_count..count).zip(&owners) {
             let Some(list) = owner.filter(|list| !self.hidden[list.index()] && self.structure.element(ElementId(index)).list_row.is_some()) else { continue };
             let (row, list_box) = (self.rectangles[index], self.rectangles[list.index()]);
-            let overhang = (row.top + row.height - (list_box.top + list_box.height)).max(0.0);
+            let room_below = list_box.top + list_box.height - (row.top + row.height);
+            if self.lists_anchored_to_end.contains(&list) {
+                let smallest_room = rooms_below.entry(list).or_insert(f32::MAX);
+                *smallest_room = smallest_room.min(room_below);
+            }
+            let overhang = (-room_below).max(0.0);
             let scroll = self.list_scrolls.entry(list).or_default();
             scroll.maximum = scroll.maximum.max(overhang.ceil());
         }
         for (list, scroll) in &mut self.list_scrolls {
-            scroll.offset = (self.list_scroll_offsets.get(list).copied().unwrap_or(0.0) * scale).round().clamp(0.0, scroll.maximum);
+            let wanted_offset = (self.list_scroll_offsets.get(list).copied().unwrap_or(0.0) * scale).round();
+            let was_at_end = self.lists_anchored_to_end.contains(list) && previous_scrolls.get(list).is_none_or(|previous| wanted_offset >= previous.maximum);
+            let wanted_offset = if was_at_end { scroll.maximum } else { wanted_offset };
+            scroll.offset = wanted_offset.clamp(0.0, scroll.maximum);
             // What the user scrolled beyond the rows that are left is forgotten.
             if scale > 0.0 {
                 self.list_scroll_offsets.insert(*list, scroll.offset / scale);
@@ -589,7 +641,7 @@ impl ScreenView {
         }
         for (index, owner) in (written_count..count).zip(&owners) {
             let Some(list) = owner else { continue };
-            self.rectangles[index].top -= self.list_scrolls.get(list).map_or(0.0, |scroll| scroll.offset);
+            self.rectangles[index].top += rooms_below.get(list).copied().unwrap_or(0.0).max(0.0) - self.list_scrolls.get(list).map_or(0.0, |scroll| scroll.offset);
             self.clips[index] = Some(self.rectangles[list.index()]);
         }
         for bar in self.scroll_bars.clone() {
@@ -655,6 +707,11 @@ impl ScreenView {
                 if style.values(property).is_empty() {
                     style.set(property, vec![Value::Number(length)]);
                 }
+            }
+        }
+        for (element, height) in &self.content_heights {
+            if let Some(style) = self.styles.get_mut(element.index()).filter(|style| style.values("height").is_empty()) {
+                style.set("height", vec![Value::Number(*height)]);
             }
         }
         self.hidden = hidden_elements(&self.structure, &self.styles);

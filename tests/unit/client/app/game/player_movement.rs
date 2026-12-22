@@ -90,3 +90,9 @@ fn a_character_led_by_something_else_stops_is_placed_and_reports_where_it_stands
     assert_eq!(movement.advance(0.1, MovementIntent::default(), SPEED, 0.4, open_ground), None);
     assert_eq!(movement.standing_report(0.5), MovementReport::Stopped { x: 1500, y: 1200, rotation: 36 });
 }
+
+#[test]
+fn a_rider_is_as_fast_as_the_run_of_its_mount() {
+    assert_eq!(riding_speed(884.0, 100.0), 884.0);
+    assert_eq!(riding_speed(884.0, 150.0), 1326.0);
+}

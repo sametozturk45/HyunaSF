@@ -1,19 +1,21 @@
-// Hedef tahtası (seçili canavarın adı ve canı), modern tema. ELLE YAZILMIŞ.
-// Kimlikler klasik temayla aynıdır (docs/client/ui.md, "Hedef tahtası (U8f)").
+// Hedef tahtası, modern tema. ELLE YAZILMIŞ. Kutusuz: ad, altında geniş can çizgisi, arkada iki yana sönen gölge.
+// Zorunlu: `target-board`, `name`, `close-button`. Can bilinince kök `with-health` sınıfını alır.
 window#target-board {
     panel#target-body {
         panel#title-row {
             text#name ""
-            panel#title-buttons {
-                button#emotion-allow-button { tooltip "@TARGET_BUTTON_EMOTION_ALLOW" }
-                button#close-button.close-button
-            }
+            button#emotion-allow-button.icon-button { tooltip "@TARGET_BUTTON_EMOTION_ALLOW" }
+            button#close-button.close-button
         }
         panel#hp-gauge-board {
-            panel.gauge-track { panel#hp-gauge }
+            panel#gauge-row {
+                image.gem
+                panel#gauge-track { panel#hp-gauge }
+                image.gem
+            }
             panel#hp-texts {
-                text#hp-amount.caption ""
-                text#hp-percent.caption ""
+                text#hp-amount ""
+                text#hp-percent ""
             }
         }
     }

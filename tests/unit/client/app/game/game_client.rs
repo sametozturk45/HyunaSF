@@ -35,3 +35,8 @@ fn the_special_inventory_opens_with_k_and_no_other_key_of_the_game_is_k() {
     let other_keys = single_keys.into_iter().chain(key_groups.into_iter().flatten()).chain(QUICK_SLOT_KEYS).chain(QUICK_SLOT_PAGE_KEYS);
     assert!(other_keys.into_iter().all(|key| key != SPECIAL_INVENTORY_KEY && key != KeyCode::KeyJ), "K is the special inventory's alone, J is free");
 }
+
+#[test]
+fn control_and_g_is_the_old_clients_way_onto_a_mount() {
+    assert_eq!((RIDE_KEY, RIDE_COMMAND), (KeyCode::KeyG, "/ride"));
+}

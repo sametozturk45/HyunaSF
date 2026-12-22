@@ -148,11 +148,13 @@ fn the_state_survives_a_change_of_theme() {
     assert_eq!((lying(&host, &task_bar, "quick-slot-2", 1), page_number(&host, &task_bar)), (Some(("skill.sub".into(), 0.0)), ("2".to_owned(), vec!["page-2"])));
 }
 
-/// How wide the part `id` is on the surface.
-fn width_of(host: &mut InterfaceHost, task_bar: &TaskBarScreen, id: &str) -> f32 {
+/// How much of the surface the part `id` covers (width times height). What a gauge shrinks along is the theme's
+/// choice, so a gauge is measured by its area and not by one of its sides.
+fn size_of(host: &mut InterfaceHost, task_bar: &TaskBarScreen, id: &str) -> f32 {
     host.desktop.layout(SURFACE, &RoughSizes);
     let view = host.desktop.view(task_bar.handle).unwrap();
-    view.rectangle(view.structure().find(id).unwrap()).width
+    let rectangle = view.rectangle(view.structure().find(id).unwrap());
+    rectangle.width * rectangle.height
 }
 
 #[test]
@@ -163,10 +165,13 @@ fn the_gauges_are_as_full_as_the_characters_points() {
     assert_eq!(TaskBarGauges::of_points(10, 0, 10, -1), TaskBarGauges { hit_points_share: 0.0, spell_points_share: 0.0, experience_shares: [0.0; 4] });
     for theme_name in THEME_NAMES {
         let (mut host, mut task_bar) = task_bar(theme_name);
-        let (full_hit_points, full_spell_points) = (width_of(&mut host, &task_bar, "hp-gauge"), width_of(&mut host, &task_bar, "sp-gauge"));
+        let (full_hit_points, full_spell_points) = (size_of(&mut host, &task_bar, "hp-gauge"), size_of(&mut host, &task_bar, "sp-gauge"));
         assert!(full_hit_points > 0.0 && full_spell_points > 0.0, "{theme_name}");
         task_bar.set_gauges(&mut host, TaskBarGauges { hit_points_share: 0.5, spell_points_share: 0.0, ..TaskBarGauges::default() });
-        assert_eq!((width_of(&mut host, &task_bar, "hp-gauge"), width_of(&mut host, &task_bar, "sp-gauge")), ((full_hit_points * 0.5).round(), 0.0), "{theme_name}");
+        // The classic bars empty towards the left, the modern orbs towards the bottom; a side is rounded to whole pixels.
+        let half_hit_points = size_of(&mut host, &task_bar, "hp-gauge");
+        assert!(half_hit_points > full_hit_points * 0.45 && half_hit_points < full_hit_points * 0.55, "{theme_name}: {half_hit_points} of {full_hit_points}");
+        assert_eq!(size_of(&mut host, &task_bar, "sp-gauge"), 0.0, "{theme_name}");
     }
 }
 
@@ -189,14 +194,7 @@ fn the_experience_fills_four_gauges_one_after_the_other() {
 fn the_experience_gauges_are_as_full_as_the_way_to_the_next_level() {
     for theme_name in THEME_NAMES {
         let (mut host, mut task_bar) = task_bar(theme_name);
-        // What a gauge shrinks along is the theme's choice: the classic marks fill from below, the modern bar
-        // from the left.
-        let size_of = |host: &mut InterfaceHost, task_bar: &TaskBarScreen, id: &str| {
-            host.desktop.layout(SURFACE, &RoughSizes);
-            let view = host.desktop.view(task_bar.handle).unwrap();
-            let rectangle = view.rectangle(view.structure().find(id).unwrap());
-            rectangle.width * rectangle.height
-        };
+        // The classic marks fill from below, the modern bar from the left.
         task_bar.set_gauges(&mut host, TaskBarGauges { experience_shares: [1.0; 4], ..TaskBarGauges::default() });
         let full_size = size_of(&mut host, &task_bar, "exp-gauge-02");
         assert!(full_size > 0.0, "{theme_name}");

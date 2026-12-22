@@ -77,3 +77,21 @@ fn edited_theme_files_are_read_anew_only_while_watched_and_a_mistake_keeps_the_o
     themes.write("classic", "inventory.css", "#inventory { width: 140; }");
     assert!(host.reload_changed_theme().is_some_and(|outcome| outcome.is_ok()));
 }
+
+#[test]
+fn a_theme_without_a_screen_borrows_it_from_the_modern_theme() {
+    let themes = themes_with_classic("borrow");
+    themes.write("modern", "inventory.ui", MODERN_STRUCTURE);
+    themes.write("modern", "inventory.css", "");
+    themes.write("old", "common.css", "");
+    let (mut host, inventory) = host_on_classic(&themes);
+    assert_eq!(host.borrowed_screens().count(), 0);
+    host.set_theme_directory(themes.library.theme_directory("old")).unwrap();
+    assert_eq!(part_kinds(&host, inventory), ["window", "panel", "slots", "text"]);
+    assert_eq!(host.borrowed_screens().collect::<Vec<_>>(), ["inventory"]);
+    // A theme that has the screen keeps to its contract; one that is not there lends nothing.
+    themes.write("old", "inventory.ui", "window#inventory { slots#bag }");
+    themes.write("old", "inventory.css", "");
+    assert!(host.reload_theme().is_err());
+    assert!(host.set_theme_directory(themes.library.theme_directory("nowhere")).is_err());
+}

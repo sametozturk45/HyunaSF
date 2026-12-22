@@ -60,3 +60,13 @@ async fn a_new_weapon_shows_on_the_other_screen() {
     let seen = CharacterUpdate::decode(&mut &second.read(<CharacterUpdate as WireCodec>::WIRE_SIZE).await[..]).unwrap();
     assert_eq!((seen.vid, seen.part[1]), (first_vid, 11), "the other player sees the weapon");
 }
+
+#[tokio::test]
+async fn quests_can_find_a_player_who_entered_the_game() {
+    let (mut client, _task, _requests, context) = connect_full(ServiceRole::GameChannelCore, None).await;
+    let vid = enter_game(&mut client).await;
+    let newcomers = hyunasf_game_service::world::PlayerSearch { except_vid: 0, map_index: 1, minimum_level: 1, maximum_level: 1, job_conditions: 0 };
+    assert_eq!(context.world.find_player(&newcomers, &mut fastrand::Rng::new()), Some(vid));
+    let veterans = hyunasf_game_service::world::PlayerSearch { minimum_level: 2, maximum_level: 100, ..newcomers };
+    assert_eq!(context.world.find_player(&veterans, &mut fastrand::Rng::new()), None);
+}

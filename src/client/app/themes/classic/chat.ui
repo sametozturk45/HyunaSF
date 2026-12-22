@@ -1,0 +1,24 @@
+// Sohbet, klasik tema. ELLE YAZILMIŞ: orijinalin yerleşimi bir uiscript'te değil, `uichat.py`'nin kendisindedir
+// (ChatWindow, ChatInputSet). Üretici bu dosyaya dokunmaz. Kimlikler: docs/client/ui.md "Sohbet".
+window#chat {
+    // Kimse yazmıyorken dünyanın üstünde sönen son satırlar.
+    list#recent-lines { text.line }
+    // Yazma penceresi.
+    panel#typing-panel {
+        panel#chat-grip {
+            image#chat-deco-left
+            image#chat-deco-right
+            image#chat-deco-middle
+        }
+        panel#chat-lines-row {
+            list#chat-lines { text.line }
+            panel#chat-scroll-bar { panel#chat-scroll-bar-handle }
+        }
+        panel#chat-input-bar {
+            panel#chat-input-middle-line { panel#chat-input-inner-line }
+            button#chat-mode { text#chat-mode-name.button-label }
+            input#chat-input
+            button#chat-send { tooltip "@CHAT_SEND_CHAT" }
+        }
+    }
+}

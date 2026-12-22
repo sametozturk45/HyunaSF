@@ -16,9 +16,12 @@ use hyunasf_assets::formats::interface_texts::InterfaceTexts;
 use hyunasf_render::{DrawList, GpuContext, Renderer};
 use hyunasf_ui::{Desktop, InterfaceSurface, ScreenHandle, ScreenRole, ScreenView};
 
-use crate::interface_theme::{ThemeFilesStamp, load_checked_screen_view};
+use crate::interface_theme::{STRUCTURE_EXTENSION, ThemeFilesStamp, load_checked_screen_view};
 use crate::interface_view::{EmbeddedContents, EmbeddedPiece, PreparedPaint, RendererContentMeasurer};
 use crate::resource_manager::ResourceManager;
+
+/// The theme that lends its look to a screen the theme in use has no files for.
+const LENDING_THEME_NAME: &str = "modern";
 
 /// A screen's drawing steps and the look ([`hyunasf_ui::ScreenView::revision`]) they were prepared for.
 struct PreparedScreen {
@@ -70,9 +73,24 @@ impl InterfaceHost {
         &self.theme_directory
     }
 
+    /// The folder the screen `screen_name` is read from while `theme_directory` is in use: that one, or the lending
+    /// theme beside it when the theme has no structure file for the screen. A theme somebody made before the client
+    /// had the screen stays usable that way, and the player does not lose the screen; one that has the file has to
+    /// keep the screen's contract.
+    fn source_directory(theme_directory: &Path, screen_name: &str) -> PathBuf {
+        let has_screen = |directory: &Path| directory.join(format!("{screen_name}.{STRUCTURE_EXTENSION}")).is_file();
+        let lending_theme = theme_directory.parent().map(|themes| themes.join(LENDING_THEME_NAME));
+        lending_theme.filter(|lending_theme| theme_directory.is_dir() && !has_screen(theme_directory) && has_screen(lending_theme)).unwrap_or_else(|| theme_directory.to_owned())
+    }
+
+    /// The screens the theme in use borrows from the lending theme.
+    pub fn borrowed_screens(&self) -> impl Iterator<Item = &str> {
+        self.opened_screens.iter().map(|opened| opened.screen_name.as_str()).filter(|screen_name| Self::source_directory(&self.theme_directory, screen_name) != self.theme_directory)
+    }
+
     /// Reads a screen from `theme_directory`, checked against `required_ids` and with its `@KEY` texts translated.
     fn load_view(&self, theme_directory: &Path, screen_name: &str, required_ids: &[&str]) -> Result<ScreenView> {
-        let mut view = load_checked_screen_view(theme_directory, screen_name, required_ids)?;
+        let mut view = load_checked_screen_view(&Self::source_directory(theme_directory, screen_name), screen_name, required_ids)?;
         view.translate_texts(&|key| self.texts.get(key).map(str::to_owned));
         Ok(view)
     }

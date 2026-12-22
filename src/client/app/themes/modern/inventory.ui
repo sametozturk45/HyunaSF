@@ -1,45 +1,51 @@
-// inventory, modern tema. ELLE YAZILMIŞ: tema sisteminin kanıtı (aynı ekran mantığı, başka yerleşim ve görünüm).
-// Kimlikler klasik temayla aynıdır (docs/client/ui.md, "Kimlik sözleşmesi"); resimler eski envanterden.
+// Envanter, modern tema. ELLE YAZILMIŞ. Bütün eşya slotları, sayfa düğmeleri ve `bag` zorunludur
+// (docs/client/ui.md, "Kimlik sözleşmesi"). `equipment-page-4` zorunlu ama işsizdir: stilde gizli.
 window#inventory.window {
-    panel#header {
+    image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
+    image.crest
+    panel#header.header {
+        button#special-inventory-button.icon-button { tooltip "Özel Envanter" }
+        button#sort-button.icon-button { tooltip "@ORGANIZE_ITEMS_BUTTON" }
         text#title.window-title "@INVENTORY_TITLE"
-        panel#header-buttons {
-            button#special-inventory-button { tooltip "Özel Envanter" }
-            button#sort-button { tooltip "@ORGANIZE_ITEMS_BUTTON" }
-            button#close.close-button { tooltip "@UI_CLOSE" }
-        }
+        button#close.close-button { tooltip "@UI_CLOSE" }
     }
+    panel.divider { panel.line-left  image.gem  panel.line-right }
     panel#equipment-tabs {
         button#equipment-page-1.tab { text "Ekipman" }
         button#equipment-page-2.tab { text "Kostüm" }
         button#equipment-page-3.tab { text "Buffi" }
         button#equipment-page-4
     }
-    panel#equipment-panel.doll {
+    panel#equipment-panel.doll.well {
+        image.seal
         slot#weapon slot#head slot#costume-sash slot#arrow
         slot#body slot#shield slot#ear
         slot#wrist slot#neck
         slot#pendant slot#belt slot#glove
         slot#unique-1 slot#shoes slot#unique-2
-        button#dragon-soul-button { tooltip "@TASKBAR_DRAGON_SOUL" }
-        button#mall-button { tooltip "@MALL_TITLE" }
+        button#dragon-soul-button.icon-button { tooltip "@TASKBAR_DRAGON_SOUL" }
+        button#mall-button.icon-button { tooltip "@MALL_TITLE" }
     }
-    panel#costume-panel.doll {
+    panel#costume-panel.doll.well {
+        image.seal
         slot#costume-weapon slot#costume-hair slot#costume-mount
         slot#costume-body
         slot#shining-weapon-1 slot#shining-weapon-2 slot#shining-weapon-3
         slot#shining-armor-1 slot#shining-armor-2
     }
-    panel#buffi-panel.doll {
+    panel#buffi-panel.doll.well {
+        image.seal
         slot#buffi-sash slot#buffi-weapon slot#buffi-body slot#buffi-head
         slot#buffi-ring-1 slot#buffi-ring-2 slot#buffi-ring-3
     }
-    panel#bag-tabs {
-        button#bag-page-1.tab { text "I" tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_1" }
-        button#bag-page-2.tab { text "II" tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_2" }
-        button#bag-page-3.tab { text "III" tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_3" }
-        button#bag-page-4.tab { text "IV" tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_4" }
+    panel#bag-row {
+        panel.side-tabs {
+            button#bag-page-1.side-tab { text "I" tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_1" }
+            button#bag-page-2.side-tab { text "II" tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_2" }
+            button#bag-page-3.side-tab { text "III" tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_3" }
+            button#bag-page-4.side-tab { text "IV" tooltip "@INVENTORY_PAGE_BUTTON_TOOLTIP_4" }
+        }
+        slots#bag
     }
-    slots#bag
     tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
 }

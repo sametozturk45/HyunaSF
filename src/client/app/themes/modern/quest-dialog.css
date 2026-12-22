@@ -1,19 +1,13 @@
-/* quest-dialog, modern tema. ELLE YAZILMIŞ (bkz. quest-dialog.ui). Ortak kurallar: common.css */
-
-/* Ekranın ortasında açılır. */
-#quest-dialog { left: 50%; top: 50%; margin: -170 0 0 -210; width: 420; height: 340; padding: 18 18 14 18; gap: 12; }
-#dialogue-well { direction: row; grow: 1; min-height: 0; gap: 8; }
+/* Görev konuşması: ekranın ortasında. Görevin renklendirdiği satır kendi rengini taşır, renksiz satır kemik rengidir. */
+#quest-dialog { left: 50%; top: 50%; margin: -190 0 0 -230; width: 460; height: 360; padding: 24 24 16 24; gap: 10; }
+#dialogue-well { direction: row; grow: 1; min-height: 0; gap: 10; }
 #dialogue { grow: 1; height: 100%; }
-/* Görevin renklendirdiği satır kendi rengini taşır; renksiz satır temanın metin rengindedir. */
-#dialogue .line { height: 18; font-size: 12; text-color: $text; }
+#dialogue .line { height: 19; font-size: 13; text-color: $bone; }
 #dialogue .line.centered { text-align: center; }
-#dialogue .choice { height: 30; margin: 6 48 0 48; justify: center; align: center; background: $cell; radius: 7; border-color: $line; }
-#dialogue .choice:hover { background: #303b4b; border-color: #56647a; }
-#dialogue .choice:pressed { background: $accent; border-color: $accent; }
-#dialogue .choice:pressed .title { text-color: #171b24; }
-#dialogue-scroll-bar { position: flow; width: 6; height: 100%; radius: 3; background: $well; }
-#dialogue-scroll-bar-handle { position: absolute; left: 0; top: 0; width: 6; height: 44; radius: 3; background: #3a4558; }
-#dialogue-scroll-bar-handle:hover { background: #56637b; }
+#dialogue .choice { height: 32; margin: 6 40 0 40; justify: center; align: center; background: #2a231f #161210; border-color: $line; }
+#dialogue .choice:hover { background: #86171a #4a0b0e; border-color: #b0493c; }
+#dialogue .choice:hover .title { text-color: $bone-bright; }
+#dialogue .choice:pressed { background: #3c090b #6e1215; border-color: #ee8a68; }
+#dialogue-scroll-bar { height: 100%; }
 #answer-input-slot { direction: row; justify: center; }
-#answer-input { width: 240; height: 26; padding: 3 7; background: $cell; radius: 5; border-color: $line; text-color: #ffffff; caret-color: $accent; font-size: 12; }
-#answer-input:focus { border-color: $accent; }
+#answer-input { width: 260; height: 28; }

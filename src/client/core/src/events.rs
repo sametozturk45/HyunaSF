@@ -1,9 +1,9 @@
 //! Typed view of the server packets the client understands so far; everything else stays raw.
 
 use bytes::Bytes;
-use hyunasf_protocol::generated::game_to_client::{AuthSuccess, ChangeSkillGroup, CharacterAdd, CharacterAdditionalInfo, CharacterDelete, CharacterUpdate, Chat, DamageInfo, Dead, Empire, ItemDelDeprecated, ItemGroundAdd, ItemGroundDel, ItemOwnership, ItemSet, ItemUpdate, LoginFailure, LoginSuccess, MainCharacter, Move, Phase, PointChange, Points, SkillLevel, Target, Warp};
+use hyunasf_protocol::generated::game_to_client::{AuthSuccess, ChangeSkillGroup, CharacterAdd, CharacterAdditionalInfo, CharacterDelete, CharacterUpdate, Chat, DamageInfo, Dead, Empire, ItemDelDeprecated, ItemGroundAdd, ItemGroundDel, ItemOwnership, ItemSet, ItemUpdate, LoginFailure, LoginSuccess, MainCharacter, Move, Phase, PointChange, Points, SkillLevel, SpecialEffect, Target, Warp};
 use hyunasf_protocol::generated::common_packets::{QuickslotAdd, QuickslotDel, QuickslotSwap};
-use hyunasf_protocol::generated::constants::{QUICKSLOT_TYPE_COMMAND, QUICKSLOT_TYPE_ITEM, QUICKSLOT_TYPE_SKILL};
+use hyunasf_protocol::generated::constants::{QUICKSLOT_TYPE_COMMAND, QUICKSLOT_TYPE_ITEM, QUICKSLOT_TYPE_SKILL, SE_AUTO_HPUP, SE_AUTO_SPUP, SE_CRITICAL, SE_DXUP_PURPLE, SE_HPUP_RED, SE_PENETRATE, SE_SPEEDUP_GREEN, SE_SPUP_BLUE};
 use hyunasf_protocol::generated::headers::game_to_client as header;
 use hyunasf_protocol::generated::tables::{ItemPos, PlayerItemApplyRandom, PlayerItemAttribute, Quickslot};
 use hyunasf_protocol::wire::WireCodec;
@@ -17,6 +17,38 @@ pub const ITEM_SOCKET_COUNT: usize = 6;
 pub const ITEM_ATTRIBUTE_COUNT: usize = 7;
 /// Bonus rows of the item table (`ITEM_APPLY_MAX_NUM`); each may be a random one, rolled when the item was made.
 pub const ITEM_APPLY_COUNT: usize = 3;
+
+/// What `GC_SPECIAL_EFFECT` shows on somebody for a moment (`SE_*`), as far as the client plays it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SpecialEffectKind {
+    HitPointsUp,
+    SpellPointsUp,
+    SpeedUp,
+    DexterityUp,
+    /// The one who carries the effect was hit critically.
+    CriticalHit,
+    /// The one who carries the effect was hit through its defence.
+    PenetratingHit,
+    AutomaticHitPointsUp,
+    AutomaticSpellPointsUp,
+}
+
+impl SpecialEffectKind {
+    /// `None` for the kinds the client does not play yet (fireworks, rings, sashes, pets...).
+    fn from_number(number: u8) -> Option<Self> {
+        Some(match u32::from(number) {
+            SE_HPUP_RED => Self::HitPointsUp,
+            SE_SPUP_BLUE => Self::SpellPointsUp,
+            SE_SPEEDUP_GREEN => Self::SpeedUp,
+            SE_DXUP_PURPLE => Self::DexterityUp,
+            SE_CRITICAL => Self::CriticalHit,
+            SE_PENETRATE => Self::PenetratingHit,
+            SE_AUTO_HPUP => Self::AutomaticHitPointsUp,
+            SE_AUTO_SPUP => Self::AutomaticSpellPointsUp,
+            _ => return None,
+        })
+    }
+}
 
 /// Where an item of the played character lies: a window (`INVENTORY`, `DRAGON_SOUL_INVENTORY`, ...) and a cell of
 /// it. Worn items lie in the inventory window, behind the carried cells.
@@ -175,6 +207,11 @@ pub enum ServerEvent {
         flag: u8,
         damage: i32,
     },
+    /// Somebody in sight shows an effect once (a potion, a critical or penetrating hit it took).
+    SpecialEffectShown {
+        vid: u32,
+        kind: SpecialEffectKind,
+    },
     /// The played character has this item at this place now (whatever was there before is replaced).
     ItemPlaced {
         place: ItemPlace,
@@ -280,6 +317,14 @@ pub fn decode_server_packet(bytes: Bytes) -> ClientResult<ServerEvent> {
         header::DAMAGE_INFO => {
             let info = DamageInfo::decode(&mut input)?;
             ServerEvent::Damaged { vid: info.vid, flag: info.flag, damage: info.damage }
+        }
+        // The misspelling is the protocol's own.
+        header::SEPCIAL_EFFECT => {
+            let effect = SpecialEffect::decode(&mut input)?;
+            match SpecialEffectKind::from_number(effect.kind) {
+                Some(kind) => ServerEvent::SpecialEffectShown { vid: effect.vid, kind },
+                None => ServerEvent::Other { header: header::SEPCIAL_EFFECT, bytes },
+            }
         }
         header::ITEM_SET => {
             let set = ItemSet::decode(&mut input)?;

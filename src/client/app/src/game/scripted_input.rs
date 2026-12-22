@@ -7,18 +7,23 @@
 //! |---|---|
 //! | `move:x,y` | the pointer goes to this pixel |
 //! | `click:x,y` `right-click:x,y` | a press and a release there |
+//! | `press-button:left` `release-button:right` | that mouse button (`left` `right` `middle`) goes down, or up, where the pointer is, and stays so |
+//! | `drag:right,down` | the mouse itself moves this many pixels while a button turns the camera (the pointer stays) |
+//! | `click-actor:race` | a click of the left button on the nearest actor of that race in view |
 //! | `shift-click:x,y` | a click with the Shift key held (asks for a part of a stack) |
 //! | `type:text` | the keyboard produces these characters |
-//! | `key:enter` `key:escape` `key:backspace` `key:up` `key:down` | that key goes down and up (the arrows bring back sent chat lines) |
+//! | `key:enter` `key:escape` `key:backspace` `key:up` `key:down` | that key goes down and up (up and down bring back sent chat lines) |
+//! | `key:left` `key:right` `key:home` `key:end` `key:delete` | that key goes down and up (they move the caret of an input, or remove the letter after it) |
 //! | `key:1` ... `key:4` `key:f1` ... `key:f4` | the key of a quick slot goes down and up |
 //! | `key:i` `key:k` `key:m` `key:c` | the key of the inventory, the special inventory, the area map, the character window goes down and up |
 //! | `talk:race` | the character goes to talk to the nearest NPC of that race (a click on it) |
 //! | `answer:n` `answer:button` `answer:close` | the open page of a quest's talk is answered: a click on the entry `n` of its choice (counted from 1), on its button, or the window is closed |
 //! | `wait:seconds` | nothing is done for that long (the server's answer to the step before has time to arrive) |
-//! | `press:w` `release:w` | that key goes down, or up, and stays so (`w` `a` `s` `d` `q` `e` `space` `shift` and the keys above) |
+//! | `press:w` `release:w` | that key goes down, or up, and stays so (`w` `a` `s` `d` `q` `e` `space` `shift` `control` and the keys above): `press:control;key:g;release:control` mounts and dismounts |
 
 use anyhow::{Context, Result, bail};
 use glam::Vec2;
+use hyunasf_render::GpuContext;
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
@@ -26,7 +31,7 @@ use super::game_client::GameClient;
 use super::quest_dialogue::DialogueAnswer;
 
 /// The keys a `key:` step can name.
-const NAMED_KEYS: [(&str, KeyCode); 25] = [
+const NAMED_KEYS: [(&str, KeyCode); 32] = [
     ("c", KeyCode::KeyC),
     ("m", KeyCode::KeyM),
     ("i", KeyCode::KeyI),
@@ -36,6 +41,11 @@ const NAMED_KEYS: [(&str, KeyCode); 25] = [
     ("backspace", KeyCode::Backspace),
     ("up", KeyCode::ArrowUp),
     ("down", KeyCode::ArrowDown),
+    ("left", KeyCode::ArrowLeft),
+    ("right", KeyCode::ArrowRight),
+    ("home", KeyCode::Home),
+    ("end", KeyCode::End),
+    ("delete", KeyCode::Delete),
     ("w", KeyCode::KeyW),
     ("a", KeyCode::KeyA),
     ("s", KeyCode::KeyS),
@@ -44,6 +54,8 @@ const NAMED_KEYS: [(&str, KeyCode); 25] = [
     ("e", KeyCode::KeyE),
     ("space", KeyCode::Space),
     ("shift", KeyCode::ShiftLeft),
+    ("control", KeyCode::ControlLeft),
+    ("g", KeyCode::KeyG),
     ("1", KeyCode::Digit1),
     ("2", KeyCode::Digit2),
     ("3", KeyCode::Digit3),
@@ -59,6 +71,12 @@ const NAMED_KEYS: [(&str, KeyCode); 25] = [
 pub enum InputStep {
     Move(Vec2),
     Click { position: Vec2, button: MouseButton, with_shift: bool },
+    /// The mouse button goes down where the pointer is and stays down, or comes up.
+    HoldButton { button: MouseButton, pressed: bool },
+    /// The mouse itself moves by this many pixels, as it does while the pointer is held in place.
+    Drag(Vec2),
+    /// A left click on the nearest actor of this race that is in view.
+    ClickActor(u32),
     Type(String),
     Key(KeyCode),
     /// The key goes down and stays down, or comes up.
@@ -80,11 +98,21 @@ impl InputStep {
             Ok(Vec2::new(x, y))
         };
         let named_key = || NAMED_KEYS.iter().find(|(name, _)| *name == argument.trim()).map(|(_, key)| *key).with_context(|| format!("bilinmeyen tuş: {argument}"));
+        let named_button = || match argument.trim() {
+            "left" => Ok(MouseButton::Left),
+            "right" => Ok(MouseButton::Right),
+            "middle" => Ok(MouseButton::Middle),
+            other => bail!("bilinmeyen fare düğmesi: {other}"),
+        };
         Ok(match action.trim() {
             "move" => Self::Move(position()?),
             "click" => Self::Click { position: position()?, button: MouseButton::Left, with_shift: false },
             "right-click" => Self::Click { position: position()?, button: MouseButton::Right, with_shift: false },
             "shift-click" => Self::Click { position: position()?, button: MouseButton::Left, with_shift: true },
+            "press-button" => Self::HoldButton { button: named_button()?, pressed: true },
+            "release-button" => Self::HoldButton { button: named_button()?, pressed: false },
+            "drag" => Self::Drag(position()?),
+            "click-actor" => Self::ClickActor(argument.trim().parse().with_context(|| format!("click-actor bir ırk numarası bekliyor: {argument}"))?),
             "type" => Self::Type(argument.to_owned()),
             "key" => Self::Key(named_key()?),
             "press" => Self::Hold { key: named_key()?, pressed: true },
@@ -102,7 +130,7 @@ impl InputStep {
 
     /// Does the step to `client`. A click needs the pointer to be where it is already (a frame drawn since the
     /// screens last changed), as in a window.
-    pub fn apply(&self, client: &mut GameClient) {
+    pub fn apply(&self, client: &mut GameClient, context: &GpuContext) {
         match self {
             Self::Move(position) => client.pointer_moved(Some(*position)),
             Self::Click { position, button, with_shift } => {
@@ -116,6 +144,12 @@ impl InputStep {
                     client.key_changed(KeyCode::ShiftLeft, false);
                 }
             }
+            Self::HoldButton { button, pressed } => client.mouse_button_changed(*button, *pressed),
+            Self::Drag(distance) => client.mouse_moved(*distance),
+            Self::ClickActor(race) => match client.scene().nearest_actor_in_view(context, *race) {
+                Some(position) => Self::Click { position, button: MouseButton::Left, with_shift: false }.apply(client, context),
+                None => println!("girdi: görüşte {race} ırkından varlık yok"),
+            },
             Self::Type(text) => client.text_typed(text),
             Self::Key(key) => {
                 client.key_changed(*key, true);

@@ -69,6 +69,11 @@ let world_transforms = skeleton.world_transforms(&local_transforms);
 // Tek kemik: animation.track("Bip01 Spine")?.sample(time, &bone.rest_transform)
 ```
 
+- **Kimlik eğrisi bir değerdir, boşluk değil** (2026-12-22): düğümsüz eğri (`DaIdentity` ya da boş `granny_curve`)
+  konumu 0, dönüşü yok, ölçeği 1 demektir; kemiğin duruş (rest) pozu ne olursa olsun. Duruş pozu yalnız ortada değer
+  yoksa kullanılır: kemiğin izi yoksa, eğri okunamadıysa (`CurveFormat::Unreadable`, `Curve::unreadable`) ya da değer
+  sonlu değilse (NaN). Örnek: `pc/assassin/horse/wait.gr2` binicinin `Bip01` konumunu kimlik verir; zırh gövdelerinde
+  duruş konumu zaten 0'dır, 49060 kostümünün gövdesinde 93 cm'dir.
 - `Curve::sample(time, normalize)` saf fonksiyondur; zamanı ilk/son düğüme sıkıştırır.
 - `Animation::unreadable_curve_count` biçimi / boyutu kullanılamayan eğrileri sayar (gerçek veride 0).
 
@@ -107,8 +112,8 @@ Tarama: `cd src && cargo run --release -p hyunasf-tools --example granny_scan [-
   Gerçek veride değer sayısı = süre / `TimeStep` + 1 olduğu doğrulandı.
 - **NaN içeren eğriler:** 4 iz (ör. `monster2/redthief_general/back_damage.gr2` / `Bip01 L Finger2`) dosyada NaN değer
   saklıyor. Sonlu olmayan örnek veren kanal kemiğin bind pozuna döner.
-- **Kök hareketi / döngü bilgisi:** `TrackGroup.InitialPlacement`, `LoopTranslation`, `PeriodicLoop`, metin ve skaler izler
-  okunmuyor; döngü için `Animation::looped_time` kullanılır.
+- **Kök hareketi / döngü bilgisi:** `TrackGroup.LoopTranslation` okunur (`Animation::carrying_speed`: bir döngüde gidilen
+  yol / süre; binek hızı). `InitialPlacement`, `PeriodicLoop`, metin ve skaler izler okunmuyor; döngü için `Animation::looped_time` kullanılır.
 - **Tarama örneği ve testlerin yeri:** paket klasörünü bulan yardımcılar (`DataPaths`, `ClientAssets`) araç crate'inde
   olduğu için tam tarama `tools/hyunasf-tools/examples/granny_scan.rs`, gerçek veri testleri mevcut
   `tools/hyunasf-tools/tests/granny_real_data.rs` içinde.

@@ -4,16 +4,19 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use hyunasf_protocol::battle_codes::{FLY_HP_SMALL, FLY_SP_SMALL};
 use hyunasf_protocol::generated::tables::MobTable;
+use tracing::debug;
 
 use crate::boot_tables::BootTables;
-use crate::combat::{self, DefenderProfile};
+use crate::combat::{self, DefenderProfile, HitGain, HitOutcome};
+use crate::experience;
 use crate::metin_stone;
 use crate::motion_data::MotionCatalog;
 use crate::non_player::{Life, MOB_KIND_MONSTER, MOB_KIND_STONE, MobAction, NonPlayer, time_reached};
 use crate::spawn_planner::{PlannedSpawn, place_group_members, plan_rule_instance, random_point_in};
 use crate::spawn_rules::{MobGroups, SpawnArea, SpawnKind, SpawnRule};
-use crate::world::{PlayerSnapshot, World};
+use crate::world::{PlayerEvent, PlayerSnapshot, World};
 
 /// How long a dead mob lies on the ground before it vanishes.
 const CORPSE_LINGER_MS: u32 = 2_000;
@@ -21,6 +24,8 @@ const CORPSE_LINGER_MS: u32 = 2_000;
 /// What a killed mob leaves behind (original `CHARACTER::Dead` / `Reward` inputs).
 #[derive(Debug, Clone, PartialEq)]
 pub struct KillReport {
+    /// The identity of the monster, which lies there for a moment longer.
+    pub vid: u32,
     pub vnum: u32,
     pub level: u8,
     pub experience: u32,
@@ -75,6 +80,13 @@ struct PendingGroup {
     map_index: i32,
 }
 
+/// Damage a player threw back at the monster that struck it.
+struct Reflection {
+    mob_vid: u32,
+    player_vid: u32,
+    damage: i32,
+}
+
 impl Default for Population {
     fn default() -> Self {
         Self::new(fastrand::Rng::new())
@@ -120,6 +132,7 @@ impl Population {
         let mut found_targets = Vec::new();
         let mut pending_groups = Vec::new();
         let mut returns = Vec::new();
+        let mut reflections = Vec::new();
         // The leader of a group is its first member that is alive (original: the party leader); the others
         // keep within reach of it.
         let mut leaders: HashMap<u32, (u32, u32, (i32, i32))> = HashMap::new();
@@ -134,6 +147,9 @@ impl Population {
         for mob in self.mobs.values_mut() {
             match mob.life {
                 Life::Alive => {
+                    if mob.take_stun_end(now_ms) {
+                        world.replace_appearance(mob.vid, mob.update_packet(), mob.appearance_packets());
+                    }
                     let leader_position = mob.group.and_then(|group| leaders.get(&group)).filter(|(_, leader_vid, _)| *leader_vid != mob.vid).map(|(_, _, position)| *position);
                     match mob.think(now_ms, players, leader_position, &mut self.random) {
                         Some(MobAction::Walk(step)) => world.move_non_player(mob.vid, mob.x, mob.y, &mob.step_packet(&step, now_ms), mob.appearance_packets()),
@@ -141,7 +157,7 @@ impl Population {
                             // The attack motion goes out as the monster's movement: it stands still where it is.
                             world.move_non_player(mob.vid, mob.x, mob.y, &mob.attack_packet(now_ms), mob.appearance_packets());
                             if let Some(player) = players.iter().find(|player| player.vid == victim) {
-                                strike_player(world, mob, player, &mut self.random);
+                                reflections.extend(strike_player(world, mob, player, &mut self.random));
                             }
                         }
                         None => {}
@@ -171,6 +187,12 @@ impl Population {
                 }
                 Life::WaitingForRespawn { respawn_at_ms } if time_reached(now_ms, respawn_at_ms) => returning.push(mob.vid),
                 _ => {}
+            }
+        }
+        for reflection in reflections {
+            let hit = HitOutcome::plain(reflection.damage);
+            if let Some(kill) = self.hit(world, reflection.mob_vid, reflection.player_vid, &hit, now_ms, &mut next_vid).and_then(|report| report.kill) {
+                credit_kill(world, &kill);
             }
         }
         // A monster that found somebody tells its group, which then fights the same player.
@@ -268,10 +290,12 @@ impl Population {
 
     /// What the damage formula needs to know about the victim.
     pub fn defender_profile(&self, vid: u32) -> Option<DefenderProfile> {
-        self.mobs.get(&vid).map(|mob| match mob.kind {
-            MOB_KIND_STONE => DefenderProfile::metin_stone(mob.dexterity, mob.defense_grade, mob.race_flags()),
-            _ => DefenderProfile::monster(mob.dexterity, mob.defense_grade, mob.race_flags()),
-        })
+        self.mobs.get(&vid).map(NonPlayer::defender_profile)
+    }
+
+    /// The hit points a mob has left; 0 for an unknown one.
+    pub fn hit_points_of(&self, vid: u32) -> i64 {
+        self.mobs.get(&vid).map_or(0, |mob| i64::from(mob.hit_points))
     }
 
     /// `GC_TARGET` (health bar) of a living mob, for a client that selected it.
@@ -279,20 +303,32 @@ impl Population {
         self.mobs.get(&vid).filter(|mob| mob.life == Life::Alive).map(NonPlayer::target_packet)
     }
 
-    /// Applies a hit of the player `attacker_vid`: the players in sight see the damage number, a killing hit also
-    /// the death. The monster and its whole group turn on the attacker, and a metin stone that reached a new
-    /// stage calls monsters that attack the same player.
-    pub fn hit(&mut self, world: &World, vid: u32, attacker_vid: u32, damage: i32, now_ms: u32, mut next_vid: impl FnMut() -> u32) -> Option<HitReport> {
+    /// Applies a hit of the player `attacker_vid`: the players in sight see the damage number, the rays of a critical
+    /// or penetrating hit, what flies to the attacker, a stun, and the death a killing hit brings. The monster and its
+    /// whole group turn on the attacker, and a metin stone that reached a new stage calls monsters that attack the
+    /// same player.
+    pub fn hit(&mut self, world: &World, vid: u32, attacker_vid: u32, hit: &HitOutcome, now_ms: u32, mut next_vid: impl FnMut() -> u32) -> Option<HitReport> {
         let mob = self.mobs.get_mut(&vid).filter(|mob| mob.life == Life::Alive)?;
-        mob.hit_points = mob.hit_points.saturating_sub(damage.max(0) as u32);
+        let damage = hit.damage;
+        // What was stolen is gone too, but does not count as damage for the experience (original).
+        mob.hit_points = mob.hit_points.saturating_sub(damage.max(0) as u32).saturating_sub(hit.stolen_hit_points.max(0) as u32);
         mob.note_hit(now_ms);
         *mob.damage_by_player.entry(attacker_vid).or_insert(0) += damage.max(0) as u32;
         mob.set_target(attacker_vid);
-        world.broadcast_around(vid, combat::damage_info_packet(vid, damage));
+        if hit.stuns {
+            let stunned = mob.stun(now_ms);
+            world.move_non_player(vid, mob.x, mob.y, &stunned, mob.appearance_packets());
+        }
+        for gain in &hit.gains {
+            world.broadcast_around(vid, gain_packet(*gain, vid, attacker_vid));
+        }
+        for packet in combat::hit_packets(vid, hit) {
+            world.broadcast_around(vid, packet);
+        }
         let kill = (mob.hit_points == 0).then(|| {
             mob.life = Life::Dying { remove_at_ms: now_ms + CORPSE_LINGER_MS };
             world.broadcast_around(vid, combat::dead_packet(vid));
-            KillReport { vnum: mob.vnum, level: mob.level, experience: mob.table.exp, gold_minimum: mob.table.gold_min, gold_maximum: mob.table.gold_max, drop_item_vnum: mob.table.drop_item_vnum, x: mob.x, y: mob.y, damage_by_player: mob.damage_by_player.iter().map(|(player, damage)| (*player, *damage)).collect(), map_index: mob.map_index, table: mob.table.clone() }
+            KillReport { vid, vnum: mob.vnum, level: mob.level, experience: mob.table.exp, gold_minimum: mob.table.gold_min, gold_maximum: mob.table.gold_max, drop_item_vnum: mob.table.drop_item_vnum, x: mob.x, y: mob.y, damage_by_player: mob.damage_by_player.iter().map(|(player, damage)| (*player, *damage)).collect(), map_index: mob.map_index, table: mob.table.clone() }
         });
         let report = HitReport { damage, target_packet: mob.target_packet(), kill };
 
@@ -364,16 +400,45 @@ impl Population {
     }
 }
 
+/// The light that flies from `from_vid` to the one who gains points.
+pub fn gain_packet(gain: HitGain, from_vid: u32, to_vid: u32) -> Vec<u8> {
+    let kind = match gain {
+        HitGain::HitPoints(_) => FLY_HP_SMALL,
+        HitGain::SpellPoints(_) => FLY_SP_SMALL,
+    };
+    combat::fly_packet(kind, from_vid, to_vid)
+}
+
+/// Tells the players what a killed monster brings them: everybody who hurt it a share of its experience (original
+/// `DistributeExp`), the one who did the most damage its drops (original: the attacker `DistributeExp` returns).
+pub fn credit_kill(world: &World, kill: &KillReport) {
+    debug!(vnum = kill.vnum, "a monster was killed");
+    for (player_vid, share) in experience::split_by_damage(kill.experience, &kill.damage_by_player) {
+        world.notify(player_vid, PlayerEvent::KillCredit { experience: share, monster_level: kill.level });
+    }
+    let top_attacker = kill.damage_by_player.iter().max_by_key(|(_, damage)| *damage).map(|(player_vid, _)| *player_vid);
+    if let Some(player_vid) = top_attacker {
+        world.notify(player_vid, PlayerEvent::Loot { kill: Box::new(kill.clone()) });
+    }
+}
+
 /// A monster hits a player: everybody in sight sees the damage number, the player gets its new hit points, and
 /// a killing blow makes it fall (original `CHARACTER::Attack` + `Damage`). The attack motion was sent before.
-fn strike_player(world: &World, mob: &NonPlayer, player: &PlayerSnapshot, random: &mut fastrand::Rng) {
-    let damage = combat::normal_hit_damage(&mob.attacker_profile(), &player.defender, random);
-    let Some(hit) = player.vitals.take_damage(i64::from(damage)) else { return };
-    world.broadcast_around(player.vid, combat::damage_info_packet(player.vid, damage));
-    world.send_to(player.vid, combat::hit_points_change_packet(player.vid, -i64::from(damage), hit.hit_points));
-    if hit.killed {
+/// Returns what the player threw back at the monster.
+fn strike_player(world: &World, mob: &NonPlayer, player: &PlayerSnapshot, random: &mut fastrand::Rng) -> Option<Reflection> {
+    let hit = combat::plain_hit(mob.strike_kind(), &mob.attacker_profile(), &player.defender, player.vitals.snapshot().hit_points, random);
+    let after = player.vitals.take_damage(i64::from(hit.damage))?;
+    for packet in combat::hit_packets(player.vid, &hit) {
+        world.broadcast_around(player.vid, packet);
+    }
+    // A blocked or dodged blow changes nothing.
+    if !hit.is_avoided() {
+        world.send_to(player.vid, combat::hit_points_change_packet(player.vid, -i64::from(hit.damage), after.hit_points));
+    }
+    if after.killed {
         world.broadcast_around(player.vid, combat::dead_packet(player.vid));
     }
+    (hit.reflected_damage > 0).then_some(Reflection { mob_vid: mob.vid, player_vid: player.vid, damage: hit.reflected_damage })
 }
 
 #[cfg(test)]

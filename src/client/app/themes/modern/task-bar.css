@@ -1,36 +1,53 @@
-/* Görev çubuğu, modern tema. ELLE YAZILMIŞ (bkz. task-bar.ui). Ortak kurallar: common.css
-   Ekranın alt ortasında duran bir çubuk; kök parça bütün genişliği kaplar ama fareyi tutmaz. */
+/* Görev çubuğu: ekranın alt ortasında 588 x 104. Ölçüler sabittir: soldaki fare düğmeleri (mouse-buttons.css) ve üstteki
+   sohbet (chat.css) buna göre durur. Kök ve kaplar fareyi tutmaz. */
+#task-bar { position: absolute; left: 0; right: 0; bottom: 8; direction: row; justify: center; pointer: none; }
+#bar-body { width: 588; height: 104; pointer: none; }
 
-#task-bar { position: absolute; left: 0; right: 0; bottom: 12; direction: row; justify: center; pointer: none; }
-#bar-body { direction: row; align: center; gap: 12; padding: 8 12; background: $panel; radius: 12; border-color: $line; shadow: #05070bc9 22 0 5; }
+#plate { position: absolute; left: 70; bottom: 6; width: 448; height: 76; background: $stone-top $stone-bottom; image: "theme:modern/assets/stone-grain.png"; image-fit: tile; border-color: $line; shadow: #000000c0 20 0 4; }
+#quick-row { position: absolute; left: 40; top: 10; width: 368; height: 40; direction: row; justify: between; pointer: none; }
 
-/* Can ve enerji göstergeleri: mantık doluluk payını söyler, dolan parça soldan o kadar genişler. */
-#gauges { direction: column; gap: 5; width: 96; }
-.gauge-track { height: 8; background: $well; radius: 4; border-color: #2c3543; }
-#hp-gauge, #sp-gauge { width: 100%; height: 100%; radius: 4; fill-axis: horizontal; }
-#hp-gauge { background: #c9504c; }
-#sp-gauge { background: #4c7fd0; }
-/* Tecrübe: bir sonraki seviyeye giden yol dört parçalı ince bir çubuk; parçalar sırayla soldan dolar. */
-#exp-gauges { direction: row; gap: 3; height: 4; }
-.exp-track { grow: 1; basis: 0; height: 100%; background: $well; radius: 2; }
-#exp-gauge-01, #exp-gauge-02, #exp-gauge-03, #exp-gauge-04 { width: 100%; height: 100%; radius: 2; background: $accent; fill-axis: horizontal; }
+/* 40 piksellik çerçevelerin içinde 32 piksellik hücreler. */
+.quick-group { width: 160; height: 40; }
+.quick-group .action { position: absolute; top: 0; }
+.place-1 { left: 0; }
+.place-2 { left: 40; }
+.place-3 { left: 80; }
+.place-4 { left: 120; }
+#quick-slot-1, #quick-slot-2 { position: absolute; left: 4; top: 4; columns: 4; rows: 1; cell-size: 32; gap: 8; cell-border-color: #1b1613; }
+.key-tag { top: -6; }
+.key-1 { left: 14; }
+.key-2 { left: 54; }
+.key-3 { left: 94; }
+.key-4 { left: 134; }
+#quick-slot-2 { left: 4; }
 
-/* İki grup dörder slot: sayı tuşları ve F tuşları. Dinlenen becerinin üstü kararır (item-rest). */
-#quick-slot-1, #quick-slot-2 { columns: 4; rows: 1; cell-size: 32; gap: 0; padding: 3; background: #111722; radius: 8; border-color: #303a49; item-rest: #05070bb8; }
+#quick-page { width: 28; height: 40; direction: column; align: center; justify: between; }
+.page-step { width: 28; height: 13; color: $muted; }
+#quick-page-up-button { width: 13; image: "theme:modern/assets/icon-chevron-up.png"; }
+#quick-page-down-button { width: 13; image: "theme:modern/assets/icon-chevron-down.png"; }
+.page-step:hover { color: $bone-bright; }
+.page-step:pressed { color: $ember; }
+#quick-page-number { font-size: 12; text-color: $bronze-bright; }
 
-/* Tuş adı slotun sol üst köşesinde, ikonun üstünde. */
-.key-label { position: absolute; top: 3; font-size: 9; text-color: $accent; }
-.key-1 { left: 5; }
-.key-2 { left: 37; }
-.key-3 { left: 69; }
-.key-4 { left: 101; }
+/* Tecrübe: dört parça sırayla soldan dolar. */
+#exp-gauges { position: absolute; left: 40; bottom: 7; width: 368; height: 7; direction: row; gap: 3; }
+.exp-track { grow: 1; basis: 0; height: 7; padding: 1; background: #050303; border-color: #3a2f27; }
+#exp-gauge-01, #exp-gauge-02, #exp-gauge-03, #exp-gauge-04 { width: 100%; height: 100%; background: #f0c47a #a8702e; fill-axis: horizontal; }
 
-/* Sayfa seçici: önceki, sayfa numarası, sonraki. */
-#quick-page { direction: row; align: center; gap: 4; }
-.page-step { width: 18; height: 22; justify: center; align: center; background: $cell; radius: 6; border-color: $line; }
-.page-step:hover { background: #303b4b; border-color: #56647a; }
-.page-step:pressed { background: $accent; border-color: $accent; }
-.page-step:pressed text { text-color: #171b24; }
-#quick-page-number { min-width: 12; text-align: center; font-size: 13; text-color: $accent; }
+/* Küreler: boş cam, içinde alttan dolan sıvı, üstte bronz halka. Sıvının resmi kendi boyundadır (84) ve kesilir. */
+.orb { position: absolute; top: 0; width: 104; height: 104; }
+#life-orb { left: 0; }
+#spirit-orb { right: 0; }
+.orb-empty { position: absolute; left: 0; top: 0; width: 104; height: 104; image: "theme:modern/assets/orb-empty.png"; }
+.orb-bezel { position: absolute; left: 0; top: 0; width: 104; height: 104; image: "theme:modern/assets/orb-bezel.png"; }
+.orb-liquid { position: absolute; left: 10; top: 10; width: 84; height: 84; image-fit: tile-up; fill-axis: vertical; }
+#hp-gauge { image: "theme:modern/assets/orb-life.png"; }
+#sp-gauge { image: "theme:modern/assets/orb-spirit.png"; }
 
-.item-tooltip { position: absolute; }
+#menu { position: absolute; left: 596; bottom: 24; direction: row; gap: 4; }
+.menu-button { color: $bone; }
+.menu-button:hover { border-color: $bronze; color: $bone-bright; background: #3a2f28 #1e1815; }
+.menu-button:pressed { border-color: $ember; color: $ember; }
+#character-button { image: "theme:modern/assets/framed-character.png"; }
+#inventory-button { image: "theme:modern/assets/framed-inventory.png"; }
+.menu-key { left: 14; }

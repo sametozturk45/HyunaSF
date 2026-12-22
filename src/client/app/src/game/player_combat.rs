@@ -7,6 +7,7 @@
 //! into steps, motions and packets.
 
 use glam::Vec2;
+use hyunasf_assets::formats::character::appearance::WeaponType;
 
 use super::world_state::facing_of_direction;
 
@@ -18,6 +19,13 @@ pub const MELEE_ENGAGE_DISTANCE: f32 = 150.0;
 /// victims' bodies; a reach and an arc stand in for that.
 pub const MELEE_HIT_REACH: f32 = 220.0;
 pub const MELEE_HIT_HALF_ARC_DEGREES: f32 = 100.0;
+/// How much further a rider's swing reaches with the short weapons, in centimetres (`CInstanceBase::SetWeapon`, the
+/// part about `__EXTRA_ATTACK_RANGE__`): from the back of a mount they would not reach anybody.
+const RIDER_DAGGER_REACH_BONUS: f32 = 160.0;
+const RIDER_FAN_REACH_BONUS: f32 = 180.0;
+const RIDER_BELL_REACH_BONUS: f32 = 80.0;
+/// The combo of a rider goes on with this step after its last one, without an end (`CActorInstance::__OnEndCombo`).
+const RIDER_COMBO_RESTART_INDEX: usize = 1;
 /// A swing whose script names no hit window connects after this part of it.
 const FALLBACK_HIT_FRACTION: f32 = 0.4;
 /// A combo step whose script names no time for the next step can be followed after this part of it
@@ -78,6 +86,8 @@ pub struct CombatSituation<'combo> {
     pub steered_facing_degrees: Option<f32>,
     /// The character is alive.
     pub can_fight: bool,
+    /// The character sits on a mount.
+    pub is_riding: bool,
 }
 
 /// A swing that begins this frame.
@@ -185,7 +195,11 @@ impl PlayerCombat {
                 swing.has_connected = true;
                 step.connects = true;
             }
-            let (motion_seconds, next_index) = (swing.motion_seconds, swing.step_index + 1);
+            let motion_seconds = swing.motion_seconds;
+            let next_index = match swing.step_index + 1 {
+                past_the_last if situation.is_riding && past_the_last == situation.combo.len() => RIDER_COMBO_RESTART_INDEX,
+                next_index => next_index,
+            };
             if wants_attack && next_index < situation.combo.len() && motion_seconds >= combo_step.next_step_time() {
                 // The next step of the combo follows without waiting for the end of this one.
                 step.started = self.start_swing(next_index, swing_facing, situation.combo);
@@ -244,12 +258,23 @@ impl SwingTurn {
     }
 }
 
-/// Whether a swing of a character at `position` looking along `facing_degrees` connects with a body of
-/// `body_radius` at `victim_position`.
-pub fn swing_connects(position: Vec2, facing_degrees: f32, victim_position: Vec2, body_radius: f32) -> bool {
+/// How far a swing with this weapon connects, in centimetres to the rim of the victim's body.
+pub fn swing_reach(weapon_type: Option<WeaponType>, is_riding: bool) -> f32 {
+    let bonus = match weapon_type.filter(|_| is_riding) {
+        Some(WeaponType::Dagger) => RIDER_DAGGER_REACH_BONUS,
+        Some(WeaponType::Fan) => RIDER_FAN_REACH_BONUS,
+        Some(WeaponType::Bell) => RIDER_BELL_REACH_BONUS,
+        _ => 0.0,
+    };
+    MELEE_HIT_REACH + bonus
+}
+
+/// Whether a swing of a character at `position` looking along `facing_degrees` that reaches `reach` far connects with
+/// a body of `body_radius` at `victim_position`.
+pub fn swing_connects(position: Vec2, facing_degrees: f32, reach: f32, victim_position: Vec2, body_radius: f32) -> bool {
     let to_victim = victim_position - position;
     let distance = to_victim.length();
-    if distance > MELEE_HIT_REACH + body_radius {
+    if distance > reach + body_radius {
         return false;
     }
     // Standing inside the victim's body there is no direction to it: it is hit.

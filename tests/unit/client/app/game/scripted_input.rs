@@ -60,3 +60,18 @@ fn talking_to_somebody_and_answering_a_quest_are_steps() {
         assert!(parse_input_script(script).is_err(), "{script}");
     }
 }
+
+#[test]
+fn a_key_can_be_pressed_with_control_held() {
+    let steps = parse_input_script("press:control;key:g;release:control").unwrap();
+    assert_eq!(steps, [InputStep::Hold { key: KeyCode::ControlLeft, pressed: true }, InputStep::Key(KeyCode::KeyG), InputStep::Hold { key: KeyCode::ControlLeft, pressed: false }]);
+}
+
+#[test]
+fn a_mouse_button_can_be_held_while_the_mouse_moves() {
+    let steps = parse_input_script("press-button:right;drag:120,-30;release-button:right;click-actor:101").unwrap();
+    assert_eq!(steps, [InputStep::HoldButton { button: MouseButton::Right, pressed: true }, InputStep::Drag(Vec2::new(120.0, -30.0)), InputStep::HoldButton { button: MouseButton::Right, pressed: false }, InputStep::ClickActor(101)]);
+    for script in ["press-button:side", "drag:left", "click-actor:wolf"] {
+        assert!(parse_input_script(script).is_err(), "{script}");
+    }
+}

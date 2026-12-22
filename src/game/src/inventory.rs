@@ -277,6 +277,9 @@ pub struct ItemChange {
     pub saves: Vec<PlayerItem>,
     /// The character looks different now (the others have to be told).
     pub appearance_changed: bool,
+    /// The character got on or off a mount. The client reads the mount only when a character appears, so everybody
+    /// has to see it appear again; the update packet alone would leave it on foot.
+    pub mount_changed: bool,
     /// Looks the character had on the way (a swapped weapon is bare-handed for a moment); the players in sight get
     /// them before the final look, because the client only lets go of the old weapon when it sees it taken away.
     pub intermediate_looks: Vec<Vec<u8>>,

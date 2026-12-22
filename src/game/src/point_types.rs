@@ -42,6 +42,8 @@ pub const POINT_HP_REGEN: usize = 32;
 pub const POINT_SP_REGEN: usize = 33;
 pub const POINT_BOW_DISTANCE: usize = 34;
 pub const POINT_POISON_PCT: usize = 37;
+/// Chance (percent) that a plain hit stuns.
+pub const POINT_STUN_PCT: usize = 38;
 pub const POINT_CRITICAL_PCT: usize = 40;
 /// Chance (percent) that a hit ignores the victim's defense.
 pub const POINT_PENETRATE_PCT: usize = 41;
@@ -55,12 +57,30 @@ pub const POINT_ATTBONUS_DEVIL: usize = 48;
 pub const POINT_ATTBONUS_INSECT: usize = 49;
 pub const POINT_ATTBONUS_DESERT: usize = 52;
 pub const POINT_ATTBONUS_MONSTER: usize = 53;
+/// Percent of a plain hit that is stolen, one hit in ten.
+pub const POINT_STEAL_HP: usize = 63;
+pub const POINT_STEAL_SP: usize = 64;
+/// Chance (percent) that a hit burns 50 spell points of another player.
+pub const POINT_MANA_BURN_PCT: usize = 65;
 pub const POINT_BLOCK: usize = 67;
 pub const POINT_DODGE: usize = 68;
+// Resistances (percent) against the kinds of weapons, the elements and magic.
+pub const POINT_RESIST_SWORD: usize = 69;
+pub const POINT_RESIST_TWOHAND: usize = 70;
+pub const POINT_RESIST_DAGGER: usize = 71;
+pub const POINT_RESIST_BELL: usize = 72;
+pub const POINT_RESIST_FAN: usize = 73;
 pub const POINT_RESIST_BOW: usize = 74;
+pub const POINT_RESIST_FIRE: usize = 75;
+pub const POINT_RESIST_ELEC: usize = 76;
+pub const POINT_RESIST_MAGIC: usize = 77;
+pub const POINT_RESIST_WIND: usize = 78;
 pub const POINT_REFLECT_MELEE: usize = 79;
 pub const POINT_KILL_SP_RECOVER: usize = 82;
+/// Kept and shown only: the original adds it up and never asks for it when a monster drops its items.
+pub const POINT_ITEM_DROP_BONUS: usize = 85;
 pub const POINT_KILL_HP_RECOVERY: usize = 87;
+pub const POINT_IMMUNE_STUN: usize = 88;
 pub const POINT_ATT_BONUS: usize = 93;
 pub const POINT_DEF_BONUS: usize = 94;
 pub const POINT_ATT_GRADE_BONUS: usize = 95;
@@ -71,6 +91,10 @@ pub const POINT_RESIST_NORMAL_DAMAGE: usize = 99;
 pub const POINT_HIT_HP_RECOVERY: usize = 100;
 pub const POINT_HIT_SP_RECOVERY: usize = 101;
 pub const POINT_MANASHIELD: usize = 102;
+/// The mount the character rides, as a mob number; 0 on foot (original `POINT_MOUNT`, see [`crate::mounts`]).
+pub const POINT_MOUNT: usize = 109;
+/// Percent added to the experience of a kill (original `POINT_MALL_EXPBONUS`).
+pub const POINT_MALL_EXPBONUS: usize = 116;
 /// Percent bonuses to the maxima (the special elixirs).
 pub const POINT_MAX_HP_PCT: usize = 119;
 pub const POINT_MAX_SP_PCT: usize = 120;
@@ -79,7 +103,28 @@ pub const POINT_NORMAL_HIT_DAMAGE_BONUS: usize = 122;
 /// Percent taken off the skill hits / the plain hits the character takes.
 pub const POINT_SKILL_DEFEND_BONUS: usize = 123;
 pub const POINT_NORMAL_HIT_DEFEND_BONUS: usize = 124;
+/// Percent added to magic hits, and to melee and magic hits alike.
+pub const POINT_MAGIC_ATT_BONUS_PER: usize = 131;
+pub const POINT_MELEE_MAGIC_ATT_BONUS_PER: usize = 132;
+pub const POINT_RESIST_ICE: usize = 133;
+pub const POINT_RESIST_EARTH: usize = 134;
+pub const POINT_RESIST_DARK: usize = 135;
+/// Taken off the critical / penetrating chance of an attacker.
+pub const POINT_RESIST_CRITICAL: usize = 136;
+pub const POINT_RESIST_PENETRATE: usize = 137;
 pub const POINT_BLEEDING_PCT: usize = 139;
+pub const POINT_RESIST_CLAW: usize = 142;
+/// Taken off a victim's resistance against magic.
+pub const POINT_RESIST_MAGIC_REDUCTION: usize = 144;
+/// Percent taken off every attack on the character.
+pub const POINT_RESIST_HUMAN: usize = 147;
+// Power (percent) against the monsters of an element.
+pub const POINT_ENCHANT_ELECT: usize = 148;
+pub const POINT_ENCHANT_FIRE: usize = 149;
+pub const POINT_ENCHANT_ICE: usize = 150;
+pub const POINT_ENCHANT_WIND: usize = 151;
+pub const POINT_ENCHANT_EARTH: usize = 152;
+pub const POINT_ENCHANT_DARK: usize = 153;
 
 // Points of the apply types this project adds (`hyunasf_protocol::apply_types`; `docs/plans/apply-random.md`). The
 // original list ends at 182 (`POINT_GEM`); Owsap's numbers for these (beyond 400) do not fit the 255 points of
@@ -137,7 +182,7 @@ pub fn point_by_skill_name(name: &str) -> Option<usize> {
 
 /// Points a buff only adds to: the client shows the sum as it is (resistances, chances, recoveries). The ones
 /// that change the fight on the server are used by the damage formulas; the others are shown only.
-pub const BONUS_ONLY_POINTS: [usize; 14] = [
+pub const BONUS_ONLY_POINTS: [usize; 15] = [
     POINT_HP_REGEN,
     POINT_SP_REGEN,
     POINT_POISON_PCT,
@@ -151,12 +196,13 @@ pub const BONUS_ONLY_POINTS: [usize; 14] = [
     POINT_DEF_BONUS,
     POINT_RESIST_NORMAL_DAMAGE,
     POINT_HIT_HP_RECOVERY,
+    POINT_HIT_SP_RECOVERY,
     POINT_MANASHIELD,
 ];
 
 /// Points of the fight only worn items add to (the attack bonuses and what stands against hits). They are used
 /// by the damage formulas and shown by the client as they are.
-pub const ITEM_FIGHT_POINTS: [usize; 15] = [
+pub const ITEM_FIGHT_POINTS: [usize; 45] = [
     POINT_PENETRATE_PCT,
     POINT_ATTBONUS_HUMAN,
     POINT_ATTBONUS_ANIMAL,
@@ -172,11 +218,45 @@ pub const ITEM_FIGHT_POINTS: [usize; 15] = [
     POINT_SKILL_DEFEND_BONUS,
     POINT_NORMAL_HIT_DEFEND_BONUS,
     POINT_ATTBONUS_STONE,
+    POINT_STUN_PCT,
+    POINT_STEAL_HP,
+    POINT_STEAL_SP,
+    POINT_RESIST_SWORD,
+    POINT_RESIST_TWOHAND,
+    POINT_RESIST_DAGGER,
+    POINT_RESIST_BELL,
+    POINT_RESIST_FAN,
+    POINT_RESIST_BOW,
+    POINT_RESIST_FIRE,
+    POINT_RESIST_ELEC,
+    POINT_RESIST_MAGIC,
+    POINT_RESIST_WIND,
+    POINT_RESIST_ICE,
+    POINT_RESIST_EARTH,
+    POINT_RESIST_DARK,
+    POINT_RESIST_CRITICAL,
+    POINT_RESIST_PENETRATE,
+    POINT_RESIST_CLAW,
+    POINT_RESIST_MAGIC_REDUCTION,
+    POINT_RESIST_HUMAN,
+    POINT_MAGIC_ATT_BONUS_PER,
+    POINT_MELEE_MAGIC_ATT_BONUS_PER,
+    POINT_ENCHANT_ELECT,
+    POINT_ENCHANT_FIRE,
+    POINT_ENCHANT_ICE,
+    POINT_ENCHANT_WIND,
+    POINT_ENCHANT_EARTH,
+    POINT_ENCHANT_DARK,
+    POINT_IMMUNE_STUN,
 ];
 
-/// Points only worn items add to and that do nothing on the server yet: the SungMa will and the precision wait for
-/// the Yohara maps that ask for them (AR6 of `docs/plans/apply-random.md`). Kept and shown as they are.
-pub const ITEM_HELD_POINTS: [usize; 5] = [POINT_SUNGMA_STR, POINT_SUNGMA_HP, POINT_SUNGMA_MOVE, POINT_SUNGMA_IMMUNE, POINT_HIT_PCT];
+/// Points only worn items add to and that do nothing on the server: the SungMa will and the precision wait for the
+/// Yohara maps that ask for them (AR6 of `docs/plans/apply-random.md`), burning mana for fights between players
+/// (monsters have none), and the drop bonus does nothing in the original either. Kept and shown as they are.
+pub const ITEM_HELD_POINTS: [usize; 7] = [POINT_MANA_BURN_PCT, POINT_ITEM_DROP_BONUS, POINT_SUNGMA_STR, POINT_SUNGMA_HP, POINT_SUNGMA_MOVE, POINT_SUNGMA_IMMUNE, POINT_HIT_PCT];
+
+/// Points of the mounts: which one is ridden and the experience many of them add. Shown as they are.
+pub const MOUNT_POINTS: [usize; 2] = [POINT_MOUNT, POINT_MALL_EXPBONUS];
 
 #[cfg(test)]
 #[path = "../../../tests/unit/game/point_types.rs"]

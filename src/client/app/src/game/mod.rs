@@ -18,6 +18,8 @@
 //! * [`skill_book`] (pure): which skills the skill page lists and how their training is shown.
 //! * [`skill_tooltip`] (pure): what the pointer on a skill says, with the numbers of the skill at its level.
 //! * [`chat_history`] (pure): the sent chat lines the arrow keys of the chat input bring back.
+//! * [`chat_window`] (pure): whom a typed line is for, the colors of the chat and how its newest lines fade.
+//! * [`mouse_controls`] (pure): what the mouse buttons do in the world: walk and attack, attack until it falls, turn the camera.
 //! * [`emotions`] (pure): the emotions a character can show, the command that asks for one and the server's answer.
 //! * [`quick_slots`] (pure): what the slots of the quick slot bar point at, and the bar's pages.
 //! * [`screens`]: the logic of the themed screens (inventory...); their look is in the theme files.
@@ -29,6 +31,7 @@ pub mod area_map;
 pub mod atlas;
 pub mod character_status;
 pub mod chat_history;
+pub mod chat_window;
 pub mod emotions;
 pub mod frame_rate_counter;
 pub mod game_client;
@@ -39,8 +42,10 @@ pub mod item_bonus_texts;
 pub mod item_on_item;
 pub mod item_tooltip;
 pub mod mini_map;
+pub mod mouse_controls;
 pub mod network;
 pub mod particle_effect;
+pub mod passing_effects;
 pub mod player_combat;
 pub mod player_movement;
 pub mod player_skill;

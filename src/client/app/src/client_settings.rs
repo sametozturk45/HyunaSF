@@ -1,4 +1,5 @@
-//! What the player chose and the client remembers between runs: the interface theme and the interface scale.
+//! What the player chose and the client remembers between runs: the interface theme, the interface scale
+//! and what the mouse buttons do.
 //!
 //! The settings live in a small text file of `key = value` lines (`#` starts a comment), by default
 //! `$XDG_CONFIG_HOME/hyunasf/client.conf` (`~/.config/hyunasf/client.conf`). Reading is forgiving: a key this
@@ -8,6 +9,8 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
+
+use crate::game::mouse_controls::{MouseAction, MouseActions, WorldButton};
 
 /// Environment variable that names the settings file.
 pub const SETTINGS_FILE_VARIABLE: &str = "HYUNASF_SETTINGS_FILE";
@@ -19,6 +22,8 @@ const CONFIGURATION_DIRECTORY_BELOW_HOME: &str = ".config";
 
 const THEME_NAME_KEY: &str = "theme";
 const INTERFACE_SCALE_KEY: &str = "interface-scale";
+const LEFT_MOUSE_BUTTON_KEY: &str = "left-mouse-button";
+const RIGHT_MOUSE_BUTTON_KEY: &str = "right-mouse-button";
 const COMMENT_MARK: char = '#';
 const KEY_VALUE_SEPARATOR: char = '=';
 
@@ -29,6 +34,8 @@ pub struct ClientSettings {
     pub theme_name: Option<String>,
     /// How many physical pixels one theme pixel is; `None` follows the monitor's scale factor.
     pub interface_scale: Option<f32>,
+    /// What the left and the right mouse button do in the world (the old client's `mouse.cfg`).
+    pub mouse_actions: MouseActions,
 }
 
 impl ClientSettings {
@@ -41,6 +48,11 @@ impl ClientSettings {
             match key {
                 THEME_NAME_KEY if !value.is_empty() => settings.theme_name = Some(value.to_owned()),
                 INTERFACE_SCALE_KEY => settings.interface_scale = value.parse::<f32>().ok().filter(|scale| scale.is_finite() && *scale > 0.0).or(settings.interface_scale),
+                LEFT_MOUSE_BUTTON_KEY | RIGHT_MOUSE_BUTTON_KEY => {
+                    if let Some(action) = MouseAction::from_name(value) {
+                        settings.mouse_actions.choose(if key == LEFT_MOUSE_BUTTON_KEY { WorldButton::Left } else { WorldButton::Right }, action);
+                    }
+                }
                 _ => {}
             }
         }
@@ -55,6 +67,11 @@ impl ClientSettings {
         }
         if let Some(interface_scale) = self.interface_scale {
             text.push_str(&format!("{INTERFACE_SCALE_KEY} {KEY_VALUE_SEPARATOR} {interface_scale}\n"));
+        }
+        if self.mouse_actions != MouseActions::default() {
+            for (key, action) in [(LEFT_MOUSE_BUTTON_KEY, self.mouse_actions.left), (RIGHT_MOUSE_BUTTON_KEY, self.mouse_actions.right)] {
+                text.push_str(&format!("{key} {KEY_VALUE_SEPARATOR} {}\n", action.name()));
+            }
         }
         text
     }

@@ -20,7 +20,7 @@ fn king() -> MobTable {
 }
 
 fn kill_report(killer_vid: u32) -> KillReport {
-    KillReport { vnum: 2001, level: 1, experience: 0, gold_minimum: 1_000, gold_maximum: 1_000, drop_item_vnum: 0, x: 1000, y: 1000, damage_by_player: vec![(killer_vid, 10)], map_index: 1, table: king() }
+    KillReport { vid: 60_000, vnum: 2001, level: 1, experience: 0, gold_minimum: 1_000, gold_maximum: 1_000, drop_item_vnum: 0, x: 1000, y: 1000, damage_by_player: vec![(killer_vid, 10)], map_index: 1, table: king() }
 }
 
 #[tokio::test]

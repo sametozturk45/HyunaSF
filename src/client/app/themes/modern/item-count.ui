@@ -1,6 +1,7 @@
-// item-count (adet penceresi), modern tema. ELLE YAZILMIŞ. Kimlikler: `count`, `count-limit`, `accept`, `cancel`.
+// Adet penceresi, modern tema. ELLE YAZILMIŞ. Zorunlu: `count`, `count-limit`, `accept`, `cancel`.
 window#item-count-dialog.window {
-    panel#header {
+    image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
+    panel#header.header {
         text#title.window-title "@PICK_MONEY_TITLE"
         button#close.close-button { tooltip "@UI_CLOSE" }
     }
@@ -9,7 +10,7 @@ window#item-count-dialog.window {
         text#count-limit "/ 999999"
     }
     panel.button-row {
-        button#accept.chip { text "@OK" }
+        button#accept.chip.primary { text "@OK" }
         button#cancel.chip { text "@CANCEL" }
     }
 }

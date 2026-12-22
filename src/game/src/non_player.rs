@@ -7,15 +7,16 @@
 //! [`NonPlayer::current_position`] says where the mob is on the way. Decisions use that position, so what the
 //! server believes and what the clients animate stay together.
 
-use hyunasf_protocol::generated::constants::AIFLAG_AGGRESSIVE;
-use hyunasf_protocol::generated::game_to_client::{CharacterAdd, CharacterAdditionalInfo, Move, Target};
+use hyunasf_protocol::generated::constants::{AIFLAG_AGGRESSIVE, BATTLE_TYPE_MAGIC, BATTLE_TYPE_RANGE, IMMUNE_REFLECT, IMMUNE_STUN};
+use hyunasf_protocol::generated::game_to_client::{CharacterAdd, CharacterAdditionalInfo, CharacterUpdate, Move, Target};
 use hyunasf_protocol::generated::headers::game_to_client;
 use hyunasf_protocol::generated::tables::MobTable;
 use hyunasf_protocol::wire::{FixedCString, WireCodec};
 use tracing::debug;
 
-use crate::combat::AttackerProfile;
+use crate::combat::{AttackerProfile, DefenderProfile, ElementPercents, StrikeKind, WeaponResists};
 use crate::connection::MOVE_FUNCTION_WALK;
+use crate::map_regions::empire_of_map;
 use crate::mob_ai::{self, ATTACK_RANGE_TOLERANCE, DEFAULT_AGGRESSIVE_SIGHT_UNITS, DEFAULT_ATTACK_RANGE_UNITS, LEASH_DISTANCE_UNITS, MAXIMUM_CHASE_STEP_UNITS, REAIM_DISTANCE_UNITS, REAIM_INTERVAL_MS, TARGET_SCAN_INTERVAL_MS};
 use crate::motion_data::{MobMotion, calculate_duration};
 use crate::spawn_planner::PlannedSpawn;
@@ -26,6 +27,12 @@ use crate::world::PlayerSnapshot;
 pub const MOB_KIND_MONSTER: u8 = 0;
 pub const MOB_KIND_NPC: u8 = 1;
 pub const MOB_KIND_STONE: u8 = 2;
+/// `FUNC_WAIT` of the move packet: the monster stands at the given place.
+const MOVE_FUNCTION_WAIT: u8 = 0;
+/// How long a player's hit stuns a monster (original `NormalAttackAffect`: four seconds, two between players).
+const STUN_DURATION_MS: u32 = 4_000;
+/// The affect flag of a stunned character (original `AFF_STUN`, number 6; number `n` is bit `n - 1`).
+const AFFECT_FLAG_STUN: u32 = 1 << 5;
 /// `FUNC_ATTACK` of the move packet: the monster plays its attack motion.
 const MOVE_FUNCTION_ATTACK: u8 = 2;
 
@@ -161,6 +168,8 @@ pub struct NonPlayer {
     ordered_return: Option<(i32, i32)>,
     /// Since when the target cannot be hurt (dead or just revived); the monster gives up after a while.
     waiting_since_ms: Option<u32>,
+    /// A stunned monster neither walks nor strikes until then.
+    stunned_until_ms: Option<u32>,
 }
 
 impl NonPlayer {
@@ -178,7 +187,8 @@ impl NonPlayer {
             vnum: spawn.vnum,
             name: table.locale_name,
             level: table.level,
-            empire: table.empire,
+            // An NPC the table gives no empire belongs to the empire of its map (original `SpawnMob`).
+            empire: if table.empire == 0 && table.kind == MOB_KIND_NPC { empire_of_map(map_index) } else { table.empire },
             moving_speed: table.moving_speed,
             attack_speed: table.attack_speed,
             home: spawn.home,
@@ -209,6 +219,7 @@ impl NonPlayer {
             returned_to: None,
             ordered_return: None,
             waiting_since_ms: None,
+            stunned_until_ms: None,
             damage_by_player: std::collections::HashMap::new(),
         }
     }
@@ -260,6 +271,7 @@ impl NonPlayer {
             race_num: self.vnum,
             moving_speed: self.moving_speed.clamp(0, i16::from(u8::MAX)) as u8,
             attack_speed: self.attack_speed.clamp(0, i16::from(u8::MAX)) as u8,
+            affect_flag: self.affect_flags(),
             ..CharacterAdd::default()
         };
         let mut bytes = add.to_wire_bytes();
@@ -268,6 +280,43 @@ impl NonPlayer {
             bytes.extend(info.to_wire_bytes());
         }
         bytes
+    }
+
+    /// The conditions clients show on the mob.
+    fn affect_flags(&self) -> [u32; 2] {
+        [if self.is_stunned() { AFFECT_FLAG_STUN } else { 0 }, 0]
+    }
+
+    /// Original `UpdatePacket`: the conditions of the mob changed.
+    pub fn update_packet(&self) -> Vec<u8> {
+        CharacterUpdate {
+            header: game_to_client::CHARACTER_UPDATE,
+            vid: self.vid,
+            moving_speed: self.moving_speed.clamp(0, i16::from(u8::MAX)) as u8,
+            attack_speed: self.attack_speed.clamp(0, i16::from(u8::MAX)) as u8,
+            affect_flag: self.affect_flags(),
+            ..CharacterUpdate::default()
+        }
+        .to_wire_bytes()
+    }
+
+    pub fn is_stunned(&self) -> bool {
+        self.stunned_until_ms.is_some()
+    }
+
+    /// The mob is stunned where it is (original `AddAffect(AFFECT_STUN)`). Returns what clients are told: it stops
+    /// walking, and its new condition.
+    pub fn stun(&mut self, now_ms: u32) -> Vec<u8> {
+        self.stand_still(now_ms);
+        self.stunned_until_ms = Some(now_ms + STUN_DURATION_MS);
+        let mut bytes = self.move_packet(MOVE_FUNCTION_WAIT, self.x, self.y, self.facing_degrees, now_ms, 0);
+        bytes.extend(self.update_packet());
+        bytes
+    }
+
+    /// Whether the stun of the mob is over just now; it is told only once.
+    pub fn take_stun_end(&mut self, now_ms: u32) -> bool {
+        self.stunned_until_ms.take_if(|until| time_reached(now_ms, *until)).is_some()
     }
 
     /// `GC_TARGET`: the health bar of the mob.
@@ -351,7 +400,39 @@ impl NonPlayer {
 
     /// What this monster's attacks are worth (original `CalcMeleeDamage` for NPCs).
     pub fn attacker_profile(&self) -> AttackerProfile {
-        AttackerProfile::monster(i32::from(self.level), i32::from(self.table.str), self.dexterity, (self.table.damage_range[0] as i32, self.table.damage_range[1] as i32), self.table.dam_multiply)
+        let blow = AttackerProfile::monster(i32::from(self.level), i32::from(self.table.str), self.dexterity, (self.table.damage_range[0] as i32, self.table.damage_range[1] as i32), self.table.dam_multiply);
+        AttackerProfile { race_flags: self.race_flags(), resists_reflection: self.table.immune_flag & IMMUNE_REFLECT != 0, ..blow }
+    }
+
+    /// How this monster's hits reach their victim (original `CHARACTER::Attack`, by the battle type). The original
+    /// has no plain hit for the type `SPECIAL`; here such a monster strikes in melee.
+    pub fn strike_kind(&self) -> StrikeKind {
+        match u32::from(self.table.battle_type) {
+            BATTLE_TYPE_RANGE => StrikeKind::Range,
+            BATTLE_TYPE_MAGIC => StrikeKind::Magic,
+            _ => StrikeKind::Melee,
+        }
+    }
+
+    /// What the damage formula needs to know about this mob as a victim; the resistances are the mob table's
+    /// (original `ApplyMobAttribute`).
+    pub fn defender_profile(&self) -> DefenderProfile {
+        let base = match self.kind {
+            MOB_KIND_STONE => DefenderProfile::metin_stone(self.dexterity, self.defense_grade, self.race_flags()),
+            _ => DefenderProfile::monster(self.dexterity, self.defense_grade, self.race_flags()),
+        };
+        // The order of the original `MOB_RESIST_*`.
+        let [sword, two_handed, dagger, bell, fan, bow, fire, electricity, magic, wind, _poison] = self.table.resists.map(i32::from);
+        DefenderProfile {
+            // A claw counts as a dagger (original `USE_MOB_CLAW_AS_DAGGER`).
+            weapon_resists: WeaponResists { sword, two_handed, dagger, bell, fan, claw: dagger, bow },
+            magic_resist_percent: magic,
+            // In the order of `combat::ELEMENT_RACE_FLAGS`; the table knows three of the elements.
+            element_resists: ElementPercents([electricity, fire, 0, wind, 0, 0]),
+            is_stun_immune: self.table.immune_flag & IMMUNE_STUN != 0,
+            is_stunned: self.is_stunned(),
+            ..base
+        }
     }
 
     fn attack_range(&self) -> i32 {
@@ -365,7 +446,7 @@ impl NonPlayer {
     /// One beat of thinking (original `StateIdle` / `StateBattle`): keep or give up the target, look for a new one,
     /// strike when close enough, otherwise run towards it, and without a target wander. Returns at most one action.
     pub fn think(&mut self, now_ms: u32, players: &[PlayerSnapshot], leader_position: Option<(i32, i32)>, random: &mut fastrand::Rng) -> Option<MobAction> {
-        if self.life != Life::Alive || self.kind != MOB_KIND_MONSTER {
+        if self.life != Life::Alive || self.kind != MOB_KIND_MONSTER || self.is_stunned() {
             return None;
         }
         let position = self.current_position(now_ms);

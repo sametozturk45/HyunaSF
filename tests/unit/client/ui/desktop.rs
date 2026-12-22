@@ -371,3 +371,19 @@ fn a_carried_item_stays_the_same_item_when_the_page_is_turned_under_it() {
     desktop.layout(SURFACE, &FixedSizes);
     assert_eq!(painted_icons(&desktop), ["potion.tga", "herb.tga"]);
 }
+
+#[test]
+fn a_part_that_is_dragged_by_itself_tells_the_logic_how_far() {
+    let mut desktop = Desktop::new();
+    let screen = desktop.open(view_of("window#chat { panel#grip }", "* { position: absolute; }\n#chat { left: 0; top: 0; width: 100; height: 100; }\n#grip { left: 0; top: 0; width: 100; height: 10; drag: part; }"), ScreenRole::Fixture);
+    desktop.layout(SURFACE, &FixedSizes);
+    let part = desktop.view(screen).unwrap().structure().find("grip").unwrap();
+    desktop.pointer_moved(Some([20.0, 10.0]));
+    assert!(desktop.pointer_button_changed(PointerButton::Primary, true));
+    desktop.pointer_moved(Some([24.0, -30.0]));
+    desktop.pointer_button_changed(PointerButton::Primary, false);
+    desktop.pointer_moved(Some([0.0, 0.0]));
+    // Theme pixels: the surface's scale is 2.
+    assert_eq!(desktop.take_events(), [InterfaceEvent::PartDragged { screen, part, distance: [2.0, -20.0] }]);
+    assert_eq!(desktop.view(screen).unwrap().offset(), [0.0, 0.0]);
+}

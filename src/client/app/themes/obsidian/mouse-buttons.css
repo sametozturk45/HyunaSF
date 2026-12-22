@@ -1,0 +1,24 @@
+/* Fare düğmeleri (obsidian): görev çubuğunun solunda, onunla aynı boyda kutu; seçenekler düğmenin üstünde açılır. */
+
+/* Kök yalnız yerleştirir; fare arkadaki dünyaya geçer. Çubuğun sol kenarı ortadan 360 pikseldedir. */
+#mouse-buttons { position: absolute; left: 50%; bottom: 12; width: 94; height: 66; margin: 0 0 0 -462; pointer: none; }
+#mouse-box { position: absolute; left: 0; top: 0; width: 94; height: 66; direction: row; justify: center; align: center; gap: 6; }
+.mouse-column { direction: column; align: center; gap: 3; }
+#left-mouse-button, #right-mouse-button { width: 32; height: 32; }
+
+#left-choices, #right-choices { position: absolute; bottom: 72; direction: column; gap: 6; padding: 8; }
+#left-choices { left: 4; }
+#right-choices { left: 42; }
+.choice-mark { position: absolute; left: -2; top: -2; right: -2; bottom: -2; radius: 3; pointer: none; }
+#left-choices :selected .choice-mark, #right-choices :selected .choice-mark { border-color: $gold; border-width: 2; }
+
+/* İşlerin resimleri (oyunun paketlerinden): ana düğmeler ve seçenekler aynı sınıfları taşır. */
+.move-and-attack { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Attack_01.sub"; }
+.move-and-attack:hover { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Attack_02.sub"; }
+.move-and-attack:pressed { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Attack_03.sub"; }
+.automatic-attack { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Auto_Attack_01.sub"; }
+.automatic-attack:hover { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Auto_Attack_02.sub"; }
+.automatic-attack:pressed { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Auto_Attack_03.sub"; }
+.camera { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Camera_01.sub"; }
+.camera:hover { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Camera_02.sub"; }
+.camera:pressed { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Camera_03.sub"; }

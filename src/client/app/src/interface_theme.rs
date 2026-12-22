@@ -11,7 +11,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use hyunasf_ui::{ScreenView, Structure, StyleSheet};
 
 /// Extensions of a screen's two theme files.
-const STRUCTURE_EXTENSION: &str = "ui";
+pub(crate) const STRUCTURE_EXTENSION: &str = "ui";
 const STYLE_EXTENSION: &str = "css";
 
 /// Environment variable that names the folder holding the themes (one folder per theme).

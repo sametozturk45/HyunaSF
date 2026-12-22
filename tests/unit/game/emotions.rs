@@ -3,7 +3,7 @@
 use super::*;
 
 fn actor(vid: u32, x: i32, is_male: bool) -> EmotionActor {
-    EmotionActor { vid, x, y: 0, is_male }
+    EmotionActor { vid, x, y: 0, is_male, is_riding: false }
 }
 
 #[test]
@@ -81,4 +81,12 @@ fn only_the_silent_refusal_says_nothing() {
     let refusals = [EmotionRefusal::MaskNeeded, EmotionRefusal::PartnerNeeded, EmotionRefusal::PartnerTooNear, EmotionRefusal::PartnerTooFar, EmotionRefusal::SameSex, EmotionRefusal::ConsentNeeded];
     assert!(refusals.iter().all(|refusal| refusal.line().is_some_and(|line| line.starts_with("[LS;"))));
     assert_eq!(EmotionRefusal::Silent.line(), None);
+}
+
+#[test]
+fn a_partner_on_a_mount_is_refused_before_anything_else_is_looked_at() {
+    let consents = EmotionConsents::default();
+    let rider = EmotionActor { is_riding: true, ..actor(2, 9_000, false) };
+    assert_eq!(act(emotion_kind("kiss").unwrap(), actor(1, 0, false), Some(rider), &consents), Err(EmotionRefusal::PartnerOnAMount));
+    assert_eq!((EmotionRefusal::OnAMount.line(), EmotionRefusal::PartnerOnAMount.line()), (Some("[LS;1043]"), Some("[LS;1044]")));
 }

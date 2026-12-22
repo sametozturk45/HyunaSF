@@ -14,6 +14,7 @@ use super::native_names;
 use super::context::QuestContext;
 use super::world_settings::WorldSettings;
 
+mod affect;
 mod dialogue;
 mod messages;
 mod globals;
@@ -33,6 +34,7 @@ pub fn register(lua: &Lua, paths: &QuestPaths, settings: &Rc<RefCell<WorldSettin
 /// The functions that really do something. Every group of functions is listed here and nowhere else.
 fn register_written_functions(lua: &Lua, paths: &QuestPaths, settings: &Rc<RefCell<WorldSettings>>, context: &Rc<RefCell<QuestContext>>) {
     globals::register(lua, paths, settings);
+    affect::register(lua, context);
     dialogue::register(lua, context);
     item::register(lua, context);
     messages::register(lua, context);

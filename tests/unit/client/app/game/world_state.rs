@@ -1,7 +1,7 @@
 //! Unit tests of `src/client/app/src/game/world_state.rs`; compiled into that module as its `tests` child.
 
 use hyunasf_client::events::QuickSlotContent;
-use hyunasf_protocol::generated::game_to_client::{CharacterAdd, Move};
+use hyunasf_protocol::generated::game_to_client::{CharacterAdd, CharacterAdditionalInfo, CharacterUpdate, Move};
 
 use super::*;
 
@@ -346,4 +346,50 @@ fn an_asker_near_its_place_is_put_there_and_a_meeting_ends_with_either_one() {
     world.apply(command("kiss 8 20"), 2.0);
     world.apply(command("kiss 8 8"), 2.0);
     assert!(!world.is_meeting_for_emotion(8));
+}
+
+/// What the server sends of a player who mounted (or, with 0, dismounted): it appears anew.
+fn apply_reappearance(world: &mut WorldState, vid: u32, x: i32, y: i32, mount_vnum: u32, now: f64) {
+    world.apply(added_player(vid, 3, x, y), now);
+    world.apply(ServerEvent::CharacterDescribed(Box::new(CharacterAdditionalInfo { vid, part: [11, 12, 0, 0, 0], mount_vnum, ..CharacterAdditionalInfo::default() })), now);
+    world.apply(ServerEvent::CharacterUpdated(Box::new(CharacterUpdate { vid, part: [11, 12, 0, 0, 0], moving_speed: 130, attack_speed: 100, mount_vnum, ..CharacterUpdate::default() })), now);
+}
+
+#[test]
+fn mounting_does_not_disturb_what_a_player_is_doing() {
+    let mut world = WorldState::default();
+    apply_reappearance(&mut world, 7, 0, 0, 0, 0.0);
+    assert!(!world.actor(7).unwrap().is_riding());
+    world.select_target(Some(7));
+    world.apply(command("clap 7 0"), 0.0);
+    world.apply(moved(7, FUNC_MOVE, 1000, 0, 1000), 0.0);
+    world.advance(0.5);
+    let before = world.actor(7).unwrap().clone();
+    assert!(before.is_moving() && before.emotion_cue.is_some());
+
+    // Between its old and its new look the player keeps the old one.
+    world.apply(added_player(7, 3, 1000, 0), 0.5);
+    assert_eq!(world.actor(7).unwrap().parts, before.parts);
+    apply_reappearance(&mut world, 7, 1000, 0, 20_114, 0.5);
+    let after = world.actor(7).unwrap();
+    assert_eq!((after.mount_vnum, after.moving_speed), (20_114, 130));
+    assert_eq!((after.position, after.facing_degrees, after.movement, after.emotion_cue), (before.position, before.facing_degrees, before.movement, before.emotion_cue));
+    assert_eq!(world.target().map(|target| target.vid), Some(7));
+    world.advance(2.0);
+    assert_eq!(world.actor(7).unwrap().position, Vec2::new(1000.0, 0.0));
+
+    // One who stands is where the server says.
+    apply_reappearance(&mut world, 7, 400, 300, 0, 3.0);
+    assert_eq!((world.actor(7).unwrap().position, world.actor(7).unwrap().mount_vnum), (Vec2::new(400.0, 300.0), 0));
+}
+
+#[test]
+fn a_player_who_left_and_comes_back_starts_afresh() {
+    let mut world = WorldState::default();
+    apply_reappearance(&mut world, 7, 0, 0, 20_114, 0.0);
+    world.apply(ServerEvent::Died { vid: 7 }, 1.0);
+    world.apply(ServerEvent::CharacterRemoved { vid: 7 }, 2.0);
+    world.apply(added_player(7, 3, 0, 0), 2.0);
+    let actor = world.actor(7).unwrap();
+    assert!(!actor.is_dead && !actor.is_riding());
 }

@@ -27,6 +27,16 @@ pub struct MapRegion {
     pub spawn: (i32, i32),
 }
 
+/// The empire whose land the map is, 0 for neutral ground (original `GetEmpireFromMapIndex`).
+pub fn empire_of_map(map_index: i32) -> u8 {
+    match map_index {
+        1..=20 | 184 | 185 | 190 => 1,
+        21..=40 | 186 | 187 | 191 => 2,
+        41..=60 | 188 | 189 | 192 => 3,
+        _ => 0,
+    }
+}
+
 #[derive(Default)]
 pub struct MapRegions {
     regions: Vec<MapRegion>,

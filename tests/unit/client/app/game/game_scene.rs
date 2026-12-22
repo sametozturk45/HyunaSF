@@ -12,3 +12,10 @@ fn a_ray_finds_the_box_in_front_of_it() {
     let diagonal = Vec3::new(1.0, 1.0, 0.0).normalize();
     assert!(ray_box_distance(Vec3::new(-3.0, -3.0, 1.0), diagonal, minimum, maximum).is_some());
 }
+
+#[test]
+fn a_riders_name_stays_above_its_head_on_a_tall_animal() {
+    // An ordinary horse: as high as the old client has it.
+    assert_eq!(rider_raise(128.0), 100.0);
+    assert_eq!(rider_raise(339.0), 239.0);
+}

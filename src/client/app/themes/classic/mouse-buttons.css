@@ -1,0 +1,22 @@
+/* Fare düğmeleri, klasik tema. ELLE YAZILMIŞ (bkz. mouse-buttons.ui). Yerler: taskbar.py (LeftMouseButton, RightMouseButton),
+   mousebuttonwindow.py, rightmousebuttonwindow.py; seçenekler düğmenin üstünde açılır. */
+
+/* Kök yalnız yerleştirir; fare arkadaki dünyaya geçer. */
+#mouse-buttons { left: 0; bottom: 0; width: 100%; height: 37; pointer: none; }
+#left-mouse-button { left: 50%; top: 3; margin: 0 0 0 -128; }
+#right-mouse-button { left: 50%; top: 3; margin: 0 0 0 205; }
+#left-choices { left: 50%; bottom: 37; width: 32; height: 96; margin: 0 0 0 -128; }
+#left-automatic-attack { top: 32; }
+#left-camera { top: 64; }
+#right-choices { left: 50%; bottom: 37; width: 64; height: 32; margin: 0 0 0 205; }
+#right-camera { left: 32; }
+
+.move-and-attack { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Attack_01.sub"; }
+.move-and-attack:hover { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Attack_02.sub"; }
+.move-and-attack:pressed { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Attack_03.sub"; }
+.automatic-attack { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Auto_Attack_01.sub"; }
+.automatic-attack:hover { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Auto_Attack_02.sub"; }
+.automatic-attack:pressed { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Auto_Attack_03.sub"; }
+.camera { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Camera_01.sub"; }
+.camera:hover { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Camera_02.sub"; }
+.camera:pressed { image: "d:/ymir work/ui/game/taskbar/Mouse_Button_Camera_03.sub"; }

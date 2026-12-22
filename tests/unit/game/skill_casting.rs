@@ -20,6 +20,10 @@ fn caster() -> SkillCaster {
         master_type: 1,
         has_skill_group: true,
         skill_damage_bonus_percent: 0,
+        critical_percent: 0,
+        penetrate_percent: 0,
+        magic_attack_bonus_percent: 0,
+        magic_resist_reduction_percent: 0,
         weapon: Some(WeaponNumbers { sub_type: 0, physical: (20, 20), magical: (10, 10), refine_bonus: 0 }),
     }
 }
@@ -105,8 +109,8 @@ fn damage_follows_the_formula_and_the_defense() {
     let skill = damage_skill();
     let melee = AttackerProfile::player(30, 40, 30, 20, crate::job::CharacterJob::Warrior, None);
     let mut random = fastrand::Rng::with_seed(7);
-    let soft = attack_skill_damage(&skill, &caster(), Some(&melee), &victim(0, true), &mut random);
-    let armored = attack_skill_damage(&skill, &caster(), Some(&melee), &victim(50, true), &mut random);
+    let soft = attack_skill_hit(&skill, &caster(), Some(&melee), &victim(0, true), &mut random).damage;
+    let armored = attack_skill_hit(&skill, &caster(), Some(&melee), &victim(50, true), &mut random).damage;
     assert!(soft >= 100, "k * 100 alone is 1000, the plain hit comes on top: {soft}");
     assert!(armored < soft, "defense is subtracted for melee skills");
 }
@@ -115,15 +119,15 @@ fn damage_follows_the_formula_and_the_defense() {
 fn the_ones_around_the_main_target_take_a_share() {
     let skill = damage_skill();
     let melee = AttackerProfile::player(30, 40, 30, 20, crate::job::CharacterJob::Warrior, None);
-    let main = attack_skill_damage(&skill, &caster(), Some(&melee), &victim(0, true), &mut fastrand::Rng::with_seed(3));
-    let around = attack_skill_damage(&skill, &caster(), Some(&melee), &victim(0, false), &mut fastrand::Rng::with_seed(3));
+    let main = attack_skill_hit(&skill, &caster(), Some(&melee), &victim(0, true), &mut fastrand::Rng::with_seed(3)).damage;
+    let around = attack_skill_hit(&skill, &caster(), Some(&melee), &victim(0, false), &mut fastrand::Rng::with_seed(3)).damage;
     assert!(around < main && around > 0);
 }
 
 #[test]
 fn a_formula_that_gives_no_damage_still_chips() {
     let skill = SkillTable { point_poly: FixedCString::from_text("0"), ..damage_skill() };
-    let damage = attack_skill_damage(&skill, &caster(), None, &victim(0, true), &mut fastrand::Rng::with_seed(5));
+    let damage = attack_skill_hit(&skill, &caster(), None, &victim(0, true), &mut fastrand::Rng::with_seed(5)).damage;
     assert!((1..=5).contains(&damage));
 }
 
@@ -182,4 +186,64 @@ fn the_third_point_needs_a_grand_master() {
     assert_eq!(support_effects(&skill, &caster(), &mut fastrand::Rng::with_seed(1)).len(), 1);
     let grand_master = SkillCaster { master_type: MASTER_TYPE_GRAND_MASTER, ..caster() };
     assert_eq!(support_effects(&skill, &grand_master, &mut fastrand::Rng::with_seed(1)).len(), 2);
+}
+
+/// A skill of this kind whose formula is always a thousand points of damage.
+fn thousand(skill_attr_type: u8, flag: u32) -> SkillTable {
+    SkillTable { point_poly: FixedCString::from_text("-1000"), skill_attr_type, flag: FLAG_ATTACK | flag, ..damage_skill() }
+}
+
+fn damage_of(skill: &SkillTable, caster: &SkillCaster, defender: DefenderProfile) -> i32 {
+    attack_skill_hit(skill, caster, None, &SkillVictim { defender, is_main_target: true }, &mut fastrand::Rng::with_seed(1)).damage
+}
+
+#[test]
+fn the_defense_comes_off_a_melee_skill_once() {
+    let skill = SkillTable { point_poly: FixedCString::from_text("-atk"), ..damage_skill() };
+    let melee = AttackerProfile::player(30, 40, 30, 20, crate::job::CharacterJob::Warrior, None);
+    let target = victim(50, true);
+    let mut random = fastrand::Rng::with_seed(1);
+    let attack = combat::undefended_melee_damage(&melee, &target.defender, &mut random);
+    assert!(attack > 100, "{attack}");
+    assert_eq!(attack_skill_hit(&skill, &caster(), Some(&melee), &target, &mut random).damage, attack - 50);
+}
+
+#[test]
+fn each_kind_of_skill_meets_its_own_resistance() {
+    let resisting = DefenderProfile {
+        weapon_resists: combat::WeaponResists { sword: 25, bow: 40, ..combat::WeaponResists::default() },
+        magic_resist_percent: 30,
+        defense_bonus_percent: 50,
+        ..DefenderProfile::new(10, 100)
+    };
+    assert_eq!(damage_of(&thousand(ATTRIBUTE_MELEE, 0), &caster(), resisting), 650, "1000 * 75 / 100 - 100: the bare defense");
+    assert_eq!(damage_of(&thousand(ATTRIBUTE_RANGE, 0), &caster(), resisting), 600, "arrows: the defense is not asked");
+    assert_eq!(damage_of(&thousand(ATTRIBUTE_MAGIC, 0), &caster(), resisting), 700);
+    let breaking = SkillCaster { magic_resist_reduction_percent: 10, ..caster() };
+    assert_eq!(damage_of(&thousand(ATTRIBUTE_MAGIC, 0), &breaking, resisting), 800);
+    let overwhelming = SkillCaster { magic_resist_reduction_percent: 50, ..caster() };
+    assert_eq!(damage_of(&thousand(ATTRIBUTE_MAGIC, 0), &overwhelming, resisting), 1_000, "less than no resistance does not help");
+    let learned = SkillCaster { magic_attack_bonus_percent: 20, ..caster() };
+    assert_eq!(damage_of(&thousand(ATTRIBUTE_MAGIC, 0), &learned, resisting), 840);
+    assert_eq!(damage_of(&thousand(ATTRIBUTE_RANGE, 0), &learned, resisting), 600, "the magic bonus is for magic only");
+}
+
+#[test]
+fn the_elements_of_a_skill_meet_the_resistances_of_a_monster() {
+    let mut monster = DefenderProfile::monster(10, 0, 0);
+    monster.element_resists.0[combat::ELEMENT_FIRE] = 40;
+    assert_eq!(damage_of(&thousand(ATTRIBUTE_MAGIC, FLAG_FIRE), &caster(), monster), 600);
+    assert_eq!(damage_of(&thousand(ATTRIBUTE_MAGIC, FLAG_WIND), &caster(), monster), 1_000);
+}
+
+#[test]
+fn skills_are_critical_and_penetrate_after_the_defense() {
+    // 390 percent on the items are 100 percent in a skill.
+    let lucky = SkillCaster { critical_percent: 390, penetrate_percent: 390, ..caster() };
+    let target = SkillVictim { defender: DefenderProfile::new(10, 100), is_main_target: true };
+    let mut random = fastrand::Rng::with_seed(1);
+    let hit = attack_skill_hit(&thousand(ATTRIBUTE_MELEE, 0), &lucky, None, &target, &mut random);
+    assert_eq!((hit.damage, hit.is_critical(), hit.is_penetrating()), (1_900, true, true), "(1000 - 100) * 2 + 100");
+    let typeless = attack_skill_hit(&thousand(0, 0), &lucky, None, &target, &mut random);
+    assert_eq!(typeless, HitOutcome::plain(1_000), "a skill of no damage type is never critical");
 }

@@ -1,0 +1,19 @@
+// Sohbet, modern tema. ELLE YAZILMIŞ. Kendi `chat` ekranı olmayan temalar bu ekranı ödünç alır (interface_host.rs).
+// Zorunlu: `recent-lines`, `typing-panel`, `chat-lines`, `chat-input`, `chat-mode`, `chat-mode-name`; satır şablonu `line`.
+window#chat {
+    // Kimse yazmıyorken dünyanın üstünde sönen son satırlar.
+    list#recent-lines { text.line }
+    // Yazma penceresi; üst kenarındaki tutamak satır alanını büyütür.
+    panel#typing-panel {
+        panel#chat-grip { panel.grip-line  image.gem  panel.grip-line }
+        panel#chat-lines-row {
+            list#chat-lines { text.line }
+            panel#chat-scroll-bar.scroll-bar { panel#chat-scroll-bar-handle.scroll-handle }
+        }
+        panel#chat-input-bar {
+            button#chat-mode.chip { text#chat-mode-name }
+            input#chat-input
+            button#chat-send.chip.primary { image#send-icon  tooltip "@CHAT_SEND_CHAT" }
+        }
+    }
+}

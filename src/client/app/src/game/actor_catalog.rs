@@ -27,9 +27,11 @@ pub const CLIENT_LANGUAGE: &str = "tr";
 /// not grant yet).
 const BASIC_COMBO_TYPE: u8 = 0;
 
-/// The model file of a race description: its base model, else its first body shape.
+/// The model file of a race description: that of its first body shape, else its base model
+/// (`CActorInstance::SetShape`; some mounts name a base model that does not exist and are shown by their shape).
 pub fn model_file_of(race_data: &RaceData) -> Option<&str> {
-    race_data.base_model_file.as_deref().or_else(|| race_data.shapes.iter().min_by_key(|shape| shape.index).map(|shape| shape.model_file.as_str())).filter(|path| !path.is_empty())
+    let first_shape = race_data.shapes.iter().min_by_key(|shape| shape.index).map(|shape| shape.model_file.as_str());
+    first_shape.filter(|path| !path.is_empty()).or(race_data.base_model_file.as_deref()).filter(|path| !path.is_empty())
 }
 
 /// One motion ready to play: the animation and what its script says about it.
@@ -142,12 +144,12 @@ impl ActorMotions {
     }
 
     /// Picks the first registered and loadable file of each needed motion in `mode` (the motion set of the held
-    /// weapon), falling back to the general mode for motions the mode does not have; `read_motion` loads a `.msa`
+    /// weapon), falling back to [`base_modes`] for motions the mode does not have; `read_motion` loads a `.msa`
     /// path. `combo_steps` are the motion numbers of the combo to fight with; without them (monsters) every
     /// loadable variant of the normal attack is taken. With `with_skills` (players) every skill motion and every
     /// motion of an emotion is taken too.
     fn from_registrations(registrations: &[MotionRegistration], mode: MotionMode, combo_steps: &[MotionName], with_skills: bool, mut read_motion: impl FnMut(&str) -> Option<MotionData>) -> Self {
-        let mut first_loadable = |name: MotionName| [mode, MotionMode::General].into_iter().find_map(|mode| registrations.iter().filter(|registration| registration.mode == mode && registration.name == name).find_map(|registration| read_motion(&registration.motion_file))).map(|motion| MotionClip::from_motion_data(&motion));
+        let mut first_loadable = |name: MotionName| std::iter::once(mode).chain(base_modes(mode).iter().copied()).find_map(|mode| registrations.iter().filter(|registration| registration.mode == mode && registration.name == name).find_map(|registration| read_motion(&registration.motion_file))).map(|motion| MotionClip::from_motion_data(&motion));
         let (wait, walk, run) = (first_loadable(motion_name::WAIT), first_loadable(motion_name::WALK), first_loadable(motion_name::RUN));
         let (damage, dead) = (first_loadable(motion_name::DAMAGE), first_loadable(motion_name::DEAD));
         let mut skill_names: Vec<MotionName> = registrations.iter().map(|registration| registration.name).filter(|name| with_skills && (motion_name::SKILL..=motion_name::SKILL_END).contains(name)).collect();
@@ -168,11 +170,26 @@ impl ActorMotions {
     }
 }
 
+/// Whether `mode` is one of the motion sets of riders.
+fn is_riding_mode(mode: MotionMode) -> bool {
+    matches!(mode, MotionMode::Horse | MotionMode::HorseOneHandSword | MotionMode::HorseTwoHandSword | MotionMode::HorseDualHandSword | MotionMode::HorseBow | MotionMode::HorseFan | MotionMode::HorseBell | MotionMode::HorseClaw)
+}
+
+/// Where a motion comes from that `mode` does not have itself (`CRaceData::GetMotionKey`): the bare handed set, on
+/// foot or riding. A rider never falls back to a motion made for standing. The wolfman has no bare handed riding set,
+/// its riding motions are all registered for its claws; the old client leaves a wolfman riding without them in the
+/// pose of the model, here it sits as with its claws.
+fn base_modes(mode: MotionMode) -> &'static [MotionMode] {
+    if is_riding_mode(mode) { &[MotionMode::Horse, MotionMode::HorseClaw] } else { &[MotionMode::General] }
+}
+
 /// The steps of the combo a player of `race` swings while its motions come from `mode`; a mode without a combo
-/// of its own fights with the general (bare handed) one.
+/// of its own fights with the general (bare handed) one. Riders have no bare handed combo: without a weapon they do
+/// not fight (`CPythonPlayer::NEW_Attack`).
 fn combo_steps(race: PlayerRace, mode: MotionMode) -> Vec<MotionName> {
     let sequences = player_combo_sequences(race);
-    [mode, MotionMode::General].into_iter().find_map(|mode| sequences.iter().find(|sequence| sequence.mode == mode && sequence.combo_type == BASIC_COMBO_TYPE)).map(|sequence| sequence.steps.clone()).unwrap_or_default()
+    let bare_handed_mode = (!is_riding_mode(mode)).then_some(MotionMode::General);
+    std::iter::once(mode).chain(bare_handed_mode).find_map(|mode| sequences.iter().find(|sequence| sequence.mode == mode && sequence.combo_type == BASIC_COMBO_TYPE)).map(|sequence| sequence.steps.clone()).unwrap_or_default()
 }
 
 /// Everything needed to show one race.
@@ -182,6 +199,12 @@ pub struct ActorAssets {
     pub model_path: String,
     pub motions: ActorMotions,
 }
+
+/// The bone of a mount its rider sits on (`CInstanceBase::__AttachHorseSaddle`).
+pub const SADDLE_BONE_NAME: &str = "saddle";
+/// The combo steps a mount has a motion of its own for: it moves along with the swings of its rider
+/// (`CActorInstance::__SetMotion` starts the rider's motion on the mount, too).
+const MOUNT_COMBO_STEPS: [MotionName; 3] = [motion_name::COMBO_ATTACK_1, motion_name::COMBO_ATTACK_2, motion_name::COMBO_ATTACK_3];
 
 /// How one player looks with what it wears: the parts to draw and the motions of the weapon it holds.
 #[derive(Debug, Clone, PartialEq)]
@@ -197,8 +220,10 @@ pub struct ActorCatalog {
     items: Option<ItemCatalog>,
     /// Race number -> its assets; `None` once nothing usable was found.
     assets_by_race: HashMap<u32, Option<ActorAssets>>,
-    /// (player race, worn parts) -> the look; `None` once it could not be resolved.
-    looks: HashMap<(u32, [u32; 5]), Option<PlayerLook>>,
+    /// Mob number of a mount -> its assets as a mount: other motions than those of the same animal running free.
+    mounts: HashMap<u32, Option<ActorAssets>>,
+    /// (player race, worn parts, whether it rides) -> the look; `None` once it could not be resolved.
+    looks: HashMap<(u32, [u32; 5], bool), Option<PlayerLook>>,
     /// What could not be read while the catalog was set up, one sentence each.
     pub problems: Vec<String>,
 }
@@ -209,7 +234,7 @@ impl ActorCatalog {
         let mut problems = Vec::new();
         let race_table = packs.read(RACE_LIST_FILE).map(|bytes| RaceTable::parse(&bytes)).map_err(|error| problems.push(format!("{error:#}"))).unwrap_or_default();
         let items = ItemCatalog::from_packs(packs, CLIENT_LANGUAGE).map_err(|error| problems.push(format!("{error:#}"))).ok();
-        Self { race_table, items, assets_by_race: HashMap::new(), looks: HashMap::new(), problems }
+        Self { race_table, items, assets_by_race: HashMap::new(), mounts: HashMap::new(), looks: HashMap::new(), problems }
     }
 
     /// What the client knows about the item `vnum` (name, models); `None` for unknown items and when the item
@@ -232,39 +257,50 @@ impl ActorCatalog {
         })
     }
 
-    fn resolve(&self, packs: &PackCollection, race: u32) -> Option<ActorAssets> {
+    /// The model of `race` and its general motions; `combo_steps` as in [`ActorMotions::from_registrations`].
+    fn resolve(&self, packs: &PackCollection, race: u32, combo_steps: &[MotionName]) -> Option<ActorAssets> {
         let (race_data, registrations) = self.describe(packs, race)?;
         let model_path = model_file_of(&race_data)?.to_string();
-        // A player shown without its equipment fights bare handed; everybody else has normal attacks only.
-        let combo_steps = PlayerRace::from_vnum(race).map(|player_race| combo_steps(player_race, MotionMode::General)).unwrap_or_default();
-        let motions = ActorMotions::from_registrations(&registrations, MotionMode::General, &combo_steps, false, |path| MotionData::parse(&packs.read(path).ok()?).ok());
+        let motions = ActorMotions::from_registrations(&registrations, MotionMode::General, combo_steps, false, |path| MotionData::parse(&packs.read(path).ok()?).ok());
         Some(ActorAssets { model_path, motions })
     }
 
-    fn resolve_player_look(&self, packs: &PackCollection, race: u32, parts: [u32; 5]) -> Option<PlayerLook> {
+    fn resolve_player_look(&self, packs: &PackCollection, race: u32, parts: [u32; 5], is_riding: bool) -> Option<PlayerLook> {
         let player_race = PlayerRace::from_vnum(race)?;
         let items = self.items.as_ref()?;
         let race_data = RaceData::parse(&packs.read(player_race.description_file()).ok()?).ok()?;
-        // Mounts are not shown yet, so every player is on foot.
-        let appearance = resolve_appearance(&AppearanceSource { race: player_race, race_data: &race_data, items, assets: packs }, CharacterParts::from(parts), false);
+        let appearance = resolve_appearance(&AppearanceSource { race: player_race, race_data: &race_data, items, assets: packs }, CharacterParts::from(parts), is_riding);
         let motions = ActorMotions::from_registrations(&player_motion_registrations(player_race), appearance.motion_mode, &combo_steps(player_race, appearance.motion_mode), true, |path| MotionData::parse(&packs.read(path).ok()?).ok());
         Some(PlayerLook { appearance, motions })
     }
 
-    /// How a player of `race` looks wearing `parts` (body, weapon, head, hair, sash as the server sends them).
+    /// How a player of `race` looks wearing `parts` (body, weapon, head, hair, sash as the server sends them), on
+    /// foot or on a mount (the mount itself: [`Self::mount`]).
     /// `None` for races that are not players and when the item table is missing.
-    pub fn player_look(&mut self, packs: &PackCollection, race: u32, parts: [u32; 5]) -> Option<&PlayerLook> {
-        if !self.looks.contains_key(&(race, parts)) {
-            let look = self.resolve_player_look(packs, race, parts);
-            self.looks.insert((race, parts), look);
+    pub fn player_look(&mut self, packs: &PackCollection, race: u32, parts: [u32; 5], is_riding: bool) -> Option<&PlayerLook> {
+        let key = (race, parts, is_riding);
+        if !self.looks.contains_key(&key) {
+            let look = self.resolve_player_look(packs, race, parts, is_riding);
+            self.looks.insert(key, look);
         }
-        self.looks.get(&(race, parts)).and_then(Option::as_ref)
+        self.looks.get(&key).and_then(Option::as_ref)
+    }
+
+    /// The model and motions of the animal `vnum` (a mob number) as something a player rides.
+    pub fn mount(&mut self, packs: &PackCollection, vnum: u32) -> Option<&ActorAssets> {
+        if !self.mounts.contains_key(&vnum) {
+            let assets = self.resolve(packs, vnum, &MOUNT_COMBO_STEPS);
+            self.mounts.insert(vnum, assets);
+        }
+        self.mounts.get(&vnum).and_then(Option::as_ref)
     }
 
     /// The model and motions that show `race`.
     pub fn assets(&mut self, packs: &PackCollection, race: u32) -> Option<&ActorAssets> {
         if !self.assets_by_race.contains_key(&race) {
-            let assets = self.resolve(packs, race);
+            // A player shown without its equipment fights bare handed; everybody else has normal attacks only.
+            let combo_steps = PlayerRace::from_vnum(race).map(|player_race| combo_steps(player_race, MotionMode::General)).unwrap_or_default();
+            let assets = self.resolve(packs, race, &combo_steps);
             self.assets_by_race.insert(race, assets);
         }
         self.assets_by_race.get(&race).and_then(Option::as_ref)

@@ -8,14 +8,14 @@
 //! 1. `CG_USE_SKILL` starts the skill: the SP is paid, the cooldown starts and the hits that follow are counted
 //!    ([`SkillUsage::begin`]).
 //! 2. For attack skills the client then sends one `CG_ATTACK` per hit with the skill number as the attack kind;
-//!    every hit is checked ([`SkillUsage::accept_hit`]) and gets its damage ([`attack_skill_damage`]).
+//!    every hit is checked ([`SkillUsage::accept_target_hit`]) and gets its damage ([`attack_skill_hit`]).
 
 use std::collections::HashMap;
 
 use hyunasf_poly::{Poly, PolyRandom};
 use hyunasf_protocol::generated::tables::SkillTable;
 
-use crate::combat::{self, AttackerProfile, DefenderProfile};
+use crate::combat::{self, AttackerProfile, DefenderProfile, HitOutcome, SkillBlow};
 use crate::point_types::{point_by_skill_name, POINT_NONE};
 use crate::skills::{MASTER_TYPE_GRAND_MASTER, SKILL_MAX_LEVEL};
 
@@ -25,11 +25,16 @@ pub const FLAG_USE_MELEE_DAMAGE: u32 = 1 << 1;
 pub const FLAG_SELF_ONLY: u32 = 1 << 3;
 pub const FLAG_USE_MAGIC_DAMAGE: u32 = 1 << 4;
 pub const FLAG_USE_HP_AS_COST: u32 = 1 << 5;
+pub const FLAG_COMPUTE_MAGIC_DAMAGE: u32 = 1 << 6;
 pub const FLAG_SPLASH: u32 = 1 << 7;
 pub const FLAG_USE_ARROW_DAMAGE: u32 = 1 << 9;
 pub const FLAG_PENETRATE: u32 = 1 << 10;
 pub const FLAG_IGNORE_TARGET_RATING: u32 = 1 << 11;
 pub const FLAG_TOGGLE: u32 = 1 << 21;
+/// The element of a skill: a monster's resistance against it counts.
+pub const FLAG_WIND: u32 = 1 << 24;
+pub const FLAG_ELECTRICITY: u32 = 1 << 25;
+pub const FLAG_FIRE: u32 = 1 << 26;
 
 /// Skill attribute types (original `SKILL_ATTR_TYPE_*`).
 pub const ATTRIBUTE_NORMAL: u8 = 1;
@@ -128,6 +133,14 @@ pub struct SkillCaster {
     pub has_skill_group: bool,
     /// Original `POINT_SKILL_DAMAGE_BONUS`: percent added to the damage of the skill hits.
     pub skill_damage_bonus_percent: i32,
+    /// Original `POINT_CRITICAL_PCT`, `POINT_PENETRATE_PCT`; a skill hit counts only a part of them.
+    pub critical_percent: i32,
+    pub penetrate_percent: i32,
+    /// Original `POINT_MELEE_MAGIC_ATT_BONUS_PER` + `POINT_MAGIC_ATT_BONUS_PER`: percent added to magic hits.
+    pub magic_attack_bonus_percent: i32,
+    /// What the character takes off the victim's resistance against magic (original `POINT_RESIST_MAGIC_REDUCTION`,
+    /// already limited to what counts).
+    pub magic_resist_reduction_percent: i32,
     /// Damage numbers of the weapon: physical (original values 3, 4), magical (values 1, 2) and the refine bonus
     /// (value 5). `None` without a weapon.
     pub weapon: Option<WeaponNumbers>,
@@ -269,9 +282,9 @@ pub struct SkillVictim {
     pub is_main_target: bool,
 }
 
-/// Original `FuncSplashDamage`: the damage of one hit of an attack skill on one victim (at least 1; a formula that
-/// gives no damage still chips for 1 to 5).
-pub fn attack_skill_damage(skill: &SkillTable, caster: &SkillCaster, melee: Option<&AttackerProfile>, victim: &SkillVictim, random: &mut fastrand::Rng) -> i32 {
+/// Original `FuncSplashDamage`: one hit of an attack skill on one victim. A formula that gives no damage still chips
+/// for 1 to 5 before the victim's resistances and defense are taken off.
+pub fn attack_skill_hit(skill: &SkillTable, caster: &SkillCaster, melee: Option<&AttackerProfile>, victim: &SkillVictim, random: &mut fastrand::Rng) -> HitOutcome {
     let power_factor = power_factor(skill, caster.power());
     let (physical, magical) = caster.weapon.map_or((0, 0), |weapon| {
         let roll = |range: (i32, i32), random: &mut fastrand::Rng| random.i32(range.0.min(range.1)..=range.1) + weapon.refine_bonus;
@@ -283,9 +296,9 @@ pub fn attack_skill_damage(skill: &SkillTable, caster: &SkillCaster, melee: Opti
     let ignores_defense = skill.flag & FLAG_PENETRATE != 0 && random.i32(1..=100) <= penetrate_chance;
 
     let attack_rating = melee.map_or(1.0, |profile| f64::from(combat::attack_rating(profile, &victim.defender)));
-    // `atk`: the plain hit the formula builds on.
+    // `atk`: the plain hit the formula builds on, without the defense (it is taken off once, at the end).
     let attack = if skill.flag & FLAG_USE_MELEE_DAMAGE != 0 {
-        melee.map_or(0, |profile| combat::melee_damage(profile, &victim.defender, random))
+        melee.map_or(0, |profile| combat::undefended_melee_damage(profile, &victim.defender, random))
     } else if skill.flag & FLAG_USE_MAGIC_DAMAGE != 0 {
         // A player's magic hit has no base of its own (original `CalcMagicDamage`): only the chip damage remains.
         random.i32(1..=5)
@@ -318,19 +331,48 @@ pub fn attack_skill_damage(skill: &SkillTable, caster: &SkillCaster, melee: Opti
     let mut amount = -(evaluate(&amount_formula, &variables, random) as i32);
     amount = (f64::from(amount) * weapon_adjustment(skill.vnum, caster.weapon)) as i32;
 
-    // Original `CalcBattleDamage`: a tiny hit is a chip of 1 to 5.
-    let mut damage = if amount < 3 { random.i32(1..=5) } else { amount };
+    let mut damage = combat::at_least_a_chip(amount, random);
     if !victim.is_main_target {
         let adjustment = evaluate(&skill.splash_around_damage_adjust_poly.to_text_lossy(), &[("k", power_factor)], random);
         damage = (f64::from(damage) * adjustment) as i32;
     }
-    if skill.skill_attr_type == ATTRIBUTE_MELEE && !ignores_defense {
-        damage -= victim.defender.effective_defense();
+    let defender = &victim.defender;
+    match skill.skill_attr_type {
+        ATTRIBUTE_MELEE => {
+            damage = combat::with_percent(damage, -defender.weapon_resists.against(caster.weapon.map(|weapon| weapon.sub_type)));
+            if !ignores_defense {
+                // The bare grade: the percent bonus of the defense does not count against skills (original).
+                damage -= defender.defense_grade;
+            }
+        }
+        ATTRIBUTE_RANGE => damage = combat::with_percent(damage, -defender.weapon_resists.bow),
+        ATTRIBUTE_MAGIC => {
+            // A magic hit has no plain hit inside that would carry the bonuses against the victim.
+            if let Some(profile) = melee {
+                damage = combat::with_attack_bonuses(damage, profile, defender);
+            }
+            damage = combat::with_percent(damage, -(defender.magic_resist_percent.clamp(0, 100) - caster.magic_resist_reduction_percent).max(0));
+        }
+        _ => {}
     }
-    // The caster's bonus for skill hits, then what the victim holds against them.
-    damage = combat::with_percent(damage, caster.skill_damage_bonus_percent);
-    damage = combat::with_percent(damage, -victim.defender.skill_resist_percent.clamp(0, 100));
-    damage.max(1)
+    if defender.monster_race_flags.is_some() {
+        for (flag, element) in [(FLAG_WIND, combat::ELEMENT_WIND), (FLAG_ELECTRICITY, combat::ELEMENT_ELECTRICITY), (FLAG_FIRE, combat::ELEMENT_FIRE)] {
+            if skill.flag & flag != 0 {
+                damage = combat::with_percent(damage, -defender.element_resists.0[element]);
+            }
+        }
+    }
+
+    let is_magic = skill.skill_attr_type == ATTRIBUTE_MAGIC || skill.flag & FLAG_COMPUTE_MAGIC_DAMAGE != 0;
+    if is_magic {
+        damage = (damage as f32 * (100 + caster.magic_attack_bonus_percent) as f32 / 100.0 + 0.5) as i32;
+    }
+    // A skill of no damage type (original `DAMAGE_TYPE_NONE`) has no critical hits and no skill bonus.
+    if !is_magic && !matches!(skill.skill_attr_type, ATTRIBUTE_MELEE | ATTRIBUTE_RANGE) {
+        return HitOutcome::plain(damage.max(0));
+    }
+    let blow = SkillBlow { damage, critical_percent: caster.critical_percent, penetrate_percent: caster.penetrate_percent, bonus_percent: caster.skill_damage_bonus_percent };
+    combat::skill_hit(&blow, defender, random)
 }
 
 /// One thing a support skill does to the one it is cast on.

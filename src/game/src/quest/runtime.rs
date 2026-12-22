@@ -115,6 +115,24 @@ impl QuestRuntime {
         handled
     }
 
+    /// The player clicked another player (original `CHARACTER::OnClick` for a player): only a quest that sent it to that
+    /// player answers. Without one nothing happens, a dialogue that is open stays open.
+    pub fn click_player(&mut self, link: &PlayerLink, player_vid: u32, race: u32) -> bool {
+        let Some((quest_name, target_name)) = self.targets.find_by_character(link.player_id(), player_vid).map(|(quest, name)| (quest.to_string(), name.to_string())) else { return false };
+        {
+            let mut context = self.engine.context().borrow_mut();
+            context.npc_vid = player_vid;
+            context.npc_vnum = race;
+            context.npc_empire = 0;
+        }
+        let mut session = self.take_session(link);
+        // A new click replaces a dialogue the player abandoned, like a click on an NPC.
+        session.running = None;
+        let handled = self.target_event_in_session(&mut session, link, &quest_name, &target_name, "click");
+        self.end_turn(link, session);
+        handled
+    }
+
     /// `CG_SCRIPT_ANSWER`: the player picked an entry (counted from 0), original `CQuestManager::Select`.
     pub fn select(&mut self, link: &PlayerLink, selection: usize) {
         let mut session = self.take_session(link);
@@ -368,7 +386,7 @@ impl QuestRuntime {
                 }
                 let place = match kind {
                     TargetKind::Position { x, y } => Some((x, y)),
-                    TargetKind::Character { vid } => access.npc_position(vid).filter(|(_, _, map)| *map == map_index).map(|(x, y, _)| (x, y)),
+                    TargetKind::Character { vid } => access.character_position(vid).filter(|(_, _, map)| *map == map_index).map(|(x, y, _)| (x, y)),
                 };
                 Some((place, (x, y)))
             });

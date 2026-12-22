@@ -2,8 +2,8 @@
 //! line sent before the one shown, the down arrow the one after it, and past the newest the line being typed returns.
 //!
 //! The history lives only as long as the player stays in one place: a warp and a new session start it empty
-//! (user decision, 2026-12-18). The old client's chat line (`uichat.py`) kept a similar list; its source is not
-//! among the references, so the limit below is this client's own.
+//! (user decision, 2026-12-18). The old client's chat line (`uichat.py`, `lastSentenceStack`) keeps a similar list
+//! of about 32 lines; the limit below, not repeating a line and bringing back the half typed one are this client's own.
 
 /// How many sent lines are kept; the oldest is forgotten first.
 pub const MAXIMUM_REMEMBERED_LINES: usize = 50;

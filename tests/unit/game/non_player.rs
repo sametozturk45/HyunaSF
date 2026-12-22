@@ -175,3 +175,31 @@ fn a_monster_more_than_8000_units_from_its_spawn_goes_home_even_when_it_was_just
     let Some(MobAction::Walk(step)) = wolf.think(20_000, &[player(9, 10_500, 0)], Some((9_500, 0)), &mut random) else { panic!("it walks home") };
     assert_eq!((step.x, step.y), (0, 0), "to its spawn place");
 }
+
+#[test]
+fn an_npc_without_an_empire_belongs_to_the_empire_of_its_map() {
+    let table = catalog();
+    let mut random = fastrand::Rng::with_seed(5);
+    let mut empire_on = |vnum: u32, map_index: i32| NonPlayer::new(1, map_index, &planned(vnum, 0, 0, area(0, 0), false), &table[&vnum], MobMotion::default(), 0, &mut random).empire;
+    assert_eq!([1, 21, 41, 61].map(|map| empire_on(20300, map)), [1, 2, 3, 0], "the first villages, then neutral ground");
+    assert_eq!(empire_on(101, 41), 0, "a monster belongs to nobody");
+}
+
+#[test]
+fn a_monster_defends_itself_with_the_resistances_of_its_table() {
+    use hyunasf_protocol::generated::constants::{WEAPON_CLAW, WEAPON_DAGGER, WEAPON_SWORD};
+    let mut table = wolf_table();
+    table.resists = [1, 2, 25, 4, 5, 6, 7, 8, 9, 10, 11];
+    table.immune_flag = IMMUNE_STUN | IMMUNE_REFLECT;
+    let monster = |battle_type: u32| {
+        let mut table = table.clone();
+        table.battle_type = battle_type as u8;
+        NonPlayer::new(1, 1, &planned(101, 0, 0, area(0, 10_000), false), &table, MobMotion::default(), 0, &mut fastrand::Rng::with_seed(1))
+    };
+    let defender = monster(0).defender_profile();
+    assert_eq!([WEAPON_SWORD, WEAPON_DAGGER, WEAPON_CLAW].map(|kind| defender.weapon_resists.against(Some(kind as u8))), [1, 25, 25], "a claw counts as a dagger");
+    assert_eq!((defender.weapon_resists.bow, defender.magic_resist_percent), (6, 9));
+    assert_eq!([crate::combat::ELEMENT_ELECTRICITY, crate::combat::ELEMENT_FIRE, crate::combat::ELEMENT_WIND].map(|element| defender.element_resists.0[element]), [8, 7, 10]);
+    assert!(defender.is_stun_immune && monster(0).attacker_profile().resists_reflection);
+    assert_eq!([0, BATTLE_TYPE_RANGE, BATTLE_TYPE_MAGIC].map(|kind| monster(kind).strike_kind()), [StrikeKind::Melee, StrikeKind::Range, StrikeKind::Magic]);
+}

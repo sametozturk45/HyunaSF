@@ -1,0 +1,21 @@
+/* Sohbet: görev çubuğunun üstünde, ortada. Kök yalnız yerleştirir; fare arkadaki dünyaya geçer. */
+#chat { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer: none; }
+.line { height: 16; font-size: 12; }
+
+/* Son satırlar: arkalarında iki yana sönen gölge. Boyu satırları kadardır. */
+#recent-lines { position: absolute; left: 50%; bottom: 122; width: 640; height: auto; margin: 0 0 0 -320; padding: 6 60; image: "theme:modern/assets/shade-both.png"; pointer: none; }
+
+/* `chat-lines`ın boyunu ekran mantığı verir (tutamakla büyür). */
+#typing-panel { position: absolute; left: 50%; bottom: 122; width: 580; margin: 0 0 0 -290; direction: column; gap: 7; padding: 0 12 12 12; background: #14100ef0 #090706f5; border-color: $line; shadow: #000000c0 20 0 4; }
+#chat-grip { height: 15; direction: row; justify: center; align: center; gap: 5; drag: part; }
+.grip-line { width: 40; height: 1; background: #6e5638; pointer: none; }
+#chat-grip:hover .grip-line { background: $bronze-bright; }
+#chat-lines-row { direction: row; gap: 8; padding: 0 0 0 3; }
+#chat-lines { grow: 1; basis: 0; min-width: 0; }
+#chat-scroll-bar-handle { height: 28; }
+#chat-input-bar { direction: row; gap: 7; align: center; }
+#chat-mode { min-width: 80; height: 28; padding: 4 10; }
+#chat-mode-name { text-color: $bronze-bright; }
+#chat-input { grow: 1; basis: 0; min-width: 0; height: 28; }
+#chat-send { min-width: 40; width: 40; height: 28; padding: 0; }
+#send-icon { width: 18; height: 18; image: "theme:modern/assets/icon-send.png"; color: #fbe9dc; pointer: none; }

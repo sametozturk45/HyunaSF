@@ -1,22 +1,27 @@
-// special-inventory, modern tema. ELLE YAZILMIŞ. Kimlikler klasik temayla aynıdır (docs/client/ui.md, "Kimlik sözleşmesi").
+// Özel envanter, modern tema. ELLE YAZILMIŞ. `bag`, `page-1..4` ve beş kategori düğmesi zorunludur.
 window#special-inventory.window {
-    panel#header {
+    image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
+    image.crest
+    panel#header.header {
         text#title.window-title "Özel Envanter"
         button#close.close-button { tooltip "@UI_CLOSE" }
     }
+    panel.divider { panel.line-left  image.gem  panel.line-right }
     panel#category-tabs {
-        button#category-books { tooltip "Beceri kitapları" }
-        button#category-stones { tooltip "Taşlar" }
-        button#category-upgrade-items { tooltip "Yükseltme eşyaları" }
-        button#category-chests { tooltip "Sandıklar" }
-        button#category-changers { tooltip "Efsun nesneleri" }
+        button#category-books.category { tooltip "Beceri kitapları" }
+        button#category-stones.category { tooltip "Taşlar" }
+        button#category-upgrade-items.category { tooltip "Yükseltme eşyaları" }
+        button#category-chests.category { tooltip "Sandıklar" }
+        button#category-changers.category { tooltip "Efsun nesneleri" }
     }
-    panel#page-tabs {
-        button#page-1.tab { text "I" }
-        button#page-2.tab { text "II" }
-        button#page-3.tab { text "III" }
-        button#page-4.tab { text "IV" }
+    panel#bag-row {
+        panel.side-tabs {
+            button#page-1.side-tab { text "I" }
+            button#page-2.side-tab { text "II" }
+            button#page-3.side-tab { text "III" }
+            button#page-4.side-tab { text "IV" }
+        }
+        slots#bag
     }
-    slots#bag
     tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
 }

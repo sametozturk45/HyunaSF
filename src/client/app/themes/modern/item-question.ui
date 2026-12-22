@@ -1,9 +1,11 @@
-// item-question (yere at / yok et sorusu), modern tema. ELLE YAZILMIŞ. Kimlikler: `message`, `accept`, `destroy`, `cancel`.
+// Yere at / yok et sorusu, modern tema. ELLE YAZILMIŞ. Zorunlu: `message`, `accept`, `destroy`, `cancel`.
 window#question-dialog.window {
+    image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
+    image.crest
     text#message "@MESSAGE"
     panel.button-row {
         button#accept.chip { text "@YES" }
-        button#destroy.chip { text "@DESTROY" }
+        button#destroy.chip.primary { text "@DESTROY" }
         button#cancel.chip { text "@NO" }
     }
 }

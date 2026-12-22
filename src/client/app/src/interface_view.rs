@@ -160,6 +160,9 @@ impl PreparedPaint {
                 (PaintContent::Fill { color, corner_radius, edge_softness }, _) => {
                     draw_list.draw_interface(InterfaceDrawContent::Quad(InterfaceQuad { corner_radius: *corner_radius, edge_softness: *edge_softness, ..InterfaceQuad::colored(rectangle, *color) }), clip);
                 }
+                (PaintContent::Gradient { upper_color, lower_color, corner_radius }, _) => {
+                    draw_list.draw_interface(InterfaceDrawContent::Quad(InterfaceQuad { lower_color: Some(*lower_color), corner_radius: *corner_radius, ..InterfaceQuad::colored(rectangle, *upper_color) }), clip);
+                }
                 (PaintContent::Picture { tint, frame_insets, tiled, .. }, Some(picture)) => {
                     if *tiled {
                         self.draw_tiles_from(draw_list, rectangle, picture, *tint, TileOrigin::TopLeft, clip);

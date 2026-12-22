@@ -21,7 +21,7 @@ fn nothing_given_means_the_login_screen_on_the_local_server() {
 #[test]
 fn the_starting_theme_is_the_asked_one_then_the_remembered_one_then_the_default() {
     let available_theme_names = ["classic".to_owned(), "modern".to_owned()];
-    let remembered = |theme_name: &str| ClientSettings { theme_name: Some(theme_name.into()), interface_scale: None };
+    let remembered = |theme_name: &str| ClientSettings { theme_name: Some(theme_name.into()), interface_scale: None, ..ClientSettings::default() };
     let (plain, asked) = (parse(&[]).unwrap(), parse(&["--theme", "own"]).unwrap());
     assert_eq!(plain.starting_theme_name(&ClientSettings::default(), &available_theme_names), DEFAULT_THEME_NAME);
     assert_eq!(plain.starting_theme_name(&remembered("modern"), &available_theme_names), "modern");

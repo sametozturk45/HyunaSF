@@ -277,6 +277,8 @@ pub struct InterfaceQuad<'resources> {
     pub picture: Option<InterfacePicture<'resources>>,
     /// The fill color, or what the picture is multiplied with (RGBA; white leaves it unchanged).
     pub color: [f32; 4],
+    /// The color at the lower edge when `color` is only the upper edge's; between them one turns into the other.
+    pub lower_color: Option<[f32; 4]>,
     /// Radius of the rounded corners in pixels; zero for square corners.
     pub corner_radius: f32,
     /// Width of the fade across the edge, in pixels. 1 (or less) is a crisp edge; larger values make a plain
@@ -299,7 +301,7 @@ pub struct InterfaceCut {
 impl<'resources> InterfaceQuad<'resources> {
     /// A plain rectangle with square corners.
     pub fn colored(rectangle: PixelRectangle, color: [f32; 4]) -> Self {
-        Self { rectangle, picture: None, color, corner_radius: 0.0, edge_softness: 0.0, rotation_radians: 0.0, cut: None }
+        Self { rectangle, picture: None, color, lower_color: None, corner_radius: 0.0, edge_softness: 0.0, rotation_radians: 0.0, cut: None }
     }
 
     /// The whole of `image` stretched over `rectangle`.

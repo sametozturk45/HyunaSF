@@ -27,6 +27,8 @@ const LOCALE_PARTNER_TOO_NEAR: &str = "[LS;448]";
 const LOCALE_PARTNER_TOO_FAR: &str = "[LS;459]";
 const LOCALE_SAME_SEX: &str = "[LS;470]";
 const LOCALE_CONSENT_NEEDED: &str = "[LS;481]";
+const LOCALE_ON_A_MOUNT: &str = "[LS;1043]";
+const LOCALE_PARTNER_ON_A_MOUNT: &str = "[LS;1044]";
 
 /// Whom an emotion is shown with (original flags `NEED_PC`, `OTHER_SEX_ONLY`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,6 +86,8 @@ pub struct EmotionActor {
     pub x: i32,
     pub y: i32,
     pub is_male: bool,
+    /// Nobody shows an emotion on a mount, or with somebody who sits on one.
+    pub is_riding: bool,
 }
 
 /// Why an emotion is not shown.
@@ -98,6 +102,9 @@ pub enum EmotionRefusal {
     SameSex,
     /// The partner has not agreed.
     ConsentNeeded,
+    /// The character sits on a mount.
+    OnAMount,
+    PartnerOnAMount,
     /// Nothing is said (the character named itself).
     Silent,
 }
@@ -112,6 +119,8 @@ impl EmotionRefusal {
             Self::PartnerTooFar => Some(LOCALE_PARTNER_TOO_FAR),
             Self::SameSex => Some(LOCALE_SAME_SEX),
             Self::ConsentNeeded => Some(LOCALE_CONSENT_NEEDED),
+            Self::OnAMount => Some(LOCALE_ON_A_MOUNT),
+            Self::PartnerOnAMount => Some(LOCALE_PARTNER_ON_A_MOUNT),
             Self::Silent => None,
         }
     }
@@ -180,6 +189,9 @@ pub fn act(kind: &EmotionKind, actor: EmotionActor, partner: Option<EmotionActor
     if let Some(partner) = partner {
         if partner.vid == actor.vid {
             return Err(EmotionRefusal::Silent);
+        }
+        if partner.is_riding {
+            return Err(EmotionRefusal::PartnerOnAMount);
         }
         let distance = approximate_distance(actor.x - partner.x, actor.y - partner.y);
         if distance < MINIMUM_PARTNER_DISTANCE {

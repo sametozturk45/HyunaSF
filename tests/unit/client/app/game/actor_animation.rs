@@ -15,7 +15,7 @@ fn clip_at_height(name: &str, height: f32) -> Arc<AnimationClip> {
     };
     Arc::new(AnimationClip {
         pack_path: name.into(),
-        animation: Animation { name: name.into(), duration: 1.0, track_groups: vec![TrackGroup { name: "group".into(), transform_tracks: vec![track] }], ..Animation::default() },
+        animation: Animation { name: name.into(), duration: 1.0, track_groups: vec![TrackGroup { name: "group".into(), transform_tracks: vec![track], ..TrackGroup::default() }], ..Animation::default() },
     })
 }
 

@@ -1,10 +1,27 @@
-// Görev çubuğu (hızlı erişim slotları + pencere düğmeleri), modern tema. ELLE YAZILMIŞ.
-// Kimlikler klasik temayla aynıdır (docs/client/ui.md, "Kimlik sözleşmesi").
+// Görev çubuğu, modern tema. ELLE YAZILMIŞ. Solda can, sağda enerji küresi (alttan dolar), arada hızlı erişim ve dört
+// parçalı tecrübe çizgisi. Zorunlu: `quick-slot-1..2`, `quick-page-*`, `character-button`, `inventory-button`.
+// Sıra çizim sırasıdır: levha kürelerin altında kalır.
 window#task-bar {
     panel#bar-body {
-        panel#gauges {
-            panel.gauge-track { panel#hp-gauge  tooltip "@TASKBAR_HP" }
-            panel.gauge-track { panel#sp-gauge  tooltip "@TASKBAR_SP" }
+        panel#plate {
+            image.crest
+            panel#quick-row {
+            panel.quick-group {
+                panel.action.place-1  panel.action.place-2  panel.action.place-3  panel.action.place-4
+                slots#quick-slot-1
+                text.key-tag.key-1 "1"  text.key-tag.key-2 "2"  text.key-tag.key-3 "3"  text.key-tag.key-4 "4"
+            }
+            panel#quick-page {
+                button#quick-page-up-button.page-step { tooltip "@TASKBAR_PREV_QUICKSLOT" }
+                text#quick-page-number "1"
+                button#quick-page-down-button.page-step { tooltip "@TASKBAR_NEXT_QUICKSLOT" }
+            }
+            panel.quick-group {
+                panel.action.place-1  panel.action.place-2  panel.action.place-3  panel.action.place-4
+                slots#quick-slot-2
+                text.key-tag.key-1 "F1"  text.key-tag.key-2 "F2"  text.key-tag.key-3 "F3"  text.key-tag.key-4 "F4"
+            }
+            }
             panel#exp-gauges {
                 panel.exp-track { panel#exp-gauge-01 }
                 panel.exp-track { panel#exp-gauge-02 }
@@ -13,19 +30,12 @@ window#task-bar {
                 tooltip "@TASKBAR_EXP"
             }
         }
-        button#character-button.chip { text "Karakter" tooltip "@TASKBAR_CHARACTER" }
-        slots#quick-slot-1 {
-            text.key-label.key-1 "1"  text.key-label.key-2 "2"  text.key-label.key-3 "3"  text.key-label.key-4 "4"
+        panel#life-orb.orb { image.orb-empty  panel#hp-gauge.orb-liquid  image.orb-bezel  tooltip "@TASKBAR_HP" }
+        panel#spirit-orb.orb { image.orb-empty  panel#sp-gauge.orb-liquid  image.orb-bezel  tooltip "@TASKBAR_SP" }
+        panel#menu {
+            button#character-button.action.menu-button { text.key-tag.menu-key "C"  tooltip "@TASKBAR_CHARACTER" }
+            button#inventory-button.action.menu-button { text.key-tag.menu-key "I"  tooltip "@TASKBAR_INVENTORY" }
         }
-        slots#quick-slot-2 {
-            text.key-label.key-1 "F1"  text.key-label.key-2 "F2"  text.key-label.key-3 "F3"  text.key-label.key-4 "F4"
-        }
-        panel#quick-page {
-            button#quick-page-up-button.page-step { text "‹" tooltip "@TASKBAR_PREV_QUICKSLOT" }
-            text#quick-page-number "1"
-            button#quick-page-down-button.page-step { text "›" tooltip "@TASKBAR_NEXT_QUICKSLOT" }
-        }
-        button#inventory-button.chip { text "Envanter" tooltip "@TASKBAR_INVENTORY" }
     }
     tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
 }

@@ -159,4 +159,26 @@ Quest scripts: the existing compiled `object/` tree is used now; a Rust port of 
     moves it to `run` (its Korean original was started by another quest). The login scripts of `suffering_souls_zone`
     (`d.regen_file`, `pc.get_player_id`) and `guild_war_join` (`guild.get_any_war`) stop with "not implemented" at every
     login (harmless, the scripts just end).
-  * Not yet: `find_senior_soldier` and `skill_group` end to end (both reachable; `skill_group` needs level 5).
+  * `find_senior_soldier` and `skill_group`: see Q6b.
+
+* **Q6b done** (2026-12-22): `find_senior_soldier` and `skill_group` run end to end.
+  * **`find_pc_cond(lowest, highest, job conditions)`** (`api/target.rs`; the rule is `World::find_player`, original
+    `FindSpecifyPC`): a random other player on the same map with the level, class and skill group. The world now knows
+    the level and the skill group of every player (`PlayerProgress`; told at enter-game, at a level up and when a quest
+    changes them).
+  * **`affect.add(apply, value, seconds)`** (`api/affect.rs`): a timed bonus of kind 1000 (`AFFECT_QUEST`). One bonus per
+    point at a time: the original meant that too, but compared the apply number with the stored point number
+    (`legacy-findings.md`). An apply this server does not model stops the script with a message.
+  * **Targets on players**: the arrow follows another player, `die` fires when that player leaves, and a click on the
+    player runs the `click` script (`QuestCommand::ClickPlayer`). As in the original a click on a player no quest points
+    at does nothing.
+  * **NPC empire** (found by the live run): an NPC without an empire in the table belongs to the empire of its map
+    (`map_regions::empire_of_map`, original `SpawnMob`). It was 0 before, so `npc_is_same_empire()` was never true and the
+    quest was never offered; shops also showed the tripled foreign price to everybody (what was charged was right).
+  * An attribute bonus (strength, health, ...) that starts or ends now sends every point that follows from it, and
+    `POINT_HP_REGEN` raises the natural recovery (original `recovery_event`; items with the bonus profit too).
+  * Tests: `tests/quest/dialogue.rs` (both quests with the real tree, the failure and the senior who leaves),
+    `tests/unit/game/{world,player_character,non_player}.rs`, `tests/in-game/world.rs`.
+  * Live (test account, throwaway bot): the soldier offers the quest, it starts, finds nobody and ends with the failure
+    page. **Not verified live:** a real senior (needs two accounts), the bonus, `skill_group` (the level 5 character of the
+    test account has a group already), the shop prices.

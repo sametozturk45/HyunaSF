@@ -1,21 +1,14 @@
-/* Hedef tahtası, modern tema. ELLE YAZILMIŞ (bkz. target.ui). Ortak kurallar: common.css
-   Ekranın üst ortasında duran bir kutu; kök parça bütün genişliği kaplar ama fareyi tutmaz. */
+/* Hedef tahtası: üst ortada. Yalnız düğmeler fareyi tutar, gerisi dünyaya geçer. */
+#target-board { position: absolute; left: 0; right: 0; top: 14; direction: row; justify: center; pointer: none; }
+#target-body { direction: column; gap: 6; width: 520; height: auto; padding: 8 60; image: "theme:modern/assets/shade-both.png"; pointer: none; }
+#title-row { direction: row; align: center; justify: center; gap: 6; height: 22; pointer: none; }
+#name { font-size: 15; text-color: $bone-bright; }
+#emotion-allow-button { image: "theme:modern/assets/icon-emotion.png"; }
 
-#target-board { position: absolute; left: 0; right: 0; top: 12; direction: row; justify: center; pointer: none; }
-#target-body { direction: column; gap: 7; width: 300; padding: 9 12; background: $panel; radius: 12; border-color: $line; shadow: #05070bc9 22 0 5; }
-
-/* Ad solda, kapatma düğmesi sağda. */
-#title-row { direction: row; align: center; justify: between; gap: 8; }
-#name { font-size: 13; text-color: $accent; }
-
-/* Can göstergesi: mantık doluluk payını söyler, dolan parça soldan o kadar genişler. */
-#hp-gauge-board { direction: column; gap: 4; }
-.gauge-track { height: 9; background: $well; radius: 4; border-color: #2c3543; }
-#hp-gauge { width: 100%; height: 100%; radius: 4; background: #c9504c; fill-axis: horizontal; }
-#hp-texts { direction: row; justify: between; }
-
-/* Ad satırının sağındaki düğmeler: duygu izni (yalnız seçili oyuncuda görünür) ve kapatma. */
-#title-buttons { direction: row; align: center; gap: 6; }
-#emotion-allow-button { image: "d:/ymir work/ui/ingame/btn_emo_normal.tga"; }
-#emotion-allow-button:hover { image: "d:/ymir work/ui/ingame/btn_emo_over.tga"; }
-#emotion-allow-button:pressed { image: "d:/ymir work/ui/ingame/btn_emo_down.tga"; }
+#hp-gauge-board { direction: column; gap: 5; pointer: none; }
+#gauge-row { direction: row; align: center; gap: 4; pointer: none; }
+#gauge-track { grow: 1; height: 12; padding: 2; background: #050303e0; border-color: #6e5638; pointer: none; }
+#hp-gauge { width: 100%; height: 100%; background: #d8382c #7c0f14; fill-axis: horizontal; pointer: none; }
+#hp-texts { direction: row; justify: between; padding: 0 13; pointer: none; }
+#hp-amount { font-size: 11; text-color: $bone; }
+#hp-percent { font-size: 11; text-color: $bronze-bright; }

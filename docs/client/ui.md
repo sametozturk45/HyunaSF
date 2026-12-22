@@ -105,7 +105,7 @@ Görünüm özellikleri (`paint.rs`; bir parçada çizim sırası da budur):
 | Özellik | Değerler | Anlamı |
 |---|---|---|
 | `shadow` | renk, bulanıklık, isteğe bağlı x ve y kayması | parçanın arkasında yumuşak leke |
-| `background` | renk | dikdörtgeni doldurur |
+| `background` | 1 ya da 2 renk | dikdörtgeni doldurur; iki renkte üstten alta geçiş yapar |
 | `border-color` | 1, 2 ya da 4 renk (üst sağ alt sol) | kenarların iç yanında çizgi (köşeler düz) |
 | `border-width` | 1, 2 ya da 4 uzunluk (yoksa 1) | o çizgilerin kalınlığı |
 | `radius` | uzunluk | zeminin ve gölgenin köşelerini yuvarlar |
@@ -145,7 +145,7 @@ Fare özellikleri (`desktop.rs`):
 | Özellik | Değerler | Anlamı |
 |---|---|---|
 | `pointer` | `auto` (varsayılan), `none` | `none`: fare parçanın içinden arkadakine geçer |
-| `drag` | `none` (varsayılan), `window` | parçaya basıp sürüklemek bütün ekranı taşır |
+| `drag` | `none` (varsayılan), `window`, `part` | `window`: parçaya basıp sürüklemek bütün ekranı taşır; `part`: hiçbir şey taşınmaz, ekran mantığı sürüklenen yolu öğrenir (`InterfaceEvent::PartDragged`; ör. sohbetin boy tutamağı) |
 
 ## Girdi ve davranış (`src/client/ui/src/desktop.rs`, `view.rs`)
 
@@ -235,6 +235,10 @@ list#quest-list {
   dosyada listeden sonra yazılmış bir parça satırların altında kalır); satır içinde `input` ve eşya hücresi
   denenmedi; yatay liste yok; klavyeyle kaydırma yok.
 
+**Sona bağlı liste** (sohbet, 2026-12-22): `ScreenView::anchor_list_to_end(id)` satırları alta dizer ve yeni satır gelince
+sonda kalır; yukarı kaydırılmışsa yerini korur. `scroll_list_to_end(id)` sona götürür. `set_content_height(id, boy)`
+mantığın bir parçanın boyunu vermesidir (`None` temanınkine döner).
+
 ## Tema yöneticisi (U5)
 
 | Parça | İşi | Yer |
@@ -249,6 +253,9 @@ list#quest-list {
 
 * **Ya hep ya hiç:** yeni temanın bir ekranı okunamıyor ya da sözleşmeyi bozuyorsa hiçbir ekran değişmez, eski tema
   kalır, neden ekranda (`Arayüz: ...` satırı) ve terminalde yazar.
+* **Ödünç alınan ekran (2026-12-22):** temada `<ekran>.ui` hiç yoksa ekran `modern` temadan okunur
+  (`InterfaceHost::borrowed_screens`), oyuncu yeni ekranı o temada da görür. Dosyası olan tema sözleşmeyi tutmak
+  zorundadır. Depodaki her tema x her ekran testi ödünç almayı saymaz: eksik ekranı olan tema testte kırmızıdır.
 * **Değişimde kalanlar:** ekranın açık olup olmadığı, sırası, kullanıcının sürüklediği uzaklık (`offset`), mantığın
   durumu. **Bırakılanlar:** farenin o ekranla yaptığı iş (basılı düğme, taşınan eşya) ve henüz işlenmemiş olayları;
   eski görünüm için hazırlanmış çizim ve eski temanın resim uyarıları.
@@ -528,17 +535,30 @@ Kaynak: `uiextendinventory.py` (`CustomInventoryWindow`: `__LoadWindow`, `Select
 
 ## Modern tema ve ayar dosyası (U7)
 
-**Modern tema** (`src/client/app/themes/modern/`, **elle yazılmış**, üretici dokunmaz). Kullanıcı kararı (2026-12-06):
-özgün bir tasarım şimdilik yok, tema yalnız sistemin çalıştığını gösterir; eski envanterin resimleri kullanılabilir,
-giyili eşyalar orijinal dizilimde kalır. Klasik temadan farkı: parçalar akışla (flex) yerleşir, pencere zeminleri
-resimsizdir (renk, yuvarlak köşe, gölge; ortak sınıflar `common.css` içinde: `.window`, `.chip`, `.tab`,
-`.button-row`), slot / kapatma / sırala / ejderha taşı / depo resimleri eski client'tandır. Ekran mantığında tek satır
-değişmedi; kimlikler klasikle aynıdır. Sözleşmenin istediği ama modern temanın göstermediği parça (`equipment-page-4`)
-`display: none` alır. Yeni bir ekran eklenince her iki temaya da dosyaları yazılmalıdır (tema x sözleşme testi eksik
-olanı yakalar).
+**Modern tema** (`src/client/app/themes/modern/`, **elle yazılmış**, üretici dokunmaz). İlk hâli (2026-12-06) yalnız
+sistemin çalıştığını gösteriyordu; kullanıcı isteğiyle (2026-12-22: "silip baştan, Diablo 4'teki gibi modern") 15 ekranın
+hepsi sıfırdan yazıldı.
+
+* **Görünüm:** sıcak siyah taş zemin, kemik rengi yazı, kan kırmızısı vurgu, ince bronz çizgi, keskin köşe. Kırmızı yalnız
+  "seçili / asıl eylem / can" demektir. Palet ve ortak sınıflar `common.css` başındadır (`.window`, `.header`, `.divider`,
+  `.section`, `.chip` + `.primary`, `.tab`, `.side-tab`, `.icon-button`, `.action`, `.key-tag`, `.scroll-bar`).
+* **Yerleşim:** can ve enerji, görev çubuğunun iki ucunda alttan dolan küredir (`image-fit: tile-up` + `fill-axis:
+  vertical`); solunda fare düğmeleri, sağında pencere düğmeleri. Çubuğun ölçüsü sabittir (588 x 104); `mouse-buttons.css` ve
+  `chat.css` yerini ona göre alır. Çanta sayfaları çantanın solunda dik durur. Statüler simgeyle değil adıyla yazılır.
+  Giyili eşyalar orijinal dizilimdedir (kullanıcı kararı, 2026-12-06).
+* **Resimler:** `assets/` içindeki 38 küçük PNG (toplam ~180 KB) bu tema için çizildi; başka bir oyundan resim alınmadı.
+  Simgeler beyazdır, rengini stil verir (`color`): durum başına ayrı resim yoktur. Çizgi, düğme ve hücreler stille çizilir.
+* **Adı değişmedi:** kendi ekranı olmayan tema onu `modern`den ödünç alır (`LENDING_THEME_NAME`) ve ayar dosyaları bu adı tutar.
+* Sözleşmenin istediği ama temanın göstermediği `equipment-page-4` `display: none` alır. Tek hücreli `slot` parçasında
+  `cell-background` çizilmez (yalnız `slots`); zemini `background` ile verilir.
+* **Kitte eksik:** tekli `slot` için `cell-background`; küre içindeki sıvının 2x çözünürlükte resmi (`tile-up` resmi kendi
+  boyunda çizer, bu yüzden 2x'te büyütülür).
+
+Yeni bir ekran eklenince her temaya dosyaları yazılmalıdır (tema x sözleşme testi eksik olanı yakalar).
 
 **Ayar dosyası** (`app/src/client_settings.rs`: `ClientSettings`, `SettingsFile`). `anahtar = değer` satırları, `#`
-yorum; anahtarlar `theme`, `interface-scale`. Yer: `HYUNASF_SETTINGS_FILE`, yoksa
+yorum; anahtarlar `theme`, `interface-scale`, `left-mouse-button`, `right-mouse-button` (`move-and-attack`,
+`automatic-attack`, `camera`). Yer: `HYUNASF_SETTINGS_FILE`, yoksa
 `$XDG_CONFIG_HOME/hyunasf/client.conf` (`~/.config/hyunasf/client.conf`). Tema (`F6`) ya da ölçek (`Ctrl +` / `-` /
 `0`) her değiştiğinde yazılır (yanına yazılıp üzerine taşınır). Okuma hoşgörülüdür: bilinmeyen anahtar ve okunamayan
 değer atlanır. Öncelik: komut satırı (`--theme`, `--interface-scale`) > ayar dosyası > varsayılan (`classic`, ekranın
@@ -721,8 +741,8 @@ Kaynak: `InstanceBaseMotion.cpp` (`ActDualEmotion`), `InstanceBase.cpp` (`StateP
 
 **Taşınmadı / bilinen farklar:** öpüşürken yeni duygu istememe (`IsActingEmotion`, yalnız öpücük hareketlerine bakar); `Ctrl` + tık ile boş slota
 ekleme; üçüncü ızgara (`special-emotion-slot`; orijinalde de hep boş); duygu sesleri ve efektleri (hareket
-olayları çalınmıyor); evli çiftin izinsiz öpüşmesi ve düğün haritası istisnası (sunucuda evlilik yok); binekteyken
-ret (binek yok).
+olayları çalınmıyor); evli çiftin izinsiz öpüşmesi ve düğün haritası istisnası (sunucuda evlilik yok). Binekteyken
+sunucu duyguyu reddeder, metni sohbette görünür (2026-12-22; `game.md` "Binekler").
 
 ## Görev sayfası (U8d-2, 2026-12-14)
 
@@ -854,7 +874,7 @@ gibi kararı client verir, sunucu yeniden denetler; bedeli ve hasarı sunucu bel
   (`AttackMotion::Skill`). Beceri hareketleri oyuncu görünümüyle birlikte yüklenir (`ActorMotions::skills`).
 
 **Bilerek sadeleştirilen / taşınmayan:** silahın süpürdüğü yol yerine yay / çember (düz vuruşlardaki gibi); uçan
-nesnenin ve beceri efektlerinin çizimi yok (atış anında isabet eder); binek, güvenli bölge, balık tutma,
+nesnenin ve beceri efektlerinin çizimi yok (atış anında isabet eder); güvenli bölge, balık tutma,
 şişe / ok koşulları; hedefi kendisi arayan beceriler (`SEARCH_TARGET`); çok hedefli atışlar (`ADD_FLY_TARGETING`);
 döngülü hareketler (`MotionLoopCount`); lonca ve parti becerileri.
 
@@ -862,7 +882,7 @@ döngülü hareketler (`MotionLoopCount`); lonca ve parti becerileri.
 
 Ekran `task-bar` (`game/screens/task_bar_screen.rs`; orijinali `uitaskbar.py` + `TaskBar.py`), `Fixture` rolünde, oyun
 boyunca açık. Klasik tema üretilmiş (ad tablosunda `taskbar` -> `task-bar`), modern tema elle yazılmış (alt ortada
-yüzen çubuk).
+iki küreli çubuk).
 
 * **Hızlı erişim slotları.** Sayfa başına 8 slot (4 + 4), 4 sayfa; slotun sunucu tablosundaki yeri
   `sayfa * 8 + slot` (`game/quick_slots.rs`, saf). Slot yalnızca bir şeyi *gösterir*: envanter hücresini
@@ -880,7 +900,7 @@ yüzen çubuk).
   yönünde açılan pasta dilimi, bizde dikey örtü: çizim katmanı yalnız dörtgen çizer). Görünüm her karede değil,
   64 adımda yenilenir.
 * **Göstergeler.** Can ve enerji: mantık doluluk payını verir (`TaskBarGauges`, `set_filled_share`), tema neye
-  benzediğini (klasikte orijinal resimler kesilerek, modernde renkli çubuk).
+  benzediğini (klasikte orijinal resimler kesilerek, modernde alttan dolan küre).
 * **Pencere düğmeleri.** `character-button` ve `inventory-button` pencerelerini açıp kapatır.
 * **Başsız doğrulama.** `--input` içinde `key:1`..`key:4`, `key:f1`..`key:f4`, `press:shift`; çıktı satırı
   `hızlı erişim: sayfa N · <slot>: ...`; `beceri:` satırı artık `--use-skill` olmadan da (bir beceri kullanıldıysa)
@@ -893,6 +913,33 @@ yüzen çubuk).
   enerji yenilenme çubukları, fare düğmesi kipleri, sohbet / arkadaş / sistem / pet düğmeleri (çizilir, işi yok),
   slot ipucunda kısayol tuşu (duygu slotları U8d-1 ile geldi). **Sunucu eksiği:** envanterde yeri değişen ya da biten eşyanın
   hızlı erişim slotu güncellenmiyor (orijinalde `SyncQuickslot`); slot eski hücreyi göstermeye devam eder (2026-12-06 akşamı düzeltildi ve yayına alındı, bkz. görev listesi).
+
+## Sohbet (U8j, 2026-12-22)
+
+Kaynak `uichat.py`; ekran `chat`, mantık `game/screens/chat_screen.rs`, kurallar (saf)
+`game/chat_window.rs`. Klasik ve modern temada **elle yazılmış** (özgün client pencereyi betikten değil koddan çizer).
+
+* **Kapalıyken** son satırlar dünyanın üstünde görünür ve soluklaşarak kaybolur. **`Enter`** pencereyi açar: bütün
+  satırlar (tekerlek ve kaydırma çubuğuyla), yazma kutusu, kip düğmesi, gönder düğmesi; üst kenardaki tutamak boyunu
+  değiştirir. Gönderince pencere açık kalır; boş satırda `Enter` ya da `Esc` kapatır.
+* **Yazma:** `←` `→` `Home` `End` imleci taşır, yazı ve silme imlecin yerindedir; `↑` `↓` gönderilen satırlar. En çok 76 harf.
+* **Kipler:** normal, grup, lonca, bağırma. Kip düğmesi sırayla değiştirir ve kutuya işaretini yazar. İki bağırma arasında 15
+  saniye. **Sunucu bugün yalnız normal sohbeti işler** (`on_chat`): öteki kiplerin satırları yollanır, kimseye ulaşmaz.
+* **Yok:** sohbet kaydı penceresi (`L`), fısıltı, dil / imparatorluk süzgeci, otomatik sohbet, açık pencerede üst
+  satırların soluklaşması.
+* **`neo` ve `obsidian`** (2026-12-22): kendi dosyaları var; panel görev çubuğunun üstünde ortadadır, yukarı / aşağı
+  kaydırma düğmeleri konmadı (çubuk ve tekerlek yeter).
+
+## Fare düğmeleri (U8k, 2026-12-22)
+
+Ekran `mouse-buttons`, mantık `game/screens/mouse_buttons_screen.rs`; tuşların ne yaptığı `docs/client/game.md` "Fare
+düğmeleri". Düğmeye tıklamak seçeneklerini üstünde açar, bir daha tıklamak ya da seçmek kapatır; düğme seçili işin
+resmini ve ipucunu gösterir. Seçim ayar dosyasında kalır. Özgün client'ta düğmeler görev çubuğunun parçasıdır; burada ayrı bir
+ekrandır, çubuğunda yeri olmayan tema da gösterebilsin. Klasik temada aynı yerde durur (**elle yazılmış**);
+üretilmiş `task-bar`'daki iki düğme gizli tutulur. Modern temada çubuğun solundadır.
+`obsidian`da çubuğun solunda, onunla aynı boyda ve "SOL" / "SAĞ" yazılı kutudur. `neo`da çubuk dar olduğundan sohbet
+kutunun üstüne uzanır: seçenekler orada düğmenin üstünde değil, kutunun solunda yan yana açılır. İki temada da seçili
+seçeneği `choice-mark` parçasının kenarlığı gösterir.
 
 ## Hedef tahtası ve tecrübe göstergesi (U8f, 2026-12-06)
 
@@ -927,8 +974,8 @@ kurduğu için klasik tema dosyaları (`themes/classic/target.*`) **elle yazılm
 
 **Tecrübe göstergesi** (görev çubuğu, `exp-gauge-01` ... `exp-gauge-04`; temada bulunması isteğe bağlı). Orijinaldeki
 gibi bir sonraki seviyeye giden yol dört parçadır ve parçalar sırayla dolar (`task_bar_screen::experience_shares`,
-`TaskBar.SetExperience` ile aynı tam sayı hesabı). Klasikte dört top alttan dolar, modernde can / enerji
-çubuklarının altında dört parçalı ince çubuk soldan dolar.
+`TaskBar.SetExperience` ile aynı tam sayı hesabı). Klasikte dört top alttan dolar, modernde hızlı
+erişim slotlarının altında dört parçalı ince çubuk soldan dolar.
 
 * **Çekirdeğe gelen:** `image-fit: tile-up` (resim kendi boyunda, parçanın sol alt köşesinden yukarı doğru döşenir;
   `PaintContent::PictureTiledUpward`, çizimi `interface_view.rs` `TileOrigin`). `fill-axis: vertical` ile birlikte
@@ -968,7 +1015,7 @@ Ekran `mini-map` (`game/screens/mini_map_screen.rs`; orijinali `uiscript/minimap
 * **Ekran mantığı:** büyüt / küçült, gizle / göster düğmeleri (durum ekranın kendisinde), konum yazısı
   (`(x, y)` metre, haritanın köşesinden; kanal adı client'ta bilinmiyor) ve `FPS:` yazısı.
 * **Başsız doğrulama.** Çıktı satırı `mini harita: açık · ölçek N · K blok resmi · M işaret · (x, y)`. 1600x1080
-  modern temada: küçült düğmesi = 1402,90, gizle düğmesi = 1568,172.
+  modern temada: küçült düğmesi = 1456,176, gizle düğmesi = 1540,176.
 * **Yok / bilinen farklar:** U8g-3'ün kalanı (aşağıda); ayrıca sunucu adı satırı boş, seyirci sayısı ve battle
   pass düğmesi gizli. Büyük harita düğmesi (`atlas-show-button`, tema isterse koyar) büyük haritayı açar / kapatır.
 
@@ -1001,7 +1048,7 @@ kapatır). `M` tuşu ve mini haritadaki düğme açar / kapatır. Klasik tema ü
   (`pointed-place`, tema isterse koyar) yazar.
 * **Başsız doğrulama.** `--input "key:m"` pencereyi açar; çıktı satırı
   `büyük harita: açık · 51 işaretli yer · 52 parça çizildi · imleç: Satıcı(383, 693)`. 1600x1080'de `--pointer`
-  için: klasik temada resmin köşesi 1290,30; modern temada 1187,54 ve `M` düğmesi 1514,172.
+  için: klasik temada resmin köşesi 1290,30; modern temada 1207,64 ve `M` düğmesi 1512,176.
 * **Yok / bilinen farklar:** ipucu yazısının işaret türüne göre rengi (hep beyaz), GM'in tıklayarak ışınlanması
   (`ENABLE_MINIMAP_TELEPORT_CLICK`, `/goto`), sunucunun gönderdiği zindan / patron işaretleri ve yeniden doğma
   süresi, grup üyeleri, yol noktaları, lonca arazileri; mini haritada işaretlerin fare altındaki adı, kameranın
@@ -1182,8 +1229,8 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
         sayfadaki ikona sağ tık 63'ü açtı (SP düştü, ikon işaretlendi), ikinci sağ tık kapattı (`1 kapatma`,
         hareket ve bedel yok, işaret kalktı), 0 uyarı. **Doğrulanmadı:** gerçek pencerede; hızlı erişim
         çubuğundaki işaret ve modern / `neo` tema (yalnız testlerde); 78, 79, 174 (Cabbar'da yok).
-  - [ ] **U8c-2b-2 Beceri sayfasının kalanı** (karar bekliyor, aşağıda): at sayfası (137-140; binek client'ta
-        yok, yalnız gösterim olur), buffi sayfası (sunucuda yardımcı yok), grup bonusu düğmeleri, dil / lonca
+  - [ ] **U8c-2b-2 Beceri sayfasının kalanı** (karar bekliyor, aşağıda): at sayfası (137-140; binek kostümleri
+        çiziliyor (2026-12-22) ama at sistemi sunucuda yok, yalnız gösterim olur), buffi sayfası (sunucuda yardımcı yok), grup bonusu düğmeleri, dil / lonca
         becerileri, liderlik / at çağırma / lonca ipuçları.
   - [x] **U8d-1 Duygu sayfası** (2026-12-11; kullanıcı "kaldığımız yerden devam" dedi, önerdiğim sıradaki işin
         ilk parçasıyla sürdürdüm). Ayrıntı: "Duygu sayfası (U8d-1)". Sunucuya duygu komutları eklendi ve yayına
@@ -1275,6 +1322,20 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
         kırmızı), clippy + workspace testleri, başsız canlı koşu (test hesabının GM karakteri, envanterde Kılıç+9 üstünde
         imleç: modern temada üç satır orijinal renklerde, klasikte gri). **Doğrulanmadı:** gerçek pencerede; GM
         olmayan bir karakterle canlıda (birim testinde sınandı).
+  - [x] **U8j Sohbet penceresi** (2026-12-22, kullanıcı isteği): ayrıntı "Sohbet". Kite sona bağlı liste, iki renkli zemin,
+        `drag: part`, ödünç alınan ekran eklendi. Doğrulama: birim testleri, başsız canlı koşu (klasik, modern, obsidian:
+        yazma, imleçle ortaya yazma, silme). **Doğrulanmadı:** gerçek pencerede; tutamağı fareyle sürükleme.
+  - [x] **U8k Fare düğmeleri** (2026-12-22, kullanıcı isteği): ayrıntı "Fare düğmeleri". Doğrulama: birim testleri, başsız
+        canlı koşu (klasik, obsidian). **Doğrulanmadı:** gerçek pencerede, imleç kilidi. `neo` ve `obsidian` iki ekranın
+        da kendi dosyalarını aldı (2026-12-22, Arayüz Tasarımcısı); tema x ekran testi yeşil. O dosyaların doğrulaması:
+        önizleme 1x / 1,5x / 2x, `hyunasf-app` birim testleri, başsız canlı koşu (sohbet açık, sol seçenekler açık).
+        **Doğrulanmadı:** bu iki temada gerçek pencerede fare, boy tutamağı ve seçenek seçme.
+- [x] **U7b Modern tema baştan** (2026-12-22, Arayüz Tasarımcısı): 15 ekran + `assets/`, bkz. "Modern tema ve ayar dosyası (U7)".
+        Doğrulama: sözleşme testi yeşil; önizleme 1x / 1,5x / 2x; başsız canlı koşu 1x / 1,5x / 2x, 0 uyarı (enerji küresinin
+        alttan boşalması dahil). Göstergenin yalnız enini ölçtüğü için kırmızıya dönen
+        `the_gauges_are_as_full_as_the_characters_points` artık alanı (en x boy) ölçüyor: dolma yönü temanın seçimidir
+        (2026-12-22, Client Geliştirici). `hyunasf-app` 407 test yeşil, clippy sıfır uyarı.
+        **Doğrulanmadı:** gerçek pencerede fare, sürükleme, sohbetin boy tutamağı.
 
 Paralel (tool-developer-nu0s):
 
@@ -1318,6 +1379,18 @@ açıp kapatır (2026-12-18'e kadar `mall-button` açıyordu; o artık bir şey 
 Mini harita (`mini-map`): `open-window`, `close-window`, `map-picture` (haritanın çizildiği parça,
 `content: mini-map`), `scale-up-button`, `scale-down-button`, `mini-map-hide-button`, `mini-map-show-button`
 zorunlu; `position-info`, `fps-info` isteğe bağlı.
+
+Sohbet (`chat`, elle yazılmış): listeler `recent-lines` (kapalıyken görünen son satırlar) ve `chat-lines` (bütün
+satırlar), ikisinde de satır şablonu `line`; `typing-panel` (yalnız yazarken görünür), `chat-input` (metin kutusu),
+`chat-mode` (düğme), `chat-mode-name` (yazı) zorunlu. İsteğe bağlı: `chat-send`, `chat-grip` (`drag: part`),
+`chat-scroll-bar` ve `-handle` `-up` `-down`. `chat-lines`ın boyunu mantık verir. Kök parça bütün yüzeyi kaplıyorsa
+`pointer: none` olmalıdır.
+
+Fare düğmeleri (`mouse-buttons`, elle yazılmış): `left-mouse-button`, `right-mouse-button`; seçenek kutuları
+`left-choices`, `right-choices` (mantık gizler / gösterir); seçenekler `left-move-and-attack` `left-automatic-attack`
+`left-camera` `right-move-and-attack` `right-camera`; hepsi zorunlu. İsteğe bağlı: düğmelerin ipuçları
+`left-mouse-tooltip`, `right-mouse-tooltip`. Mantık iki düğmeye seçili işin adını sınıf olarak verir (`move-and-attack`,
+`automatic-attack`, `camera`); seçili seçenek `:selected` olur.
 
 Hedef tahtası (`target`, elle yazılmış): kök `target-board` (can bilinince `with-health` sınıfı), `name`,
 `close-button` zorunlu; `hp-gauge-board`, `hp-gauge`, `hp-percent`, `hp-amount`, `emotion-allow-button` isteğe bağlı. Görev çubuğunda

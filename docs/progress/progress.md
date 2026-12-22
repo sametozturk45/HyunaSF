@@ -1,6 +1,6 @@
 # İlerleme ve kararlar
 
-Son güncelleme: 2026-12-17 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
+Son güncelleme: 2026-12-22 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
 
 ## Faz durumu
 
@@ -473,6 +473,85 @@ kararı). **Kullanıcının yapacağı, bu sırayla:** (1) `src/` içinden `dock
 öneri: db servisi de tabloyu okuyup atsın. (2) Sunucu `ItemUpdate`, `EquipmentItemSet` / `ViewEquip`, `IShopData`,
 `SwitchbotUpdateItem` paketlerini hiç kurmuyor (o sistemler yok); yazıldıklarında üçlü eşyadan alınır.
 
+**2026-12-22 (F4.21a binek kostümleri, Files Geliştirici, commit'lenmedi):** binek kostümü giyilince karakter biner,
+çıkarınca iner; `/ride` (Ctrl+G) ve `/unmount`; görünüm paketleri, saldırı / tecrübe etkisi, beceri, duygu, harita ve
+düğün kıyafeti retleri. Ayrıntı `phase4-game-service.md` "F4.21a". Doğrulama: clippy sıfır uyarı, `cargo test
+--workspace` yeşil, canlıda başsız binme / yeniden giriş / inme. Docker yığını (`channel-1`) yeniden kuruldu; canlı
+`item` tablosunda `random_apply_*` kolonları zaten vardı, yani APPLY_RANDOM kodu da artık canlıda (oyunda denenmedi).
+Release client değişmedi. **Doğrulanmadı:** bineğin görünümü (Rust client çizmiyor), özgün client, canlıda ikinci
+oyuncu. **Bulgular (karar kullanıcının):** (1) orijinal ilk girişte seçilen binek / evcil hayvan / kostümü hediye
+ediyor, bizde yok; taşınırsa var olan karakterler de alır; (2) süreli eşyaların (137 binek dahil) süresi sunucuda
+dolmuyor; (3) at taşınana kadar binekte beceri kullanılamaz (orijinal kural).
+
+**2026-12-22 (binek görünümü ve Ctrl+G, F4.21a'nın client kısmı, Client Geliştirici, commit'lenmedi):** hayvan ve
+üstünde binici çiziliyor (binekli bekleme / koşu / saldırı kümeleri, hayvanın hızı, binekli kombo); `Ctrl+G` → `/ride`;
+binekteyken beceri başlamıyor, nedeni yazıyor; yeniden gelen `CHARACTER_ADD` süren hareketi, yönü ve hedefi bozmuyor.
+Ayrıca en yeni sohbet satırı ile yazma satırı görev çubuğunun altında kalıyordu, düzeltildi. Ayrıntı `docs/client/game.md`
+"Binekler". Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 1957 geçti / 0 kaldı, canlıda başsız binme, koşu,
+vuruş, inme, binekli yeniden giriş, beceri ve duygu reddi. Release client yeniden kuruldu; Docker yığınına dokunulmadı.
+**Doğrulanmadı:** gerçek pencere, başka oyuncunun bineği, binekte ölüm, kalan ret metinlerinin canlısı.
+**Bulgular (karar kullanıcının):** (1) 6 bineğin modeli paketlerde yok (20235, 20237, 20241, 20242, 20289, 20290),
+binici yaya görünüyor; (2) çok yüksek binekte isim binicinin bacağına düşüyor (özgün hesap böyle; öneri: adı eyer
+yüksekliğine göre koymak); (3) yaya koşu hızı bütün ırklarda 450 cm/sn alınıyor, `.gr2` verisinde kadın savaşçı 485,
+kadın sura 468; (4) sunucu yürüyüş hızını denetlemiyor.
+
+**2026-12-22 (U8j sohbet, U8k fare düğmeleri, binek düzeltmeleri, Client Geliştirici, commit'lenmedi):** sohbet artık
+özgündeki gibi bir pencere (`Enter`; kipler, kaydırma, imleç ok tuşlarıyla taşınıyor); sol / sağ tuşun işi görev
+çubuğundaki düğmelerden seçiliyor (yürü + saldır, otomatik saldırı, kamera; ayar dosyasında kalıyor), kamera dönerken imleç
+gizlenip yerinde tutuluyor. Kararlar (kullanıcı): binekte isim eyer yüksekliğine göre; yaya koşu hızı her ırkta 450. **Düzeltme:**
+yukarıdaki "6 bineğin modeli yok" yanlıştı: dört civciv çiziliyor, gerçekten eksik olan 20289 ve 20290. Ayrıntı
+`docs/client/ui.md` "Sohbet", "Fare düğmeleri"; `docs/client/game.md` "Binekler", "Fare düğmeleri". Doğrulama: clippy sıfır
+uyarı, `cargo test --workspace` 1987 geçti / 1 kaldı / 61 atlandı, başsız canlı koşu. **Kırmızı test:** `every_theme_of_the_repository_keeps_every_screen_contract`:
+`neo` ve `obsidian` temalarında `chat` ve `mouse-buttons` yok (oyunda modern temadan ödünç alınıyor; Arayüz
+Tasarımcısı'na devredildi). **Doğrulanmadı:** gerçek pencere, imleç kilidi, dönüş hızının hissi. Release client yeniden
+kuruldu; Docker yığınına dokunulmadı. **Bulgular (karar kullanıcının):** (1) sunucu grup / lonca / bağırma sohbetini
+işlemiyor; (2) 20289 / 20290 için model ya da geçici `easter_2021_rabbit` dokusu; (3) sağ tuşun "beceri kullan" işi yok.
+
+**2026-12-22 (neo ve obsidian: `chat`, `mouse-buttons`, Arayüz Tasarımcısı, commit'lenmedi):** iki tema iki ekranın kendi
+dosyalarını aldı, yukarıdaki kırmızı test yeşil. Ayrıntı `docs/client/ui.md` "Sohbet", "Fare düğmeleri". Doğrulama:
+önizleme (1x, 1,5x, 2x), `cargo test -p hyunasf-app --lib` 405 geçti, başsız canlı koşu (0 uyarı). **Doğrulanmadı:** gerçek
+pencerede fare, boy tutamağını sürükleme, seçenek seçme. Release client yeniden kuruldu.
+
+**2026-12-22 (kostümlü binici havada duruyordu, Client Geliştirici, commit'lenmedi):** kendi modeli olan bazı kostümlerde
+(ör. 49060) binici dururken eyerin 93 cm üstündeydi. Neden: Granny kimlik eğrisi kemiğin duruş pozu sayılıyordu; artık
+gerçek kimlik değeridir, okunamayan eğri ve NaN duruş pozunda kalır. Ayrıntı `docs/client/formats.md`. Aynı hata
+canavarlarda da vardı: `earth_elemental` baş aşağı çiziliyordu, `plechito_halloween2020_monster12` / `14` yerden 1 / 2 m
+yukarıdaydı; düzeldiler. Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 1999 geçti / 0 kaldı / 61 atlandı; paketlerdeki
+animasyonlar klasörlerindeki modellerle eski / yeni kuralla karşılaştırıldı, en çok değişenlerden 20'ye yakın poz
+görüntüleyicide önce / sonra incelendi, bozulan görülmedi; canlıda başsız binme / inme hatasız (32003). **Doğrulanmadı:**
+kostümlü binicinin canlıda eyere oturuşu (test karakterinin 41003 kostümünde hata zaten yoktu, karelerde binici kadraja
+girmedi), kullanıcının karakteri ve tilki (20279), gerçek pencere, özgün client ile yan
+yana. Release client yeniden kuruldu; Docker yığınına dokunulmadı.
+
+**2026-12-22 (kritik / delici gösterimi, Client Geliştirici, commit'lenmedi):** client `GC_SPECIAL_EFFECT`'i ve hasar
+paketinin kritik bayrağını okuyor: vurulanın üstünde "CRITICAL!" yazısı, gövdesinde kritik / delici ışınları, içende iksir
+parçacıkları. Ayrıntı `docs/client/game.md` "Bir kez oynayan efektler". Clippy uyarısız; `cargo test --workspace` 1997 geçti, 5 kaldı:
+beşi de o sırada baştan yapılan `modern` temanın ekran testleri (büyük harita, mini harita x2, fare düğmeleri, görev çubuğu). Canlıda
+iksir efekti görüldü; kritik ve delicinin çizimi geçici bir kopyayla görüldü. **Doğrulanmadı:** sunucunun kendi kritik / delici
+paketi (sunucu dilimi bitince), gerçek pencere. Release client yeniden kuruldu, Docker yığınına dokunulmadı. **Bulgu:** hasar
+bayrakları (`DAMAGE_FLAG_*`) sunucuda ve client'ta ayrı tanımlı; ortak yeri `hyunasf-protocol` olmalı.
+
+**2026-12-22 (Yılan hançeri hasar denetimi, Client Geliştirici, kod değişmedi):** kullanıcı 1225'teki %40 ortalama ve %25
+canavar bonusunu hissetmedi. İkisi de işliyor: gerçek eşyaları sunucunun kendi hasar koduna yüklenip 10 canavarda 100 000'er
+vuruş hesaplandı; hançerin iki bonusu hasarı 1,72-1,82 katına çıkarıyor (ör. 2191: 2481 -> 4304). Eşya değerleri, efsun
+tablosu ve bonusların formüldeki yeri özgün sunucu ve Owsap ile aynı. **Doğrulanmadı:** canlıda kullanıcının vuruşları.
+**Bulgular (sunucu; karar (kullanıcı, 2026-12-22): dördü de özgüne uydurulacak, sunucu işi Files Geliştirici'ye devredildi):** (1) kritik ve delici vuruş hesaplanıyor ama `GC_DAMAGE_INFO` hep "normal" bayrağıyla
+gidiyor; (2) kritik, savunma düşülmeden önce ikiye katlıyor, özgünde düşüldükten sonra (bizde kritik biraz fazla vuruyor);
+(3) canavarların silah direnci (`RESIST_DAGGER` ...) uygulanmıyor, hasar bu canavarlarda özgünden yüksek; (4) can / mana
+çalma, sersemletme, mana yakma, silah ve büyü direnci, eşya düşürme, sersemlemeye bağışıklık efsunları etkisiz.
+
+**2026-12-22 (Q6b kıdemli asker ve beceri grubu görevleri, Files Geliştirici, commit'lenmedi):** `find_senior_soldier` ve
+`skill_group` uçtan uca çalışıyor. Yeni: `find_pc_cond`, `affect.add`, oyuncuya hedef oku ve tıklama. Canlı deneme bir hata
+buldu, düzeltildi: NPC'lerin krallığı hep 0'dı (orijinal haritadan verir); bu yüzden görev hiç teklif edilmiyor, dükkânlar
+herkese üç kat fiyat gösteriyordu (tahsil edilen doğruydu). Can yenilenme bonusu artık işliyor. Ayrıntı
+`docs/game/quests-plan.md` Q6b. Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 1997 geçti / 0 kaldı / 61 atlandı;
+canlıda test hesabıyla görev alındı ve kıdemli bulunamayınca doğru kapandı. Docker yığını (`channel-1`) yeniden kuruldu;
+release client değişmedi. **Doğrulanmadı:** canlıda ikinci oyuncuyla kıdemliyi bulma ve bonus, `skill_group`, dükkân
+fiyatları; gerçek pencere. **Bulgular (karar kullanıcının):** (1) doğal can yenilenmesi orijinalden basit (%2; orijinal 15 +
+%1 / %5); (2) `pc.is_mount` binek geldiği hâlde hep "hayır" diyor (F4.21b ile düzeltilebilir);
+(3) Rust client `GC_TARGET_CREATE / UPDATE / DELETE` paketlerini işlemiyor ve başka oyuncuya tıklamayı (`CG_ON_CLICK`) yollamıyor
+(`game_scene.rs` `choose_actor` yalnız NPC): kıdemli görevi Rust client'ta bitirilemez (client işi).
+
 **Bulgular ve kararlar (F4.20a, karar kullanıcının):** (1) Orijinal `CG_REFINE`'ı teklif olmadan da işliyordu
 (demirciye gitmeden yükseltme); Rust yanıtı yalnız saklanan teklifle eşleşirse işliyor. (2) Yükseltme iksiri bonusu
 orijinalde denemeler arasında quest bayrağında kalıyordu (iksir satılıp bonus kullanılabiliyordu); Rust'ta bonus tek
@@ -487,11 +566,35 @@ bir yerden bütün sunucu metinlerine uygulanması önerilir. (2) `locale/tr/loc
 harfleri bozuk ("falcy", "syfyrla"): veri sorunu. (3) Paket parça bitleri gibi, `QUEST_NEXT_ANSWER` (254 / 250) ve
 bilgi biti de sunucu ve client'ta ayrı ayrı tanımlı; ortak yeri `hyunasf-protocol` olabilir.
 
-**Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~ (2026-12-21; canlıya geçiş kullanıcıda: önce `ALTER`, sonra yığın; sırada AR7 ve `item_award` atışı kararı), Q6 (Q6a devriye yapıldı; sırada `find_senior_soldier`, `skill_group`), F4.12b kalanları, araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
+**2026-12-22 (U7b modern tema baştan, Arayüz Tasarımcısı, commit'lenmedi):** kullanıcı isteğiyle `modern` tema silinip
+karanlık gotik havada sıfırdan yazıldı (15 ekran, özgün `assets/`); can ve enerji artık iki küre. Ayrıntı `docs/client/ui.md`
+"Modern tema ve ayar dosyası (U7)". Doğrulama: sözleşme testi, önizleme ve başsız canlı koşu üç ölçekte, 0 uyarı. Göstergenin
+yalnız enini ölçtüğü için kırmızıya dönen `the_gauges_are_as_full_as_the_characters_points` artık alanı ölçüyor (dolma yönü
+temanın seçimi; Client Geliştirici, aynı gün): `hyunasf-app` 407 test yeşil, clippy sıfır uyarı. **Doğrulanmadı:** gerçek pencerede fare etkileşimi. Yeniden derleme gerekmez (tema dosyadan okunur).
+
+**2026-12-22 (F4.22 hasar hesabı ve etkisiz efsunlar, Files Geliştirici, commit'lenmedi):** kullanıcı kararıyla dört fark özgüne
+uyduruldu: kritik ve delici client'a bildiriliyor (bayrak + efekt), kritik savunma düşüldükten sonra katlıyor, canavarların silah
+direnci işliyor, etkisiz efsunlar bağlandı; becerilerde iki kez düşülen savunma düzeldi (F4.17c). Kurallar, efsun tablosu ve
+taşınmayanlar `docs/game/phase4-game-service.md` F4.22. Hasar bayrakları artık `hyunasf_protocol::battle_codes` içinde. Doğrulama:
+clippy sıfır uyarı, `cargo test --workspace` 2028 geçti / 0 kaldı / 61 atlandı; canlıda kritik ve delici efektleri görüldü.
+Docker yığını (`channel-1`) yeniden kuruldu; release client değişmedi. **Doğrulanmadı:** canlıda çalma, sersemletme, yansıtma,
+dirençli canavar, beceri kritiği; gerçek pencere. **Bulgular (karar kullanıcının):** (1) canavarların kendi kritik / delici /
+sersemletme / zehir / yavaşlatma şansları `mob_proto`'da var ama uygulanmıyor; bu yüzden sersemlemeye bağışıklık ve kritik / delici
+direncinin bugün karşılığı yok; (2) `ITEM_DROP_BONUS` özgünde de etkisiz; (3) `MALL_DEFBONUS` onaylı kuralı özgünden farklı;
+(4) client `GC_CREATE_FLY`'ı (çalınan canın uçan ışığı) çizmiyor görünüyor (client işi).
+
+**2026-12-22 (ortak hasar bayrakları ve uçan ışık denetimi, Client Geliştirici, commit'lenmedi):** client'ın kendi `DAMAGE_FLAG_*`
+tanımları kaldırıldı, `hyunasf_protocol::battle_codes` kullanılıyor (davranış aynı). `GC_CREATE_FLY` client'ta çizilmiyor ama
+akışı bozmadan atlanıyor; bunu sabitleyen test eklendi (`tests/unit/client/core/packet_framer.rs`). Çizimi client
+yapılacaklarına yazıldı (`docs/client/game.md` "Eksikler"); **önceliği kullanıcının kararı**. Doğrulama: clippy sıfır uyarı,
+`cargo test --workspace` 2029 geçti / 0 kaldı / 61 atlandı; yeni ikili canlıda başsız girip oynadı (0 uyarı). **Doğrulanmadı:**
+canlıda gerçek bir uçan ışık paketi, gerçek pencere. Release client yeniden kuruldu; Docker yığınına dokunulmadı.
+
+**Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~, ~~F4.21a binek kostümleri~~ (2026-12-22; ardından öneri F4.21b at) (2026-12-21; canlıya geçti, 2026-12-22; sırada AR7 ve `item_award` atışı kararı), ~~Q6 köy başlangıç görevleri~~ (Q6a 2026-12-20, Q6b 2026-12-22), F4.12b kalanları, araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
 kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2
 (at / buffi sayfaları; önce karar: binek ve yardımcı client'ta / sunucuda yokken bu sayfalar yalnız gösterim olur).
 
-**Kullanıcıdan bekleyenler:** APPLY_RANDOM'un canlıya alınması (`30_item_apply_random.sql`'in canlı veritabanında bir kez çalıştırılması, ardından `--profile channel-1` yığını; sıra önemli) ve `item_award` eşyalarının atışı kararı; 6-8 Aralık işlerinin gerçek pencerede denenmesi; F4.17a hasar testi; eşyadan gelen
+**Kullanıcıdan bekleyenler:** uçan ışık (`GC_CREATE_FLY`) çiziminin önceliği; F4.21b (at) onayı ve ilk giriş hediyeleri kararı (F4.21a); `item_award` eşyalarının atışı kararı; 6-8 Aralık işlerinin gerçek pencerede denenmesi; F4.17a hasar testi; eşyadan gelen
 max HP / SP yüzdesinde 3500 sınırı kararı (F4.17b); mip zinciri eksik 39 dokunun yeniden sıkıştırılması kararı.
 
 ## SON DURUM — 2026-12-01 gece yarısı (Rust client: gökyüzü kutusu)

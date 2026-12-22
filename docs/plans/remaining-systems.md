@@ -23,7 +23,7 @@ olup olmadığını söyler. Client betiği özgün client'ın `root` paketinded
 | Sistem | Orijinal (game/src) | db | Client (özgün) | Bağımlılık | Not |
 |---|---|---|---|---|---|
 | Zindanlar | `dungeon.cpp` 1915, `dungeon_info.cpp` 1659, `dungeon_info_new.cpp`, `questlua_dungeon.cpp` 2313 | — | zindan bilgisi pencereleri | parti, quest `d.*` (13 eksik, 117 çağrı) | En çok içerik açan sistem; ayrı harita örnekleri (instance) gerektirir |
-| Binek ve at | `char_horse.cpp`, `horse_rider.cpp`, `questlua_horse.cpp` | at adı (`horse_name`) | at sayfası (U8c-2b-2) | binek görünümü (client) | `horse.*` 14 eksik |
+| Binek ve at | `char_horse.cpp`, `horse_rider.cpp`, `questlua_horse.cpp` | at adı (`horse_name`) | at sayfası (U8c-2b-2) | binek görünümü (client) | `horse.*` 14 eksik; binek kostümleri yapıldı (F4.21a, 2026-12-22), at kaldı (F4.21b) |
 | Evcil hayvan | `PetSystem.cpp` 648, `growth_petsystem.cpp` 1526 | kısmen | `uipetsystem.py` | — | Büyüyen pet sistemi bu sürüme özgü |
 | Yardımcı (buffi) | `buffi.cpp` | — | buffi sayfası | — | Bu sürüme özgü |
 | Ejderha taşı (simya) | `DragonSoul.cpp` 1232, `dragon_soul_table.cpp` | kısmen | `uidragonsoul.py` | ayrı envanter penceresi | Envanterdeki "ejderha taşı" düğmesi bugün işlevsiz |

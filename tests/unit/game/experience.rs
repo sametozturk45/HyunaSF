@@ -14,9 +14,11 @@ fn the_level_difference_scales_the_experience() {
 
 #[test]
 fn a_kill_gives_at_most_a_tenth_of_a_level() {
-    assert_eq!(experience_for_share(100, 20, 20, 1_000_000), 100);
-    assert_eq!(experience_for_share(100_000, 20, 20, 300), 30, "a level of 300 experience: 30 at most");
-    assert_eq!(experience_for_share(200, 5, 60, 1_000_000), 2);
+    assert_eq!(experience_for_share(100, 20, 20, 0, 1_000_000), 100);
+    assert_eq!(experience_for_share(100_000, 20, 20, 0, 300), 30, "a level of 300 experience: 30 at most");
+    assert_eq!(experience_for_share(200, 5, 60, 0, 1_000_000), 2);
+    assert_eq!(experience_for_share(100, 20, 20, 60, 1_000_000), 160, "bonuses add to the share");
+    assert_eq!(experience_for_share(100, 20, 20, 60, 1_000), 100, "and the tenth of a level still holds");
 }
 
 #[test]

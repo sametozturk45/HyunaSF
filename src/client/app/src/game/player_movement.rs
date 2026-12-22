@@ -22,6 +22,13 @@ pub fn run_speed(moving_speed_point: f32) -> f32 {
     RUN_DISTANCE_PER_CYCLE / RUN_CYCLE_SECONDS * (moving_speed_point.max(1.0) / NORMAL_MOVING_SPEED)
 }
 
+/// Centimetres per second a rider covers with the given moving speed point on a mount whose run carries it
+/// `mount_run_speed` centimetres per second: a rider is moved by its mount, not by its own legs
+/// (`CActorInstance::AccumulationMovement`).
+pub fn riding_speed(mount_run_speed: f32, moving_speed_point: f32) -> f32 {
+    mount_run_speed * (moving_speed_point.max(1.0) / NORMAL_MOVING_SPEED)
+}
+
 /// What the player wants this frame.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct MovementIntent {

@@ -6,7 +6,7 @@
 //! | Property | Values | Meaning |
 //! |---|---|---|
 //! | `pointer` | `auto` (default), `none` | `none` lets the pointer through to what is behind the part |
-//! | `drag` | `none` (default), `window` | pressing the part and moving the mouse moves its whole screen |
+//! | `drag` | `none` (default), `window`, `part` | `window`: pressing the part and moving the mouse moves its whole screen; `part`: the logic is told how far the part was dragged ([`InterfaceEvent::PartDragged`]) and decides what that changes (the height of the chat) |
 //!
 //! What the kinds do: a `button` is clicked by pressing and releasing on it (the part with the id `close` hides
 //! its screen instead); an item in a `slot` / `slots` part is picked up by a click or by dragging, carried at the
@@ -59,7 +59,7 @@ pub struct CellAddress {
 }
 
 /// Something the user did that the screens' logic has to act on.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum InterfaceEvent {
     ButtonClicked { screen: ScreenHandle, button: ElementId },
     /// A secondary click on the item whose top cell is this.
@@ -71,6 +71,9 @@ pub enum InterfaceEvent {
     ItemDroppedOutside { from: CellAddress, count: Option<u32> },
     /// A click with the split key held on the item whose top cell is this: the user wants a part of the stack.
     ItemSplitRequested(CellAddress),
+    /// The pointer moved by `distance` (theme pixels, right and down) with the button down on a part whose style
+    /// says `drag: part`.
+    PartDragged { screen: ScreenHandle, part: ElementId, distance: [f32; 2] },
     /// The Enter key in the `input` part that has the keyboard.
     InputAccepted { screen: ScreenHandle, input: ElementId },
     /// The user hid the screen (its close button, the Escape key).
@@ -81,7 +84,7 @@ impl InterfaceEvent {
     /// The screen the event happened on (for a moved item: the one it was taken from).
     pub fn screen(&self) -> ScreenHandle {
         match self {
-            Self::ButtonClicked { screen, .. } | Self::ScreenHidden { screen } | Self::InputAccepted { screen, .. } => *screen,
+            Self::ButtonClicked { screen, .. } | Self::ScreenHidden { screen } | Self::InputAccepted { screen, .. } | Self::PartDragged { screen, .. } => *screen,
             Self::ItemUsed(address) | Self::ItemSplitRequested(address) | Self::ItemMoved { from: address, .. } | Self::ItemDroppedOutside { from: address, .. } => address.screen,
         }
     }
@@ -107,6 +110,8 @@ enum Capture {
     Button { screen: ScreenHandle, button: ElementId },
     /// The screen follows the pointer, which was last seen at `pointer`.
     WindowDrag { screen: ScreenHandle, pointer: [f32; 2] },
+    /// A part the logic moves follows the pointer, which was last seen at `pointer`.
+    PartDrag { screen: ScreenHandle, part: ElementId, pointer: [f32; 2] },
     /// The handle of a scroll bar follows the pointer, which was last seen at `pointer`.
     ScrollHandleDrag { screen: ScreenHandle, bar: BoundScrollBar, pointer: [f32; 2] },
     /// An item was pressed at `origin`: a click picks it up, moving away drags it.
@@ -329,6 +334,13 @@ impl Desktop {
         self.set_focus(input.map(|input| (handle, input)));
     }
 
+    /// Takes the keyboard from the screen `handle`, if one of its inputs has it.
+    pub fn release_keyboard(&mut self, handle: ScreenHandle) {
+        if self.focused.is_some_and(|(screen, _)| screen == handle) {
+            self.set_focus(None);
+        }
+    }
+
     fn focused_view_mut(&mut self) -> Option<&mut ScreenView> {
         let (screen, _) = self.focused?;
         self.view_mut(screen)
@@ -389,7 +401,7 @@ impl Desktop {
     fn release_screen(&mut self, handle: ScreenHandle) {
         for capture in &mut self.captures {
             let belongs = match capture {
-                Capture::Button { screen, .. } | Capture::WindowDrag { screen, .. } | Capture::ScrollHandleDrag { screen, .. } => *screen == handle,
+                Capture::Button { screen, .. } | Capture::WindowDrag { screen, .. } | Capture::PartDrag { screen, .. } | Capture::ScrollHandleDrag { screen, .. } => *screen == handle,
                 Capture::ItemPress { from: address, .. } | Capture::ItemUse { item: address } | Capture::ItemSplit { item: address } => address.screen == handle,
                 Capture::ItemDrag => self.carried.as_ref().is_some_and(|carried| carried.from.screen == handle),
                 Capture::None | Capture::Inert => false,
@@ -464,6 +476,11 @@ impl Desktop {
                 }
                 self.captures[primary] = Capture::WindowDrag { screen, pointer: position };
             }
+            (Capture::PartDrag { screen, part, pointer: previous }, Some(position)) => {
+                let scale = self.surface.map_or(1.0, |surface| surface.scale);
+                self.events.push(InterfaceEvent::PartDragged { screen, part, distance: [(position[0] - previous[0]) / scale, (position[1] - previous[1]) / scale] });
+                self.captures[primary] = Capture::PartDrag { screen, part, pointer: position };
+            }
             (Capture::ScrollHandleDrag { screen, bar, pointer: previous }, Some(position)) => {
                 if let Some(view) = self.view_mut(screen) {
                     view.drag_scroll_handle(bar, position[1] - previous[1]);
@@ -496,8 +513,10 @@ impl Desktop {
                 let is_split_key_held = self.is_split_key_held;
                 return self.hovered_item().map_or(Capture::Inert, |(from, _)| if is_split_key_held { Capture::ItemSplit { item: from } } else { Capture::ItemPress { from, origin: pointer } });
             }
-            if view.style(element).is_some_and(|style| style.keyword("drag") == Some("window")) {
-                return Capture::WindowDrag { screen, pointer };
+            match view.style(element).and_then(|style| style.keyword("drag")) {
+                Some("window") => return Capture::WindowDrag { screen, pointer },
+                Some("part") => return Capture::PartDrag { screen, part: element, pointer },
+                _ => {}
             }
         }
         Capture::Inert
@@ -549,7 +568,7 @@ impl Desktop {
         self.refresh_hover();
         match std::mem::take(&mut self.captures[button as usize]) {
             Capture::None => return false,
-            Capture::Inert | Capture::WindowDrag { .. } | Capture::ScrollHandleDrag { .. } => {}
+            Capture::Inert | Capture::WindowDrag { .. } | Capture::PartDrag { .. } | Capture::ScrollHandleDrag { .. } => {}
             Capture::Button { screen, button } => {
                 // The button may have been a part of a list row that is gone by now.
                 let Some(view) = self.view_mut(screen).filter(|view| view.contains(button)) else { return true };

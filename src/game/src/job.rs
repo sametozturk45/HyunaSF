@@ -23,6 +23,12 @@ impl CharacterJob {
         }
     }
 
+    /// The bit quests name a class and skill group by (`COND_WARRIOR_1` ...; original `FindSpecifyPC`).
+    pub fn quest_condition_bit(self, skill_group: u8) -> u32 {
+        // A group no class has (broken data) names nobody.
+        1u32.checked_shl((u32::from(self.number()) + 1) * 3 + u32::from(skill_group)).unwrap_or(0)
+    }
+
     /// The number quests know the class by (original `JOB_*`: warrior 0, assassin 1, sura 2, shaman 3, wolfman 4).
     pub fn number(self) -> u8 {
         match self {

@@ -1,21 +1,23 @@
-// Mini harita (karakterin çevresi kuşbakışı), modern tema. ELLE YAZILMIŞ.
-// Kimlikler klasik temayla aynıdır (docs/client/ui.md, "Mini harita (U8g)"). Haritanın kendisini oyun çizer:
-// `content: mini-map` isteyen parçanın içine (mini-map.css).
+// Mini harita, modern tema. ELLE YAZILMIŞ. Haritayı oyun çizer (`content: mini-map`); halka onun üstündedir ve fareyi tutmaz.
+// Zorunlu: `open-window`, `close-window`, `map-picture`, `scale-*-button`, `mini-map-hide-button`, `mini-map-show-button`.
 window#mini-map {
     panel#open-window {
-        panel#map-row {
-            button#scale-down-button.map-step { text "−" }
-            panel#map-ring { panel#map-picture }
-            button#scale-up-button.map-step { text "+" }
+        panel#map-ring {
+            panel#map-picture
+            image#map-bezel
+        }
+        panel#map-buttons {
+            button#scale-down-button.map-step
+            button#scale-up-button.map-step
+            button#atlas-show-button.map-step { tooltip "@ZONE_MAP" }
+            button#mini-map-hide-button.map-step
         }
         panel#info-row {
-            text#position-info.caption ""
+            text#position-info ""
             text#fps-info.caption ""
-            button#atlas-show-button.map-step { text "M" }
-            button#mini-map-hide-button.map-step { text "×" }
         }
     }
     panel#close-window {
-        button#mini-map-show-button.chip { text "Harita" }
+        button#mini-map-show-button.map-step { tooltip "Harita" }
     }
 }

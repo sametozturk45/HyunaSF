@@ -11,7 +11,7 @@ use anyhow::{Context, Result, anyhow};
 use hyunasf_client::events::{ItemPlace, QuickSlotContent, ServerEvent};
 use hyunasf_client::session::{PlayedCharacter, QUEST_INFO_BUTTON_BIT, SelectPhaseInfo};
 use hyunasf_client::transport::ServerConnection;
-use hyunasf_protocol::generated::constants::{CHAT_TYPE_TALKING, FUNC_COMBO, FUNC_MOVE, FUNC_SKILL, FUNC_WAIT};
+use hyunasf_protocol::generated::constants::{FUNC_COMBO, FUNC_MOVE, FUNC_SKILL, FUNC_WAIT};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
@@ -45,8 +45,8 @@ pub enum NetworkCommand {
     SelectCharacter { slot: u8 },
     /// Game phase: where the played character is.
     ReportMovement(MovementReport),
-    /// Game phase: say something in the normal chat.
-    Say { text: String },
+    /// Game phase: say something, or give a `/command`, in the chat of this kind (`CHAT_TYPE_*`).
+    Say { kind: u8, text: String },
     /// Game phase: the played character selected somebody (the server answers with a monster's health).
     SelectTarget { vid: u32 },
     /// Game phase: the played character, standing at this place, starts the combo step with this motion number.
@@ -257,7 +257,7 @@ async fn send_command(channel: &mut ServerConnection<TcpStream>, command: Networ
     match command {
         NetworkCommand::ReportMovement(MovementReport::Walking { x, y, rotation }) => channel.send_move(FUNC_MOVE as u8, 0, rotation, x, y, client_time).await?,
         NetworkCommand::ReportMovement(MovementReport::Stopped { x, y, rotation }) => channel.send_move(FUNC_WAIT as u8, 0, rotation, x, y, client_time).await?,
-        NetworkCommand::Say { text } => channel.send_chat(CHAT_TYPE_TALKING as u8, &text).await?,
+        NetworkCommand::Say { kind, text } => channel.send_chat(kind, &text).await?,
         NetworkCommand::SelectTarget { vid } => channel.send_target(vid).await?,
         NetworkCommand::SwingCombo { motion_name, x, y, rotation } => channel.send_move(FUNC_COMBO as u8, motion_name, rotation, x, y, client_time).await?,
         // Kind 0 is the plain melee hit (skills send their number).

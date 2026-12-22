@@ -2,12 +2,13 @@
 //! in for the connection of the player).
 
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 
 use hyunasf_game_service::player_character::PlayerCharacter;
 use hyunasf_game_service::quest::engine::{QuestEngine, QuestPaths};
 use hyunasf_game_service::quest::player_link::{PlayerAccess, PlayerLink, PlayerTask};
 use hyunasf_game_service::quest::runtime::QuestRuntime;
+use hyunasf_game_service::world::{PlayerProgress, World};
 use hyunasf_protocol::generated::tables::{PlayerTable, QuestTable};
 use hyunasf_protocol::wire::FixedCString;
 use tokio::sync::mpsc::unbounded_channel;
@@ -36,6 +37,11 @@ impl FakePlayer {
     }
 
     fn with_table(table: PlayerTable, rows: &[QuestTable]) -> Self {
+        Self::in_world(table, rows, Arc::default())
+    }
+
+    /// A player who can find the others of `world` (it does not have to be in there itself).
+    fn in_world(table: PlayerTable, rows: &[QuestTable], world: Arc<World>) -> Self {
         let mut character = PlayerCharacter::new(1, table, 1);
         character.quests.load(rows);
         let (tasks, receiver) = unbounded_channel::<PlayerTask>();
@@ -43,7 +49,7 @@ impl FakePlayer {
         let thread = std::thread::spawn(move || {
             let mut receiver = receiver;
             while let Some(task) = receiver.blocking_recv() {
-                let mut access = PlayerAccess::new(&mut character, Default::default(), None, Default::default());
+                let mut access = PlayerAccess::new(&mut character, Default::default(), None, Default::default()).with_world(Arc::clone(&world));
                 task(&mut access);
                 for packet in access.packets {
                     let _ = sender.send(packet);
@@ -221,4 +227,112 @@ fn a_skill_reset_moves_the_skill_group_quest_back_to_its_run_state_when_the_scri
     runtime.select(&player.link, 0);
     let character = player.finish();
     assert_eq!(character.quests.quest_state("skill_group"), Some(run), "set_quest_state moved the other quest");
+}
+
+/// The packets the player got since the last look, by header.
+fn drain_packets(player: &FakePlayer) -> Vec<Vec<u8>> {
+    player.link.run(|_| ());
+    std::iter::from_fn(|| player.sent.try_recv().ok()).collect()
+}
+
+/// The soldier of the first warrior group in the first empire.
+const WARRIOR_SOLDIER: u32 = 20_300;
+const SENIOR_VID: u32 = 50;
+
+/// The menu entries of the soldier, by the number of their text in the client.
+const SENIOR_ENTRY: &str = "[LC;1250]";
+const SKILL_GROUP_ENTRY: &str = "[LC;8086]";
+
+/// The player clicks the soldier and picks the entry with this text.
+fn talk_to_the_soldier(runtime: &mut QuestRuntime, player: &FakePlayer, entry: &str) {
+    drain_packets(player);
+    assert!(runtime.click(&player.link, 2, WARRIOR_SOLDIER, 1));
+    let menu = player.next_page();
+    let choice = menu.split('|').skip(1).position(|label| label.contains(entry)).unwrap_or_else(|| panic!("no {entry} in {menu}"));
+    runtime.select(&player.link, choice);
+}
+
+/// A level 1 warrior without a skill group takes the "find your senior" quest from the soldier.
+fn take_the_senior_quest(runtime: &mut QuestRuntime, world: &Arc<World>) -> FakePlayer {
+    let player = FakePlayer::in_world(PlayerTable { id: 7, level: 1, ..PlayerTable::default() }, &[], Arc::clone(world));
+    talk_to_the_soldier(runtime, &player, SENIOR_ENTRY);
+    runtime.resume(&player.link);
+    player
+}
+
+fn senior_state(runtime: &QuestRuntime, player: &FakePlayer) -> String {
+    let state = player.link.run(|access| access.character.quests.quest_state("find_senior_soldier")).unwrap().unwrap_or(0);
+    let registry = runtime.engine().registry();
+    let quest = registry.quest_index("find_senior_soldier").unwrap();
+    ["start", "find", "failure", "reward"].into_iter().find(|name| registry.state_index(quest, name) == Some(state)).unwrap_or("?").to_string()
+}
+
+#[test]
+fn a_newcomer_finds_a_senior_of_the_class_and_gets_a_timed_bonus() {
+    use hyunasf_protocol::generated::headers::game_to_client;
+    let Some(mut runtime) = runtime() else { return };
+    let world: Arc<World> = Arc::default();
+    let (_senior, _inbox) = world.join(SENIOR_VID, "Senior", 0, 300, 400, Vec::new());
+    world.attach_race(SENIOR_VID, 0);
+    world.update_progress(SENIOR_VID, PlayerProgress { level: 30, skill_group: 1 });
+
+    let player = take_the_senior_quest(&mut runtime, &world);
+    assert_eq!(senior_state(&runtime, &player), "find");
+    std::thread::sleep(runtime.wait_until_next_timer().unwrap_or_default());
+    runtime.fire_due_timers();
+    let packets = drain_packets(&player);
+    assert!(packets.iter().any(|packet| packet[0] == game_to_client::TARGET_CREATE), "an arrow on the senior");
+    assert!(packets.iter().any(|packet| packet[0] == game_to_client::TARGET_UPDATE && packet[5..9] == 300i32.to_le_bytes()), "it shows where the senior stands");
+
+    // Somebody else is no use; the senior is.
+    assert!(!runtime.click_player(&player.link, SENIOR_VID + 1, 0));
+    assert!(runtime.click_player(&player.link, SENIOR_VID, 0));
+    assert_eq!(senior_state(&runtime, &player), "reward");
+    assert!(drain_packets(&player).iter().any(|packet| packet[0] == game_to_client::TARGET_DELETE), "the arrow is gone");
+
+    let quest = runtime.engine().registry().quest_index("find_senior_soldier").unwrap();
+    runtime.button(&player.link, quest);
+    assert!(drain_packets(&player).iter().any(|packet| packet[0] == game_to_client::AFFECT_ADD), "the reward is a timed bonus");
+    assert_eq!(senior_state(&runtime, &player), "start");
+    assert!(player.finish().has_affect(hyunasf_game_service::affects::AFFECT_QUEST));
+}
+
+#[test]
+fn the_senior_quest_fails_without_a_senior_and_ends_when_the_senior_leaves() {
+    let Some(mut runtime) = runtime() else { return };
+    let world: Arc<World> = Arc::default();
+    // The right class, but of the other skill group.
+    let (stranger, _inbox) = world.join(SENIOR_VID, "Stranger", 0, 0, 0, Vec::new());
+    world.attach_race(SENIOR_VID, 0);
+    world.update_progress(SENIOR_VID, PlayerProgress { level: 30, skill_group: 2 });
+    let player = take_the_senior_quest(&mut runtime, &world);
+    assert_eq!(senior_state(&runtime, &player), "failure");
+    player.finish();
+
+    world.update_progress(SENIOR_VID, PlayerProgress { level: 30, skill_group: 1 });
+    let player = take_the_senior_quest(&mut runtime, &world);
+    assert_eq!(senior_state(&runtime, &player), "find");
+    drop(stranger);
+    std::thread::sleep(runtime.wait_until_next_timer().unwrap_or_default());
+    runtime.fire_due_timers();
+    assert_eq!(senior_state(&runtime, &player), "start", "the target left the game");
+    player.finish();
+}
+
+#[test]
+fn the_skill_master_of_the_class_teaches_a_level_five_warrior_his_group() {
+    let Some(mut runtime) = runtime() else { return };
+    let quest = runtime.engine().registry().quest_index("skill_group").expect("the quest exists");
+    let run = runtime.engine().registry().state_index(quest, "run").unwrap();
+    let player = FakePlayer::with_table(PlayerTable { id: 7, level: 5, ..PlayerTable::default() }, &[]);
+    runtime.login(&player.link);
+    assert_eq!(player.link.run(|access| access.character.quests.quest_state("skill_group")).unwrap(), Some(run), "level 5 without a group starts it");
+
+    talk_to_the_soldier(&mut runtime, &player, SKILL_GROUP_ENTRY);
+    assert!(player.next_page().contains("[QUESTION "), "he asks before he teaches");
+    runtime.select(&player.link, 0);
+    let character = player.finish();
+    assert_eq!(character.skill_group_index(), 1);
+    assert_eq!(character.table().skill_point, 4, "the skill points of level 5");
+    assert_eq!(character.quests.quest_state("skill_group"), Some(0), "the quest is over");
 }

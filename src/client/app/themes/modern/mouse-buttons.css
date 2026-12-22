@@ -1,0 +1,17 @@
+/* Fare düğmeleri: can küresinin solunda, sağdaki pencere düğmeleriyle bakışımlı; seçenekler üstünde açılır.
+   Bu ekranı olmayan temalar da buradan alır. Kök yalnız yerleştirir, fareyi tutmaz. */
+#mouse-buttons { position: absolute; left: 50%; bottom: 28; width: 92; height: 48; margin: 0 0 0 -390; pointer: none; }
+#left-mouse-button { position: absolute; left: 4; top: 4; }
+#right-mouse-button { position: absolute; left: 48; top: 4; }
+.key-tag { left: 9; top: -6; }
+#left-choices, #right-choices { position: absolute; bottom: 54; direction: column; gap: 4; padding: 4; background: #0d0a09f7; border-color: $line; shadow: #000000b0 14 0 3; }
+#left-choices { left: 0; }
+#right-choices { left: 44; }
+
+button.action { color: $bone; }
+button.action:hover { border-color: $bronze; color: $bone-bright; background: #3a2f28 #1e1815; }
+button.action:pressed { border-color: $ember; color: $ember; }
+button.action:selected { border-color: #b0493c; color: #ffe6d4; background: #86171a #4a0b0e; }
+.move-and-attack { image: "theme:modern/assets/framed-attack.png"; }
+.automatic-attack { image: "theme:modern/assets/framed-automatic-attack.png"; }
+.camera { image: "theme:modern/assets/framed-camera.png"; }

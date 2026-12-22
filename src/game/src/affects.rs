@@ -14,6 +14,9 @@ use crate::point_types::{POINT_ATT_SPEED, POINT_CASTING_SPEED, POINT_MOV_SPEED};
 /// Original `AFFECT_UNIQUE_ABILITY`: the kind of effect the ability potions (`USE_ABILITY_UP`) add.
 pub const AFFECT_UNIQUE_ABILITY: u32 = 518;
 
+/// Original `AFFECT_QUEST_START_IDX`: the kind of effect a quest gives (`affect.add`).
+pub const AFFECT_QUEST: u32 = 1000;
+
 /// Look effects of the speed potions (original `AFF_MOV_SPEED_POTION` / `AFF_ATT_SPEED_POTION`; number `n` is bit
 /// `n - 1` of the affect flags). The client lists these two with an icon of their own.
 pub const AFF_MOV_SPEED_POTION: u32 = 12;

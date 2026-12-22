@@ -193,7 +193,7 @@ fn a_tooltip_entry_has_its_picture_in_a_frame_and_its_details_under_its_headline
         .filter_map(|command| match &command.content {
             PaintContent::Text { text, .. } => Some((text.as_str(), command.rectangle.left, command.rectangle.top)),
             PaintContent::Picture { path, .. } | PaintContent::PixelPicture { path, .. } | PaintContent::PictureTiledUpward { path, .. } => Some((path.as_str(), command.rectangle.left, command.rectangle.top)),
-            PaintContent::Fill { .. } | PaintContent::Embedded { .. } => None,
+            PaintContent::Fill { .. } | PaintContent::Gradient { .. } | PaintContent::Embedded { .. } => None,
         })
         .collect();
     // The widest row is the stone's: 40 + 12 letters of 5 = 100, so the box is 120 wide. The plain lines are
@@ -293,3 +293,10 @@ fn a_part_can_hold_what_the_program_draws() {
     assert_eq!(contents, [PaintContent::Fill { color: [0.0, 0.0, 0.0, 1.0], corner_radius: 50.0, edge_softness: 0.0 }, PaintContent::Embedded { name: "mini-map".to_owned(), corner_radius: 50.0 }]);
 }
 
+
+#[test]
+fn a_background_of_two_colors_runs_from_the_upper_to_the_lower_one() {
+    let sample = Sample::new("panel#shade", "#shade { background: #00000000 #ff0000; radius: 4; opacity: 0.5; }", AREA);
+    let commands = paint_commands(&sample.input(2.0), &FixedSizes);
+    assert_eq!(commands.into_iter().map(|command| command.content).collect::<Vec<_>>(), [PaintContent::Gradient { upper_color: [0.0; 4], lower_color: [1.0, 0.0, 0.0, 0.5], corner_radius: 8.0 }]);
+}

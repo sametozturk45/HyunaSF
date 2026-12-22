@@ -175,3 +175,14 @@ fn a_resting_skill_knows_how_much_of_its_rest_is_left() {
     assert_eq!([100.0, 102.5, 109.0, 110.0, 500.0].map(|now| cooldowns.remaining_share(61, now)), [1.0, 0.75, 0.1, 0.0, 0.0].map(|share: f64| (share * 1000.0).round() / 1000.0));
     assert_eq!(cooldowns.remaining_share(62, 101.0), 0.0);
 }
+
+#[test]
+fn riders_and_walkers_have_skills_of_their_own() {
+    let of_the_ground = skill("NEED_TARGET", "SWORD");
+    let of_riders = skill("HORSE_SKILL", "SWORD");
+    assert_eq!(check_riding(&of_the_ground, false, 0), Ok(()));
+    assert_eq!(check_riding(&of_the_ground, true, 40), Err(SkillRefusal::NotWhileRiding), "however well it rides");
+    assert_eq!(check_riding(&of_riders, false, 40), Err(SkillRefusal::NeedsMount));
+    assert_eq!(check_riding(&of_riders, true, 19), Err(SkillRefusal::NotUsable));
+    assert_eq!(check_riding(&of_riders, true, 20), Ok(()));
+}

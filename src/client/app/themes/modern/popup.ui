@@ -1,7 +1,9 @@
-// popup (bilgi penceresi), modern tema. ELLE YAZILMIŞ. Kimlikler: `message`, `accept`.
+// Bilgi penceresi, modern tema. ELLE YAZILMIŞ. Zorunlu: `message`, `accept`.
 window#popup-dialog.window {
+    image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
+    image.crest
     text#message "@MESSAGE"
     panel.button-row {
-        button#accept.chip { text "@OK" }
+        button#accept.chip.primary { text "@OK" }
     }
 }

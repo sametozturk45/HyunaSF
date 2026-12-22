@@ -31,10 +31,9 @@ use tracing::{debug, info, warn};
 use crate::item_attributes::NewItemBonuses;
 use crate::auth_sessions::LoginTicket;
 use crate::character_creation::build_new_character;
-use crate::combat;
+use crate::combat::{self, HitGain, StrikeKind};
 use crate::skill_casting::{self, SkillVictim};
 use crate::drop_tables::{self, GOLD_ITEM_VNUM};
-use crate::experience;
 use crate::ground_items::{GroundDrop, Owner, AUTO_GIVE_LIFETIME_MS, AUTO_GIVE_OWNERSHIP_MS, AUTO_GIVE_UNDROPPABLE_OWNERSHIP_MS, PLAYER_DROP_LIFETIME_MS};
 use crate::commands::CommandContext;
 use crate::chat::{self, ChatInput, CountdownStep, ExitCommand, ExitCountdown};
@@ -42,7 +41,7 @@ use crate::client_stream::{ClientPacket, ClientStream, StreamError};
 use crate::db_client::DbSession;
 use crate::gm::GmLevel;
 use crate::inventory::{self, Inventory, ItemChange};
-use crate::population::KillReport;
+use crate::population::{self, KillReport};
 use crate::quest::context::QuestItem;
 use crate::quest::host::QuestCommand;
 use crate::quest::player_link::{ConnectionRequest, PlayerAccess, PlayerLink, PlayerTask};
@@ -731,6 +730,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             // New armor changes how hard monsters hit.
             let tables = self.context.tables.current();
             self.context.world.update_defense(character.vid(), character.defender_profile(tables.as_deref()));
+            self.context.world.update_riding(character.vid(), character.is_riding());
         }
         // The players in sight see the bare look first, then the final one (see `ItemChange::intermediate_looks`).
         if let Some(character) = &self.character {
@@ -739,7 +739,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             }
         }
         if let (true, Some(member), Some(character)) = (change.appearance_changed, &self.world_member, &self.character) {
-            member.appearance_changed(&character.update_packet().to_wire_bytes(), character.appearance_packets());
+            let appearance = character.appearance_packets();
+            let look = if change.mount_changed { appearance.clone() } else { character.update_packet().to_wire_bytes() };
+            member.appearance_changed(&look, appearance);
         }
         Ok(())
     }
@@ -774,8 +776,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         // A client that is quick to finish loading enters the game before its items arrive from the db service:
         // the character then stands in the world without what it wears. Now that the look is known, the client
         // itself, everybody in sight and whoever comes into sight later get it.
-        if self.world_member.is_some() {
-            self.send_look_update().await?;
+        if let (Some(member), Some(character)) = (&self.world_member, &self.character) {
+            self.context.world.update_riding(character.vid(), character.is_riding());
+            // A rider appears anew: the client reads the mount only then (`ItemChange::mount_changed`).
+            if character.is_riding() {
+                let appearance = character.appearance_packets();
+                member.appearance_changed(&appearance, appearance.clone());
+                self.stream.send(&appearance).await?;
+            } else {
+                self.send_look_update().await?;
+            }
         }
         Ok(())
     }
@@ -849,6 +859,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             (self.world_member, self.world_inbox) = (Some(member), Some(inbox));
             // Emotions for two ask for the sex of the partner.
             self.context.world.attach_race(character.vid(), character.job_index());
+            // Quests look for players of a level and a skill group.
+            self.context.world.update_progress(character.vid(), character.progress());
+            self.context.world.update_riding(character.vid(), character.is_riding());
             // Monsters hit the character through its vitals and the defense the world knows.
             let tables = self.context.tables.current();
             self.context.world.attach_vitals(character.vid(), Arc::clone(&character.vitals), character.defender_profile(tables.as_deref()));
@@ -968,13 +981,18 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     async fn on_quest_task(&mut self, task: PlayerTask) -> Result<(), StreamError> {
         // Without a character the task is dropped; the quest thread, waiting for its answer, learns the player is gone.
         let Some(character) = &mut self.character else { return Ok(()) };
-        let mut access = PlayerAccess::new(character, Arc::clone(&self.context.item_ids), self.context.tables.current(), Arc::clone(&self.context.regions)).with_population(Arc::clone(&self.context.population));
+        let progress_before = character.progress();
+        let mut access = PlayerAccess::new(character, Arc::clone(&self.context.item_ids), self.context.tables.current(), Arc::clone(&self.context.regions)).with_population(Arc::clone(&self.context.population)).with_world(Arc::clone(&self.context.world));
         task(&mut access);
         let (packets, change, requests) = (access.packets, access.item_change, access.requests);
         for packet in packets {
             self.stream.send(&packet).await?;
         }
         self.apply_item_change(change).await?;
+        // A quest may have changed the level or the skill group (the skill master).
+        if let Some(character) = self.character.as_ref().filter(|character| character.progress() != progress_before) {
+            self.context.world.update_progress(character.vid(), character.progress());
+        }
         for request in requests {
             match request {
                 ConnectionRequest::UnhandledClick { vid, npc_vnum } => {
@@ -987,6 +1005,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 ConnectionRequest::OpenShop { vid, npc_vnum, shop_vnum } => self.start_shop(vid, npc_vnum, shop_vnum).await?,
                 ConnectionRequest::Warp { x, y } => self.warp_to(x, y).await?,
                 ConnectionRequest::GiveExperience { amount } => self.apply_experience(amount).await?,
+                ConnectionRequest::AffectsChanged => self.after_affects_changed().await?,
             }
         }
         Ok(())
@@ -1101,6 +1120,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         if let Some(npc_vnum) = npc_vnum {
             info!(vid = request.vid, npc_vnum, "clicked a character the quests may know");
             self.quest_command(|link| QuestCommand::Click { link, npc_vid: request.vid, npc_vnum, npc_empire });
+        } else if let Some(player) = self.context.world.place_of_player(request.vid) {
+            self.quest_command(|link| QuestCommand::ClickPlayer { link, player_vid: request.vid, race: player.race.map_or(0, u32::from) });
         }
         Ok(())
     }
@@ -1172,13 +1193,23 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 return Ok(());
             }
             let Some(defender) = population.defender_profile(request.vid) else { return Ok(()) };
-            let damage = combat::normal_hit_damage(&attacker, &defender, &mut self.random);
-            population.hit(&self.context.world, request.vid, character.vid(), damage, now_ms(), || self.context.next_vid())
+            let hit = combat::plain_hit(StrikeKind::Melee, &attacker, &defender, population.hit_points_of(request.vid), &mut self.random);
+            population.hit(&self.context.world, request.vid, character.vid(), &hit, now_ms(), || self.context.next_vid()).map(|report| (report, hit.gains))
         };
-        let Some(report) = report else { return Ok(()) };
+        let Some((report, gains)) = report else { return Ok(()) };
+        self.take_hit_gains(&gains).await?;
         self.stream.send(&report.target_packet).await?;
         if let Some(kill) = report.kill {
-            self.on_monster_killed(&kill).await?;
+            population::credit_kill(&self.context.world, &kill);
+        }
+        Ok(())
+    }
+
+    /// The character gets what it drew out of a hit or a kill; its client learns the new values.
+    async fn take_hit_gains(&mut self, gains: &[HitGain]) -> Result<(), StreamError> {
+        let Some(character) = &mut self.character else { return Ok(()) };
+        for packet in gains.iter().flat_map(|gain| character.take_hit_gain(*gain)) {
+            self.stream.send(&packet).await?;
         }
         Ok(())
     }
@@ -1370,8 +1401,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 }
                 let Some(defender) = population.defender_profile(victim_vid) else { continue };
                 let victim = SkillVictim { defender, is_main_target: victim_vid == main_target };
-                let damage = skill_casting::attack_skill_damage(skill, &caster, melee.as_ref(), &victim, &mut self.random);
-                if let Some(report) = population.hit(&self.context.world, victim_vid, player_vid, damage, now, || self.context.next_vid()) {
+                let hit = skill_casting::attack_skill_hit(skill, &caster, melee.as_ref(), &victim, &mut self.random);
+                if let Some(report) = population.hit(&self.context.world, victim_vid, player_vid, &hit, now, || self.context.next_vid()) {
                     reports.push((victim_vid, report));
                 }
             }
@@ -1382,7 +1413,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 self.stream.send(&report.target_packet).await?;
             }
             if let Some(kill) = report.kill {
-                self.on_monster_killed(&kill).await?;
+                population::credit_kill(&self.context.world, &kill);
             }
         }
         Ok(())
@@ -1393,7 +1424,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     async fn on_recovery_tick(&mut self) -> Result<(), StreamError> {
         let Some(character) = &self.character else { return Ok(()) };
         let snapshot = character.vitals.snapshot();
-        let added = character.vitals.recover((snapshot.max_hit_points * HIT_POINT_RECOVERY_PERCENT / 100).max(1));
+        let added = character.vitals.recover(character.with_hit_point_regeneration((snapshot.max_hit_points * HIT_POINT_RECOVERY_PERCENT / 100).max(1)));
         if added > 0 {
             let packet = character.hit_points_change_packet(added, snapshot.hit_points + added);
             self.stream.send(&packet).await?;
@@ -1430,27 +1461,20 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         self.apply_item_change(refill).await
     }
 
-    /// The player's hit killed a monster: everybody who hurt it gets a share of its experience (original
-    /// `DistributeExp`); each share goes to the connection of its player. Gold and drops follow in the next step.
-    async fn on_monster_killed(&mut self, kill: &KillReport) -> Result<(), StreamError> {
-        debug!(vnum = kill.vnum, "a monster was killed");
-        for (player_vid, share) in experience::split_by_damage(kill.experience, &kill.damage_by_player) {
-            self.context.world.notify(player_vid, PlayerEvent::KillCredit { experience: share, monster_level: kill.level });
-        }
-        // The drops go to the one who did the most damage (original: the attacker `DistributeExp` returns).
-        let top_attacker = kill.damage_by_player.iter().max_by_key(|(_, damage)| *damage).map(|(player_vid, _)| *player_vid);
-        if let Some(player_vid) = top_attacker {
-            self.context.world.notify(player_vid, PlayerEvent::Loot { kill: Box::new(kill.clone()) });
-        }
-        Ok(())
-    }
-
     /// Something decided elsewhere happens to the character.
     async fn on_player_event(&mut self, event: PlayerEvent) -> Result<(), StreamError> {
         match event {
             PlayerEvent::KillCredit { experience, monster_level } => self.gain_experience_from_kill(experience, monster_level).await,
             PlayerEvent::Loot { kill } => {
                 self.drop_loot(&kill);
+                // One kill in ten gives points back (original `Reward`).
+                let gains = self.character.as_ref().map(|character| character.roll_kill_recovery(&mut self.random)).unwrap_or_default();
+                if let Some(character) = &self.character {
+                    for gain in &gains {
+                        self.context.world.broadcast_around(kill.vid, population::gain_packet(*gain, kill.vid, character.vid()));
+                    }
+                }
+                self.take_hit_gains(&gains).await?;
                 // The one who did the most damage counts as the killer for the quests.
                 let monster_vnum = kill.vnum;
                 self.quest_command(|link| QuestCommand::Kill { link, monster_vnum });
@@ -1603,6 +1627,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         info!(name = %character.name(), level, "level up");
         // The new level changes the defense, brings a potion gift, and is stored right away.
         self.context.world.update_defense(vid, character.defender_profile(tables.as_deref()));
+        self.context.world.update_progress(vid, character.progress());
         let (vnum, count) = PlayerCharacter::level_up_gift(level);
         let gift = character.give_new_item(vnum, count, NewItemBonuses::Addon, &self.context.item_ids, tables.as_deref(), &mut self.random);
         if let Ok((packets, saves)) = gift {
@@ -1638,7 +1663,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let Some(character) = &mut self.character else { return Ok(()) };
         let level = character.gm_level();
         let mut context = CommandContext { character, tables: tables.as_deref(), item_ids: &self.context.item_ids, world: &self.context.world, regions: &self.context.regions, emotions: &self.context.emotions, random: &mut self.random };
-        let Some(outcome) = self.context.commands.execute(command, level, &mut context) else {
+        let Some(mut outcome) = self.context.commands.execute(command, level, &mut context) else {
             info!(%command, "unknown command or not enough power");
             return self.send_info("There is no such command.").await;
         };
@@ -1658,6 +1683,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         }
         for item in &outcome.saves {
             self.db.send(game_to_db::ITEM_SAVE, Bytes::from(item.to_wire_bytes()));
+        }
+        if let Some(change) = outcome.item_change.take() {
+            self.apply_item_change(change).await?;
         }
         if outcome.revived {
             self.on_revived().await?;
@@ -1753,6 +1781,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             return self.send_info("Cannot find the map location.").await;
         };
         let Some(character) = &mut self.character else { return Ok(()) };
+        if character.is_riding() && crate::mounts::is_map_closed_to_mounts(map_index) {
+            return self.send_info(crate::mounts::LOCALE_MAP_CLOSED_TO_MOUNTS).await;
+        }
         let (_, _, z) = character.position();
         character.warp_to(x, y, z);
         info!(name = %character.name(), x, y, map_index, "warping");

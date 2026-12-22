@@ -15,7 +15,7 @@ fn sliding_clip(duration_seconds: f32) -> Arc<AnimationClip> {
     };
     Arc::new(AnimationClip {
         pack_path: "slide.gr2".into(),
-        animation: Animation { name: "slide".into(), duration: duration_seconds, track_groups: vec![TrackGroup { name: "group".into(), transform_tracks: vec![track] }], ..Animation::default() },
+        animation: Animation { name: "slide".into(), duration: duration_seconds, track_groups: vec![TrackGroup { name: "group".into(), transform_tracks: vec![track], ..TrackGroup::default() }], ..Animation::default() },
     })
 }
 

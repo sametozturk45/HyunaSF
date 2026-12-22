@@ -62,7 +62,7 @@ fn costumes_go_to_their_own_cells_whatever_their_wear_flag() {
     assert_eq!(wear_cell(&costume(COSTUME_HAIR, 45_003, 141)), Some(WEAR_COSTUME_HAIR));
     assert_eq!(wear_cell(&costume(COSTUME_ACCE, 85_001, 0)), Some(WEAR_COSTUME_SASH));
     assert_eq!(wear_cell(&costume(COSTUME_WEAPON, 40_102, 1)), Some(WEAR_COSTUME_WEAPON));
-    assert_eq!(wear_cell(&costume(hyunasf_protocol::generated::constants::COSTUME_MOUNT, 52_001, 0)), None, "mounts are not worn");
+    assert_eq!(wear_cell(&costume(COSTUME_MOUNT, 52_001, 0)), Some(WEAR_COSTUME_MOUNT), "wearing a mount is riding it");
     assert!(is_equipment(&costume(COSTUME_BODY, 41_003, 0)));
     assert_eq!(check_wearable(&ItemTable { anti_flags: ITEM_ANTIFLAG_FEMALE, ..costume(COSTUME_BODY, 41_003, 0) }, &assassin()), Err(WearRefusal::Sex), "a costume asks for job and sex like any other item");
 }
@@ -140,4 +140,27 @@ fn a_random_slot_gives_the_rolled_bonus_and_the_jewels_make_it_stronger() {
     assert_eq!(point_of_item_apply(APPLY_ATTBONUS_STONE as u8), Some(POINT_ATTBONUS_STONE));
     assert_eq!(point_of_item_apply(APPLY_SUNGMA_STR as u8), Some(POINT_SUNGMA_STR));
     assert_eq!(point_of_item_apply(APPLY_RANDOM as u8), None, "the group number is no bonus");
+}
+
+/// Bonuses that were worn without doing anything before F4.22, by their numbers in the item tables.
+#[test]
+fn the_bonuses_of_hits_and_resistances_reach_their_points() {
+    use crate::point_types::*;
+    let expected = [
+        (13, POINT_STUN_PCT),
+        (23, POINT_STEAL_HP),
+        (24, POINT_STEAL_SP),
+        (25, POINT_MANA_BURN_PCT),
+        (29, POINT_RESIST_SWORD),
+        (30, POINT_RESIST_TWOHAND),
+        (31, POINT_RESIST_DAGGER),
+        (32, POINT_RESIST_BELL),
+        (33, POINT_RESIST_FAN),
+        (37, POINT_RESIST_MAGIC),
+        (45, POINT_ITEM_DROP_BONUS),
+        (48, POINT_IMMUNE_STUN),
+    ];
+    for (apply, point) in expected {
+        assert_eq!(point_of_item_apply(apply), Some(point), "apply {apply}");
+    }
 }

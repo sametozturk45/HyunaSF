@@ -174,6 +174,8 @@ pub struct Actor {
     pub level: u32,
     /// Equipment looks: body, weapon, head, hair, sash.
     pub parts: [u32; 5],
+    /// Mob number of the animal the actor rides; 0 on foot.
+    pub mount_vnum: u32,
     /// Game world position in centimetres.
     pub position: Vec2,
     pub facing_degrees: f32,
@@ -207,6 +209,10 @@ impl Actor {
 
     pub fn is_moving(&self) -> bool {
         self.movement.is_some()
+    }
+
+    pub fn is_riding(&self) -> bool {
+        self.mount_vnum != 0
     }
 
     /// Whether the condition with this bit number ([`affect_bit`]) is on the actor.
@@ -378,6 +384,8 @@ pub struct WorldState {
     skill_ranks: Vec<SkillRank>,
     pub status: PlayerStatus,
     chat_lines: VecDeque<ChatLine>,
+    /// Goes up with every new line, and never back (not even for another character).
+    chat_revision: u64,
     target: Option<TargetStatus>,
     damage_numbers: VecDeque<DamageNumber>,
     ground_items: HashMap<u32, GroundItem>,
@@ -399,7 +407,7 @@ impl WorldState {
     /// Starts the world of a freshly selected character: nothing is around yet.
     pub fn begin(&mut self, player: PlayedCharacter) {
         // The server tells the new character's items anew; whoever shows items has to notice that the old ones are gone.
-        *self = Self { player: Some(player), owned_items_revision: self.owned_items_revision + 1, ..Self::default() };
+        *self = Self { player: Some(player), owned_items_revision: self.owned_items_revision + 1, chat_revision: self.chat_revision + 1, ..Self::default() };
     }
 
     /// The skill group the played character has taken: 0 is none, 1 and 2 are the job's two schools.
@@ -432,8 +440,13 @@ impl WorldState {
         self.actors.len()
     }
 
-    pub fn chat_lines(&self) -> impl DoubleEndedIterator<Item = &ChatLine> {
+    pub fn chat_lines(&self) -> impl DoubleEndedIterator<Item = &ChatLine> + Clone {
         self.chat_lines.iter()
+    }
+
+    /// A number that is another one whenever [`Self::chat_lines`] gives other lines than before.
+    pub fn chat_revision(&self) -> u64 {
+        self.chat_revision
     }
 
     pub fn target(&self) -> Option<TargetStatus> {
@@ -508,6 +521,7 @@ impl WorldState {
             self.chat_lines.pop_front();
         }
         self.chat_lines.push_back(line);
+        self.chat_revision += 1;
     }
 
     /// The played character's own actor.
@@ -550,6 +564,18 @@ impl WorldState {
     pub fn apply(&mut self, event: ServerEvent, now: f64) {
         match event {
             ServerEvent::CharacterAdded(added) => {
+                // A player who is in sight already appears anew when it mounts, dismounts or changes its mount: it
+                // goes on with what it is doing, and how it looks stays until its description follows. Only one who
+                // stands is put where the server has it: one who walks is still on its way there.
+                if let Some(actor) = self.actors.get_mut(&added.vid).filter(|actor| actor.kind == ActorKind::Player && actor.race == added.race_num) {
+                    if !actor.is_moving() {
+                        actor.position = Vec2::new(added.x as f32, added.y as f32);
+                    }
+                    actor.moving_speed = added.moving_speed;
+                    actor.attack_speed = added.attack_speed;
+                    actor.affect_flags = added.affect_flag;
+                    return;
+                }
                 let actor = Actor {
                     vid: added.vid,
                     kind: ActorKind::from_wire(added.kind),
@@ -557,6 +583,7 @@ impl WorldState {
                     name: String::new(),
                     level: 0,
                     parts: [0; 5],
+                    mount_vnum: 0,
                     position: Vec2::new(added.x as f32, added.y as f32),
                     facing_degrees: added.angle.rem_euclid(360.0),
                     movement: None,
@@ -575,11 +602,13 @@ impl WorldState {
                     actor.name = description.name.to_text_lossy();
                     actor.level = description.level;
                     actor.parts = description.part;
+                    actor.mount_vnum = description.mount_vnum;
                 }
             }
             ServerEvent::CharacterUpdated(update) => {
                 if let Some(actor) = self.actors.get_mut(&update.vid) {
                     actor.parts = update.part;
+                    actor.mount_vnum = update.mount_vnum;
                     actor.moving_speed = update.moving_speed;
                     actor.attack_speed = update.attack_speed;
                     actor.affect_flags = update.affect_flag;

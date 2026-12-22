@@ -1,10 +1,14 @@
-// character (karakter penceresi), modern tema. ELLE YAZILMIŞ. Kimlikler klasik temayla aynıdır
-// (docs/client/ui.md, "Kimlik sözleşmesi"); ikonlar eski karakter penceresinden.
+// Karakter penceresi (statü, beceri, duygu, görev), modern tema. ELLE YAZILMIŞ. Kimlikler: docs/client/ui.md,
+// "Kimlik sözleşmesi". Statüler simgeyle değil adıyla yazılır; `+` düğmelerini puan yokken mantık gizler,
+// `raise-place` yerlerini tutar ki değerler kaymasın.
 window#character.window {
-    panel#header {
+    image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
+    image.crest
+    panel#header.header {
         text#title.window-title "@CHARACTER_MAIN"
         button#close.close-button { tooltip "@UI_CLOSE" }
     }
+    panel.divider { panel.line-left  image.gem  panel.line-right }
     panel#page-tabs {
         button#page-button-1.tab { text "@CHARACTER_MAIN" }
         button#page-button-2.tab { text "@CHARACTER_SKILL" }
@@ -12,146 +16,68 @@ window#character.window {
         button#page-button-4.tab { text "@CHARACTER_QUEST" }
     }
     panel#status-page.page {
-        panel#identity {
-            image#face
+        panel#identity.well {
+            panel#face-frame { image#face }
             panel#names {
                 text#character-name ""
                 panel#guild-name-slot { text#guild-name "" }
             }
             panel#level-box {
-                text.caption "Lv"
                 text#level "1"
+                text.caption "Seviye"
             }
         }
         panel#experience-row {
-            text.caption "EXP"
-            text#experience "0"
-            text.caption "/"
-            text#remaining-experience "0"
+            panel.stat { text.label "Tecrübe"  text#experience.value "0" }
+            panel.stat { text.label "Kalan"  text#remaining-experience.value "0" }
         }
-        panel#stat-points-label {
-            text.caption "+"
-            text#stat-points "0"
+        panel.section { text.section-title "Nitelikler"  panel.line-right  panel#stat-points-label.points { text "Puan"  text#stat-points "0" } }
+        panel#attributes {
+            panel.attribute { text.label "Canlılık"  text#vitality.value "0"  panel.raise-place { button#vitality-plus.raise-button } }
+            panel.attribute { text.label "Zekâ"  text#intelligence.value "0"  panel.raise-place { button#intelligence-plus.raise-button } }
+            panel.attribute { text.label "Güç"  text#strength.value "0"  panel.raise-place { button#strength-plus.raise-button } }
+            panel.attribute { text.label "Çeviklik"  text#dexterity.value "0"  panel.raise-place { button#dexterity-plus.raise-button } }
         }
-        panel.stat-grid.well {
-            panel.stat-row {
-                image#vitality-icon.stat-icon
-                panel.stat-value { text#vitality "0" }
-                button#vitality-plus.raise-button
-            }
-            panel.stat-row {
-                image#hit-points-icon.stat-icon
-                panel.stat-value { text#hit-points "0/0" }
-            }
-            panel.stat-row {
-                image#intelligence-icon.stat-icon
-                panel.stat-value { text#intelligence "0" }
-                button#intelligence-plus.raise-button
-            }
-            panel.stat-row {
-                image#spell-points-icon.stat-icon
-                panel.stat-value { text#spell-points "0/0" }
-            }
-            panel.stat-row {
-                image#strength-icon.stat-icon
-                panel.stat-value { text#strength "0" }
-                button#strength-plus.raise-button
-            }
-            panel.stat-row {
-                image#attack-icon.stat-icon
-                panel.stat-value { text#attack "0" }
-            }
-            panel.stat-row {
-                image#dexterity-icon.stat-icon
-                panel.stat-value { text#dexterity "0" }
-                button#dexterity-plus.raise-button
-            }
-            panel.stat-row {
-                image#defence-icon.stat-icon
-                panel.stat-value { text#defence "0" }
-            }
+        panel.section { text.section-title "Savaş"  panel.line-right }
+        panel.stats {
+            panel.stat { text.label "HP"  text#hit-points.value "0/0" }
+            panel.stat { text.label "SP"  text#spell-points.value "0/0" }
+            panel.stat { text.label "Saldırı"  text#attack.value "0" }
+            panel.stat { text.label "Savunma"  text#defence.value "0" }
+            panel.stat { text.label "Büyü sald."  text#magic-attack.value "0" }
+            panel.stat { text.label "Büyü sav."  text#magic-defence.value "0" }
         }
-        panel.stat-grid.well {
-            panel.stat-row {
-                image#moving-speed-icon.stat-icon
-                panel.stat-value { text#moving-speed "0" }
-            }
-            panel.stat-row {
-                image#magic-attack-icon.stat-icon
-                panel.stat-value { text#magic-attack "0" }
-            }
-            panel.stat-row {
-                image#attack-speed-icon.stat-icon
-                panel.stat-value { text#attack-speed "0" }
-            }
-            panel.stat-row {
-                image#magic-defence-icon.stat-icon
-                panel.stat-value { text#magic-defence "0" }
-            }
-            panel.stat-row {
-                image#casting-speed-icon.stat-icon
-                panel.stat-value { text#casting-speed "0" }
-            }
-            panel.stat-row {
-                image#evade-rate-icon.stat-icon
-                panel.stat-value { text#evade-rate "0" }
-            }
+        panel.section { text.section-title "Hız"  panel.line-right }
+        panel.stats {
+            panel.stat { text.label "Hareket"  text#moving-speed.value "0" }
+            panel.stat { text.label "Saldırı"  text#attack-speed.value "0" }
+            panel.stat { text.label "Büyü"  text#casting-speed.value "0" }
+            panel.stat { text.label "Kaçınma"  text#evade-rate.value "0" }
         }
     }
     panel#skill-page.page {
         panel#skill-header {
-            text#skill-group-name ""
             button#skill-group-button-1.tab { text#skill-group-name-1 "" }
             button#skill-group-button-2.tab { text#skill-group-name-2 "" }
-            panel#skill-points-label {
-                text.caption "+"
-                text#skill-points "0"
-            }
         }
-        panel#job-skills.well {
-            panel.skill-row {
-                slot#skill-1-normal
-                slot#skill-1-master
-                slot#skill-1-grand-master
-                button#skill-1-raise.raise-button
-            }
-            panel.skill-row {
-                slot#skill-2-normal
-                slot#skill-2-master
-                slot#skill-2-grand-master
-                button#skill-2-raise.raise-button
-            }
-            panel.skill-row {
-                slot#skill-3-normal
-                slot#skill-3-master
-                slot#skill-3-grand-master
-                button#skill-3-raise.raise-button
-            }
-            panel.skill-row {
-                slot#skill-4-normal
-                slot#skill-4-master
-                slot#skill-4-grand-master
-                button#skill-4-raise.raise-button
-            }
-            panel.skill-row {
-                slot#skill-5-normal
-                slot#skill-5-master
-                slot#skill-5-grand-master
-                button#skill-5-raise.raise-button
-            }
-            panel.skill-row {
-                slot#skill-6-normal
-                slot#skill-6-master
-                slot#skill-6-grand-master
-                button#skill-6-raise.raise-button
-            }
+        panel.section { text#skill-group-name.section-title ""  panel.line-right  panel#skill-points-label.points { text "Puan"  text#skill-points "0" } }
+        panel#job-skills {
+            panel.skill-row { slot#skill-1-normal  slot#skill-1-master  slot#skill-1-grand-master  panel.raise-place { button#skill-1-raise.raise-button } }
+            panel.skill-row { slot#skill-2-normal  slot#skill-2-master  slot#skill-2-grand-master  panel.raise-place { button#skill-2-raise.raise-button } }
+            panel.skill-row { slot#skill-3-normal  slot#skill-3-master  slot#skill-3-grand-master  panel.raise-place { button#skill-3-raise.raise-button } }
+            panel.skill-row { slot#skill-4-normal  slot#skill-4-master  slot#skill-4-grand-master  panel.raise-place { button#skill-4-raise.raise-button } }
+            panel.skill-row { slot#skill-5-normal  slot#skill-5-master  slot#skill-5-grand-master  panel.raise-place { button#skill-5-raise.raise-button } }
+            panel.skill-row { slot#skill-6-normal  slot#skill-6-master  slot#skill-6-grand-master  panel.raise-place { button#skill-6-raise.raise-button } }
         }
+        panel.section { text.section-title "Destek becerileri"  panel.line-right }
         slots#support-skills
         tooltip#skill-tooltip.item-tooltip { text.title  text.description  text.condition  text.normal  text.positive  text.disabled }
     }
     panel#emotion-page.page {
-        panel#solo-emotions.well { slots#solo-emotion-slot }
-        panel#dual-emotions.well { slots#dual-emotion-slot }
+        panel.section { text.section-title "Tek başına"  panel.line-right }
+        slots#solo-emotion-slot
+        panel.section { text.section-title "Bir oyuncuyla"  panel.line-right }
+        slots#dual-emotion-slot
         tooltip#emotion-tooltip.item-tooltip { text.title }
     }
     panel#quest-page.page {
@@ -161,7 +87,7 @@ window#character.window {
                 button#quest-category-row.category { panel.label  text.title }
                 button#quest-row.quest { text.title  text.counter.caption  text.clock.caption }
             }
-            panel#quest-scroll-bar { panel#quest-scroll-bar-handle }
+            panel#quest-scroll-bar.scroll-bar { panel#quest-scroll-bar-handle.scroll-handle }
         }
     }
 }

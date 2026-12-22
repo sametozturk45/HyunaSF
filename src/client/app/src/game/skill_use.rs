@@ -4,7 +4,7 @@
 //! `__CheckSkillUsable`, `__RunCoolTime`); the server checks again and has the last word on cost and damage. A
 //! refusal is told to the player with the old client's own sentences (`USE_SKILL_ERROR_TAIL_DICT`).
 //!
-//! Not here: riding (horse skills, skills refused on a mount), safe zones, fishing, the bottle and arrow
+//! Not here: safe zones, fishing, the bottle and arrow
 //! conditions, picking a target in front of the character (`SEARCH_TARGET`), party and guild skills.
 
 use std::collections::HashMap;
@@ -132,6 +132,10 @@ pub enum SkillRefusal {
     CannotAttack,
     CannotUseOnSelf,
     OnlyForAlliance,
+    /// The character rides, and this is no skill for riders.
+    NotWhileRiding,
+    /// A skill for riders, and the character is on foot.
+    NeedsMount,
 }
 
 impl SkillRefusal {
@@ -149,6 +153,8 @@ impl SkillRefusal {
             Self::CannotAttack => "CANNOT_SKILL_ATTACK",
             Self::CannotUseOnSelf => "CANNOT_SKILL_USE_SELF",
             Self::OnlyForAlliance => "CANNOT_SKILL_ONLY_FOR_ALLIANCE",
+            Self::NotWhileRiding => "CANNOT_SKILL_NOT_HORSE_SKILL",
+            Self::NeedsMount => "CANNOT_SKILL_HAVE_TO_RIDE",
         })
     }
 }
@@ -172,6 +178,23 @@ pub struct SkillUser {
 pub struct SkillPrice {
     /// Seconds until the skill can be used again; 0 for a skill without a cool down.
     pub cooldown_seconds: f64,
+}
+
+/// The skill that says how well a character uses skills on a mount, and the level from which it can at all.
+pub const RIDING_SKILL_VNUM: u32 = 109;
+const RIDING_SKILL_LEVEL_FOR_SKILLS: u8 = 20;
+
+/// Whether being on a mount, or on foot, stands in the way of `skill` (`__CheckSkillUsable`, `__CanUseSkill`):
+/// riders use the skills made for riders and only once they ride well enough, everybody else the others.
+/// `riding_skill_level` is the level of [`RIDING_SKILL_VNUM`]. The old client says nothing at all to a rider who does
+/// not ride well enough; here the one who asks for a skill of the ground is told why nothing happens.
+pub fn check_riding(skill: &SkillEntry, is_riding: bool, riding_skill_level: u8) -> Result<(), SkillRefusal> {
+    match (skill.attributes.contains(SkillAttributes::HORSE_SKILL), is_riding) {
+        (false, true) => Err(SkillRefusal::NotWhileRiding),
+        (true, false) => Err(SkillRefusal::NeedsMount),
+        (true, true) if riding_skill_level < RIDING_SKILL_LEVEL_FOR_SKILLS => Err(SkillRefusal::NotUsable),
+        _ => Ok(()),
+    }
 }
 
 /// Whether `user` can use `skill` now and what that costs (`__CheckSkillUsable`, in the old client's order).

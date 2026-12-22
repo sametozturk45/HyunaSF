@@ -97,6 +97,9 @@ fn push_rectangle(vertices: &mut Vec<InterfaceVertex>, rectangle: PixelRectangle
     push_turned_rectangle(vertices, rectangle, texture_rectangle, color, outline, fill_mode, 0.0);
 }
 
+/// Which of the six vertices of a rectangle are corners of its lower edge.
+const LOWER_CORNERS: [usize; 3] = [1, 4, 5];
+
 /// [`push_rectangle`] for a rectangle turned around its middle by `rotation_radians` (clockwise on screen). An
 /// outline that is the rectangle's own turns with it; any other outline stays where it is and cuts the turned
 /// rectangle.
@@ -205,7 +208,15 @@ impl FrameGeometry {
         let Some(picture) = &quad.picture else {
             // A soft edge fades on both sides of the outline, so the drawn rectangle reaches beyond it.
             let reach = if quad.cut.is_none() && quad.edge_softness > Outline::CRISP_EDGE { quad.edge_softness } else { 0.0 };
-            self.append(BatchTexture::GlyphAtlas, clip, |vertices| push_turned_rectangle(vertices, quad.rectangle.grown(reach), [0.0; 4], quad.color, outline, FillMode::Color, quad.rotation_radians));
+            self.append(BatchTexture::GlyphAtlas, clip, |vertices| {
+                let first_vertex = vertices.len();
+                push_turned_rectangle(vertices, quad.rectangle.grown(reach), [0.0; 4], quad.color, outline, FillMode::Color, quad.rotation_radians);
+                if let Some(lower_color) = quad.lower_color {
+                    for index in LOWER_CORNERS {
+                        vertices[first_vertex + index].color = lower_color;
+                    }
+                }
+            });
             return;
         };
         let [image_width, image_height] = picture.image.size().map(|side| side as f32);

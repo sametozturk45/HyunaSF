@@ -20,13 +20,13 @@ use hyunasf_app::game::screens::inventory_screen::InventoryAction;
 use hyunasf_app::screenshot::write_png;
 use hyunasf_render::{FrameOutcome, GpuContext, SurfaceSize};
 use winit::application::ApplicationHandler;
-use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, MouseScrollDelta, WindowEvent};
+use winit::dpi::{PhysicalPosition, PhysicalSize};
+use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::keyboard::PhysicalKey;
 #[cfg(target_os = "linux")]
 use winit::platform::wayland::WindowAttributesExtWayland;
-use winit::window::{Window, WindowId};
+use winit::window::{CursorGrabMode, Window, WindowId};
 
 const WINDOW_TITLE: &str = "HyunaSF";
 /// The name window managers know the window by (the Wayland application id), so that their rules can pick it:
@@ -44,6 +44,17 @@ const HEADLESS_FRAMES_PER_INPUT_STEP: u32 = 12;
 /// How long the windowless run waits to get into the game before giving up.
 const HEADLESS_LOGIN_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// How the window keeps the pointer in place while a mouse button turns the camera.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PointerHold {
+    /// The window system itself holds it (Wayland).
+    Locked,
+    /// It is kept inside the window and put back whenever it moved (X11, which cannot lock it), as the old client does.
+    PutBack,
+    /// The window system does neither: the hidden pointer wanders, and comes back wherever it got to.
+    Wandering,
+}
+
 /// Everything that exists once the window is open.
 struct WindowSession {
     window: Arc<Window>,
@@ -52,6 +63,8 @@ struct WindowSession {
     last_frame_at: Instant,
     /// How many of the scene's and of the interface's problems are in the log already.
     logged_problem_counts: [usize; 2],
+    /// `None` while the pointer is free.
+    pointer_hold: Option<PointerHold>,
 }
 
 impl WindowSession {
@@ -65,12 +78,47 @@ impl WindowSession {
         // Which surface format the window got decides how colors reach the screen; worth a line in the log.
         eprintln!("ekran kartı: {}", context.adapter_description());
         let client = GameClient::open(&context, options)?;
-        Ok(Self { window, context, client, last_frame_at: Instant::now(), logged_problem_counts: [0; 2] })
+        Ok(Self { window, context, client, last_frame_at: Instant::now(), logged_problem_counts: [0; 2], pointer_hold: None })
     }
 
     fn resize(&mut self, width: u32, height: u32) {
         self.context.resize(SurfaceSize::new(width, height));
         self.client.viewport_resized(&self.context);
+    }
+
+    /// Hides and holds the pointer when a mouse button began to turn the camera, and frees it again when that is over.
+    fn follow_pointer_hold(&mut self) {
+        let is_wanted = self.client.camera_anchor().is_some();
+        if is_wanted == self.pointer_hold.is_some() {
+            return;
+        }
+        self.window.set_cursor_visible(!is_wanted);
+        if is_wanted {
+            self.pointer_hold = Some(if self.window.set_cursor_grab(CursorGrabMode::Locked).is_ok() {
+                PointerHold::Locked
+            } else if self.window.set_cursor_grab(CursorGrabMode::Confined).is_ok() {
+                PointerHold::PutBack
+            } else {
+                PointerHold::Wandering
+            });
+        } else {
+            self.pointer_hold = None;
+            if let Err(error) = self.window.set_cursor_grab(CursorGrabMode::None) {
+                eprintln!("uyarı: fare imleci serbest bırakılamadı: {error}");
+            }
+        }
+    }
+
+    /// The window system says where the pointer is.
+    fn pointer_moved(&mut self, position: PhysicalPosition<f64>) {
+        if self.pointer_hold == Some(PointerHold::PutBack)
+            && let Some(anchor) = self.client.camera_anchor()
+            && (Vec2::new(position.x as f32, position.y as f32) - anchor).length() >= 1.0
+            && self.window.set_cursor_position(PhysicalPosition::new(anchor.x, anchor.y)).is_err()
+        {
+            self.pointer_hold = Some(PointerHold::Wandering);
+        }
+        self.client.pointer_moved(Some(Vec2::new(position.x as f32, position.y as f32)));
     }
 
     /// One frame: the world advances by the time since the last one, then it is drawn. The game always asks for
@@ -136,7 +184,7 @@ impl ApplicationHandler for GameApplication {
                     event_loop.exit();
                 }
             }
-            WindowEvent::CursorMoved { position, .. } => session.client.pointer_moved(Some(Vec2::new(position.x as f32, position.y as f32))),
+            WindowEvent::CursorMoved { position, .. } => session.pointer_moved(position),
             WindowEvent::CursorLeft { .. } => session.client.pointer_moved(None),
             WindowEvent::MouseInput { state, button, .. } => session.client.mouse_button_changed(button, state == ElementState::Pressed),
             WindowEvent::MouseWheel { delta, .. } => session.client.scrolled(match delta {
@@ -157,6 +205,15 @@ impl ApplicationHandler for GameApplication {
                 }
             }
             _ => {}
+        }
+        // A button, a lost focus or a message of the server may have begun or ended a turn of the camera.
+        session.follow_pointer_hold();
+    }
+
+    /// The mouse itself moved: that turns the camera, for the pointer is held in place meanwhile.
+    fn device_event(&mut self, _event_loop: &ActiveEventLoop, _device_id: DeviceId, event: DeviceEvent) {
+        if let (Some(session), DeviceEvent::MouseMotion { delta: (right, down) }) = (self.session.as_mut(), event) {
+            session.client.mouse_moved(Vec2::new(right as f32, down as f32));
         }
     }
 }
@@ -238,7 +295,7 @@ fn run_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
         if entered.elapsed().as_secs_f32() >= run.seconds * 0.5 && !input_steps.is_empty() {
             for step in input_steps.drain(..) {
                 write_frame(&mut client, &mut context, &run.path)?;
-                step.apply(&mut client);
+                step.apply(&mut client, &context);
                 let frames_to_wait = (step.wait_seconds() / HEADLESS_FRAME.as_secs_f32()).ceil() as u32;
                 for _ in 0..HEADLESS_FRAMES_PER_INPUT_STEP + frames_to_wait {
                     std::thread::sleep(HEADLESS_FRAME);
@@ -270,8 +327,11 @@ fn run_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
         println!("yön: {facing}");
     }
     println!("efekt: {}", scene.affect_effect_summary());
+    println!("geçici efekt: {}", scene.passing_effect_summary());
     println!("hızlı erişim: {}", client.quick_slot_summary());
     println!("hedef tahtası: {}", client.target_board_summary());
+    println!("sohbet: {}", client.chat_summary());
+    println!("fare: {}", client.mouse_summary());
     println!("mini harita: {}", client.mini_map_summary());
     println!("büyük harita: {}", client.area_map_summary());
     let combat = scene.combat_statistics;

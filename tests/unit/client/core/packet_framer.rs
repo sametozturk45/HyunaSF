@@ -1,5 +1,12 @@
 //! Unit tests of `src/client/core/src/packet_framer.rs`; compiled into that module as its `tests` child.
 
+use hyunasf_protocol::battle_codes::FLY_HP_SMALL;
+use hyunasf_protocol::generated::game_to_client::CreateFly;
+use hyunasf_protocol::generated::headers::game_to_client as header;
+use hyunasf_protocol::wire::WireCodec;
+
+use crate::events::{ServerEvent, decode_server_packet};
+
 use super::*;
 
 #[test]
@@ -42,4 +49,18 @@ fn zero_padding_is_skipped_and_unknown_headers_fail() {
 fn nonsensical_dynamic_lengths_are_refused() {
     let mut buffer = BytesMut::from(&[4u8, 1, 0][..]); // announces 1 byte: shorter than its own prefix
     assert!(matches!(take_packet(&mut buffer), Err(ClientError::InvalidPacketLength { header: 4, length: 1 })));
+}
+
+#[test]
+fn a_flying_light_the_client_does_not_draw_yet_leaves_the_stream_intact() {
+    let fly = CreateFly { header: header::CREATE_FLY, kind: FLY_HP_SMALL, start_vid: 7, end_vid: 1 }.to_wire_bytes();
+    let mut buffer = BytesMut::from(&fly[..]);
+    buffer.extend_from_slice(&fly);
+    buffer.extend_from_slice(&[253, 3]);
+    for _ in 0..2 {
+        let packet = take_packet(&mut buffer).unwrap().unwrap();
+        assert_eq!(decode_server_packet(packet).unwrap(), ServerEvent::Other { header: header::CREATE_FLY, bytes: Bytes::from(fly.clone()) });
+    }
+    assert_eq!(decode_server_packet(take_packet(&mut buffer).unwrap().unwrap()).unwrap(), ServerEvent::PhaseChanged(3));
+    assert!(buffer.is_empty());
 }

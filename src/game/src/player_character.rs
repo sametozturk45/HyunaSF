@@ -12,7 +12,7 @@ use hyunasf_protocol::wire::WireCodec;
 use hyunasf_protocol::wire::FixedCString;
 
 use crate::boot_tables::BootTables;
-use crate::combat::{AttackerProfile, DefenderProfile, RaceAttackBonuses, WeaponStats};
+use crate::combat::{AttackerProfile, DefenderProfile, ElementPercents, HitGain, RaceAttackBonuses, WeaponResists, WeaponStats};
 use crate::vitals::Vitals;
 use crate::equipment::{self, Wearer};
 use crate::generated::experience_table::EXPERIENCE_TABLE;
@@ -22,7 +22,9 @@ use crate::auto_recovery::{self, AutoRecoveryItem, AutoRecoveryKind};
 use crate::quest::player_quests::PlayerQuests;
 use crate::inventory::{self, Inventory, ItemChange, Slot, WINDOW_EQUIPMENT, WINDOW_INVENTORY};
 use crate::job::CharacterJob;
-use hyunasf_protocol::generated::constants::PLAYER_MAX_LEVEL_CONST;
+use crate::mounts;
+use crate::world::PlayerProgress;
+use hyunasf_protocol::generated::constants::{INVENTORY_NORMAL_MAX_NUM, PLAYER_MAX_LEVEL_CONST};
 use crate::item_ids::ItemIdAllocator;
 use crate::item_use::{ItemUseRegistry, UseResult};
 use crate::point_types::*;
@@ -67,6 +69,13 @@ pub const STACK_LIMIT: u32 = 200;
 const LEVEL_UP_GIFT_COUNT: u32 = 2;
 const LEVEL_UP_GIFT_SMALL: u32 = 27001;
 const LEVEL_UP_GIFT_MEDIUM: u32 = 27002;
+
+/// "There is not enough room in the inventory."
+const NO_ROOM_LINE: &str = "[LS;1130]";
+/// The most of a victim's resistance against magic an attacker takes away (original `MINMAX(0, ..., 50)`).
+const HIGHEST_MAGIC_RESIST_REDUCTION: i32 = 50;
+/// One kill in this many gives hit points and spell points back (original `!number(0, 9)`).
+const KILL_RECOVERY_ONE_IN: u32 = 10;
 
 /// A point change to tell the client about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,6 +209,11 @@ impl PlayerCharacter {
     /// The level of the character.
     pub fn level_value(&self) -> u8 {
         self.table.level
+    }
+
+    /// What the world knows about how far the character has come.
+    pub fn progress(&self) -> PlayerProgress {
+        PlayerProgress { level: self.table.level, skill_group: self.table.skill_group }
     }
 
     pub fn name(&self) -> String {
@@ -585,7 +599,15 @@ impl PlayerCharacter {
             POINT_DEF_GRADE_BONUS => &[POINT_DEF_GRADE, POINT_CLIENT_DEF_GRADE, POINT_MAGIC_DEF_GRADE],
             POINT_MAGIC_ATT_GRADE_BONUS => &[POINT_MAGIC_ATT_GRADE],
             POINT_MAGIC_DEF_GRADE_BONUS => &[POINT_MAGIC_DEF_GRADE],
-            point if BONUS_ONLY_POINTS.contains(&point) => &[point],
+            // An attribute moves everything that is computed from it.
+            POINT_ST => &[POINT_ST, POINT_ATT_GRADE],
+            POINT_DX => &[POINT_DX, POINT_ATT_GRADE],
+            POINT_IQ => &[POINT_IQ, POINT_MAX_SP, POINT_ATT_GRADE, POINT_MAGIC_ATT_GRADE, POINT_MAGIC_DEF_GRADE],
+            POINT_HT => {
+                self.vitals.set_maximum(self.max_hit_points());
+                &[POINT_HT, POINT_MAX_HP, POINT_MAX_STAMINA, POINT_DEF_GRADE, POINT_CLIENT_DEF_GRADE, POINT_MAGIC_DEF_GRADE]
+            }
+            point if BONUS_ONLY_POINTS.contains(&point) || ITEM_FIGHT_POINTS.contains(&point) => &[point],
             _ => &[],
         };
         changed.iter().map(|point| self.point_change(*point, 0, self.point_value(*point))).collect()
@@ -594,14 +616,19 @@ impl PlayerCharacter {
     /// The value the client shows for a point that buffs and gear move (original `ComputeBattlePoints` and the
     /// bonus points).
     fn point_value(&self, point: usize) -> i64 {
-        let (level, strength, health, dexterity, intelligence) = (i64::from(self.table.level), i64::from(self.strength()), i64::from(self.health()), i64::from(self.dexterity()), i64::from(self.intelligence()));
+        let (level, health, intelligence) = (i64::from(self.table.level), i64::from(self.health()), i64::from(self.intelligence()));
         let bonus = |point: usize| i64::from(self.total_bonus(point as u8));
         let armor = i64::from(self.gear.armor) + bonus(POINT_DEF_GRADE_BONUS);
         match point {
             POINT_ATT_SPEED | POINT_MOV_SPEED | POINT_CASTING_SPEED => self.speed_point(point),
             POINT_MAX_HP => self.max_hit_points(),
             POINT_MAX_SP => self.max_spell_points(),
-            POINT_ATT_GRADE => i64::from(AttackerProfile::player(level as i32, strength as i32, dexterity as i32, intelligence as i32, self.job(), None).attack_grade) + bonus(POINT_ATT_GRADE_BONUS),
+            POINT_MAX_STAMINA => self.max_stamina(),
+            POINT_ST => i64::from(self.strength()),
+            POINT_HT => health,
+            POINT_DX => i64::from(self.dexterity()),
+            POINT_IQ => intelligence,
+            POINT_ATT_GRADE => i64::from(self.bare_attacker(None).attack_grade) + bonus(POINT_ATT_GRADE_BONUS),
             POINT_DEF_GRADE => level + health * 100 / 125 + armor,
             // The client adds this to the defense to show the number of the character window.
             POINT_CLIENT_DEF_GRADE => (level + health + armor) - self.point_value(POINT_DEF_GRADE),
@@ -641,6 +668,12 @@ impl PlayerCharacter {
     /// A speed point: the default plus the bonus of the active effects.
     fn speed_point(&self, point: usize) -> i64 {
         DEFAULT_SPEED + i64::from(self.total_bonus(point as u8))
+    }
+
+    /// What a natural recovery of `amount` becomes with the regeneration bonus (original `recovery_event`,
+    /// `POINT_HP_REGEN` percent more).
+    pub fn with_hit_point_regeneration(&self, amount: i64) -> i64 {
+        amount + amount * i64::from(self.total_bonus(POINT_HP_REGEN as u8)) / 100
     }
 
     /// The pools of the potions as point values, so the client can draw the pale part of the gauge that is still
@@ -751,6 +784,9 @@ impl PlayerCharacter {
         if cell == equipment::WEAR_COSTUME_WEAPON && !equipment::costume_fits_weapon(proto, worn_weapon) {
             return Err(equipment::WearRefusal::CostumeWeaponMismatch);
         }
+        if cell == equipment::WEAR_BODY && self.is_riding() && mounts::is_wedding_clothing(proto.vnum) {
+            return Err(equipment::WearRefusal::WeddingClothesOnMount);
+        }
         // The second unique cell takes the item when the first one is busy (original `FindEquipCell`).
         let first_unique_busy = self.inventory.get((WINDOW_EQUIPMENT, u16::from(equipment::WEAR_UNIQUE_FIRST))).is_some_and(|worn| worn.id != self.inventory.get(slot).map_or(0, |item| item.id));
         Ok(if cell == equipment::WEAR_UNIQUE_FIRST && first_unique_busy { equipment::WEAR_UNIQUE_SECOND } else { cell })
@@ -779,7 +815,9 @@ impl PlayerCharacter {
         // Like the original (`UnequipItem` then `EquipItem`), the old item comes off first and the character looks
         // bare for a moment. The client only detaches the old weapon when it sees the model without it: without this
         // step an assassin that swaps a dagger for a bow keeps the dagger in the other hand.
-        let looked_bare = previous.is_some() && self.refresh_parts(tables);
+        // For the same reason a rider that changes mounts is on foot in between.
+        let mount_before = self.mount_vnum();
+        let looked_bare = previous.is_some() && (self.refresh_parts(tables) || self.mount_vnum() != mount_before);
         let mut moved = moved;
         (moved.window, moved.pos) = worn_slot;
         match (previous, previous_cell) {
@@ -795,7 +833,7 @@ impl PlayerCharacter {
             _ => change.packets.push(inventory::item_delete_packet(carried).to_wire_bytes()),
         }
         if looked_bare {
-            let bare_look = self.update_packet().to_wire_bytes();
+            let bare_look = self.look_since(mount_before);
             change.intermediate_looks.push(bare_look.clone());
             change.packets.push(bare_look);
         }
@@ -814,7 +852,8 @@ impl PlayerCharacter {
             Some(cell) => (crate::special_inventory::SpecialInventoryKind::of_cell(cell).is_none() && self.inventory.fits(cell, size, &[], tables)).then_some(cell),
             None => self.inventory.first_free_cell(size, &[], tables),
         };
-        let Some(cell) = cell else { return ItemChange::default() };
+        // The original says so when the item is to find a place by itself (`CanUnequipNow`).
+        let Some(cell) = cell else { return ItemChange { info_line: target.is_none().then_some(NO_ROOM_LINE), ..ItemChange::default() } };
         self.inventory.take(worn_slot);
         (item.window, item.pos) = (WINDOW_INVENTORY, cell);
         let mut change = ItemChange::default();
@@ -938,12 +977,12 @@ impl PlayerCharacter {
 
     /// After wearing or taking off: the look may have changed.
     fn finish_equipment_change(&mut self, mut change: ItemChange, tables: Option<&BootTables>) -> ItemChange {
-        let (look_before, points_before) = (self.update_packet().to_wire_bytes(), self.points_packet().to_wire_bytes());
+        let (look_before, points_before, mount_before) = (self.update_packet().to_wire_bytes(), self.points_packet().to_wire_bytes(), self.mount_vnum());
         self.refresh_parts(tables);
-        let update = self.update_packet().to_wire_bytes();
-        if update != look_before {
-            change.packets.push(update);
+        if self.update_packet().to_wire_bytes() != look_before {
+            change.packets.push(self.look_since(mount_before));
             change.appearance_changed = true;
+            change.mount_changed = self.mount_vnum() != mount_before;
         }
         // The gear moves points (speed, attack, defense, ...): when it did, the client gets them all again.
         let points = self.points_packet().to_wire_bytes();
@@ -1009,6 +1048,45 @@ impl PlayerCharacter {
         (self.table.x, self.table.y, self.table.z) = (x, y, z);
     }
 
+    /// The level, the stats and the weapon as an attacker, before any bonus.
+    fn bare_attacker(&self, weapon: Option<WeaponStats>) -> AttackerProfile {
+        let on_foot = AttackerProfile::player(i32::from(self.table.level), self.strength(), self.dexterity(), self.intelligence(), self.job(), weapon);
+        if self.is_riding() { on_foot.riding(self.strength()) } else { on_foot }
+    }
+
+    /// The mob number of the mount the character rides, 0 on foot (original `GetMountVnum`). What is worn (or felt)
+    /// decides; the `mount_vnum` of the saved table is something else, the *item* chosen when the character was made.
+    pub fn mount_vnum(&self) -> u32 {
+        // A negative sum cannot come from the item table; it would mean no mount.
+        u32::try_from(self.total_bonus(POINT_MOUNT as u8)).unwrap_or(0)
+    }
+
+    pub fn is_riding(&self) -> bool {
+        self.mount_vnum() != 0
+    }
+
+    /// Gets off the mount: its item goes back to the inventory (original `UnEquipSpecialRideUniqueItem`). Without
+    /// room it stays on and the player is told; on foot nothing happens.
+    pub fn dismount(&mut self, tables: Option<&BootTables>) -> ItemChange {
+        self.take_off((WINDOW_EQUIPMENT, u16::from(equipment::WEAR_COSTUME_MOUNT)), None, tables)
+    }
+
+    /// Gets on the first mount on the ordinary inventory pages (original `do_ride`). `None` when there is none. A
+    /// mount the character may not ride yet ends the search with its refusal, like in the original.
+    pub fn ride_carried_mount(&mut self, tables: Option<&BootTables>) -> Option<ItemChange> {
+        let carried = (0..INVENTORY_NORMAL_MAX_NUM as u16).map(|cell| (WINDOW_INVENTORY, cell)).find(|slot| self.inventory.get(*slot).and_then(|item| tables?.item(item.vnum)).is_some_and(mounts::is_mount_item))?;
+        Some(match self.wear_cell_of(carried, tables) {
+            Ok(wear) => self.wear(carried, wear, tables),
+            Err(refusal) => ItemChange { info_line: refusal.info_line(), ..ItemChange::default() },
+        })
+    }
+
+    /// The packets that show the current look to somebody who last saw the character on `mount_before`: an update, or
+    /// the whole appearance when the mount is another one (see [`ItemChange::mount_changed`]).
+    fn look_since(&self, mount_before: u32) -> Vec<u8> {
+        if self.mount_vnum() == mount_before { self.update_packet().to_wire_bytes() } else { self.appearance_packets() }
+    }
+
     /// What this character brings to a melee hit. `None` when it cannot strike in melee: it holds a bow (original
     /// `CalcMeleeDamage` returns 0 for those), or a worn item is not a usable weapon.
     pub fn attacker_profile(&self, tables: Option<&BootTables>) -> Option<AttackerProfile> {
@@ -1019,15 +1097,23 @@ impl PlayerCharacter {
                 if u32::from(proto.kind) != hyunasf_protocol::generated::constants::ITEM_WEAPON || u32::from(proto.sub_type) == hyunasf_protocol::generated::constants::WEAPON_BOW {
                     return None;
                 }
-                Some(WeaponStats { minimum_damage: proto.values[3], maximum_damage: proto.values[4], refine_bonus: proto.values[5] })
+                Some((proto.sub_type, WeaponStats { minimum_damage: proto.values[3], maximum_damage: proto.values[4], refine_bonus: proto.values[5] }))
             }
         };
-        let mut profile = AttackerProfile::player(i32::from(self.table.level), self.strength(), self.dexterity(), self.intelligence(), self.job(), weapon);
+        let mut profile = self.bare_attacker(weapon.map(|(_, stats)| stats));
+        profile.weapon_sub_type = weapon.map(|(sub_type, _)| sub_type);
         // Buffs of the attack grade (original `POINT_ATT_GRADE_BONUS`).
         profile.attack_grade += self.total_bonus(POINT_ATT_GRADE_BONUS as u8);
         profile.critical_percent = self.total_bonus(POINT_CRITICAL_PCT as u8);
         profile.penetrate_percent = self.total_bonus(POINT_PENETRATE_PCT as u8);
-        profile.attack_bonus_percent = self.total_bonus(POINT_ATT_BONUS as u8);
+        profile.attack_bonus_percent = self.total_bonus(POINT_ATT_BONUS as u8) + self.total_bonus(POINT_MELEE_MAGIC_ATT_BONUS_PER as u8);
+        profile.steal_hit_points_percent = self.total_bonus(POINT_STEAL_HP as u8);
+        profile.steal_spell_points_percent = self.total_bonus(POINT_STEAL_SP as u8);
+        profile.hit_recovery_hit_points_percent = self.total_bonus(POINT_HIT_HP_RECOVERY as u8);
+        profile.hit_recovery_spell_points_percent = self.total_bonus(POINT_HIT_SP_RECOVERY as u8);
+        profile.stun_percent = self.total_bonus(POINT_STUN_PCT as u8);
+        // In the order of `combat::ELEMENT_RACE_FLAGS`.
+        profile.element_bonuses = ElementPercents([POINT_ENCHANT_ELECT, POINT_ENCHANT_FIRE, POINT_ENCHANT_ICE, POINT_ENCHANT_WIND, POINT_ENCHANT_EARTH, POINT_ENCHANT_DARK].map(|point| self.total_bonus(point as u8)));
         profile.monster_bonus_percent = self.total_bonus(POINT_ATTBONUS_MONSTER as u8);
         profile.normal_hit_bonus_percent = self.total_bonus(POINT_NORMAL_HIT_DAMAGE_BONUS as u8);
         profile.stone_bonus_percent = self.total_bonus(POINT_ATTBONUS_STONE as u8);
@@ -1152,9 +1238,10 @@ impl PlayerCharacter {
         self.table.skills.get(vnum as usize).map_or(0, |skill| skill.level)
     }
 
-    /// Whether this character may use the skill: it is one of its class (or a support skill) and learned.
+    /// Whether this character may use the skill: it is one of its class (or a support skill) and learned. On a mount
+    /// only the riders of a military horse use skills.
     pub fn may_use_skill(&self, vnum: u32) -> bool {
-        skills::can_use_skill(self.job(), self.table.skill_group, vnum) && self.skill_level_of(vnum) > 0
+        (!self.is_riding() || mounts::can_use_skills_while_riding(self.table.horse.level)) && skills::can_use_skill(self.job(), self.table.skill_group, vnum) && self.skill_level_of(vnum) > 0
     }
 
     /// What the formulas of a skill need to know about this character (original `SetPointVar` calls).
@@ -1186,8 +1273,39 @@ impl PlayerCharacter {
             master_type: skill.master_type,
             has_skill_group: self.table.skill_group != 0,
             skill_damage_bonus_percent: self.total_bonus(POINT_SKILL_DAMAGE_BONUS as u8),
+            critical_percent: self.total_bonus(POINT_CRITICAL_PCT as u8),
+            penetrate_percent: self.total_bonus(POINT_PENETRATE_PCT as u8),
+            magic_attack_bonus_percent: self.total_bonus(POINT_MAGIC_ATT_BONUS_PER as u8) + self.total_bonus(POINT_MELEE_MAGIC_ATT_BONUS_PER as u8),
+            magic_resist_reduction_percent: self.magic_resist_reduction(),
             weapon,
         }
+    }
+
+    /// How much of a victim's resistance against magic does not count (original `FuncSplashDamage`): half of the bonus
+    /// for a sura, at most [`HIGHEST_MAGIC_RESIST_REDUCTION`].
+    fn magic_resist_reduction(&self) -> i32 {
+        let bonus = self.total_bonus(POINT_RESIST_MAGIC_REDUCTION as u8);
+        let counted = if self.job() == CharacterJob::Sura { bonus / 2 } else { bonus };
+        counted.clamp(0, HIGHEST_MAGIC_RESIST_REDUCTION)
+    }
+
+    /// The character gets what it drew out of a hit or a kill. Returns the packets that show the new values.
+    pub fn take_hit_gain(&mut self, gain: HitGain) -> Vec<Vec<u8>> {
+        match gain {
+            HitGain::HitPoints(amount) => self.change_point_now(POINT_HP, amount),
+            HitGain::SpellPoints(amount) => self.change_point_now(POINT_SP, amount),
+        }
+    }
+
+    /// What a killed monster gives back (original `CHARACTER::Reward`): one kill in ten gives the worn percent
+    /// (`POINT_KILL_HP_RECOVERY`, `POINT_KILL_SP_RECOVER`) of the maximum.
+    pub fn roll_kill_recovery(&self, random: &mut fastrand::Rng) -> Vec<HitGain> {
+        if random.u32(0..KILL_RECOVERY_ONE_IN) != 0 {
+            return Vec::new();
+        }
+        let share = |maximum: i64, point: usize| (maximum * i64::from(self.total_bonus(point as u8)) / 100) as i32;
+        let gains = [HitGain::HitPoints(share(self.max_hit_points(), POINT_KILL_HP_RECOVERY)), HitGain::SpellPoints(share(self.max_spell_points(), POINT_KILL_SP_RECOVER))];
+        gains.into_iter().filter(|(HitGain::HitPoints(amount) | HitGain::SpellPoints(amount))| *amount > 0).collect()
     }
 
     /// Takes spell points for a skill. `None` (nothing taken) when the character has fewer than `amount`;
@@ -1215,7 +1333,7 @@ impl PlayerCharacter {
         let mut item = item;
         if item.count > 1 {
             let Some(free) = self.inventory.first_free_cell(proto.size.max(1), &[], tables) else {
-                change.info_line = Some("[LS;1130]");
+                change.info_line = Some(NO_ROOM_LINE);
                 return Some(change);
             };
             let Some(id) = item_ids.allocate() else { return Some(change) };
@@ -1477,9 +1595,12 @@ impl PlayerCharacter {
         self.skill_level_packet().to_wire_bytes()
     }
 
-    /// What a share of a kill is worth to this character (see `experience::experience_for_share`).
+    /// What a share of a kill is worth to this character (see `experience::experience_for_share`): worn items and some
+    /// mounts add to it.
     pub fn experience_from_kill(&self, share: u32, monster_level: u8) -> u32 {
-        crate::experience::experience_for_share(share, monster_level, self.table.level, self.next_experience())
+        // The original never lets the sum of the bonuses take experience away.
+        let bonus_percent = u32::try_from(self.total_bonus(POINT_MALL_EXPBONUS as u8)).unwrap_or(0) + mounts::experience_bonus_percent(self.mount_vnum());
+        crate::experience::experience_for_share(share, monster_level, self.table.level, bonus_percent, self.next_experience())
     }
 
     fn point_change(&self, kind: usize, amount: i64, value: i64) -> Vec<u8> {
@@ -1699,8 +1820,25 @@ impl PlayerCharacter {
             defense_bonus_percent: self.total_bonus(POINT_DEF_BONUS as u8),
             normal_hit_resist_percent: self.total_bonus(POINT_NORMAL_HIT_DEFEND_BONUS as u8),
             skill_resist_percent: self.total_bonus(POINT_SKILL_DEFEND_BONUS as u8),
-            monster_race_flags: None,
-            is_metin_stone: false,
+            critical_resist_percent: self.total_bonus(POINT_RESIST_CRITICAL as u8),
+            penetrate_resist_percent: self.total_bonus(POINT_RESIST_PENETRATE as u8),
+            weapon_resists: WeaponResists {
+                sword: self.total_bonus(POINT_RESIST_SWORD as u8),
+                two_handed: self.total_bonus(POINT_RESIST_TWOHAND as u8),
+                dagger: self.total_bonus(POINT_RESIST_DAGGER as u8),
+                bell: self.total_bonus(POINT_RESIST_BELL as u8),
+                fan: self.total_bonus(POINT_RESIST_FAN as u8),
+                claw: self.total_bonus(POINT_RESIST_CLAW as u8),
+                bow: self.total_bonus(POINT_RESIST_BOW as u8),
+            },
+            magic_resist_percent: self.total_bonus(POINT_RESIST_MAGIC as u8),
+            // In the order of `combat::ELEMENT_RACE_FLAGS`.
+            element_resists: ElementPercents([POINT_RESIST_ELEC, POINT_RESIST_FIRE, POINT_RESIST_ICE, POINT_RESIST_WIND, POINT_RESIST_EARTH, POINT_RESIST_DARK].map(|point| self.total_bonus(point as u8))),
+            human_resist_percent: self.total_bonus(POINT_RESIST_HUMAN as u8),
+            reflect_percent: self.total_bonus(POINT_REFLECT_MELEE as u8),
+            is_stun_immune: self.total_bonus(POINT_IMMUNE_STUN as u8) != 0,
+            // Nothing stuns a player yet; and a player is neither a monster nor a stone.
+            ..DefenderProfile::default()
         }
     }
 
@@ -1786,7 +1924,7 @@ impl PlayerCharacter {
         points.points[POINT_SUB_SKILL] = i64::from(self.table.sub_skill_point);
         points.points[POINT_PLAYTIME] = i64::from(self.table.playtime);
         // The numbers of the character window: attack, defense, magic, weapon damage and the bonus points.
-        for point in [POINT_ATT_GRADE, POINT_DEF_GRADE, POINT_CLIENT_DEF_GRADE, POINT_MAGIC_ATT_GRADE, POINT_MAGIC_DEF_GRADE, POINT_WEAPON_MIN, POINT_WEAPON_MAX].into_iter().chain(BONUS_ONLY_POINTS).chain(ITEM_FIGHT_POINTS).chain(ITEM_HELD_POINTS) {
+        for point in [POINT_ATT_GRADE, POINT_DEF_GRADE, POINT_CLIENT_DEF_GRADE, POINT_MAGIC_ATT_GRADE, POINT_MAGIC_DEF_GRADE, POINT_WEAPON_MIN, POINT_WEAPON_MAX].into_iter().chain(BONUS_ONLY_POINTS).chain(ITEM_FIGHT_POINTS).chain(ITEM_HELD_POINTS).chain(MOUNT_POINTS) {
             points.points[point] = self.point_value(point);
         }
         points
@@ -1856,7 +1994,7 @@ impl PlayerCharacter {
             level: u32::from(self.table.level),
             alignment: self.table.alignment.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
             pk_mode: self.pk_mode(),
-            mount_vnum: self.table.mount_vnum,
+            mount_vnum: self.mount_vnum(),
             ..CharacterAdditionalInfo::default()
         }
     }
@@ -1872,7 +2010,7 @@ impl PlayerCharacter {
             alignment: self.table.alignment.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
             affect_flag: self.affect_flags(),
             pk_mode: self.pk_mode(),
-            mount_vnum: self.table.mount_vnum,
+            mount_vnum: self.mount_vnum(),
             ..CharacterUpdate::default()
         }
     }

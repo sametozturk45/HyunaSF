@@ -1,18 +1,21 @@
-// quest-dialog (görev konuşma penceresi), modern tema. ELLE YAZILMIŞ. Kimlikler: `dialogue` (satır şablonları:
-// `line`, `choice`), `next`, `done`, `cancel`, `answer-input`; isteğe bağlı `answer-input-slot`, `dialogue-scroll-bar`.
+// Görev konuşma penceresi, modern tema. ELLE YAZILMIŞ. Zorunlu: `dialogue` (satır şablonları `line`, `choice`), `next`,
+// `done`, `cancel`, `answer-input`; isteğe bağlı: `answer-input-slot`, `dialogue-scroll-bar`.
 window#quest-dialog.window {
+    image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
+    image.crest
     // Konuşma: içindekiler satır şablonlarıdır (metin satırı ve seçenek), satırları ekran mantığı verir.
     panel#dialogue-well {
         list#dialogue {
             text#dialogue-line.line
             button#dialogue-choice.choice { text.title }
         }
-        panel#dialogue-scroll-bar { panel#dialogue-scroll-bar-handle }
+        panel#dialogue-scroll-bar.scroll-bar { panel#dialogue-scroll-bar-handle.scroll-handle }
     }
     panel#answer-input-slot { input#answer-input }
+    panel.divider { panel.line-left  image.gem  panel.line-right }
     panel.button-row {
-        button#next.chip { text "@UI_NEXT" }
-        button#done.chip { text "@UI_OK" }
+        button#next.chip.primary { text "@UI_NEXT" }
+        button#done.chip.primary { text "@UI_OK" }
         button#cancel.chip { text "@UI_CANCEL" }
     }
 }

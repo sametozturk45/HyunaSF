@@ -101,6 +101,10 @@ name = "in_game_client_world"
 path = "in-game/client_world.rs"
 
 [[test]]
+name = "in_game_combat"
+path = "in-game/combat.rs"
+
+[[test]]
 name = "in_game_handshake"
 path = "in-game/handshake.rs"
 
@@ -175,6 +179,10 @@ path = "player/character_select.rs"
 [[test]]
 name = "player_chat"
 path = "player/chat.rs"
+
+[[test]]
+name = "player_mounts"
+path = "player/mounts.rs"
 
 [[test]]
 name = "player_persistence"

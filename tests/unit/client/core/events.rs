@@ -30,6 +30,17 @@ fn target_and_death_packets_are_decoded() {
 }
 
 #[test]
+fn a_special_effect_says_what_is_shown_and_an_unknown_kind_stays_raw() {
+    let packet = |kind: u8| Bytes::from(SpecialEffect { header: header::SEPCIAL_EFFECT, kind, vid: 7 }.to_wire_bytes());
+    let shown = |kind: u8| decode_server_packet(packet(kind)).unwrap();
+    assert_eq!(shown(1), ServerEvent::SpecialEffectShown { vid: 7, kind: SpecialEffectKind::HitPointsUp });
+    assert_eq!(shown(5), ServerEvent::SpecialEffectShown { vid: 7, kind: SpecialEffectKind::CriticalHit });
+    assert_eq!(shown(6), ServerEvent::SpecialEffectShown { vid: 7, kind: SpecialEffectKind::PenetratingHit });
+    assert_eq!(shown(9), ServerEvent::Other { header: header::SEPCIAL_EFFECT, bytes: packet(9) });
+    assert!(decode_server_packet(packet(5).slice(..3)).is_err(), "a cut packet is an error");
+}
+
+#[test]
 fn ground_item_packets_are_decoded() {
     let added = ItemGroundAdd { header: header::ITEM_GROUND_ADD, x: 1000, y: 2000, z: 0, vid: 9, vnum: 27001 }.to_wire_bytes();
     assert_eq!(decode_server_packet(Bytes::from(added)).unwrap(), ServerEvent::GroundItemAdded { vid: 9, vnum: 27001, x: 1000, y: 2000 });

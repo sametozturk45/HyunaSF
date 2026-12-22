@@ -19,6 +19,14 @@ fn the_attack_grade_follows_the_class() {
 }
 
 #[test]
+fn a_rider_strikes_at_least_as_hard_as_its_strength_alone() {
+    let shaman = AttackerProfile::player(20, 20, 40, 5, CharacterJob::Shaman, None);
+    assert_eq!(shaman.riding(20).attack_grade, 40 + 40, "twice the strength beats the mix with little intelligence");
+    let assassin = AttackerProfile::player(20, 20, 40, 5, CharacterJob::Assassin, None);
+    assert_eq!(assassin.riding(20).attack_grade, assassin.attack_grade, "a better mix stays");
+}
+
+#[test]
 fn damage_grows_with_the_weapon_and_shrinks_with_defense() {
     let victim = DefenderProfile::new(10, 30);
     let strong = with_weapon(WeaponStats { minimum_damage: 100, maximum_damage: 100, refine_bonus: 0 });
@@ -56,21 +64,6 @@ fn fists_still_hurt_a_little() {
     let victim = DefenderProfile::new(0, 5);
     let unarmed = AttackerProfile::player(20, 20, 40, 5, CharacterJob::Assassin, None);
     assert!(melee_damage(&unarmed, &victim, &mut fastrand::Rng::with_seed(3)) >= 1);
-}
-
-#[test]
-fn resistance_dodge_and_critical_change_the_hit() {
-    let attacker = with_weapon(WeaponStats { minimum_damage: 50, maximum_damage: 50, refine_bonus: 0 });
-    let plain = DefenderProfile::new(0, 0);
-    let mut random = fastrand::Rng::with_seed(9);
-    let normal = melee_damage(&attacker, &plain, &mut random);
-    let resisting = DefenderProfile { damage_resist_percent: 50, ..plain };
-    let reduced = melee_damage(&attacker, &resisting, &mut random);
-    assert!(reduced < normal && reduced >= normal / 2 - 20, "half of the hit is taken away: {reduced} of {normal}");
-    let dodging = DefenderProfile { dodge_percent: 100, ..plain };
-    assert_eq!(melee_damage(&attacker, &dodging, &mut random), 0);
-    let critical = AttackerProfile { critical_percent: 100, ..attacker };
-    assert!(melee_damage(&critical, &plain, &mut random) > normal);
 }
 
 /// An attacker whose hits are always the same: no spread in the weapon, so percent bonuses can be compared.
@@ -122,7 +115,7 @@ fn a_strong_dagger_on_a_monster_with_a_high_defense_hits_far_below_the_number_of
 }
 
 #[test]
-fn percent_bonuses_move_the_attack_and_the_defense_and_a_penetrating_hit_ignores_the_defense() {
+fn percent_bonuses_move_the_attack_and_the_defense() {
     let mut random = fastrand::Rng::with_seed(1);
     let victim = DefenderProfile::new(10, 100);
     let undefended = DefenderProfile::new(10, 0);
@@ -134,24 +127,7 @@ fn percent_bonuses_move_the_attack_and_the_defense_and_a_penetrating_hit_ignores
     assert_eq!(melee_damage(&stronger, &victim, &mut random), with_percent(attack, 10) - 100);
     let tougher = DefenderProfile { defense_bonus_percent: 50, ..victim };
     assert_eq!(melee_damage(&steady(), &tougher, &mut random), attack - 150);
-    let piercing = AttackerProfile { penetrate_percent: 100, ..steady() };
-    assert_eq!(melee_damage(&piercing, &tougher, &mut random), attack);
-}
-
-#[test]
-fn plain_hits_can_be_blocked_and_carry_their_own_bonus_and_resistance() {
-    let mut random = fastrand::Rng::with_seed(1);
-    let victim = DefenderProfile::new(10, 30);
-    let plain = melee_damage(&steady(), &victim, &mut random);
-    assert_eq!(normal_hit_damage(&steady(), &victim, &mut random), plain);
-
-    let heavy = AttackerProfile { normal_hit_bonus_percent: 30, ..steady() };
-    assert_eq!(normal_hit_damage(&heavy, &victim, &mut random), with_percent(plain, 30));
-    assert_eq!(melee_damage(&heavy, &victim, &mut random), plain, "the hit inside a skill does not take the bonus of plain hits");
-    let hardened = DefenderProfile { normal_hit_resist_percent: 25, ..victim };
-    assert_eq!(normal_hit_damage(&steady(), &hardened, &mut random), with_percent(plain, -25));
-    let blocking = DefenderProfile { block_percent: 100, ..victim };
-    assert_eq!(normal_hit_damage(&steady(), &blocking, &mut random), 0);
+    assert_eq!(undefended_melee_damage(&steady(), &tougher, &mut random), attack, "what the skill formulas build on");
 }
 
 /// Owsap `CalcAttBonus`: the bonus against metin stones (`APPLY_ATTBONUS_STONE`, serpent weapons) counts on a stone
@@ -182,4 +158,190 @@ fn hits_miss_by_the_share_of_the_precision_that_is_missing() {
     assert_eq!(precision_miss_percent(20, 5), 75);
     assert_eq!(precision_miss_percent(30, 0), 100);
     assert_eq!(precision_miss_percent(30, 11), 63, "truncated like the original");
+}
+
+/// The attack of [`steady`] on somebody with ten dexterity, worked out by hand from the original formulas: attack
+/// grade 93 (level 20: 40, stats: 53), weapon 200, level part 40, rating 0.81 - 0.0861 = 0.7239, so
+/// (93 + 200 - 40) * 0.7239 = 183, and the level part back on top.
+const STEADY_ATTACK: i32 = 183 + 40;
+const VICTIM_DEFENSE: i32 = 100;
+/// More hit points than any hit takes.
+const HEALTHY: i64 = 1_000_000;
+
+fn victim() -> DefenderProfile {
+    DefenderProfile::new(10, VICTIM_DEFENSE)
+}
+
+fn strike(attacker: &AttackerProfile, defender: &DefenderProfile) -> HitOutcome {
+    plain_hit(StrikeKind::Melee, attacker, defender, HEALTHY, &mut fastrand::Rng::with_seed(1))
+}
+
+#[test]
+fn a_critical_hit_doubles_what_the_defense_leaves_and_a_penetrating_one_gets_the_defense_back() {
+    let plain = STEADY_ATTACK - VICTIM_DEFENSE; // 123
+    assert_eq!(strike(&steady(), &victim()), HitOutcome::plain(plain));
+
+    let critical = strike(&AttackerProfile { critical_percent: 100, ..steady() }, &victim());
+    assert_eq!((critical.damage, critical.flag), (246, DAMAGE_FLAG_NORMAL | DAMAGE_FLAG_CRITICAL), "not 2 * 223 - 100");
+    let penetrating = strike(&AttackerProfile { penetrate_percent: 100, ..steady() }, &victim());
+    assert_eq!((penetrating.damage, penetrating.flag), (223, DAMAGE_FLAG_NORMAL | DAMAGE_FLAG_PENETRATE));
+    let both = strike(&AttackerProfile { critical_percent: 100, penetrate_percent: 100, ..steady() }, &victim());
+    assert_eq!((both.damage, both.flag), (346, DAMAGE_FLAG_NORMAL | DAMAGE_FLAG_CRITICAL | DAMAGE_FLAG_PENETRATE), "the defense that comes back is not doubled");
+    // The defense comes back with its percent bonus: 223 - 150 = 73, 73 + 150.
+    let tougher = DefenderProfile { defense_bonus_percent: 50, ..victim() };
+    assert_eq!(strike(&AttackerProfile { penetrate_percent: 100, ..steady() }, &tougher).damage, 223);
+}
+
+#[test]
+fn the_resistances_against_critical_and_penetrating_hits_come_off_the_chances() {
+    let lucky = AttackerProfile { critical_percent: 40, penetrate_percent: 40, ..steady() };
+    let stubborn = DefenderProfile { critical_resist_percent: 40, penetrate_resist_percent: 40, ..victim() };
+    let mut random = fastrand::Rng::with_seed(3);
+    let mut critical = 0;
+    for _ in 0..1_000 {
+        assert_eq!(plain_hit(StrikeKind::Melee, &lucky, &stubborn, HEALTHY, &mut random).flag, DAMAGE_FLAG_NORMAL);
+        critical += i32::from(plain_hit(StrikeKind::Melee, &lucky, &victim(), HEALTHY, &mut random).is_critical());
+    }
+    assert!((340..=460).contains(&critical), "{critical} of 1000 hits at 40 percent");
+}
+
+#[test]
+fn the_resistance_against_the_weapon_in_hand_counts_before_the_critical() {
+    let armed = |sub_type: u32| AttackerProfile { weapon_sub_type: Some(sub_type as u8), ..steady() };
+    let hard = DefenderProfile { weapon_resists: WeaponResists { dagger: 25, sword: -20, two_handed: 100, bell: 1, fan: 2, claw: 3, bow: 90 }, ..victim() };
+    assert_eq!(strike(&armed(WEAPON_DAGGER), &hard).damage, 92, "123 * 75 / 100");
+    assert_eq!(strike(&armed(WEAPON_SWORD), &hard).damage, 147, "a negative resistance: 123 * 120 / 100");
+    assert_eq!(strike(&armed(WEAPON_TWO_HANDED), &hard).damage, 0, "a full resistance lets nothing through");
+    assert_eq!(strike(&steady(), &hard).damage, 123, "nothing resists bare hands");
+    assert_eq!([WEAPON_BELL, WEAPON_FAN, WEAPON_CLAW].map(|kind| hard.weapon_resists.against(Some(kind as u8))), [1, 2, 3]);
+    // 92 doubled, and the whole defense on top: the resistance does not touch what penetration gives back.
+    let lucky = AttackerProfile { critical_percent: 100, penetrate_percent: 100, ..armed(WEAPON_DAGGER) };
+    assert_eq!(strike(&lucky, &hard).damage, 92 * 2 + 100);
+}
+
+#[test]
+fn a_melee_hit_is_blocked_and_a_shot_is_dodged() {
+    let agile = DefenderProfile { dodge_percent: 100, weapon_resists: WeaponResists { bow: 50, ..WeaponResists::default() }, ..victim() };
+    let shielded = DefenderProfile { block_percent: 100, ..victim() };
+    let mut random = fastrand::Rng::with_seed(1);
+    let mut hit = |kind, defender: &DefenderProfile| plain_hit(kind, &steady(), defender, HEALTHY, &mut random);
+    assert_eq!(hit(StrikeKind::Melee, &shielded), HitOutcome { flag: DAMAGE_FLAG_BLOCK, ..HitOutcome::default() });
+    assert_eq!(hit(StrikeKind::Range, &agile), HitOutcome { flag: DAMAGE_FLAG_DODGE, ..HitOutcome::default() });
+    assert_eq!(hit(StrikeKind::Melee, &agile), HitOutcome::plain(123), "nobody dodges a sword");
+    assert_eq!(hit(StrikeKind::Range, &shielded), HitOutcome::plain(123), "nobody blocks an arrow");
+    assert_eq!(hit(StrikeKind::Range, &DefenderProfile { dodge_percent: 0, ..agile }).damage, 61, "the resistance against arrows: 123 / 2");
+    assert!(hit(StrikeKind::Melee, &shielded).is_avoided() && !hit(StrikeKind::Melee, &agile).is_avoided());
+}
+
+#[test]
+fn a_magic_bolt_meets_the_magic_resistance_and_counts_as_a_skill_hit() {
+    let mut random = fastrand::Rng::with_seed(1);
+    // 123 * 80 / 100 = 98, then the resistance against skills: 98 * 90 / 100. Neither block nor plain-hit resistance.
+    let warded = DefenderProfile { magic_resist_percent: 20, skill_resist_percent: 10, block_percent: 100, dodge_percent: 100, normal_hit_resist_percent: 50, ..victim() };
+    assert_eq!(plain_hit(StrikeKind::Magic, &steady(), &warded, HEALTHY, &mut random), HitOutcome::plain(88));
+}
+
+#[test]
+fn plain_hits_carry_their_own_bonus_and_resistance() {
+    let heavy = AttackerProfile { normal_hit_bonus_percent: 30, critical_percent: 100, ..steady() };
+    assert_eq!(strike(&heavy, &victim()).damage, 319, "246 * 130 / 100: after the critical");
+    assert_eq!(melee_damage(&heavy, &victim(), &mut fastrand::Rng::with_seed(1)), 123, "the hit inside a skill does not take the bonus of plain hits");
+    assert_eq!(strike(&steady(), &DefenderProfile { normal_hit_resist_percent: 25, ..victim() }).damage, 92);
+    assert_eq!(strike(&steady(), &DefenderProfile { normal_hit_resist_percent: 200, ..victim() }).damage, 1, "99 percent is the most");
+    assert_eq!(strike(&steady(), &DefenderProfile { damage_resist_percent: 50, ..victim() }).damage, 61);
+}
+
+#[test]
+fn one_hit_in_ten_steals_and_nobody_steals_more_than_there_is() {
+    let thief = AttackerProfile { steal_hit_points_percent: 10, steal_spell_points_percent: 20, ..steady() };
+    let mut random = fastrand::Rng::with_seed(5);
+    let (mut health, mut spirit) = (0, 0);
+    for _ in 0..2_000 {
+        let hit = plain_hit(StrikeKind::Melee, &thief, &victim(), HEALTHY, &mut random);
+        assert_eq!(hit.damage, 123, "the stolen part is not in the number");
+        assert_eq!(hit.stolen_hit_points, if hit.gains.contains(&HitGain::HitPoints(12)) { 12 } else { 0 });
+        health += i32::from(hit.stolen_hit_points > 0);
+        spirit += i32::from(hit.gains.contains(&HitGain::SpellPoints(24)));
+    }
+    assert!((150..=250).contains(&health) && (150..=250).contains(&spirit), "{health} and {spirit} of 2000");
+
+    // A victim with 40 points left: ten percent of 40, not of 123.
+    let stolen = (0..200).map(|_| plain_hit(StrikeKind::Melee, &thief, &victim(), 40, &mut random).stolen_hit_points).max();
+    assert_eq!(stolen, Some(4));
+}
+
+#[test]
+fn points_come_back_from_four_hits_in_five() {
+    let fighter = AttackerProfile { hit_recovery_hit_points_percent: 10, hit_recovery_spell_points_percent: 5, ..steady() };
+    let mut random = fastrand::Rng::with_seed(6);
+    let hits: Vec<HitOutcome> = (0..1_000).map(|_| plain_hit(StrikeKind::Melee, &fighter, &victim(), HEALTHY, &mut random)).collect();
+    let count = |gain: HitGain| hits.iter().filter(|hit| hit.gains.contains(&gain)).count();
+    assert!((760..=840).contains(&count(HitGain::HitPoints(12))) && (760..=840).contains(&count(HitGain::SpellPoints(6))));
+    assert!(hits.iter().all(|hit| hit.stolen_hit_points == 0), "the victim loses nothing extra");
+}
+
+#[test]
+fn a_melee_hit_is_reflected_before_the_critical() {
+    let spiky = DefenderProfile { reflect_percent: 10, ..victim() };
+    let lucky = AttackerProfile { critical_percent: 100, ..steady() };
+    assert_eq!(strike(&lucky, &spiky).reflected_damage, 12, "ten percent of 123, not of 246");
+    assert_eq!(strike(&AttackerProfile { resists_reflection: true, ..steady() }, &spiky).reflected_damage, 4, "12 / 3 + 0.5");
+    assert_eq!(plain_hit(StrikeKind::Range, &steady(), &spiky, HEALTHY, &mut fastrand::Rng::with_seed(1)).reflected_damage, 0);
+}
+
+#[test]
+fn a_stun_needs_a_victim_that_can_be_stunned_and_a_blocked_hit_stuns_too() {
+    let stunning = AttackerProfile { stun_percent: 100, ..steady() };
+    assert!(strike(&stunning, &victim()).stuns);
+    assert!(!strike(&steady(), &victim()).stuns);
+    assert!(!strike(&stunning, &DefenderProfile { is_stun_immune: true, ..victim() }).stuns);
+    assert!(!strike(&stunning, &DefenderProfile { is_stunned: true, ..victim() }).stuns);
+    let blocked = strike(&stunning, &DefenderProfile { block_percent: 100, ..victim() });
+    assert!(blocked.is_avoided() && blocked.stuns);
+}
+
+#[test]
+fn elements_raise_the_attack_on_a_monster_and_are_resisted_by_a_player() {
+    let mut random = fastrand::Rng::with_seed(1);
+    let mut fiery = steady();
+    fiery.element_bonuses.0[ELEMENT_FIRE] = 50;
+    let burning = DefenderProfile::monster(10, VICTIM_DEFENSE, RACE_FLAG_ATT_FIRE);
+    // 223 * 30 * 50 / 10000 = 33 more.
+    assert_eq!(melee_damage(&fiery, &burning, &mut random), 123 + 33);
+    assert_eq!(melee_damage(&fiery, &DefenderProfile::monster(10, VICTIM_DEFENSE, RACE_FLAG_ATT_ICE), &mut random), 123);
+
+    let mut warded = victim();
+    warded.element_resists.0[ELEMENT_FIRE] = 50;
+    assert_eq!(melee_damage(&AttackerProfile { race_flags: RACE_FLAG_ATT_FIRE, ..steady() }, &warded, &mut random), 123 - 33);
+    // 223 * 90 / 100 = 200.
+    assert_eq!(melee_damage(&steady(), &DefenderProfile { human_resist_percent: 10, ..victim() }, &mut random), 100);
+}
+
+#[test]
+fn only_a_part_of_the_chances_counts_in_a_skill_hit() {
+    assert_eq!([0, 1, 9, 10, 13, 14, 50, 100].map(chance_in_skill_hit), [0, 0, 4, 5, 5, 6, 15, 27]);
+    // 390 percent are 100 percent in a skill; the resistance comes off after the reduction.
+    const SURE: i32 = 390;
+    assert_eq!(chance_in_skill_hit(SURE), 100);
+    let blow = SkillBlow { damage: 500, critical_percent: SURE, penetrate_percent: SURE, bonus_percent: 10 };
+    let mut random = fastrand::Rng::with_seed(1);
+    let hit = skill_hit(&blow, &victim(), &mut random);
+    assert_eq!((hit.damage, hit.is_critical(), hit.is_penetrating()), (1_210, true, true), "(500 * 2 + 100) * 110 / 100");
+    let stubborn = DefenderProfile { critical_resist_percent: 100, penetrate_resist_percent: 100, skill_resist_percent: 20, ..victim() };
+    assert_eq!(skill_hit(&blow, &stubborn, &mut random), HitOutcome::plain(440), "500 * 110 / 100 * 80 / 100");
+    assert_eq!(skill_hit(&SkillBlow { damage: -30, critical_percent: 0, penetrate_percent: 0, bonus_percent: 0 }, &victim(), &mut random).damage, 0, "a hit never heals");
+}
+
+#[test]
+fn everybody_is_told_what_kind_of_hit_it_was() {
+    let headers = |hit: &HitOutcome| hit_packets(9, hit).iter().map(|packet| packet[0]).collect::<Vec<_>>();
+    assert_eq!(headers(&HitOutcome::plain(5)), [game_to_client::DAMAGE_INFO]);
+    let both = HitOutcome { damage: 70, flag: DAMAGE_FLAG_NORMAL | DAMAGE_FLAG_CRITICAL | DAMAGE_FLAG_PENETRATE, ..HitOutcome::default() };
+    let packets = hit_packets(9, &both);
+    let effects: Vec<(u8, u32)> = packets[..2].iter().map(|packet| SpecialEffect::decode(&mut &packet[..]).unwrap()).map(|effect| (effect.kind, effect.vid)).collect();
+    assert_eq!(effects, [(5, 9), (6, 9)], "SE_CRITICAL and SE_PENETRATE on the victim");
+    let info = DamageInfo::decode(&mut &packets[2][..]).unwrap();
+    assert_eq!((info.vid, info.damage, info.flag), (9, 70, 0b11_0001));
+    let blocked = DamageInfo::decode(&mut &hit_packets(9, &HitOutcome::avoided(DAMAGE_FLAG_BLOCK, false))[0][..]).unwrap();
+    assert_eq!((blocked.damage, blocked.flag), (0, 0b1000));
 }

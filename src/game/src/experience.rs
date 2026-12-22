@@ -18,9 +18,10 @@ pub fn level_delta_percent(monster_level: u8, player_level: u8) -> u32 {
 
 /// What a player really gets from a share of a kill: the share scaled by the level difference and never more than a
 /// tenth of what the player's level needs (`next_level_experience`).
-pub fn experience_for_share(share: u32, monster_level: u8, player_level: u8, next_level_experience: u32) -> u32 {
+pub fn experience_for_share(share: u32, monster_level: u8, player_level: u8, bonus_percent: u32, next_level_experience: u32) -> u32 {
     let scaled = (u64::from(share) * u64::from(level_delta_percent(monster_level, player_level)) / 100) as u32;
-    scaled.min(next_level_experience / MAXIMUM_SHARE_OF_LEVEL)
+    let with_bonus = (u64::from(scaled) * (100 + u64::from(bonus_percent)) / 100).min(u64::from(u32::MAX)) as u32;
+    with_bonus.min(next_level_experience / MAXIMUM_SHARE_OF_LEVEL)
 }
 
 /// Splits the experience of a kill among those who hurt the monster (original `DistributeExp`): the one who did

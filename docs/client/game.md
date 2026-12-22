@@ -52,10 +52,13 @@ yerdeki bir eşyanın ekrandaki yerine tıklamanın onu bulup bulmadığını ya
 | `Shift` + `1`..`4` | hızlı erişim çubuğunun o sayfasını açar |
 | Eşyayı / beceriyi slota taşıma | slot onu gösterir; slottan dışarı bırakma slotu boşaltır |
 | `C`, beceri sayfası, ikona sağ tık | beceriyi kullanır (hedef uzaktaysa önce yanına yürür) |
+| `Ctrl` + `G` | bineğe biner / iner (`/ride`; bkz. "Binekler") |
 | `R` / `T` (ölüyken) | olduğu yerde / şehirde canlanır (`/restart_here`, `/restart_town`) |
-| Sağ tuş + sürükle | kamerayı karakterin çevresinde döndürür |
+| Sağ ya da orta tuş + sürükle | kamerayı karakterin çevresinde döndürür; imleç o sırada gizlenir ve basıldığı yerde kalır (bkz. "Fare düğmeleri") |
+| Sağ ya da orta tık (sürüklemeden) | yalnızca hedef seçer, karakter yerinden oynamaz |
+| Görev çubuğunun yanındaki iki fare düğmesi | sol ve sağ tuşun işini seçtirir (yürü + saldır, otomatik saldırı, kamera) |
 | Tekerlek | yakınlaş / uzaklaş |
-| `Enter` | sohbet satırını açar, yazıp `Enter` gönderir, `Esc` vazgeçer |
+| `Enter` | sohbet penceresini açar; `Enter` satırı gönderir (pencere açık kalır), boş satırda `Enter` ya da `Esc` kapatır; `←` `→` `Home` `End` yazının içinde gezdirir, `Delete` / geri sil siler (ayrıntı `docs/client/ui.md` "Sohbet") |
 | `↑` / `↓` (sohbet satırı açıkken) | `↑` her basışta bir önceki gönderilen satırı getirir, `↓` ileri gelir; en yeniden sonra yazılmakta olan satıra döner. Geçmiş ışınlanınca, karakter değişince ve oyun kapanınca sıfırlanır (kullanıcı kararı, 2026-12-18) |
 | Giriş ekranı | `Tab` alan değiştirir, `Enter` giriş yapar |
 | Karakter listesi | yukarı / aşağı seçer, `Enter` oyuna girer |
@@ -122,6 +125,79 @@ Bilinçli sadeleştirmeler (orijinalden farklı):
 - **Gövde yarıçapı:** çarpışma küreleri yerine modelin taban kutusunun kısa kenarının yarısı (30–250 cm).
 - **İrkilme:** orijinalde vuran client çarpışmada oynatır; burada sunucunun hasar paketi tetikler. İtilme, yere
   düşme (`DAMAGE_FLYING`), sersemleme ve vuruş efektleri yok.
+
+## Binekler (2026-12-22)
+
+Sunucu kimin neye bindiğini `mount_vnum` ile söyler (`CHAR_ADDITIONAL_INFO`, `CHARACTER_UPDATE`; hayvanın mob
+numarası, yayayken 0). Kaynak: `CInstanceBase::SHORSE`, `CActorInstance::__AttachHorseSaddle`, `__SetMotion`.
+
+* **Görünüm** (`game_scene.rs` `MountVisual`): hayvan kendi modeli ve hareketleriyle çizilir, binicinin gövdesi
+  hayvanın `saddle` kemiğine asılır ve onunla sallanır. Binicinin silahına uyan binekli hareket kümesi
+  (`HORSE_*`) kullanılır; kümede olmayan hareket yaya kümesinden değil `HORSE`'tan alınır. Binicinin başlattığı her hareket
+  hayvanda da başlar; hayvanda yoksa süren hareketi devam eder. Ölünce binici eyerden iner.
+* **Kostümlü binici** (düzeltme, 2026-12-22): dururken eyerin 93 cm üstünde kalıyordu; animasyonun "konum 0" diyen
+  eğrisi yerine gövdenin duruş pozu alınıyordu (`formats.md` "Kimlik eğrisi"). Kalça artık eyerdedir.
+* **Hız:** binicinin hızı hayvanın koşusudur: koşu `.gr2`'sindeki `LoopTranslation` / süre
+  (`Animation::carrying_speed`), hareket hızı puanıyla çarpılır (71124: 884 cm/sn; yaya 450).
+* **Dövüş:** binek kombosu üç adımdır ve son adımdan sonra ikinciden sürer (1, 2, 3, 2, 3 …). Silahsız binici
+  saldıramaz. Hançer +160, yelpaze +180, çan +80 cm uzağa erişir.
+* **Beceri** (`skill_use::check_riding`): binekteyken yaya becerisi başlamaz, sunucuya da gitmez; "Bunu at sürerken
+  kullanamam." yazar. At becerileri binek ve 20. seviye binicilik (109) ister. **Orijinalden fark (bilerek):** özgün
+  client binicilik seviyesi yetmeyen binicinin her becerisini sessizce yok sayar.
+* **Yeniden gelen `CHARACTER_ADD`:** sunucu binince / inince karakteri yeniden ekler. Görünen oyuncunun yürüyüşü,
+  yönü, duygusu, hedef olması ve eski görünümü korunur; yalnız duran oyuncu sunucunun yerine konur. Oynanan karakterin
+  yönü yalnız ilk eklemede sunucudan alınır.
+* **İsmin yeri (karar: kullanıcı, 2026-12-22; orijinalden fark):** isim eyerin yüksekliğinden 100 cm eksiği kadar,
+  en az 100 cm yükselir (`rider_raise`); özgün client hayvanın boyunu bilmediğinde hep 100 cm alır, çok yüksek
+  binekte isim binicinin bacağına düşerdi. Eyer yüksekliği bekleme hareketinin ilk karesinden ölçülür.
+* **Yaya koşu hızı (karar: kullanıcı, 2026-12-22):** bütün ırklarda 450 cm/sn kalır; `.gr2` verisindeki farklar
+  (kadın savaşçı 485, kadın sura 468) bilerek kullanılmaz.
+* **Sunucunun retleri** sohbet satırıdır.
+* **Çıktı:** `karakter:` satırı `yaya` ya da `binek N, eyer … cm yukarıda, koşusu … cm/sn` yazar.
+
+**Veri** (eşya tablosundaki 110 farklı binek; tarama testi `every_mount_of_the_item_table…`): 2 bineğin modeli
+paketlerde yok (20289, 20290: `easter_2023_rabbit_3` / `_4`; eşyalar 71271, 71272), binici yaya görünür. Owsap
+arşivinde de bulunamadı (`docs/setup/extern.md`). Dört civciv (20235, 20237, 20241, 20242) önce "eksik" sayılmıştı,
+yanlıştı: ırkın temel modeli yok ama ilk şeklinin modeli var ve özgün client önce onu yükler
+(`CActorInstance::SetShape`); `actor_catalog::model_file_of` artık aynısını yapar.
+20296'nın koşu betiği bozuk (`formats.md` "Okunamayan dosyalar"): koşu hareketi yok, yaya hızıyla gider.
+
+**Bilinen / taşınmayan:** toz efekti, belirirken saydamlaşma, hayvanın bekleme
+çeşitleri ve at komutları (`Ctrl` + `J` / `H` / `B` / `F`) yok.
+
+**Doğrulama:** birim testleri; test sunucusunda başsız: `Ctrl+G` ile binme, bekleme, koşu, canavara vurma, inme, yeniden
+girişte binekli, beceri ve duygu reddi, dört ayrı binek; 2026-12-22 akşamı civciv 20235 ve gergedan 32003
+(isim binicinin başının üstünde). **Doğrulanmadı:** gerçek pencere, başka
+bir oyuncunun bineği, binekte ölüm, binekten bineğe sağ tıkla geçiş, `[LS;501]`, `[LS;1130]`, `[LS;4257]`, `[LS;883]`
+ve `[LS;1044]` retlerinin canlısı (metinleri client tablosunda var).
+
+## Fare düğmeleri (2026-12-22)
+
+Sol ve sağ tuşun işini oyuncu seçer. Kaynak: `PythonPlayerInputMouse.cpp` (`NEW_SetMouseState`), `uitaskbar.py`. Saf
+model `game/mouse_controls.rs`; ekran `docs/client/ui.md` "Fare düğmeleri".
+
+| İş | Davranış | Hangi tuş |
+|---|---|---|
+| Yürü + saldır (`move-and-attack`) | imlecin yerine yürür, üstüne basılan rakibe tuş basılı kaldıkça saldırır | sol (varsayılan), sağ |
+| Otomatik saldırı (`automatic-attack`) | aynısı, ama saldırı tuş bırakılınca da rakip ölene kadar sürer | sol |
+| Kamera (`camera`) | sürükleyince kamera döner, sürüklemeden bırakınca hedef seçer | sol, sağ (varsayılan); orta tuş her zaman |
+
+* **Otomatik saldırıyı bitirenler:** rakibin ölmesi ya da gözden kaybolması, yere / eşyaya / başka birine basmak,
+  karakterin ölmesi, duygu göstermesi, ışınlanma, hedefi bırakmak. Yön tuşları yalnız ara verdirir: tuş bırakılınca saldırı
+  sürer (orijinaldeki gibi). Uzaktaki hedefe yürünen beceri önce gelir.
+* **İmlecin yerinde kalması:** kamera dönerken `GameClient::camera_anchor` imlecin duracağı yeri söyler, pencere
+  kabuğu (`main.rs`, `PointerHold`) imleci gizler ve tutar. Wayland'de imleç kilitlenir; kilidi olmayan X11'de pencereye
+  hapsedilip her hareketten sonra yerine konur (orijinalin yolu). Dönüş farenin ham hareketinden hesaplanır,
+  işletim sisteminin imleç ivmesi buna katılmaz.
+* **Orijinalden farklar:** `Esc` ile hedefi bırakmak otomatik saldırıyı da bitirir. Kamera tuşuyla ileri geri gidip
+  başladığı yere dönmek tık sayılmaz (orijinal yalnız toplam kaymaya bakar). Sağ tıkla oyuncu menüsü, sağ tuşun
+  "beceri kullan" işi ve `Ctrl` + sol tıkla yerinde saldırı yok.
+* **Başsız deneme:** `press-button:right;drag:400,-60;release-button:right`, `click-actor:<ırk no>`; çıktıdaki `fare:`
+  satırı seçili işleri ve imlecin tutulup tutulmadığını yazar.
+
+**Doğrulama:** birim testleri; canlıda başsız: metin taşına tek tıkla 8 saniyede otomatik saldırıda 15, normal kipte 1
+savurma; sağ tuşla kamera 180°'den 65°'ye döndü. **Doğrulanmadı:** gerçek pencerede imlecin gizlenip kilitlenmesi ve
+dönüş hızının hissi (başsız koşuda imleç yoktur).
 
 ## Yerdeki eşyalar
 
@@ -265,14 +341,40 @@ düz ve kameraya dönük; çıktıdaki `efekt:` satırı "1 durum efekti · 1 pa
 başka bir oyuncunun üstünde, sis altında. **Bilinen:** amblem adın yazıldığı yükseklikten başlayıp yükseldiği için
 ad ile üst üste gelebiliyor; mesh ve ışık öğeli efektler çizilmiyor.
 
+### Bir kez oynayan efektler: kritik, delici, iksir (2026-12-22)
+
+| Paket | Ne görünür | Nerede |
+|---|---|---|
+| `GC_DAMAGE_INFO`, kritik bayrağı (`1 << 5`) | "CRITICAL!" yazısı (`EFFECT_DAMAGE_CRITICAL`); hasar sayısı ayrıca çıkar | vurulanın başının hizasında, başladığı yerde kalır |
+| `GC_SPECIAL_EFFECT` `SE_CRITICAL` / `SE_PENETRATE` | vuruş ışınları (`EFFECT_CRITICAL`, `EFFECT_PENETRATE`) | paketteki karakterin (vurulanın) kemiğinde |
+| `GC_SPECIAL_EFFECT` iksirler (`SE_HPUP_RED`, `SE_SPUP_BLUE`, `SE_SPEEDUP_GREEN`, `SE_DXUP_PURPLE`, `SE_AUTO_HPUP`, `SE_AUTO_SPUP`) | iksir parçacıkları | içende |
+
+Özgünde `CInstanceBase::ProcessDamage` ve `CPythonNetworkStream::RecvSpecialEffect`. Hangi olayın hangi efekti
+gösterdiği saf modüldedir (`app/src/game/passing_effects.rs`, `EffectRequest`); `GameScene::advance_passing_effects`
+yükler, oynatır, son parçacığı bitince atar. Kaçınılan ya da bloklanan vuruş kritik yazısı göstermez. Kemiği olmayan gövdede efekt
+ayak hizasında oynar (özgündeki gibi). `GC_SPECIAL_EFFECT`'in öbür türleri (havai fişek, yüzükler, kuşak, evcil
+hayvan) `ServerEvent::Other` olarak kalır; iksir sesi yok. Başsız koşuda `geçici efekt:` satırı hangi efektin kaç kez
+başladığını yazar.
+
+Doğrulama: birim testleri; canlıda iksir efekti gerçek sunucu paketiyle; kritik ve delicinin çizimi, her vuruşu kritik
+sayan geçici bir kopyayla. Sunucu F4.22'den beri (2026-12-22) ikisini de yolluyor; efektler o dilimin canlı denemesinde
+görüldü. Hasar bayrakları iki tarafta ortaktır: `hyunasf_protocol::battle_codes`. **Doğrulanmadı:** gerçek pencere.
+
 ## Eksikler (bu aşamada)
 
-- Arayüz düz metin: giriş/karakter ekranı, HUD ve sohbet. Gerçek pencereler R7'de.
+- Arayüz düz metin: giriş/karakter ekranı ve HUD. Gerçek pencereler R7'de.
 - Karakter oluşturma / silme ekranı yok; karaktersiz hesap girişte geri çevrilir.
-- Ekipman: zırh (gövde modeli + doku değişimleri), saç ve silah çiziliyor, duruş ve koşu silahın hareket kümesinden gelir (`actor_catalog::player_look` → `hyunasf_assets::formats::character::appearance`). Kuşak (ölçek gerekiyor), binek, dönüşüm, parıltı/yükseltme efektleri yok.
+- Ekipman: zırh (gövde modeli + doku değişimleri), saç ve silah çiziliyor, duruş ve koşu silahın hareket kümesinden gelir (`actor_catalog::player_look` → `hyunasf_assets::formats::character::appearance`). Kuşak (ölçek gerekiyor), dönüşüm, parıltı/yükseltme efektleri yok.
 - Beceriler kullanılıyor (karakter penceresinin beceri sayfasında ikona sağ tık; ayrıntı `docs/client/ui.md`
   "Beceriyi kullanma (U8c-1)"); uçan nesneler ve beceri efektleri çizilmiyor.
-- Dövüşte eksikler: yay / ok, binek üstü dövüş, itilme / yere düşme / sersemleme, vuruş ve silah izi
+- `GC_CREATE_FLY` çizilmiyor (önceliği kullanıcının kararı): sunucu F4.22'den beri can / mana çalma, vuruşta geri kazanım
+  ve öldürünce kazanımda canavardan oyuncuya uçan ışık için yolluyor (`kind`: `battle_codes::FLY_HP_SMALL` 15,
+  `FLY_SP_SMALL` 4; `start_vid`, `end_vid`). Paket çerçeveleme tablosunda (10 bayt) ve `ServerEvent::Other` olarak
+  atlanıyor, akış bozulmuyor (testi `tests/unit/client/core/packet_framer.rs`). Özgünde
+  `CPythonNetworkStream::RecvCreateFlyPacket` → `CFlyingManager::CreateIndexedFly`; iki karakterden biri görünürde
+  değilse hiçbir şey çizilmez. Hazır olan: tür → `.msf` tablosu (`CLIENT_FLY_EFFECTS`) ve okuyucusu (`FlyData`). Eksik
+  olan: tipli olay, uçuşun hareketi (hız, güdüm, ivme), ekli efekt ve kuyruk çizimi.
+- Dövüşte eksikler: yay / ok, itilme / yere düşme / sersemleme, vuruş ve silah izi
   efektleri, sesler, oyuncuya saldırı (düello, savaş), ölüm penceresi (şimdilik `R` / `T` tuşları).
 - Envanter yok: yerden alınan eşya sunucuda envantere girer ama client göstermez (yang HUD'da artar). Eşya
   kullanma / giyme / atma, NPC ile konuşma yok.

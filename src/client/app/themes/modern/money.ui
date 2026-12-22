@@ -1,7 +1,8 @@
-// Para paneli (won + yang), modern tema. ELLE YAZILMIŞ. Kimlikler klasik temayla aynı (`money`, `cheque`).
+// Para paneli (won + yang), modern tema. ELLE YAZILMIŞ. Zorunlu: `money`, `cheque`.
 window#money-panel.window {
     image#cheque-icon { tooltip "Won" }
-    panel#cheque-slot.amount { text#cheque "0" }
+    panel#cheque-slot { text#cheque "0" }
+    panel#money-rule
     image#money-icon { tooltip "Yang" }
-    panel#money-slot.amount { text#money "0" }
+    panel#money-slot { text#money "0" }
 }

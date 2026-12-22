@@ -22,6 +22,8 @@ const QUEST_THREAD_STACK_BYTES: usize = 64 * 1024 * 1024;
 pub enum QuestCommand {
     /// The player clicked an NPC (or a monster, or an item) the quests know by vnum.
     Click { link: PlayerLink, npc_vid: u32, npc_vnum: u32, npc_empire: u8 },
+    /// The player clicked another player; a quest may have sent it there.
+    ClickPlayer { link: PlayerLink, player_vid: u32, race: u32 },
     /// The player picked an entry of a choice (counted from 0).
     Select { link: PlayerLink, selection: usize },
     /// The player pressed "next".
@@ -126,6 +128,10 @@ fn serve(mut runtime: QuestRuntime, commands: mpsc::Receiver<QuestCommand>) {
                 if !handled {
                     link.post(move |access| access.requests.push(ConnectionRequest::UnhandledClick { vid: npc_vid, npc_vnum }));
                 }
+            }
+            QuestCommand::ClickPlayer { link, player_vid, race } => {
+                let handled = runtime.click_player(&link, player_vid, race);
+                info!(player = link.player_id(), player_vid, handled, "quest click on a player");
             }
             QuestCommand::Select { link, selection } => runtime.select(&link, selection),
             QuestCommand::Resume { link } => runtime.resume(&link),

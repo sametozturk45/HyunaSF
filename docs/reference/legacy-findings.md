@@ -57,6 +57,9 @@ her seferinde kontrol edilmelidir (bkz. `GD_SETUP`'taki `ENABLE_MOVE_CHANNEL` da
 | Taş sökme sökülen her sokete kırık taş parçası (28960) yazıyor; soketi boşaltan kod yorum satırında | Sökülen soket bir daha taş almaz | Orijinal korundu (oynanış; F4.20b) |
 | Bazı `LC_TEXT` metinleri kaynakta bozuk Korece (UTF-8 yerine geçen baytlar); `locale_string.txt`'te karşılığı yok | Client'a okunmaz metin gider | Yükseltmede en yakın numaralı satır (`[LS;1077]`) kullanıldı (F4.20a) |
 | Efsun değiştirme: `ENABLE_DRAGON_SOUL_CHANGE_BONUS_WORLDARD` açıkken her değiştirme parşömeni sonunda düz `ChangeAttribute()` çağırıyor; `USE_CHANGE_ATTRIBUTE2` (72346, 72351) ve 76014 kendi seviye tablolarıyla bir kez daha önce çağrılıyor | Özel tabloların seviyeye etkisi yok; 72346 / 72351'in tablosu 73'e toplandığı için ilk çekilişte efsun düşebiliyor ve ikinci çekiliş azalmış sayıyla yapılıyor (parşömen efsun sildirebiliyor) | Orijinal korundu, karar kullanıcının (F4.20c) |
+| `NEW_GET_EXP`: 20110-20113 bineklerinin +%10 tecrübesi bineğin benzersiz eşya hücresinde olmasını ister; binekler artık kostüm hücresinde | Bonus hiç verilmez | Taşınmadı (F4.21a) |
+| `affect.add` (quest) çalışan etkiyi `APPLY_*` numarasıyla arıyor, ama etki `POINT_*` numarasıyla saklanıyor | Aynı bonus üst üste binebilir ya da ilgisiz bir bonus yüzünden verilmez | Aynı puana aynı anda tek bonus: niyet uygulandı (Q6b) |
+| `CHARACTER_UPDATE` binek numarası taşıyor ama özgün client onu yok sayıyor | Binen oyuncu yaya görünür | Binince / inince karakter yeniden eklenir (F4.21a) |
 | `CItem::RemoveAttributeType(BYTE)` bulduğu sırayı (`int`) yine `RemoveAttributeType`'a veriyor; aşırı yükleme `BYTE`'a dönüşüp kendini sıra numarasını efsun türü sanarak çağırıyor | Addon'un eski hasar efsunlarını silmesi çalışmıyor; değiştirmede efsunlar zaten temizlendiği için etkisi yok | Rust'ta temizlenmiş yuvalara eklendiği için silme gerekmiyor (F4.20c) |
 | `[LS;398]` (değiştirme bekleme süresi) metni "dakika" diyor, koda saniye veriliyor | Yanlış süre gösterilir | Bekleme süresi taşınmadı (config'de kapalı, F4.20c) |
 | `USE_CHANGE_ATTRIBUTE_PLUS` (71189) için `UseItemEx`'te dal yok | Eşya hiçbir şey yapmaz | Aynı (taşınacak bir davranış yok) |
@@ -113,3 +116,10 @@ Port **amaçlanan kuralı** uygular (hiçbir peer'in çalışma/yedek aralığı
 - Win32 client'ın `time_t` boyutu muhtemelen 8 bayttır (sunucu 4); `GameToClient::Time` ve `BiologManagerInfo` paketlerinde
   uyumsuzluk olabilir (doğrulanmadı).
 - Client'ta `_IMPROVED_PACKET_ENCRYPTION_` açık: el sıkışmasız bağlantı mümkün değil ([docs/architecture/crypto.md](../architecture/crypto.md)).
+
+## Hasar hesabı bulguları (F4.22, 2026-12-22)
+
+- `POINT_ITEM_DROP_BONUS` hiçbir yerde okunmaz: "eşya düşürme şansı" efsunu yalnız gösterilir. Rust'ta da etkisiz bırakıldı.
+- Beceri hasarında savunma sonuçtan düşülür ve alt sınır yoktur: savunması yüksek kurban eksi hasarla iyileşebilirdi. Rust'ta alt sınır 0.
+- `CalcAttackRating` kurbanın kaçınmasını saldıranın seviyesiyle hesaplar; Rust'ta korundu.
+- Savaş türü `SPECIAL` olan canavarların düz vuruşu yoktur (113 canavar / taş); Rust'ta yakın dövüş vururlar.

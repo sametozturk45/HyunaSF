@@ -1,4 +1,4 @@
-//! The `target` functions and `find_npc_by_vnum` (original `questlua_target.cpp`): the arrow a quest puts above the
+//! The `target` functions, `find_npc_by_vnum` and `find_pc_cond` (original `questlua_target.cpp`, `questlua_global.cpp`): the arrow a quest puts above the
 //! character it sends the player to. The script only asks; the runtime keeps the targets (`quest::targets`).
 
 use std::cell::RefCell;
@@ -9,6 +9,8 @@ use hyunasf_lua::{Lua, Value};
 use super::super::context::{QuestContext, TargetRequest};
 use super::super::native_names::define;
 use super::super::targets::TargetKind;
+use crate::world::PlayerSearch;
+
 use super::{number_argument, text_argument, with_player};
 
 /// The text of an optional argument, empty when it is not a string.
@@ -124,6 +126,27 @@ pub fn register(lua: &Lua, context: &Rc<RefCell<QuestContext>>) {
                 let (x, y, _) = access.character.position();
                 let map_index = access.regions.map_index_at(x, y);
                 access.population.as_ref().and_then(|population| population.lock().expect("population poisoned").find_by_vnum(vnum, map_index))
+            })?;
+            Ok(vec![Value::Number(f64::from(vid.unwrap_or(0)))])
+        }),
+    );
+
+    // find_pc_cond(lowest level, highest level, job conditions): the identity of another player on the same map who
+    // fits, a random one when there are several (0 when there is none).
+    let player_context = Rc::clone(context);
+    define(
+        lua,
+        "find_pc_cond",
+        lua.native_values("find_pc_cond", move |_, arguments| {
+            let (Some(Value::Number(minimum)), Some(Value::Number(maximum)), Some(Value::Number(conditions))) = (arguments.first(), arguments.get(1), arguments.get(2)) else {
+                tracing::warn!("QUEST find_pc_cond: invalid argument");
+                return Ok(vec![Value::Number(0.0)]);
+            };
+            let (minimum_level, maximum_level, job_conditions) = (*minimum as i32, *maximum as i32, *conditions as u32);
+            let vid = with_player(&player_context, move |access| {
+                let (x, y, _) = access.character.position();
+                let search = PlayerSearch { except_vid: access.character.vid(), map_index: access.regions.map_index_at(x, y), minimum_level, maximum_level, job_conditions };
+                access.world.as_ref().and_then(|world| world.find_player(&search, &mut fastrand::Rng::new()))
             })?;
             Ok(vec![Value::Number(f64::from(vid.unwrap_or(0)))])
         }),

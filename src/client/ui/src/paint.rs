@@ -4,7 +4,7 @@
 //! | Property | Values | Meaning |
 //! |---|---|---|
 //! | `shadow` | color, blur, optionally x and y offset | a soft blot of that color behind the part |
-//! | `background` | color | fills the part's rectangle |
+//! | `background` | 1 or 2 colors | fills the part's rectangle; of two colors the first is at the upper edge and turns into the second towards the lower one |
 //! | `border-color` | 1, 2 or 4 colors (all; top-bottom left-right; top right bottom left) | lines along the inside of the part's edges (square corners) |
 //! | `border-width` | 1, 2 or 4 lengths, like `margin` (1 without) | how thick those lines are |
 //! | `radius` | length | rounds the corners of the background and the shadow |
@@ -63,6 +63,8 @@ pub enum PaintContent {
         /// Width of the fade across the edge in pixels; zero for a crisp edge.
         edge_softness: f32,
     },
+    /// A plain rectangle whose color goes from `upper_color` at its upper edge to `lower_color` at its lower one.
+    Gradient { upper_color: [f32; 4], lower_color: [f32; 4], corner_radius: f32 },
     /// A picture stretched over the rectangle.
     Picture {
         path: String,
@@ -181,8 +183,13 @@ impl Painter<'_, '_> {
                 let shifted = LayoutRectangle { left: rectangle.left + length(1), top: rectangle.top + length(2), ..rectangle };
                 self.push(element, shifted, PaintContent::Fill { color: faded(*color, opacity), corner_radius, edge_softness: length(0) });
             }
-            if let Some(color) = style.color("background") {
-                self.push(element, rectangle, PaintContent::Fill { color: faded(color, opacity), corner_radius, edge_softness: 0.0 });
+            match style.values("background") {
+                [Value::Color(upper), Value::Color(lower)] => self.push(element, rectangle, PaintContent::Gradient { upper_color: faded(*upper, opacity), lower_color: faded(*lower, opacity), corner_radius }),
+                _ => {
+                    if let Some(color) = style.color("background") {
+                        self.push(element, rectangle, PaintContent::Fill { color: faded(color, opacity), corner_radius, edge_softness: 0.0 });
+                    }
+                }
             }
             self.paint_border(element, style, rectangle, opacity);
             let tint = faded(style.color("color").unwrap_or(WHITE), opacity);

@@ -192,7 +192,7 @@ fn no_mount_jumps_when_its_wait_begins() {
 }
 
 /// Mount 20601 sinks 16 cm in its second wait, so its list keeps only the first one (user decision, 2026-12-24).
-/// Skipped where the pack of the winter sets is missing: it is not part of the repository.
+/// Skipped where the pack of the winter sets is missing (the original client has no such pack).
 #[test]
 fn the_crystal_angel_mount_has_one_wait() {
     let directory = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../data/client/pack"));

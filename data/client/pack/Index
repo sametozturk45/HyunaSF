@@ -10,6 +10,8 @@ update_lv90
 *
 patch_halloween_2025
 *
+hyunasf_costumes
+*
 patch_season_1_1
 *
 patch_season_1
@@ -37,6 +39,8 @@ maps
 property
 *
 root
+*
+hyunasf_costume_tables
 *
 season
 *

@@ -39,7 +39,7 @@ fn loads_every_item_of_the_real_item_proto() {
     let (Some(proto), Some(names)) = (conf_file("item_proto.txt"), conf_file("item_names.txt")) else { return };
     let set = load_item_proto(&ItemProtoSources { proto: &proto, names: &names, language_names: &[] }).expect("the shipped item_proto loads");
 
-    assert_eq!(set.items.len(), 11_627, "one item per data row");
+    assert_eq!(set.items.len(), 11_660, "one item per data row");
     assert!(set.items.windows(2).all(|pair| pair[0].vnum <= pair[1].vnum), "sorted by vnum");
 
     let count_of_kind = |kind: &str| {
@@ -48,7 +48,7 @@ fn loads_every_item_of_the_real_item_proto() {
     };
     // Counts taken straight from the TSV (cut -f3 | sort | uniq -c).
     assert_eq!(count_of_kind("ITEM_ARMOR"), 3936);
-    assert_eq!(count_of_kind("ITEM_COSTUME"), 2297);
+    assert_eq!(count_of_kind("ITEM_COSTUME"), 2327);
     assert_eq!(count_of_kind("ITEM_WEAPON"), 2065);
 
     let yang = set.items.iter().find(|item| item.vnum == 1).expect("item 1 exists");
@@ -87,7 +87,7 @@ fn loads_every_mob_of_the_real_mob_proto() {
     let (Some(proto), Some(names)) = (conf_file("mob_proto.txt"), conf_file("mob_names.txt")) else { return };
     let set = load_mob_proto(&proto, &names).expect("the shipped mob_proto loads");
 
-    assert_eq!(set.mobs.len(), 2_945, "one mob per data row");
+    assert_eq!(set.mobs.len(), 2_951, "one mob per data row");
     assert!(set.mobs.windows(2).all(|pair| pair[0].vnum <= pair[1].vnum), "sorted by vnum");
     let wild_dog = set.mobs.iter().find(|mob| mob.vnum == 101).expect("mob 101 exists");
     assert_eq!(wild_dog.locale_name.as_bytes(), b"Wild Dog");

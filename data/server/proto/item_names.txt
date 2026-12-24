@@ -12149,3 +12149,36 @@ VNUM	LOCALE_NAME
 61036	Buffi Dragon Power Book
 61037	Buffi Speed of Wind Book
 61038	Buffi Strengthened Attack Book
+57571	Kutup Iþýðý Kostümü
+57573	Kutup Iþýðý Saç Stili
+57577	Kutup Iþýðý Hançeri
+57575	Kutup Iþýðý Kýlýcý
+57578	Kutup Iþýðý Yayý
+57580	Kutup Iþýðý Yelpazesi
+57579	Kutup Iþýðý Çaný
+57576	Kutup Iþýðý Býçaðý
+86091	Kutup Iþýðý Kanatlarý
+57583	Kutup Iþýðý Atý
+57582	Kutup Iþýðý Peti
+57586	Kristal Melek Kostümü
+57588	Kristal Melek Saç Stili
+57592	Kristal Melek Hançeri
+57590	Kristal Melek Kýlýcý
+57593	Kristal Melek Yayý
+57595	Kristal Melek Yelpazesi
+57594	Kristal Melek Çaný
+57591	Kristal Melek Býçaðý
+86101	Kristal Melek Kanatlarý
+57598	Kristal Melek Atý
+57597	Kristal Melek Peti
+57601	Altýn Yýlbaþý Kostümü
+57603	Altýn Yýlbaþý Saç Stili
+57607	Altýn Yýlbaþý Hançeri
+57605	Altýn Yýlbaþý Kýlýcý
+57608	Altýn Yýlbaþý Yayý
+57610	Altýn Yýlbaþý Yelpazesi
+57609	Altýn Yýlbaþý Çaný
+57606	Altýn Yýlbaþý Býçaðý
+86111	Altýn Yýlbaþý Kanatlarý
+57613	Altýn Yýlbaþý Atý
+57612	Altýn Yýlbaþý Peti

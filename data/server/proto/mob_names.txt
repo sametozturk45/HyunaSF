@@ -3093,3 +3093,9 @@ VNUM	LOCALE_NAME
 9821	Samia
 8731	Snowball
 65000	Buffi
+20600	Kutup Iþýðý Atý
+34437	Kutup Iþýðý Peti
+20601	Kristal Melek Atý
+34438	Kristal Melek Peti
+20602	Altýn Yýlbaþý Atý
+34439	Altýn Yýlbaþý Peti

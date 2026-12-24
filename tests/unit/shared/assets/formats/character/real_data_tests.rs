@@ -216,7 +216,7 @@ fn items_have_names_and_drop_models() {
 #[test]
 fn every_glowing_weapon_is_a_weapon_costume_with_a_readable_effect_on_each_race_that_may_wear_it() {
     let Some(packs) = packs() else { return };
-    // The table came with the winter costume sets, whose packs are not part of the repository.
+    // The table came with the winter costume sets, whose packs the original client does not have.
     if !packs.contains(WEAPON_SHINE_PATH) {
         return;
     }

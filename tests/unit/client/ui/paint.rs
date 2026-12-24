@@ -32,6 +32,7 @@ struct Sample {
     hidden: Vec<bool>,
     texts: Vec<Option<String>>,
     slot_items: Vec<Vec<SlotItem>>,
+    usable_cell_counts: Vec<Option<usize>>,
 }
 
 impl Sample {
@@ -40,11 +41,11 @@ impl Sample {
         let structure = Structure::parse(structure_source).unwrap();
         let styles = StyleSheet::parse(style_source).unwrap().computed_styles(&structure, &[]);
         let count = structure.elements().len();
-        Self { hidden: crate::layout::hidden_elements(&structure, &styles), texts: structure.texts(), rectangles: vec![area; count], slot_items: vec![Vec::new(); count], styles, structure }
+        Self { hidden: crate::layout::hidden_elements(&structure, &styles), texts: structure.texts(), rectangles: vec![area; count], slot_items: vec![Vec::new(); count], usable_cell_counts: vec![None; count], styles, structure }
     }
 
     fn input(&self, scale: f32) -> PaintInput<'_> {
-        PaintInput { structure: &self.structure, styles: &self.styles, rectangles: &self.rectangles, hidden: &self.hidden, texts: &self.texts, text_colors: &[], slot_items: &self.slot_items, first_shown_cells: &[], clips: &[], hovered_cell: None, carried_cell: None, caret: None, scale }
+        PaintInput { structure: &self.structure, styles: &self.styles, rectangles: &self.rectangles, hidden: &self.hidden, texts: &self.texts, text_colors: &[], slot_items: &self.slot_items, first_shown_cells: &[], usable_cell_counts: &self.usable_cell_counts, clips: &[], hovered_cell: None, carried_cell: None, caret: None, scale }
     }
 }
 
@@ -299,4 +300,15 @@ fn a_background_of_two_colors_runs_from_the_upper_to_the_lower_one() {
     let sample = Sample::new("panel#shade", "#shade { background: #00000000 #ff0000; radius: 4; opacity: 0.5; }", AREA);
     let commands = paint_commands(&sample.input(2.0), &FixedSizes);
     assert_eq!(commands.into_iter().map(|command| command.content).collect::<Vec<_>>(), [PaintContent::Gradient { upper_color: [0.0; 4], lower_color: [1.0, 0.0, 0.0, 0.5], corner_radius: 8.0 }]);
+}
+
+#[test]
+fn cells_that_take_no_items_are_covered_with_a_color_or_a_picture() {
+    let mut sample = Sample::new("slots#dark slots#capped slots#plain", "slots { columns: 5; rows: 1; }\n#dark { cell-lock: #000000; }\n#capped { cell-lock: \"cap.tga\"; }", AREA);
+    assert!(paint_commands(&sample.input(1.0), &FixedSizes).is_empty(), "nothing is locked unless the logic says so");
+    sample.usable_cell_counts = vec![Some(3); 3];
+    let commands = paint_commands(&sample.input(1.0), &FixedSizes);
+    let covers: Vec<(f32, PaintContent)> = commands.iter().map(|command| (command.rectangle.left, command.content.clone())).collect();
+    let black = PaintContent::Fill { color: [0.0, 0.0, 0.0, 1.0], corner_radius: 0.0, edge_softness: 0.0 };
+    assert_eq!(covers, [(70.0, black.clone()), (90.0, black), (70.0, picture("cap.tga", false)), (90.0, picture("cap.tga", false))], "the cells are 20 wide");
 }

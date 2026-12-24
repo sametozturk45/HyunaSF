@@ -15,10 +15,14 @@
 //! a quaternion, 9 for a scale / shear matrix). Sampling is pure: [`TransformTrack::sample`] gives a bone's local
 //! [`BoneTransform`] at a time, [`Animation::sample_skeleton`] one per skeleton bone.
 //!
-//! Interpolation (decision, see `docs/client/formats.md`): Granny evaluates degree 1..3 curves as B-splines whose
-//! knots are the stored knots. Here every control is treated as the value at its knot (as LSLib's exporters do):
-//! degree 0 holds the value, higher degrees interpolate linearly between neighbouring knots, quaternions with a
-//! normalized, shortest arc blend. For the densely sampled curves of the game the difference is small.
+//! Interpolation (see `docs/client/formats.md`): degree 0 holds the value, degree 1 goes straight from control to
+//! control, degree 2 and 3 are B-splines over the stored knots, as in `GrannyEvaluateCurveAtT`. The curve passes near a
+//! control of a B-spline, not through it: reading the controls as the values at their knots made mounts jump when their
+//! wait began. The quaternions of a B-spline are blended component by component with the signs the file has, then
+//! normalized; the exporter keeps neighbours on one side, and where it did not the original turns the long way too.
+//! In a motion that loops, the last knot stands for the first one of the next round and both ends shape each other, so the
+//! body goes over the seam without a kink ([`Animation::sample_looping_skeleton`]); one played once ends at its own knots.
+//! Both were compared with the original `granny2.dll` and are the same within float precision.
 //!
 //! A curve without knots is a value, not a gap: the exporter drops a curve that stays at identity, so the bone sits
 //! at position zero, unrotated and unscaled, wherever the model's own rest pose has it. The rest pose stands in only
@@ -34,6 +38,10 @@ use super::object_tree::{FieldView, MemberKind, ObjectView, read_number, type_me
 const POSITION_DIMENSION: usize = 3;
 const ORIENTATION_DIMENSION: usize = 4;
 const SCALE_SHEAR_DIMENSION: usize = 9;
+/// Highest B-spline degree evaluated; Granny stores no higher one.
+const MAXIMUM_DEGREE: usize = 3;
+/// Controls that take part in one value of a curve of the highest degree.
+const MAXIMUM_BLENDED_CONTROLS: usize = MAXIMUM_DEGREE + 1;
 /// Granny's quaternion packing tables (`D4nK16uC15u`, `D4nK8uC7u`): for each of the 16 selector values a scale and
 /// an offset that maps the stored integer of one component to its range.
 const QUATERNION_SCALE_TABLE: [f32; 16] = {
@@ -108,11 +116,20 @@ impl CurveFormat {
     }
 }
 
+/// What a curve finds beyond its first and last knot.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum CurveEnds {
+    /// The knot and the control at that end, again and again: a motion played once.
+    Held,
+    /// The next round: the last knot is the first one again, `duration` seconds later.
+    Looping { duration: f32 },
+}
+
 /// One animation curve in decoded form.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Curve {
     pub format: CurveFormat,
-    /// B-spline degree from the file (0 = steps, 1 = linear, 2 / 3 = smooth); see the module notes.
+    /// B-spline degree from the file (0 = steps, 1 = linear, 2 / 3 = B-spline); see the module notes.
     pub degree: u8,
     /// Floats per knot.
     pub dimension: usize,
@@ -151,31 +168,125 @@ impl Curve {
         &self.controls[index * self.dimension..(index + 1) * self.dimension]
     }
 
-    /// The value at `time` (clamped to the first and last knot), `None` for a curve without knots (identity or
-    /// unreadable, see [`Curve::is_identity`]). `normalize` blends as quaternions (shortest arc, unit length).
+    /// Which round of a looping curve `index` lies in, and the knot it is there. The last knot is not counted: it is the
+    /// first one of the next round.
+    fn round_and_knot(&self, index: isize) -> (isize, usize) {
+        let knots_per_round = self.knots.len() as isize - 1;
+        (index.div_euclid(knots_per_round), index.rem_euclid(knots_per_round) as usize)
+    }
+
+    /// The time of knot `index`, which may lie beyond either end.
+    fn knot_beyond(&self, index: isize, ends: CurveEnds) -> f32 {
+        match ends {
+            CurveEnds::Held => self.knots[index.clamp(0, self.knots.len() as isize - 1) as usize],
+            CurveEnds::Looping { duration } => {
+                let (round, knot) = self.round_and_knot(index);
+                self.knots[knot] + duration * round as f32
+            }
+        }
+    }
+
+    /// The control of knot `index`, which may lie beyond either end, and the sign to take it with: a quaternion curve can
+    /// end on the negative of the quaternion it starts with, and every round then changes the sign.
+    fn control_beyond(&self, index: isize, ends: CurveEnds, is_quaternion: bool) -> (&[f32], f32) {
+        match ends {
+            CurveEnds::Held => (self.control(index.clamp(0, self.knots.len() as isize - 1) as usize), 1.0),
+            CurveEnds::Looping { .. } => {
+                let (round, knot) = self.round_and_knot(index);
+                let changes_sign = is_quaternion && round % 2 != 0 && self.control(0).iter().zip(self.control(self.knots.len() - 1)).map(|(first, last)| first * last).sum::<f32>() < 0.0;
+                (self.control(knot), if changes_sign { -1.0 } else { 1.0 })
+            }
+        }
+    }
+
+    /// The value at `time`, `None` for a curve without knots (identity or unreadable, see [`Curve::is_identity`]).
+    /// Before the first knot the curve holds its first control, after the last one its end. `normalize` blends as
+    /// quaternions (unit length).
     pub fn sample(&self, time: f32, normalize: bool) -> Option<Vec<f32>> {
+        let mut value = vec![0.0; self.dimension];
+        self.sample_into(time, CurveEnds::Held, normalize, &mut value).then_some(value)
+    }
+
+    /// [`Curve::sample`] for a motion of `duration` seconds that starts over at its end; `time` lies in `0..duration`.
+    pub fn sample_looping(&self, time: f32, duration: f32, normalize: bool) -> Option<Vec<f32>> {
+        let mut value = vec![0.0; self.dimension];
+        self.sample_into(time, CurveEnds::Looping { duration }, normalize, &mut value).then_some(value)
+    }
+
+    /// [`Curve::sample`] for a curve known to have `DIMENSION` floats per knot, without an allocation (every bone needs
+    /// three of these per frame). `None` also for a curve of another dimension.
+    fn sample_array<const DIMENSION: usize>(&self, time: f32, ends: CurveEnds, normalize: bool) -> Option<[f32; DIMENSION]> {
+        let mut value = [0.0; DIMENSION];
+        (self.dimension == DIMENSION && self.sample_into(time, ends, normalize, &mut value)).then_some(value)
+    }
+
+    /// Writes the value at `time` into `value` (`dimension` floats); false for a curve without knots.
+    fn sample_into(&self, time: f32, ends: CurveEnds, normalize: bool, value: &mut [f32]) -> bool {
         let count = self.knots.len();
         if count == 0 {
-            return None;
+            return false;
         }
-        if count == 1 || time <= self.knots[0] || !time.is_finite() {
-            return Some(self.control(0).to_vec());
+        if count == 1 || !time.is_finite() || ends == CurveEnds::Held && time <= self.knots[0] {
+            value.copy_from_slice(self.control(0));
+            return true;
         }
-        if time >= self.knots[count - 1] {
-            return Some(self.control(count - 1).to_vec());
+        let is_quaternion = normalize && self.dimension == ORIENTATION_DIMENSION;
+        // The first knot after `time`; the span it closes holds `time`. Past the last knot the last span goes on.
+        let end = self.knots[..count - 1].partition_point(|knot| *knot <= time) as isize;
+        let degree = usize::from(self.degree).min(MAXIMUM_DEGREE);
+        if degree <= 1 {
+            // Steps, and a line played once, stay at the last control once they have reached it.
+            if time >= self.knots[count - 1] && (degree == 0 || ends == CurveEnds::Held) {
+                value.copy_from_slice(self.control(count - 1));
+                return true;
+            }
+            // The shorter arc makes the sign of a control irrelevant.
+            let ((from, _), (to, _)) = (self.control_beyond(end - 1, ends, false), self.control_beyond(end, ends, false));
+            if degree == 0 {
+                value.copy_from_slice(from);
+                return true;
+            }
+            let (start, stop) = (self.knot_beyond(end - 1, ends), self.knot_beyond(end, ends));
+            let fraction = if stop > start { ((time - start) / (stop - start)).clamp(0.0, 1.0) } else { 0.0 };
+            if is_quaternion {
+                value.copy_from_slice(&blend_quaternions(from, to, fraction));
+            } else {
+                value.iter_mut().zip(from.iter().zip(to)).for_each(|(value, (from, to))| *value = from + (to - from) * fraction);
+            }
+            return true;
         }
-        // The last knot not after `time`.
-        let index = self.knots.partition_point(|knot| *knot <= time).saturating_sub(1).min(count - 2);
-        let (start, end) = (self.control(index), self.control(index + 1));
-        if self.degree == 0 {
-            return Some(start.to_vec());
+        let weights = self.spline_weights(end, degree, time, ends);
+        value.fill(0.0);
+        for (position, weight) in weights[..=degree].iter().enumerate() {
+            let (control, sign) = self.control_beyond(end + position as isize - degree as isize, ends, is_quaternion);
+            value.iter_mut().zip(control).for_each(|(value, control)| *value += control * weight * sign);
         }
-        let span = self.knots[index + 1] - self.knots[index];
-        let fraction = if span > 0.0 { ((time - self.knots[index]) / span).clamp(0.0, 1.0) } else { 0.0 };
-        if normalize && self.dimension == ORIENTATION_DIMENSION {
-            return Some(blend_quaternions(start, end, fraction).to_vec());
+        if is_quaternion {
+            let normalized = normalized_quaternion([value[0], value[1], value[2], value[3]]);
+            value.copy_from_slice(&normalized);
         }
-        Some(start.iter().zip(end).map(|(from, to)| from + (to - from) * fraction).collect())
+        true
+    }
+
+    /// The shares of the controls `end - degree ..= end` in the value at `time`, which lies in the span that knot `end`
+    /// closes (de Boor's algorithm, run on the weights so that it costs the same for every dimension).
+    fn spline_weights(&self, end: isize, degree: usize, time: f32, ends: CurveEnds) -> [f32; MAXIMUM_BLENDED_CONTROLS] {
+        // Every knot the spans below touch: `end - degree ..= end + degree - 1`.
+        let knots: [f32; 2 * MAXIMUM_DEGREE] = std::array::from_fn(|position| if position < 2 * degree { self.knot_beyond(end + position as isize - degree as isize, ends) } else { 0.0 });
+        let mut weights = [0.0; MAXIMUM_BLENDED_CONTROLS];
+        weights[0] = 1.0;
+        for order in 1..=degree {
+            let mut carried = 0.0;
+            for (step, weight) in weights[..order].iter_mut().enumerate() {
+                let (from, to) = (knots[degree + step - order], knots[degree + step]);
+                let fraction = if to > from { (time - from) / (to - from) } else { 0.0 };
+                let shared = *weight;
+                *weight = carried + shared * (1.0 - fraction);
+                carried = shared * fraction;
+            }
+            weights[order] = carried;
+        }
+        weights
     }
 }
 
@@ -209,12 +320,24 @@ impl TransformTrack {
     /// (a few exported files store NaN controls), fall back to `rest` (pass the bone's rest pose, or
     /// [`BoneTransform::IDENTITY`]).
     pub fn sample(&self, time: f32, rest: &BoneTransform) -> BoneTransform {
-        let usable = |curve: &Curve, normalize: bool, dimension: usize| curve.sample(time, normalize).filter(|values| values.len() == dimension && values.iter().all(|value| value.is_finite()));
+        self.sample_with(time, CurveEnds::Held, rest)
+    }
+
+    /// [`TransformTrack::sample`] in a motion of `duration` seconds that starts over at its end; `time` lies in
+    /// `0..duration`.
+    pub fn sample_looping(&self, time: f32, duration: f32, rest: &BoneTransform) -> BoneTransform {
+        self.sample_with(time, CurveEnds::Looping { duration }, rest)
+    }
+
+    fn sample_with(&self, time: f32, ends: CurveEnds, rest: &BoneTransform) -> BoneTransform {
+        fn usable<const DIMENSION: usize>(curve: &Curve, time: f32, ends: CurveEnds, normalize: bool) -> Option<[f32; DIMENSION]> {
+            curve.sample_array(time, ends, normalize).filter(|values| values.iter().all(|value| value.is_finite()))
+        }
         // What a curve without usable values stands for.
         let default_of = |curve: &Curve| if curve.is_identity() { BoneTransform::IDENTITY } else { *rest };
-        let position = usable(&self.position, false, POSITION_DIMENSION).map_or_else(|| default_of(&self.position).position, |values| [values[0], values[1], values[2]]);
-        let orientation = usable(&self.orientation, true, ORIENTATION_DIMENSION).map_or_else(|| default_of(&self.orientation).orientation, |values| normalized_quaternion([values[0], values[1], values[2], values[3]]));
-        let scale_shear = usable(&self.scale_shear, false, SCALE_SHEAR_DIMENSION).map_or_else(|| default_of(&self.scale_shear).scale_shear, |values| std::array::from_fn(|row| std::array::from_fn(|column| values[row * 3 + column])));
+        let position = usable::<POSITION_DIMENSION>(&self.position, time, ends, false).unwrap_or_else(|| default_of(&self.position).position);
+        let orientation = usable::<ORIENTATION_DIMENSION>(&self.orientation, time, ends, true).map_or_else(|| default_of(&self.orientation).orientation, normalized_quaternion);
+        let scale_shear = usable::<SCALE_SHEAR_DIMENSION>(&self.scale_shear, time, ends, false).map_or_else(|| default_of(&self.scale_shear).scale_shear, |values| std::array::from_fn(|row| std::array::from_fn(|column| values[row * 3 + column])));
         BoneTransform { position, orientation, scale_shear }
     }
 }
@@ -285,6 +408,16 @@ impl Animation {
     /// without a track keep their rest pose. Feed the result to [`Skeleton::world_transforms`].
     pub fn sample_skeleton(&self, skeleton: &Skeleton, time: f32) -> Vec<BoneTransform> {
         skeleton.bones.iter().map(|bone| self.track(&bone.name).map_or(bone.rest_transform, |track| track.sample(time, &bone.rest_transform))).collect()
+    }
+
+    /// [`Animation::sample_skeleton`] for a motion that starts over at its end (a loop count of 0 in the original:
+    /// waiting, walking, running): `time` is wrapped, and the end runs into the start without a kink.
+    pub fn sample_looping_skeleton(&self, skeleton: &Skeleton, time: f32) -> Vec<BoneTransform> {
+        if self.duration.is_nan() || self.duration <= 0.0 {
+            return self.sample_skeleton(skeleton, time);
+        }
+        let time = self.looped_time(time);
+        skeleton.bones.iter().map(|bone| self.track(&bone.name).map_or(bone.rest_transform, |track| track.sample_looping(time, self.duration, &bone.rest_transform))).collect()
     }
 }
 

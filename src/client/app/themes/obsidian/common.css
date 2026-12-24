@@ -153,6 +153,7 @@ slot, slots {
     item-mark: "theme:obsidian/assets/item-mark.png";
     item-dim: #06080eb8;
     item-rest: #05070cc4;
+    cell-lock: #020306c8;
     font-size: 11;
     text-color: #ffffff;
 }
@@ -193,6 +194,7 @@ tooltip {
 .item-tooltip .condition { text-color: #d6bc7c; }
 .item-tooltip .positive, .item-tooltip .bonus { text-color: #82d9a4; }
 .item-tooltip .rare-bonus { text-color: #aef0c4; }
+.item-tooltip .random-bonus { text-color: #7af6d4; }
 .item-tooltip .negative, .item-tooltip .disabled { text-color: #f08285; }
 .item-tooltip .look-title { text-color: #93bce8; }
 .item-tooltip .look-name { text-color: #cfe082; }
@@ -216,3 +218,6 @@ tooltip {
     text-align: start;
     text-color: #cfd8e6;
 }
+.item-tooltip .game-master-vnum { text-color: #f863ff; }
+.item-tooltip .game-master-kind { text-color: #00cfb6; }
+.item-tooltip .game-master-sockets { text-color: #00b6d6; }

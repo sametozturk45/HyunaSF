@@ -26,6 +26,29 @@ const MINIMUM_ATTACK_INTERVAL_MS: u32 = 400;
 /// Sight of aggressive monsters whose table has none.
 pub const DEFAULT_AGGRESSIVE_SIGHT_UNITS: i32 = 1_500;
 
+/// A walk somebody is on, a monster or a player; where it ends is the walker's own place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WalkPath {
+    pub from: (i32, i32),
+    pub started_ms: u32,
+    pub duration_ms: u32,
+}
+
+impl WalkPath {
+    pub fn is_underway(&self, now_ms: u32) -> bool {
+        now_ms.wrapping_sub(self.started_ms) < self.duration_ms
+    }
+
+    /// Where the walker is on its way to `destination` (original `StateMove`).
+    pub fn position(&self, destination: (i32, i32), now_ms: u32) -> (i32, i32) {
+        if !self.is_underway(now_ms) {
+            return destination;
+        }
+        let progress = now_ms.wrapping_sub(self.started_ms) as f32 / self.duration_ms as f32;
+        (self.from.0 + ((destination.0 - self.from.0) as f32 * progress) as i32, self.from.1 + ((destination.1 - self.from.1) as f32 * progress) as i32)
+    }
+}
+
 pub fn distance(from: (i32, i32), to: (i32, i32)) -> f32 {
     (((to.0 - from.0) as f32).powi(2) + ((to.1 - from.1) as f32).powi(2)).sqrt()
 }

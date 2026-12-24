@@ -1,0 +1,29 @@
+// Ejderha taşı arındırma, modern tema. ELLE YAZILMIŞ. Zorunlu: `grade-mode`, `step-mode`, `strength-mode`, `materials` (5 x 3), `result`, `fee`, `refine-button`.
+window#dragon-soul-refine.window {
+    image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
+    image.crest
+    panel#header.header {
+        text#title.window-title "@DRAGONSOUL_REFINE_WINDOW_TITLE"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel.divider { panel.line-left  image.gem  panel.line-right }
+    panel#mode-tabs {
+        button#grade-mode.tab { text "@GRADE_SELECT" }
+        button#step-mode.tab { text "@STEP_SELECT" }
+        button#strength-mode.tab { text "@STRENGTH_SELECT" }
+    }
+    panel#work-row {
+        slots#materials
+        panel#arrow
+        panel#result-frame.well { slot#result }
+    }
+    panel#fee-row {
+        text.caption "@REFINE_MONEY"
+        text#fee "0 Yang"
+    }
+    panel.button-row {
+        button#automatic-button.chip { text "@SIMYA_OTO_YAZISI" }
+        button#refine-button.chip.primary { text "@DO_REFINE" }
+    }
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
+}

@@ -7,21 +7,23 @@
 //! [`NonPlayer::current_position`] says where the mob is on the way. Decisions use that position, so what the
 //! server believes and what the clients animate stay together.
 
-use hyunasf_protocol::generated::constants::{AIFLAG_AGGRESSIVE, BATTLE_TYPE_MAGIC, BATTLE_TYPE_RANGE, IMMUNE_REFLECT, IMMUNE_STUN};
-use hyunasf_protocol::generated::game_to_client::{CharacterAdd, CharacterAdditionalInfo, CharacterUpdate, Move, Target};
+use hyunasf_protocol::generated::constants::{AIFLAG_AGGRESSIVE, BATTLE_TYPE_MAGIC, BATTLE_TYPE_RANGE, IMMUNE_REFLECT, IMMUNE_SLOW, IMMUNE_STUN, MOB_RESIST_POISON, WALKMODE_RUN, WALKMODE_WALK};
+use hyunasf_protocol::generated::game_to_client::{CharacterAdd, CharacterAdditionalInfo, CharacterUpdate, Move, Target, WalkMode};
 use hyunasf_protocol::generated::headers::game_to_client;
 use hyunasf_protocol::generated::tables::MobTable;
 use hyunasf_protocol::wire::{FixedCString, WireCodec};
 use tracing::debug;
 
+use crate::companions::{self, CompanionKind};
+use crate::ailments::{self, Ailment, AilmentKind, Ailments, SLOW_SPEED_LOSS, Throb};
 use crate::combat::{AttackerProfile, DefenderProfile, ElementPercents, StrikeKind, WeaponResists};
 use crate::connection::MOVE_FUNCTION_WALK;
 use crate::map_regions::empire_of_map;
-use crate::mob_ai::{self, ATTACK_RANGE_TOLERANCE, DEFAULT_AGGRESSIVE_SIGHT_UNITS, DEFAULT_ATTACK_RANGE_UNITS, LEASH_DISTANCE_UNITS, MAXIMUM_CHASE_STEP_UNITS, REAIM_DISTANCE_UNITS, REAIM_INTERVAL_MS, TARGET_SCAN_INTERVAL_MS};
+use crate::mob_ai::{self, ATTACK_RANGE_TOLERANCE, DEFAULT_AGGRESSIVE_SIGHT_UNITS, DEFAULT_ATTACK_RANGE_UNITS, LEASH_DISTANCE_UNITS, MAXIMUM_CHASE_STEP_UNITS, REAIM_DISTANCE_UNITS, REAIM_INTERVAL_MS, TARGET_SCAN_INTERVAL_MS, WalkPath};
 use crate::motion_data::{MobMotion, calculate_duration};
 use crate::spawn_planner::PlannedSpawn;
 use crate::spawn_rules::SpawnArea;
-use crate::world::PlayerSnapshot;
+use crate::world::{Heading, PlayerSnapshot};
 
 /// Character types a mob table entry can have (original `CHAR_TYPE_*`); the client uses the same numbers.
 pub const MOB_KIND_MONSTER: u8 = 0;
@@ -29,10 +31,6 @@ pub const MOB_KIND_NPC: u8 = 1;
 pub const MOB_KIND_STONE: u8 = 2;
 /// `FUNC_WAIT` of the move packet: the monster stands at the given place.
 const MOVE_FUNCTION_WAIT: u8 = 0;
-/// How long a player's hit stuns a monster (original `NormalAttackAffect`: four seconds, two between players).
-const STUN_DURATION_MS: u32 = 4_000;
-/// The affect flag of a stunned character (original `AFF_STUN`, number 6; number `n` is bit `n - 1`).
-const AFFECT_FLAG_STUN: u32 = 1 << 5;
 /// `FUNC_ATTACK` of the move packet: the monster plays its attack motion.
 const MOVE_FUNCTION_ATTACK: u8 = 2;
 
@@ -98,12 +96,20 @@ pub enum Life {
     WaitingForRespawn { respawn_at_ms: u32 },
 }
 
-/// The walk a mob is on.
+/// What makes a mob the pet or the waiting mount of a player.
 #[derive(Debug, Clone, Copy)]
-struct MovePath {
-    from: (i32, i32),
-    started_ms: u32,
-    duration_ms: u32,
+pub(crate) struct Companion {
+    pub kind: CompanionKind,
+    pub owner_vid: u32,
+    /// When it looks for its owner again.
+    pub next_look_at_ms: u32,
+    /// Where the owner was when the pet set out after it.
+    aimed_at: Option<(i32, i32)>,
+    /// When the mount may wander about again.
+    pub(crate) next_stroll_at_ms: u32,
+    /// When the mount last picked another side of its owner to stop at (original `m_dwLastChangeAttackPositionTime`).
+    changed_side_at_ms: Option<u32>,
+    is_walking_mode: bool,
 }
 
 /// A monster or NPC in the world.
@@ -140,7 +146,7 @@ pub struct NonPlayer {
     pub(crate) spawn: PlannedSpawn,
     pub(crate) table: MobTable,
     pub(crate) life: Life,
-    path: Option<MovePath>,
+    path: Option<WalkPath>,
     /// When the next wander may start (server milliseconds); `None` for mobs that stand still.
     next_walk_at_ms: Option<u32>,
     /// Attacks on sight (the spawn rule says so, or the mob table flags it).
@@ -168,8 +174,10 @@ pub struct NonPlayer {
     ordered_return: Option<(i32, i32)>,
     /// Since when the target cannot be hurt (dead or just revived); the monster gives up after a while.
     waiting_since_ms: Option<u32>,
-    /// A stunned monster neither walks nor strikes until then.
-    stunned_until_ms: Option<u32>,
+    /// Stun, poison and the like. A stunned monster neither walks nor strikes, a slowed one walks slower.
+    ailments: Ailments,
+    /// Set for an animal that goes with a player (see [`crate::companions`]).
+    pub(crate) companion: Option<Companion>,
 }
 
 impl NonPlayer {
@@ -219,34 +227,34 @@ impl NonPlayer {
             returned_to: None,
             ordered_return: None,
             waiting_since_ms: None,
-            stunned_until_ms: None,
+            ailments: Ailments::default(),
+            companion: None,
             damage_by_player: std::collections::HashMap::new(),
         }
     }
 
     /// Where the mob is right now: on its way between the start of its walk and the destination.
     pub fn current_position(&self, now_ms: u32) -> (i32, i32) {
-        let Some(path) = self.path else { return (self.x, self.y) };
-        let elapsed = now_ms.wrapping_sub(path.started_ms);
-        if path.duration_ms == 0 || elapsed >= path.duration_ms {
-            return (self.x, self.y);
-        }
-        let progress = elapsed as f32 / path.duration_ms as f32;
-        (path.from.0 + ((self.x - path.from.0) as f32 * progress) as i32, path.from.1 + ((self.y - path.from.1) as f32 * progress) as i32)
+        self.path.map_or((self.x, self.y), |path| path.position((self.x, self.y), now_ms))
     }
 
     fn is_walking(&self, now_ms: u32) -> bool {
-        self.path.is_some_and(|path| now_ms.wrapping_sub(path.started_ms) < path.duration_ms)
+        self.path.is_some_and(|path| path.is_underway(now_ms))
     }
 
     /// Starts a walk from where the mob is now to `destination`.
     fn begin_walk(&mut self, now_ms: u32, destination: (i32, i32)) -> WanderStep {
+        self.begin_walk_at(now_ms, destination, self.motion.run_speed)
+    }
+
+    /// The same at `standard_speed` world units per second.
+    fn begin_walk_at(&mut self, now_ms: u32, destination: (i32, i32), standard_speed: f32) -> WanderStep {
         let from = self.current_position(now_ms);
         // Original `CalculateMoveDuration`: the time at the standard speed, scaled by the moving speed.
-        let standard_duration_ms = (mob_ai::distance(from, destination) / self.motion.run_speed * 1000.0) as i32;
-        let duration_ms = calculate_duration(i32::from(self.moving_speed), standard_duration_ms).max(0) as u32;
+        let standard_duration_ms = (mob_ai::distance(from, destination) / standard_speed * 1000.0) as i32;
+        let duration_ms = calculate_duration(i32::from(self.current_moving_speed()), standard_duration_ms).max(0) as u32;
         let facing_degrees = mob_ai::facing_degrees(from, destination);
-        self.path = Some(MovePath { from, started_ms: now_ms, duration_ms });
+        self.path = Some(WalkPath { from, started_ms: now_ms, duration_ms });
         (self.x, self.y, self.facing_degrees) = (destination.0, destination.1, facing_degrees);
         WanderStep { x: destination.0, y: destination.1, duration_ms, facing_degrees }
     }
@@ -259,7 +267,9 @@ impl NonPlayer {
     }
 
     /// Original `EncodeInsertPacket`: a client learns about a mob with `CHARACTER_ADD`, and NPCs additionally
-    /// carry their name in `CHAR_ADDITIONAL_INFO`. The position is the end of the walk the mob is on.
+    /// carry their name in `CHAR_ADDITIONAL_INFO`. The position is the end of the walk the mob is on. Clients take
+    /// whoever appears for running, so a pet that walks says so right away; the original sends the mode only together
+    /// with a step it is in the middle of, here the mode is part of the look the world keeps.
     pub fn appearance_packets(&self) -> Vec<u8> {
         let add = CharacterAdd {
             header: game_to_client::CHARACTER_ADD,
@@ -269,9 +279,9 @@ impl NonPlayer {
             y: self.y,
             kind: self.kind,
             race_num: self.vnum,
-            moving_speed: self.moving_speed.clamp(0, i16::from(u8::MAX)) as u8,
+            moving_speed: self.companion.and_then(|companion| companion.kind.shown_moving_speed()).unwrap_or(self.current_moving_speed().clamp(0, i16::from(u8::MAX)) as u8),
             attack_speed: self.attack_speed.clamp(0, i16::from(u8::MAX)) as u8,
-            affect_flag: self.affect_flags(),
+            affect_flag: self.ailments.affect_flags(),
             ..CharacterAdd::default()
         };
         let mut bytes = add.to_wire_bytes();
@@ -279,12 +289,20 @@ impl NonPlayer {
             let info = CharacterAdditionalInfo { header: game_to_client::CHAR_ADDITIONAL_INFO, vid: self.vid, name: self.name, empire: self.empire, level: u32::from(self.level), ..CharacterAdditionalInfo::default() };
             bytes.extend(info.to_wire_bytes());
         }
+        if self.companion.is_some_and(|companion| companion.is_walking_mode) {
+            bytes.extend(self.walk_mode_packet(true));
+        }
         bytes
     }
 
-    /// The conditions clients show on the mob.
-    fn affect_flags(&self) -> [u32; 2] {
-        [if self.is_stunned() { AFFECT_FLAG_STUN } else { 0 }, 0]
+    /// Tells clients whether the mob walks or runs when it moves from now on.
+    fn walk_mode_packet(&self, walks: bool) -> Vec<u8> {
+        WalkMode { header: game_to_client::WALK_MODE, vid: self.vid, mode: if walks { WALKMODE_WALK } else { WALKMODE_RUN } as u8 }.to_wire_bytes()
+    }
+
+    /// The moving speed with what slowness takes off it.
+    fn current_moving_speed(&self) -> i16 {
+        if self.ailments.has(AilmentKind::Slow) { (self.moving_speed - SLOW_SPEED_LOSS).max(0) } else { self.moving_speed }
     }
 
     /// Original `UpdatePacket`: the conditions of the mob changed.
@@ -292,31 +310,42 @@ impl NonPlayer {
         CharacterUpdate {
             header: game_to_client::CHARACTER_UPDATE,
             vid: self.vid,
-            moving_speed: self.moving_speed.clamp(0, i16::from(u8::MAX)) as u8,
+            moving_speed: self.current_moving_speed().clamp(0, i16::from(u8::MAX)) as u8,
             attack_speed: self.attack_speed.clamp(0, i16::from(u8::MAX)) as u8,
-            affect_flag: self.affect_flags(),
+            affect_flag: self.ailments.affect_flags(),
             ..CharacterUpdate::default()
         }
         .to_wire_bytes()
     }
 
     pub fn is_stunned(&self) -> bool {
-        self.stunned_until_ms.is_some()
+        self.ailments.has(AilmentKind::Stun)
     }
 
-    /// The mob is stunned where it is (original `AddAffect(AFFECT_STUN)`). Returns what clients are told: it stops
-    /// walking, and its new condition.
-    pub fn stun(&mut self, now_ms: u32) -> Vec<u8> {
-        self.stand_still(now_ms);
-        self.stunned_until_ms = Some(now_ms + STUN_DURATION_MS);
-        let mut bytes = self.move_packet(MOVE_FUNCTION_WAIT, self.x, self.y, self.facing_degrees, now_ms, 0);
+    /// The mob catches an ailment from a player (original `AddAffect`). Returns what clients are told, its new
+    /// condition, and that it stopped walking if it was stunned; nothing when the ailment does not take.
+    pub fn catch_ailment(&mut self, ailment: Ailment, attacker_vid: u32, now_ms: u32) -> Option<Vec<u8>> {
+        let venom_damage = ailments::venom_damage(self.max_hit_points, self.table.rank, i32::from(self.table.resists[MOB_RESIST_POISON as usize]));
+        if !self.ailments.begin(ailment, venom_damage, attacker_vid, now_ms) {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        if ailment.kind() == AilmentKind::Stun {
+            self.stand_still(now_ms);
+            bytes = self.move_packet(MOVE_FUNCTION_WAIT, self.x, self.y, self.facing_degrees, now_ms, 0);
+        }
         bytes.extend(self.update_packet());
-        bytes
+        Some(bytes)
     }
 
-    /// Whether the stun of the mob is over just now; it is told only once.
-    pub fn take_stun_end(&mut self, now_ms: u32) -> bool {
-        self.stunned_until_ms.take_if(|until| time_reached(now_ms, *until)).is_some()
+    /// Whether an ailment of the mob is over just now; it is told only once.
+    pub fn take_ended_ailments(&mut self, now_ms: u32) -> bool {
+        self.ailments.take_ended(now_ms)
+    }
+
+    /// The pain of its ailments that is due.
+    pub fn take_throbs(&mut self, now_ms: u32) -> Vec<Throb> {
+        self.ailments.take_throbs(now_ms)
     }
 
     /// `GC_TARGET`: the health bar of the mob.
@@ -424,13 +453,17 @@ impl NonPlayer {
         // The order of the original `MOB_RESIST_*`.
         let [sword, two_handed, dagger, bell, fan, bow, fire, electricity, magic, wind, _poison] = self.table.resists.map(i32::from);
         DefenderProfile {
+            level: i32::from(self.level),
             // A claw counts as a dagger (original `USE_MOB_CLAW_AS_DAGGER`).
             weapon_resists: WeaponResists { sword, two_handed, dagger, bell, fan, claw: dagger, bow },
             magic_resist_percent: magic,
             // In the order of `combat::ELEMENT_RACE_FLAGS`; the table knows three of the elements.
             element_resists: ElementPercents([electricity, fire, 0, wind, 0, 0]),
             is_stun_immune: self.table.immune_flag & IMMUNE_STUN != 0,
+            is_slow_immune: self.table.immune_flag & IMMUNE_SLOW != 0,
             is_stunned: self.is_stunned(),
+            is_slowed: self.ailments.has(AilmentKind::Slow),
+            had_venom: self.ailments.had_venom(),
             ..base
         }
     }
@@ -528,6 +561,106 @@ impl NonPlayer {
         self.aimed_at = Some(target_position);
         self.next_aim_at_ms = now_ms + REAIM_INTERVAL_MS;
         Some(MobAction::Walk(self.begin_walk(now_ms, destination)))
+    }
+
+    /// Turns the mob into a companion of the player `owner_vid`. Whatever its table says, it is nobody's enemy.
+    pub(crate) fn accompany(&mut self, kind: CompanionKind, owner_vid: u32, owner_name: &str, empire: u8, now_ms: u32, first_stroll_pause_ms: u32) {
+        self.kind = MOB_KIND_NPC;
+        self.name = companions::companion_name(owner_name);
+        self.empire = empire;
+        self.companion = Some(Companion { kind, owner_vid, next_look_at_ms: now_ms.wrapping_add(companions::FOLLOW_INTERVAL_MS), aimed_at: None, next_stroll_at_ms: now_ms.wrapping_add(first_stroll_pause_ms), changed_side_at_ms: None, is_walking_mode: false });
+    }
+
+    /// The pet sets out for `destination`, beside its owner who is at `owner_position`. Returns the packets that show
+    /// it, or nothing when it is on its way there already.
+    pub(crate) fn follow_owner(&mut self, now_ms: u32, destination: (i32, i32), owner_position: (i32, i32), walks: bool) -> Option<Vec<u8>> {
+        let is_on_its_way = self.is_walking(now_ms);
+        let companion = self.companion.as_mut()?;
+        if is_on_its_way && companion.aimed_at == Some(owner_position) {
+            return None;
+        }
+        companion.aimed_at = Some(owner_position);
+        Some(self.set_out(now_ms, destination, walks))
+    }
+
+    /// One look of a mount at its owner (original `CHARACTER::StateHorse`, `CHARACTER::Follow`): it goes after an owner who is
+    /// away and wanders about near one who is not. Whoever sets out does not look again before it has arrived and rested.
+    /// Returns the packets that show what it does.
+    pub(crate) fn look_after_owner(&mut self, now_ms: u32, owner: (i32, i32), owner_heading: Option<Heading>, random: &mut fastrand::Rng) -> Option<Vec<u8>> {
+        let position = self.current_position(now_ms);
+        let distance = mob_ai::distance(position, owner);
+        let companion = self.companion.as_mut()?;
+        companion.next_look_at_ms = now_ms.wrapping_add(companions::FOLLOW_INTERVAL_MS);
+        if distance < companions::MOUNT_START_FOLLOWING_UNITS {
+            if !time_reached(now_ms, companion.next_stroll_at_ms) {
+                return None;
+            }
+            let (destination, pause_ms) = companions::plan_stroll(position, random);
+            companion.next_stroll_at_ms = now_ms.wrapping_add(pause_ms);
+            return Some(self.set_out_and_rest(now_ms, destination, true, companions::STROLL_BEAT_MS, random));
+        }
+        // Between the two distances it keeps the pace it has: only a stroll makes it walk.
+        let was_walking = companion.is_walking_mode;
+        let walks = was_walking && distance <= companions::MOUNT_START_RUNNING_UNITS;
+        let since_side_change_ms = companion.changed_side_at_ms.map(|changed_at_ms| now_ms.wrapping_sub(changed_at_ms));
+        let changes_side = companions::changes_side(distance, self.attack_range(), self.table.rank, since_side_change_ms);
+        let aim = companions::meeting_point(position, self.speed_at(self.standard_speed(walks)), owner, owner_heading);
+        let destination = companions::place_beside(position, aim, companions::mount_approach_distance(random), changes_side, random).filter(|destination| *destination != position);
+        let Some(destination) = destination else {
+            // The owner comes to it: it stays, but it has made up its mind to run.
+            return (walks != was_walking).then(|| self.change_gait(walks));
+        };
+        if changes_side && let Some(companion) = self.companion.as_mut() {
+            companion.changed_side_at_ms = Some(now_ms);
+        }
+        Some(self.set_out_and_rest(now_ms, destination, walks, companions::FOLLOW_INTERVAL_MS, random))
+    }
+
+    /// A mount goes to `destination` and rests there before it looks at its owner again (original: the end of `StateMove`,
+    /// which is noticed with a beat of `beat_ms`).
+    fn set_out_and_rest(&mut self, now_ms: u32, destination: (i32, i32), walks: bool, beat_ms: u32, random: &mut fastrand::Rng) -> Vec<u8> {
+        let shown = self.set_out(now_ms, destination, walks);
+        let on_the_way_ms = self.path.map_or(0, |path| path.duration_ms).div_ceil(beat_ms) * beat_ms;
+        if let Some(companion) = self.companion.as_mut() {
+            companion.next_look_at_ms = now_ms.wrapping_add(on_the_way_ms).wrapping_add(companions::rest_after_arrival_ms(random));
+        }
+        shown
+    }
+
+    /// A companion walks or runs to `destination`: the packets that show it.
+    fn set_out(&mut self, now_ms: u32, destination: (i32, i32), walks: bool) -> Vec<u8> {
+        let mut bytes = if self.companion.is_some_and(|companion| companion.is_walking_mode != walks) { self.change_gait(walks) } else { Vec::new() };
+        let step = self.begin_walk_at(now_ms, destination, self.standard_speed(walks));
+        bytes.extend(self.step_packet(&step, now_ms));
+        bytes
+    }
+
+    /// Original `SetNowWalking`: the companion walks or runs from now on. Returns the packet that says so.
+    fn change_gait(&mut self, walks: bool) -> Vec<u8> {
+        if let Some(companion) = self.companion.as_mut() {
+            companion.is_walking_mode = walks;
+        }
+        self.walk_mode_packet(walks)
+    }
+
+    /// The pace of the walk or the run at the moving speed 100. (The original takes the run for both when it counts the time of
+    /// an NPC's way, `GetMoveMotionSpeed`; here a walking companion takes the time its walk needs.)
+    fn standard_speed(&self, walks: bool) -> f32 {
+        if walks { self.motion.walk_speed } else { self.motion.run_speed }
+    }
+
+    /// Original `GetMoveSpeed`: world units per second at the moving speed the mob has now.
+    fn speed_at(&self, standard_speed: f32) -> f32 {
+        /// Any duration does, the speed is what changes it.
+        const MEASURED_DURATION: i32 = 10_000;
+        standard_speed * MEASURED_DURATION as f32 / calculate_duration(i32::from(self.current_moving_speed()), MEASURED_DURATION) as f32
+    }
+
+    /// The mob is at another place from one moment to the next.
+    pub(crate) fn put_at(&mut self, map_index: i32, place: (i32, i32)) {
+        self.path = None;
+        self.map_index = map_index;
+        (self.x, self.y) = place;
     }
 
     /// Pause until the next idle beat.

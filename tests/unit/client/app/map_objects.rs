@@ -34,3 +34,12 @@ fn roll_is_applied_before_pitch_and_yaw() {
     // Roll leaves +Z alone; yaw around Y takes +Z to +X.
     assert_close(matrix.transform_vector3(Vec3::Z), Vec3::X);
 }
+
+#[test]
+fn the_simplest_model_is_the_last_one_before_a_gap() {
+    let packs = ["zone/house_lod_01.gr2", "zone/house_lod_02.gr2", "zone/tower_lod_01.gr2", "zone/tower_lod_03.gr2"];
+    let simplest = |model_path: &str| simplest_model_path(model_path, |path| packs.contains(&path));
+    assert_eq!(simplest("zone/house.gr2").as_deref(), Some("zone/house_lod_02.gr2"));
+    assert_eq!(simplest("zone/tower.gr2").as_deref(), Some("zone/tower_lod_01.gr2"));
+    assert_eq!(simplest("zone/rock.gr2"), None);
+}

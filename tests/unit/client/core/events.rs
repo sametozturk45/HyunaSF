@@ -112,3 +112,52 @@ fn a_script_packet_is_what_a_quest_says() {
     let event = decode_server_packet(Bytes::from(packet)).unwrap();
     assert_eq!(event, ServerEvent::QuestTalked(QuestScript { skin: 1, text: b"Selam[DONE]".to_vec() }));
 }
+
+#[test]
+fn an_aimed_flight_names_the_shooter_and_the_target() {
+    let packet = |header: u8| Bytes::from(FlyTargeting { header, shooter_vid: 7, target_vid: 9, x: 100, y: -200 }.to_wire_bytes());
+    assert_eq!(decode_server_packet(packet(header::FLY_TARGETING)).unwrap(), ServerEvent::FlightAimed { shooter_vid: 7, target_vid: 9, x: 100, y: -200, is_further: false });
+    assert_eq!(decode_server_packet(packet(header::ADD_FLY_TARGETING)).unwrap(), ServerEvent::FlightAimed { shooter_vid: 7, target_vid: 9, x: 100, y: -200, is_further: true });
+    assert!(decode_server_packet(packet(header::FLY_TARGETING).slice(..16)).is_err(), "a cut packet is an error");
+}
+
+#[test]
+fn what_the_server_sends_flying_names_both_ends() {
+    let packet = Bytes::from(CreateFly { header: header::CREATE_FLY, kind: 15, start_vid: 7, end_vid: 1 }.to_wire_bytes());
+    assert_eq!(decode_server_packet(packet.clone()).unwrap(), ServerEvent::FlightSent { kind: 15, start_vid: 7, end_vid: 1 });
+    assert!(decode_server_packet(packet.slice(..9)).is_err(), "a cut packet is an error");
+}
+
+#[test]
+fn effects_on_the_character_come_and_go() {
+    let elem = hyunasf_protocol::generated::common_packets::AffectElement { kind: 541, apply_on: 3, apply_value: 12, flag: 0, duration: 60, sp_cost: 0 };
+    let added = AffectAdd { header: header::AFFECT_ADD, elem }.to_wire_bytes();
+    assert_eq!(decode_server_packet(Bytes::from(added.clone())).unwrap(), ServerEvent::AffectAdded { kind: 541, apply_on: 3, apply_value: 12, duration_seconds: 60 });
+    let removed = AffectRemove { header: header::AFFECT_REMOVE, kind: 541, apply_on: 3 }.to_wire_bytes();
+    assert_eq!(decode_server_packet(Bytes::from(removed)).unwrap(), ServerEvent::AffectRemoved { kind: 541, apply_on: 3 });
+    assert!(decode_server_packet(Bytes::from(added).slice(..9)).is_err(), "a cut packet is an error");
+}
+
+#[test]
+fn an_answer_about_dragon_stones_says_what_became_of_them() {
+    let place = ItemPlace { window: 5, cell: 33 };
+    let packet = |sub_type: u8| Bytes::from(DragonSoulRefine { header: header::DRAGON_SOUL_REFINE, sub_type, pos: place.to_wire() }.to_wire_bytes());
+    let answer = |sub_type: u8| decode_server_packet(packet(sub_type)).unwrap();
+    assert_eq!(answer(0), ServerEvent::DragonSoulRefined(DragonSoulRefineAnswer::Opened));
+    assert_eq!(answer(5), ServerEvent::DragonSoulRefined(DragonSoulRefineAnswer::Failed(place)));
+    assert_eq!(answer(11), ServerEvent::DragonSoulRefined(DragonSoulRefineAnswer::Succeeded(place)));
+    for refusal in 6..=10 {
+        assert_eq!(answer(refusal), ServerEvent::DragonSoulRefined(DragonSoulRefineAnswer::Refused), "{refusal}");
+    }
+    assert_eq!(answer(12), ServerEvent::Other { header: header::DRAGON_SOUL_REFINE, bytes: packet(12) });
+}
+
+#[test]
+fn an_effect_file_and_a_walk_mode_name_who_they_are_about() {
+    let effect = Bytes::from(SpecificEffect { header: header::SPECIFIC_EFFECT, vid: 7, effect_file: FixedCString::from_text("d:\\ymir work\\effect\\a.mse") }.to_wire_bytes());
+    assert_eq!(decode_server_packet(effect.clone()).unwrap(), ServerEvent::EffectFileShown { vid: 7, effect_file: "d:\\ymir work\\effect\\a.mse".into() });
+    assert!(decode_server_packet(effect.slice(..20)).is_err(), "a cut packet is an error");
+    let mode = |mode: u8| decode_server_packet(Bytes::from(WalkMode { header: header::WALK_MODE, vid: 7, mode }.to_wire_bytes())).unwrap();
+    assert_eq!(mode(0), ServerEvent::WalkModeChanged { vid: 7, walks: false });
+    assert_eq!(mode(1), ServerEvent::WalkModeChanged { vid: 7, walks: true });
+}

@@ -1,0 +1,79 @@
+/* dragon-soul, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: uiscript/dragonsoulwindow.py (hyunasf-tools classic-theme).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* Basılıp sürüklenince pencereyi taşıyan parçalar (orijinalde `movable` + `attach`). */
+#dragon-soul, #board, #title-bar { drag: window; }
+
+/* --- dragon-soul --- */
+
+#dragon-soul { right: 175; bottom: 77; width: 287; height: 525; }
+#board { left: 0; top: 0; width: 287; height: 525; }
+#equipment-base { left: 0; top: 0; image: "d:/ymir work/ui/dragonsoul/dragon_soul_bg.tga"; }
+#grade-1 { left: 16; top: 331; image: "d:/ymir work/ui/dragonsoul/btn_soul_01_1.tga"; }
+#grade-1:hover { image: "d:/ymir work/ui/dragonsoul/btn_soul_01_2.tga"; }
+#grade-1:pressed, #grade-1:selected { image: "d:/ymir work/ui/dragonsoul/btn_soul_01_3.tga"; }
+#grade-2 { left: 59; top: 331; image: "d:/ymir work/ui/dragonsoul/btn_soul_02_1.tga"; }
+#grade-2:hover { image: "d:/ymir work/ui/dragonsoul/btn_soul_02_2.tga"; }
+#grade-2:pressed, #grade-2:selected { image: "d:/ymir work/ui/dragonsoul/btn_soul_02_3.tga"; }
+#grade-3 { left: 102; top: 331; image: "d:/ymir work/ui/dragonsoul/btn_soul_03_1.tga"; }
+#grade-3:hover { image: "d:/ymir work/ui/dragonsoul/btn_soul_03_2.tga"; }
+#grade-3:pressed, #grade-3:selected { image: "d:/ymir work/ui/dragonsoul/btn_soul_03_3.tga"; }
+#grade-4 { left: 145; top: 331; image: "d:/ymir work/ui/dragonsoul/btn_soul_04_1.tga"; }
+#grade-4:hover { image: "d:/ymir work/ui/dragonsoul/btn_soul_04_2.tga"; }
+#grade-4:pressed, #grade-4:selected { image: "d:/ymir work/ui/dragonsoul/btn_soul_04_3.tga"; }
+#grade-5 { left: 188; top: 331; image: "d:/ymir work/ui/dragonsoul/btn_soul_05_1.tga"; }
+#grade-5:hover { image: "d:/ymir work/ui/dragonsoul/btn_soul_05_2.tga"; }
+#grade-5:pressed, #grade-5:selected { image: "d:/ymir work/ui/dragonsoul/btn_soul_05_3.tga"; }
+#grade-6 { left: 231; top: 331; image: "d:/ymir work/ui/dragonsoul/btn_soul_06_1.tga"; }
+#grade-6:hover { image: "d:/ymir work/ui/dragonsoul/btn_soul_06_2.tga"; }
+#grade-6:pressed, #grade-6:selected { image: "d:/ymir work/ui/dragonsoul/btn_soul_06_3.tga"; }
+#bag { left: 15; top: 355; columns: 8; rows: 4; cell-size: 32; }
+#stone-1 { left: 128; top: 53; }
+#stone-2 { left: 59; top: 93; }
+#stone-3 { left: 59; top: 179; }
+#stone-4 { left: 128; top: 219; }
+#stone-5 { left: 194; top: 179; }
+#stone-6 { left: 194; top: 93; }
+#deck-1 { left: 21; top: 230; image: "d:/ymir work/ui/dragonsoul/deck1_1.tga"; }
+#deck-1:hover { image: "d:/ymir work/ui/dragonsoul/deck1_2.tga"; }
+#deck-1:pressed, #deck-1:selected { image: "d:/ymir work/ui/dragonsoul/deck1_3.tga"; }
+#deck-2 { left: 234; top: 230; image: "d:/ymir work/ui/dragonsoul/deck2_1.tga"; }
+#deck-2:hover { image: "d:/ymir work/ui/dragonsoul/deck2_2.tga"; }
+#deck-2:pressed, #deck-2:selected { image: "d:/ymir work/ui/dragonsoul/deck2_3.tga"; }
+#title-bar { left: 8; top: 7; width: 271; }
+#title { left: 130; top: 3; width: 0; text-align: center; }
+#tab-control { left: 10; top: 279; width: 267; height: 30; }
+#tab-01 { left: 0; top: 0; image: "d:/ymir work/ui/dragonsoul/tap01.tga"; }
+#tab-02 { left: 0; top: 0; image: "d:/ymir work/ui/dragonsoul/tap02.tga"; }
+#tab-03 { left: 0; top: 0; image: "d:/ymir work/ui/dragonsoul/tap03.tga"; }
+#tab-04 { left: 0; top: 0; image: "d:/ymir work/ui/dragonsoul/tap04.tga"; }
+#tab-05 { left: 0; top: 0; image: "d:/ymir work/ui/dragonsoul/tap05.tga"; }
+#tab-06 { left: 0; top: 0; image: "d:/ymir work/ui/dragonsoul/tap06.tga"; }
+#kind-1 { left: 2; top: 2; width: 36; height: 27; }
+#kind-2 { left: 42; top: 2; width: 36; height: 27; }
+#kind-3 { left: 82; top: 2; width: 36; height: 27; }
+#kind-4 { left: 122; top: 2; width: 36; height: 27; }
+#kind-5 { left: 162; top: 2; width: 36; height: 27; }
+#kind-6 { left: 202; top: 2; width: 36; height: 27; }
+#kind-title { left: 18; top: 315; text-color: #c0c0c0; }
+#activate-button { left: 217; top: 492; image: "d:/ymir work/ui/dragonsoul/m_button01.tga"; }
+#activate-button:hover { image: "d:/ymir work/ui/dragonsoul/m_button02.tga"; }
+#activate-button:pressed, #activate-button:selected { image: "d:/ymir work/ui/dragonsoul/m_button03.tga"; }
+
+/* Ekran mantığının parçalara verdiği sınıflar (orijinalde Python başka resim yükler ya da parçayı taşır). */
+#tab-01, #tab-02, #tab-03, #tab-04, #tab-05, #tab-06 { display: none; }
+.kind-strip { top: -2; width: 267; height: 36; pointer: none; }
+#kind-1 .kind-strip { left: -2; }
+#kind-1:selected .kind-strip { image: "d:/ymir work/ui/dragonsoul/tap01.tga"; }
+#kind-2 .kind-strip { left: -42; }
+#kind-2:selected .kind-strip { image: "d:/ymir work/ui/dragonsoul/tap02.tga"; }
+#kind-3 .kind-strip { left: -82; }
+#kind-3:selected .kind-strip { image: "d:/ymir work/ui/dragonsoul/tap03.tga"; }
+#kind-4 .kind-strip { left: -122; }
+#kind-4:selected .kind-strip { image: "d:/ymir work/ui/dragonsoul/tap04.tga"; }
+#kind-5 .kind-strip { left: -162; }
+#kind-5:selected .kind-strip { image: "d:/ymir work/ui/dragonsoul/tap05.tga"; }
+#kind-6 .kind-strip { left: -202; }
+#kind-6:selected .kind-strip { image: "d:/ymir work/ui/dragonsoul/tap06.tga"; }
+#bag, #stone-1, #stone-2, #stone-3, #stone-4, #stone-5, #stone-6 { item-dim: #ff00004d; }

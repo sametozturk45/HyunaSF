@@ -24,17 +24,13 @@ fn properties_are_found_by_crc_and_later_ones_replace_earlier_ones() {
     assert!(catalog.get(7).is_none());
 }
 
+/// The shipped packs, when they are there: the winners are those of the original client's own table.
 #[test]
-fn a_property_without_its_file_never_replaces_one_that_can_be_drawn() {
-    let property = |name: &str| ObjectProperty::parse(format!("YPRT\r\n42\r\npropertytype \"Tree\"\r\npropertyname \"{name}\"\r\ntreefile \"d:/{name}.spt\"\r\n").as_bytes()).unwrap();
-    let mut catalog = PropertyCatalog::default();
-    catalog.insert_checked(property("missing-first"), false);
-    assert_eq!(catalog.get(42).unwrap().name, "missing-first", "better than nothing");
-    catalog.insert_checked(property("missing-second"), false);
-    assert_eq!(catalog.get(42).unwrap().name, "missing-second", "among equals the later one wins");
-    catalog.insert_checked(property("there"), true);
-    catalog.insert_checked(property("missing-third"), false);
-    assert_eq!(catalog.get(42).unwrap().name, "there");
-    catalog.insert_checked(property("there-too"), true);
-    assert_eq!(catalog.get(42).unwrap().name, "there-too");
+fn shipped_properties_with_the_same_crc_resolve_as_in_the_original_client() {
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../data/client/pack");
+    let Ok(packs) = PackCollection::open(&directory) else { return };
+    let catalog = PropertyCatalog::load(&packs);
+    let tree_of = |crc: u32| catalog.get(crc).and_then(|property| property.main_file()).map(|file| file.replace('\\', "/").to_lowercase());
+    assert_eq!(tree_of(714_551_252).as_deref(), Some("d:/ymir work/tree/b2_redoak_rt4.spt"));
+    assert_eq!(tree_of(720_392_170).as_deref(), Some("d:/ymir work/tree/b3_beech_rt2.spt"));
 }

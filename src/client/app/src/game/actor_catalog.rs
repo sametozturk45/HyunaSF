@@ -5,10 +5,12 @@
 //! including "this race has nothing usable", so a missing file is looked for once.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use hyunasf_assets::client_pack::PackCollection;
-use hyunasf_assets::formats::character::appearance::{AppearanceSource, CharacterAppearance, CharacterParts, resolve_appearance};
+use hyunasf_assets::formats::character::appearance::{AppearanceSource, CharacterAppearance, CharacterParts, WeaponAppearance, resolve_appearance};
 use hyunasf_assets::formats::character::item_catalog::{ItemCatalog, ItemEntry};
+use hyunasf_assets::formats::character::weapon_shine::{WEAPON_SHINE_PATH, WeaponShineTable};
 use hyunasf_assets::formats::motion::motion_data::{MotionData, MotionEventKind};
 use hyunasf_assets::formats::motion::motion_list::{MotionList, MotionRegistration};
 use hyunasf_assets::formats::motion::motion_names::{MotionMode, MotionName, motion_name};
@@ -17,6 +19,7 @@ use hyunasf_assets::formats::motion::race_data::RaceData;
 use hyunasf_assets::formats::motion::race_table::RaceTable;
 
 use super::world_state::AttackMotion;
+use crate::motion_loop::MotionLoop;
 
 /// Pack path of the list that names the race of every monster and NPC vnum.
 pub const RACE_LIST_FILE: &str = "npclist.txt";
@@ -34,6 +37,19 @@ pub fn model_file_of(race_data: &RaceData) -> Option<&str> {
     first_shape.filter(|path| !path.is_empty()).or(race_data.base_model_file.as_deref()).filter(|path| !path.is_empty())
 }
 
+/// Something a motion sends flying (a `Fly` event of its script).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MotionLaunch {
+    /// Seconds into the motion.
+    pub time_seconds: f32,
+    /// The `.msf` script of what flies.
+    pub fly_file: String,
+    /// The bone it leaves from; empty for the actor's own place.
+    pub bone_name: String,
+    /// Beside that bone, in the actor's space.
+    pub offset: [f32; 3],
+}
+
 /// One motion ready to play: the animation and what its script says about it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MotionClip {
@@ -49,10 +65,15 @@ pub struct MotionClip {
     pub hit_times_seconds: Vec<f32>,
     /// Seconds into the motion at which it sends something flying (the script's `Fly` events), earliest first.
     pub shot_times_seconds: Vec<f32>,
+    /// What flies at those times, in the same order.
+    pub launches: Vec<MotionLaunch>,
     /// For an attack: the most victims one swing hurts; `None` when the script sets no limit.
     pub hit_limit: Option<u32>,
     /// For a combo step: seconds into the motion from which the next step may start (`NextComboTime`).
     pub next_combo_time_seconds: Option<f32>,
+    /// The part of the motion it goes through several times, as often as the script says. The scripts that would
+    /// repeat it until something stops them (a count of -1) belong to no motion that is played; they play once.
+    pub script_loop: MotionLoop,
 }
 
 impl MotionClip {
@@ -61,11 +82,26 @@ impl MotionClip {
         let mut hit_times_seconds: Vec<f32> = motion.attacking.as_ref().map(|attacking| attacking.hits.iter().map(|hit| hit.start_time).collect()).unwrap_or_default();
         hit_times_seconds.extend(motion.events.iter().filter(|event| matches!(event.kind, MotionEventKind::SpecialAttacking { .. })).map(|event| event.start_time));
         hit_times_seconds.sort_by(f32::total_cmp);
-        let mut shot_times_seconds: Vec<f32> = motion.events.iter().filter(|event| matches!(event.kind, MotionEventKind::Fly { .. })).map(|event| event.start_time).collect();
-        shot_times_seconds.sort_by(f32::total_cmp);
+        let mut launches: Vec<MotionLaunch> = motion
+            .events
+            .iter()
+            .filter_map(|event| match &event.kind {
+                MotionEventKind::Fly { fly_file, position, bone_name, is_attaching } => Some(MotionLaunch { time_seconds: event.start_time, fly_file: fly_file.clone(), bone_name: if *is_attaching { bone_name.clone() } else { String::new() }, offset: *position }),
+                _ => None,
+            })
+            .collect();
+        launches.sort_by(|first, second| first.time_seconds.total_cmp(&second.time_seconds));
+        let shot_times_seconds = launches.iter().map(|launch| launch.time_seconds).collect();
         let hit_limit = motion.attacking.as_ref().and_then(|attacking| u32::try_from(attacking.attack.hit_limit_count).ok()).filter(|limit| *limit > 0);
         let next_combo_time_seconds = motion.combo_input.as_ref().map(|combo_input| combo_input.next_combo_time);
-        Self { animation_path: motion.animation_path(), duration_seconds: motion.duration, distance_per_cycle, hit_times_seconds, shot_times_seconds, hit_limit, next_combo_time_seconds }
+        let script_loop = motion.loop_data.map_or(MotionLoop::NONE, |loop_data| MotionLoop::new(loop_data.start_time, loop_data.end_time, u32::try_from(loop_data.loop_count).unwrap_or(1)));
+        Self { animation_path: motion.animation_path(), duration_seconds: motion.duration, distance_per_cycle, hit_times_seconds, shot_times_seconds, launches, hit_limit, next_combo_time_seconds, script_loop }
+    }
+
+    /// The repeated part when whoever plays the motion asks for `pass_count` passes; 0 leaves it to the script
+    /// (`CInstanceBase::NEW_UseSkill`).
+    pub fn motion_loop(&self, pass_count: u8) -> MotionLoop {
+        if pass_count > 0 { self.script_loop.with_pass_count(u32::from(pass_count)) } else { self.script_loop }
     }
 
     /// Seconds into the motion at which it first hits; `None` for motions that hit nothing.
@@ -102,16 +138,38 @@ fn is_emotion_motion(name: MotionName) -> bool {
     matches!(name, motion_name::CLAP..=motion_name::DIG | motion_name::DANCE_1..=motion_name::DANCE_6 | motion_name::CONGRATULATION..=motion_name::JOY)
 }
 
+/// The files a race has for one motion (standing, being hit), each with its share of a hundred
+/// (`CRaceData::RegisterMotionData`).
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MotionVariants(Vec<(MotionClip, u8)>);
+
+impl MotionVariants {
+    pub fn first(&self) -> Option<&MotionClip> {
+        self.0.first().map(|(clip, _)| clip)
+    }
+
+    /// The variant that `roll` (`0..100`) falls on; the first one where the shares do not add up to that much
+    /// (`CActorInstance::GetRandomMotionKey`).
+    pub fn pick(&self, roll: u8) -> Option<&MotionClip> {
+        let mut share_end = 0;
+        let picked = self.0.iter().find(|(_, percentage)| {
+            share_end += u32::from(*percentage);
+            u32::from(roll) < share_end
+        });
+        picked.map(|(clip, _)| clip).or(self.first())
+    }
+}
+
 /// The motions the client needs to show an actor standing, moving and fighting.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ActorMotions {
-    pub wait: Option<MotionClip>,
-    pub walk: Option<MotionClip>,
-    pub run: Option<MotionClip>,
+    pub wait: MotionVariants,
+    pub walk: MotionVariants,
+    pub run: MotionVariants,
     /// Flinching when hit.
-    pub damage: Option<MotionClip>,
+    pub damage: MotionVariants,
     /// Falling down; the body stays in the motion's last pose.
-    pub dead: Option<MotionClip>,
+    pub dead: MotionVariants,
     /// Players: the steps of their combo, in order. Everybody else: every variant of the normal attack.
     pub attacks: Vec<AttackClip>,
     /// Players: the motions of their skills, every grade of every skill the held weapon's motion set has.
@@ -121,9 +179,14 @@ pub struct ActorMotions {
 }
 
 impl ActorMotions {
-    /// The motion of a moving actor: the run, or the walk for races that only walk.
-    pub fn moving(&self) -> Option<&MotionClip> {
-        self.run.as_ref().or(self.walk.as_ref())
+    /// The motions of a moving actor: the run, or the walk for races that only walk.
+    pub fn moving(&self) -> &MotionVariants {
+        if self.run.first().is_some() { &self.run } else { &self.walk }
+    }
+
+    /// The motions of an actor that moves at a walk: the walk, or the run for races that have none.
+    pub fn walking(&self) -> &MotionVariants {
+        if self.walk.first().is_some() { &self.walk } else { &self.run }
     }
 
     /// The attack to play for `motion`: the combo step with that number (the first step when the actor has no
@@ -143,15 +206,13 @@ impl ActorMotions {
         self.emotions.iter().find(|emotion| emotion.motion_name == motion_name).map(|emotion| &emotion.clip)
     }
 
-    /// Picks the first registered and loadable file of each needed motion in `mode` (the motion set of the held
+    /// Takes the registered and loadable files of standing, moving, being hit and dying, and the first such file of every other needed motion, in `mode` (the motion set of the held
     /// weapon), falling back to [`base_modes`] for motions the mode does not have; `read_motion` loads a `.msa`
     /// path. `combo_steps` are the motion numbers of the combo to fight with; without them (monsters) every
     /// loadable variant of the normal attack is taken. With `with_skills` (players) every skill motion and every
     /// motion of an emotion is taken too.
     fn from_registrations(registrations: &[MotionRegistration], mode: MotionMode, combo_steps: &[MotionName], with_skills: bool, mut read_motion: impl FnMut(&str) -> Option<MotionData>) -> Self {
         let mut first_loadable = |name: MotionName| std::iter::once(mode).chain(base_modes(mode).iter().copied()).find_map(|mode| registrations.iter().filter(|registration| registration.mode == mode && registration.name == name).find_map(|registration| read_motion(&registration.motion_file))).map(|motion| MotionClip::from_motion_data(&motion));
-        let (wait, walk, run) = (first_loadable(motion_name::WAIT), first_loadable(motion_name::WALK), first_loadable(motion_name::RUN));
-        let (damage, dead) = (first_loadable(motion_name::DAMAGE), first_loadable(motion_name::DEAD));
         let mut skill_names: Vec<MotionName> = registrations.iter().map(|registration| registration.name).filter(|name| with_skills && (motion_name::SKILL..=motion_name::SKILL_END).contains(name)).collect();
         skill_names.sort_unstable();
         skill_names.dedup();
@@ -166,6 +227,13 @@ impl ActorMotions {
         } else {
             combo_steps.iter().filter_map(|&motion_name| first_loadable(motion_name).map(|clip| AttackClip { motion_name, clip })).collect()
         };
+        let mut variants_of = |name: MotionName| {
+            let variants_in = |mode: MotionMode| registrations.iter().filter(move |registration| registration.mode == mode && registration.name == name);
+            let loaded = std::iter::once(mode).chain(base_modes(mode).iter().copied()).map(|mode| variants_in(mode).filter_map(|registration| Some((MotionClip::from_motion_data(&read_motion(&registration.motion_file)?), registration.percentage))).collect::<Vec<_>>());
+            MotionVariants(loaded.into_iter().find(|variants| !variants.is_empty()).unwrap_or_default())
+        };
+        let (wait, walk, run) = (variants_of(motion_name::WAIT), variants_of(motion_name::WALK), variants_of(motion_name::RUN));
+        let (damage, dead) = (variants_of(motion_name::DAMAGE), variants_of(motion_name::DEAD));
         Self { wait, walk, run, damage, dead, attacks, skills, emotions }
     }
 }
@@ -206,10 +274,27 @@ pub const SADDLE_BONE_NAME: &str = "saddle";
 /// (`CActorInstance::__SetMotion` starts the rider's motion on the mount, too).
 const MOUNT_COMBO_STEPS: [MotionName; 3] = [motion_name::COMBO_ATTACK_1, motion_name::COMBO_ATTACK_2, motion_name::COMBO_ATTACK_3];
 
+/// The glow of a held weapon: an effect that plays on a hand as long as the weapon is in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WeaponShine {
+    /// Pack path of the `.mse` file.
+    pub effect_file: Arc<str>,
+    pub bone_name: &'static str,
+}
+
+/// The glow of `weapon`, once for every hand that holds it.
+fn shines_of(weapon: &WeaponAppearance, table: &WeaponShineTable) -> Vec<WeaponShine> {
+    let Some(effect_file) = table.effect_file(weapon.item_vnum).map(Arc::<str>::from) else { return Vec::new() };
+    weapon.shine_bones().map(|bone_name| WeaponShine { effect_file: Arc::clone(&effect_file), bone_name }).collect()
+}
+
 /// How one player looks with what it wears: the parts to draw and the motions of the weapon it holds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlayerLook {
+    pub race: PlayerRace,
     pub appearance: CharacterAppearance,
+    /// One for every hand that holds a glowing weapon.
+    pub weapon_shines: Vec<WeaponShine>,
     pub motions: ActorMotions,
 }
 
@@ -218,6 +303,8 @@ pub struct ActorCatalog {
     /// What the equipment looks like; `None` when the item table could not be read (players then show their
     /// race's base model).
     items: Option<ItemCatalog>,
+    /// Which weapons glow.
+    weapon_shines: WeaponShineTable,
     /// Race number -> its assets; `None` once nothing usable was found.
     assets_by_race: HashMap<u32, Option<ActorAssets>>,
     /// Mob number of a mount -> its assets as a mount: other motions than those of the same animal running free.
@@ -234,7 +321,9 @@ impl ActorCatalog {
         let mut problems = Vec::new();
         let race_table = packs.read(RACE_LIST_FILE).map(|bytes| RaceTable::parse(&bytes)).map_err(|error| problems.push(format!("{error:#}"))).unwrap_or_default();
         let items = ItemCatalog::from_packs(packs, CLIENT_LANGUAGE).map_err(|error| problems.push(format!("{error:#}"))).ok();
-        Self { race_table, items, assets_by_race: HashMap::new(), mounts: HashMap::new(), looks: HashMap::new(), problems }
+        // Packs without the costume sets have no such table, and no glowing weapons.
+        let weapon_shines = packs.read(WEAPON_SHINE_PATH).map(|bytes| WeaponShineTable::parse(&bytes)).unwrap_or_default();
+        Self { race_table, items, weapon_shines, assets_by_race: HashMap::new(), mounts: HashMap::new(), looks: HashMap::new(), problems }
     }
 
     /// What the client knows about the item `vnum` (name, models); `None` for unknown items and when the item
@@ -271,7 +360,8 @@ impl ActorCatalog {
         let race_data = RaceData::parse(&packs.read(player_race.description_file()).ok()?).ok()?;
         let appearance = resolve_appearance(&AppearanceSource { race: player_race, race_data: &race_data, items, assets: packs }, CharacterParts::from(parts), is_riding);
         let motions = ActorMotions::from_registrations(&player_motion_registrations(player_race), appearance.motion_mode, &combo_steps(player_race, appearance.motion_mode), true, |path| MotionData::parse(&packs.read(path).ok()?).ok());
-        Some(PlayerLook { appearance, motions })
+        let weapon_shines = appearance.weapon.as_ref().map(|weapon| shines_of(weapon, &self.weapon_shines)).unwrap_or_default();
+        Some(PlayerLook { race: player_race, appearance, weapon_shines, motions })
     }
 
     /// How a player of `race` looks wearing `parts` (body, weapon, head, hair, sash as the server sends them), on

@@ -1,16 +1,17 @@
 //! The damage of a hit (original `battle.cpp`: `CalcAttackRating`, `CalcMeleeDamage`, `CalcAttBonus`, `CalcDamBonus`,
-//! `CalcBattleDamage`, `NormalAttackAffect`; `char_battle.cpp`: `CHARACTER::Damage`).
+//! `CalcArrowDamage`, `CalcBattleDamage`, `NormalAttackAffect`; `char_battle.cpp`: `CFuncShoot`, `CHARACTER::Damage`).
 //!
 //! Everything here is pure: the numbers of both sides go in as plain profiles and the random generator is passed
 //! from outside, so the formulas are tested with fixed seeds. What a hit does comes back as a [`HitOutcome`]; the
 //! callers carry it out. The order of the steps is the original's (F4.22 in `docs/game/phase4-game-service.md`):
 //!
-//! 1. the attack with its bonuses, minus the defense ([`melee_damage`]);
+//! 1. the attack with its bonuses, minus the defense ([`melee_damage`], for an arrow [`arrow_damage`]);
 //! 2. the victim's resistance against the weapon ([`WeaponResists`]), against shots or against magic;
-//! 3. block (melee) or dodge (shots), reflection, critical, penetration, stealing;
+//! 3. what the hit leaves behind ([`crate::ailments`]), block (melee) or dodge (shots), reflection, critical,
+//!    penetration, stealing;
 //! 4. the bonus and the resistance for plain hits or for skill hits.
 //!
-//! Poison, bleeding, slowing and the mana shield are not there yet.
+//! The mana shield is not there yet.
 
 use hyunasf_protocol::battle_codes::{DAMAGE_FLAG_BLOCK, DAMAGE_FLAG_CRITICAL, DAMAGE_FLAG_DODGE, DAMAGE_FLAG_NORMAL, DAMAGE_FLAG_PENETRATE};
 use hyunasf_protocol::generated::constants::{
@@ -21,6 +22,7 @@ use hyunasf_protocol::generated::game_to_client::{CreateFly, DamageInfo, Dead, P
 use hyunasf_protocol::generated::headers::game_to_client;
 use hyunasf_protocol::wire::WireCodec;
 
+use crate::ailments::{self, Ailment};
 use crate::job::CharacterJob;
 use crate::point_types::POINT_HP;
 
@@ -163,6 +165,8 @@ pub struct AttackerProfile {
     pub damage_range: (i32, i32),
     /// Bonus damage of refined weapons (doubled in the formula); 0 for monsters.
     pub refine_bonus: i32,
+    /// What the arrow adds to the damage of the bow (original `pkArrow->GetValue(3)`); 0 for everybody else.
+    pub arrow_damage: i32,
     /// Original `GetMobDamageMultiply`; 1.0 for players.
     pub damage_multiplier: f32,
     /// The kind of the weapon in hand (`WEAPON_*`); `None` for bare hands and for monsters.
@@ -195,6 +199,10 @@ pub struct AttackerProfile {
     pub hit_recovery_spell_points_percent: i32,
     /// Original `POINT_STUN_PCT`: chance (percent) that a plain hit stuns.
     pub stun_percent: i32,
+    /// Original `POINT_SLOW_PCT`, `POINT_POISON_PCT`, `POINT_BLEEDING_PCT`: the same for the other ailments.
+    pub slow_percent: i32,
+    pub poison_percent: i32,
+    pub bleeding_percent: i32,
     /// Original `IMMUNE_REFLECT`: only a third of what is reflected hurts this attacker.
     pub resists_reflection: bool,
 }
@@ -224,6 +232,7 @@ impl AttackerProfile {
         dexterity: 0,
         damage_range: (0, 0),
         refine_bonus: 0,
+        arrow_damage: 0,
         damage_multiplier: 1.0,
         weapon_sub_type: None,
         critical_percent: 0,
@@ -240,6 +249,9 @@ impl AttackerProfile {
         hit_recovery_hit_points_percent: 0,
         hit_recovery_spell_points_percent: 0,
         stun_percent: 0,
+        slow_percent: 0,
+        poison_percent: 0,
+        bleeding_percent: 0,
         resists_reflection: false,
     };
 
@@ -252,6 +264,8 @@ impl AttackerProfile {
 /// What the victim brings to a hit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DefenderProfile {
+    /// Venom hardly takes on a victim above the level of the attacker.
+    pub level: i32,
     pub dexterity: i32,
     /// Original `POINT_DEF_GRADE`: for a mob level + constitution + the table's defense.
     pub defense_grade: i32,
@@ -286,8 +300,13 @@ pub struct DefenderProfile {
     pub reflect_percent: i32,
     /// Original `IMMUNE_STUN`.
     pub is_stun_immune: bool,
-    /// Already stunned: it is not stunned again before that is over.
+    /// Original `IMMUNE_SLOW`.
+    pub is_slow_immune: bool,
+    /// Already stunned / slowed: it is not stunned / slowed again before that is over.
     pub is_stunned: bool,
+    pub is_slowed: bool,
+    /// Poison or bleeding took once: neither does a second time.
+    pub had_venom: bool,
 }
 
 impl DefenderProfile {
@@ -325,8 +344,8 @@ pub fn attack_rating(attacker: &AttackerProfile, defender: &DefenderProfile) -> 
     attack_rating - evade_rating
 }
 
-/// How a plain hit reaches its victim (original `BATTLE_TYPE_*` of the attacker). Players strike in melee; their
-/// arrows are not ported yet.
+/// How a plain hit reaches its victim (original `BATTLE_TYPE_*` of the attacker). A player strikes in melee; its
+/// arrows go through [`arrow_hit`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StrikeKind {
     /// Can be blocked and reflected (original `battle_hit`, `DAMAGE_TYPE_NORMAL`).
@@ -357,8 +376,8 @@ pub struct HitOutcome {
     pub gains: Vec<HitGain>,
     /// Damage the attacker takes itself.
     pub reflected_damage: i32,
-    /// The victim is stunned.
-    pub stuns: bool,
+    /// What the victim catches.
+    pub ailments: Vec<Ailment>,
 }
 
 impl HitOutcome {
@@ -368,8 +387,8 @@ impl HitOutcome {
     }
 
     /// A hit that did not get through: no damage, the flag says why.
-    fn avoided(flag: u8, stuns: bool) -> Self {
-        Self { flag, stuns, ..Self::default() }
+    fn avoided(flag: u8, ailments: Vec<Ailment>) -> Self {
+        Self { flag, ailments, ..Self::default() }
     }
 
     pub fn is_critical(&self) -> bool {
@@ -415,8 +434,19 @@ fn roll_critical_and_penetration(mut damage: i32, critical_percent: i32, penetra
 /// more than there is.
 pub fn plain_hit(kind: StrikeKind, attacker: &AttackerProfile, defender: &DefenderProfile, victim_hit_points: i64, random: &mut fastrand::Rng) -> HitOutcome {
     let damage = melee_damage(attacker, defender, random);
-    // The stun is rolled before the block: a blocked hit can stun as well.
-    let stuns = !defender.is_stunned && chance(attacker.stun_percent, random) && !defender.is_stun_immune;
+    land_plain_hit(kind, damage, attacker, defender, victim_hit_points, random)
+}
+
+/// A plain shot of a player (original `CFuncShoot`, type 0): [`plain_hit`] with the damage of the arrow.
+pub fn arrow_hit(archer: &Archer, defender: &DefenderProfile, distance_units: i32, victim_hit_points: i64, random: &mut fastrand::Rng) -> HitOutcome {
+    let damage = arrow_damage(archer, defender, distance_units, random);
+    land_plain_hit(StrikeKind::Range, damage, &archer.attacker, defender, victim_hit_points, random)
+}
+
+/// Everything that happens to a plain hit once its damage behind the defense is known.
+fn land_plain_hit(kind: StrikeKind, damage: i32, attacker: &AttackerProfile, defender: &DefenderProfile, victim_hit_points: i64, random: &mut fastrand::Rng) -> HitOutcome {
+    // Rolled before the block: a blocked hit can stun or poison as well.
+    let ailments = ailments::roll_of_plain_hit(attacker, defender, random);
     let resist = match kind {
         StrikeKind::Melee => defender.weapon_resists.against(attacker.weapon_sub_type),
         StrikeKind::Range => defender.weapon_resists.bow,
@@ -424,11 +454,11 @@ pub fn plain_hit(kind: StrikeKind, attacker: &AttackerProfile, defender: &Defend
     };
     let damage = with_percent(damage, -resist);
     match kind {
-        StrikeKind::Melee if chance(defender.block_percent, random) => return HitOutcome::avoided(DAMAGE_FLAG_BLOCK, stuns),
-        StrikeKind::Range if chance(defender.dodge_percent, random) => return HitOutcome::avoided(DAMAGE_FLAG_DODGE, stuns),
+        StrikeKind::Melee if chance(defender.block_percent, random) => return HitOutcome::avoided(DAMAGE_FLAG_BLOCK, ailments),
+        StrikeKind::Range if chance(defender.dodge_percent, random) => return HitOutcome::avoided(DAMAGE_FLAG_DODGE, ailments),
         StrikeKind::Magic => {
             let blow = SkillBlow { damage, critical_percent: attacker.critical_percent, penetrate_percent: attacker.penetrate_percent, bonus_percent: 0 };
-            return HitOutcome { stuns, ..skill_hit(&blow, defender, random) };
+            return HitOutcome { ailments, ..skill_hit(&blow, defender, random) };
         }
         _ => {}
     }
@@ -443,7 +473,7 @@ pub fn plain_hit(kind: StrikeKind, attacker: &AttackerProfile, defender: &Defend
     };
     let (damage, flag) = roll_critical_and_penetration(damage, attacker.critical_percent, attacker.penetrate_percent, defender, random);
 
-    let mut outcome = HitOutcome { flag, reflected_damage, stuns, ..HitOutcome::default() };
+    let mut outcome = HitOutcome { flag, reflected_damage, ailments, ..HitOutcome::default() };
     roll_gains(&mut outcome, damage, attacker, victim_hit_points, random);
     let damage = with_percent(damage, attacker.normal_hit_bonus_percent);
     outcome.damage = with_percent(damage, -defender.normal_hit_resist_percent.min(HIGHEST_HIT_RESIST_PERCENT)).max(0);
@@ -528,7 +558,7 @@ pub fn with_attack_bonuses(mut attack: i32, attacker: &AttackerProfile, defender
 fn attack_value(attacker: &AttackerProfile, defender: &DefenderProfile, random: &mut fastrand::Rng) -> i32 {
     let rating = attack_rating(attacker, defender);
     let (minimum, maximum) = attacker.damage_range;
-    let weapon_damage = random.i32(minimum.min(maximum)..=maximum) * 2;
+    let weapon_damage = random.i32(minimum.min(maximum)..=maximum) * 2 + attacker.arrow_damage;
 
     // The level part is left out of the rating multiplication and added back afterwards.
     let level_part = attacker.level * 2;
@@ -558,6 +588,61 @@ pub fn melee_damage(attacker: &AttackerProfile, defender: &DefenderProfile, rand
 pub fn undefended_melee_damage(attacker: &AttackerProfile, defender: &DefenderProfile, random: &mut fastrand::Rng) -> i32 {
     let damage = attack_value(attacker, defender, random);
     at_least_a_chip(damage, random)
+}
+
+/// Up to this many meters an arrow does its whole damage (original `CalcArrowDamage`).
+const ARROW_FULL_DAMAGE_METERS: i32 = 5;
+/// Percent of its damage an arrow loses with every meter beyond that.
+const ARROW_LOSS_PERCENT_PER_METER: i32 = 5;
+/// How far a shot reaches without a bonus: here the last of an arrow's damage is gone, and the old client does not
+/// aim farther either (`CInstanceBase::__GetBowRange`).
+const BOW_REACH_UNITS: i32 = 2_500;
+const UNITS_PER_METER: i32 = 100;
+
+/// A player who holds a bow and has arrows (original `GetArrowAndBow`): what it brings to a shot.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Archer {
+    /// The bow is the weapon of this profile and the arrow its [`AttackerProfile::arrow_damage`].
+    pub attacker: AttackerProfile,
+    /// The arrows come out of a quiver: they lose nothing on their way.
+    pub shoots_from_quiver: bool,
+    /// Original `POINT_BOW_DISTANCE`: meters added to the reach of the bow.
+    pub reach_bonus_meters: i32,
+}
+
+impl Archer {
+    /// The percent of its damage an arrow still has after this distance.
+    fn damage_percent_after(&self, distance_units: i32) -> i32 {
+        if self.shoots_from_quiver {
+            return 100;
+        }
+        let meters_too_far = distance_units / UNITS_PER_METER - ARROW_FULL_DAMAGE_METERS - self.reach_bonus_meters;
+        (100 - meters_too_far * ARROW_LOSS_PERCENT_PER_METER).clamp(0, 100)
+    }
+
+    /// Whether a plain shot gets this far. The original has no such limit: from beyond it an arrow did no damage of
+    /// its own but still poisoned and penetrated, and one from a quiver hit whatever the client named, however far.
+    pub fn reaches(&self, distance_units: i32) -> bool {
+        distance_units <= BOW_REACH_UNITS + self.reach_bonus_meters * UNITS_PER_METER
+    }
+}
+
+/// Original `CalcArrowDamage`: what is left of a shot behind the victim's defense and the distance. Unlike a melee
+/// hit a shot that does not get through does not even chip. The original raised the defense by the `POINT_DEF_BONUS`
+/// of the *archer*, so that bonus weakened its own shots; here the victim's own counts, as in melee (user decision,
+/// 2026-12-23).
+pub fn arrow_damage(archer: &Archer, defender: &DefenderProfile, distance_units: i32, random: &mut fastrand::Rng) -> i32 {
+    arrow_damage_behind(defender.effective_defense(), archer, defender, distance_units, random)
+}
+
+/// Original `CalcArrowDamage` with `bIgnoreDefense`: the `atk` the formulas of the arrow skills build on.
+pub fn undefended_arrow_damage(archer: &Archer, defender: &DefenderProfile, distance_units: i32, random: &mut fastrand::Rng) -> i32 {
+    arrow_damage_behind(0, archer, defender, distance_units, random)
+}
+
+fn arrow_damage_behind(defense: i32, archer: &Archer, defender: &DefenderProfile, distance_units: i32, random: &mut fastrand::Rng) -> i32 {
+    let damage = (attack_value(&archer.attacker, defender, random) - defense).max(0);
+    (i64::from(damage) * i64::from(archer.damage_percent_after(distance_units)) / 100) as i32
 }
 
 /// Owsap `CHARACTER::Damage` (`__CONQUEROR_LEVEL__`): on a map that asks for more precision (`POINT_HIT_PCT`) than

@@ -8,14 +8,17 @@
 //! 1. `CG_USE_SKILL` starts the skill: the SP is paid, the cooldown starts and the hits that follow are counted
 //!    ([`SkillUsage::begin`]).
 //! 2. For attack skills the client then sends one `CG_ATTACK` per hit with the skill number as the attack kind;
-//!    every hit is checked ([`SkillUsage::accept_target_hit`]) and gets its damage ([`attack_skill_hit`]).
+//!    every hit is checked ([`SkillUsage::accept_target_hit`]) and gets its damage ([`attack_skill_hit`]). A flying
+//!    skill names its victims and fires `CG_SHOOT` instead; the arrow skills hit in no other way
+//!    ([`hits_only_by_shot`]).
 
 use std::collections::HashMap;
 
 use hyunasf_poly::{Poly, PolyRandom};
 use hyunasf_protocol::generated::tables::SkillTable;
 
-use crate::combat::{self, AttackerProfile, DefenderProfile, HitOutcome, SkillBlow};
+use crate::ailments::{self, AilmentKind, SkillAilment};
+use crate::combat::{self, Archer, AttackerProfile, DefenderProfile, HitOutcome, SkillBlow};
 use crate::point_types::{point_by_skill_name, POINT_NONE};
 use crate::skills::{MASTER_TYPE_GRAND_MASTER, SKILL_MAX_LEVEL};
 
@@ -30,6 +33,12 @@ pub const FLAG_SPLASH: u32 = 1 << 7;
 pub const FLAG_USE_ARROW_DAMAGE: u32 = 1 << 9;
 pub const FLAG_PENETRATE: u32 = 1 << 10;
 pub const FLAG_IGNORE_TARGET_RATING: u32 = 1 << 11;
+// What a hit of the skill leaves behind (see [`crate::ailments`]).
+pub const FLAG_SLOW: u32 = 1 << 12;
+pub const FLAG_STUN: u32 = 1 << 13;
+pub const FLAG_FIRE_CONTINUED: u32 = 1 << 16;
+pub const FLAG_POISON: u32 = 1 << 20;
+pub const FLAG_BLEEDING: u32 = 1 << 27;
 pub const FLAG_TOGGLE: u32 = 1 << 21;
 /// The element of a skill: a monster's resistance against it counts.
 pub const FLAG_WIND: u32 = 1 << 24;
@@ -48,6 +57,10 @@ const SKILL_AMSEOP: u32 = 31;
 const SKILL_GUNGSIN: u32 = 32;
 const SKILL_CHARYUN: u32 = 33;
 const SKILL_YEONSA: u32 = 46;
+const SKILL_KWANKYEOK: u32 = 47;
+const SKILL_HWAJO: u32 = 48;
+const SKILL_GIGUNG: u32 = 50;
+const SKILL_HORSE_WILDATTACK_RANGE: u32 = 140;
 const SKILL_CHAYEOL: u32 = 170;
 const SKILL_GONGDAB: u32 = 172;
 
@@ -274,17 +287,47 @@ impl SkillUsage {
     }
 }
 
+/// Whether the hits of this arrow skill count only as shots (original `CInputMain::Attack`): reported as an attack
+/// they are refused. The sixth skill of the archer (51) is not one of them, it is reported like a melee skill.
+pub fn hits_only_by_shot(skill_vnum: u32) -> bool {
+    matches!(skill_vnum, SKILL_YEONSA | SKILL_KWANKYEOK | SKILL_HWAJO | SKILL_GIGUNG | SKILL_HORSE_WILDATTACK_RANGE)
+}
+
+/// How the caster fights: the plain hit inside a skill comes from here.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Fighter {
+    Melee(AttackerProfile),
+    /// Holds a bow and has arrows.
+    Archer(Archer),
+}
+
+impl Fighter {
+    fn profile(&self) -> &AttackerProfile {
+        match self {
+            Self::Melee(profile) => profile,
+            Self::Archer(archer) => &archer.attacker,
+        }
+    }
+
+    pub fn is_archer(&self) -> bool {
+        matches!(self, Self::Archer(_))
+    }
+}
+
 /// What a skill hit needs to know about its victim.
 #[derive(Debug, Clone, Copy)]
 pub struct SkillVictim {
     pub defender: DefenderProfile,
     /// Whether this is the victim the skill was aimed at (the ones around it take less in a splash).
     pub is_main_target: bool,
+    /// How far it stands from the caster: arrows lose strength on their way.
+    pub distance_units: i32,
 }
 
 /// Original `FuncSplashDamage`: one hit of an attack skill on one victim. A formula that gives no damage still chips
-/// for 1 to 5 before the victim's resistances and defense are taken off.
-pub fn attack_skill_hit(skill: &SkillTable, caster: &SkillCaster, melee: Option<&AttackerProfile>, victim: &SkillVictim, random: &mut fastrand::Rng) -> HitOutcome {
+/// for 1 to 5 before the victim's resistances and defense are taken off. `fighter` is `None` for a caster whose weapon
+/// is of no use (a bow without arrows).
+pub fn attack_skill_hit(skill: &SkillTable, caster: &SkillCaster, fighter: Option<&Fighter>, victim: &SkillVictim, random: &mut fastrand::Rng) -> HitOutcome {
     let power_factor = power_factor(skill, caster.power());
     let (physical, magical) = caster.weapon.map_or((0, 0), |weapon| {
         let roll = |range: (i32, i32), random: &mut fastrand::Rng| random.i32(range.0.min(range.1)..=range.1) + weapon.refine_bonus;
@@ -295,13 +338,22 @@ pub fn attack_skill_hit(skill: &SkillTable, caster: &SkillCaster, melee: Option<
     let penetrate_chance = if skill.flag & FLAG_PENETRATE != 0 { evaluate(&skill.point_poly2.to_text_lossy(), &[("k", power_factor)], random) as i32 } else { 0 };
     let ignores_defense = skill.flag & FLAG_PENETRATE != 0 && random.i32(1..=100) <= penetrate_chance;
 
-    let attack_rating = melee.map_or(1.0, |profile| f64::from(combat::attack_rating(profile, &victim.defender)));
+    let attack_rating = fighter.map_or(1.0, |fighter| f64::from(combat::attack_rating(fighter.profile(), &victim.defender)));
     // `atk`: the plain hit the formula builds on, without the defense (it is taken off once, at the end).
     let attack = if skill.flag & FLAG_USE_MELEE_DAMAGE != 0 {
-        melee.map_or(0, |profile| combat::undefended_melee_damage(profile, &victim.defender, random))
+        // A bow is no use up close (original `CalcMeleeDamage`).
+        match fighter {
+            Some(Fighter::Melee(profile)) => combat::undefended_melee_damage(profile, &victim.defender, random),
+            _ => 0,
+        }
     } else if skill.flag & FLAG_USE_MAGIC_DAMAGE != 0 {
         // A player's magic hit has no base of its own (original `CalcMagicDamage`): only the chip damage remains.
         random.i32(1..=5)
+    } else if skill.flag & FLAG_USE_ARROW_DAMAGE != 0 {
+        match fighter {
+            Some(Fighter::Archer(archer)) => combat::undefended_arrow_damage(archer, &victim.defender, victim.distance_units, random),
+            _ => 0,
+        }
     } else {
         0
     };
@@ -348,8 +400,8 @@ pub fn attack_skill_hit(skill: &SkillTable, caster: &SkillCaster, melee: Option<
         ATTRIBUTE_RANGE => damage = combat::with_percent(damage, -defender.weapon_resists.bow),
         ATTRIBUTE_MAGIC => {
             // A magic hit has no plain hit inside that would carry the bonuses against the victim.
-            if let Some(profile) = melee {
-                damage = combat::with_attack_bonuses(damage, profile, defender);
+            if let Some(fighter) = fighter {
+                damage = combat::with_attack_bonuses(damage, fighter.profile(), defender);
             }
             damage = combat::with_percent(damage, -(defender.magic_resist_percent.clamp(0, 100) - caster.magic_resist_reduction_percent).max(0));
         }
@@ -368,11 +420,25 @@ pub fn attack_skill_hit(skill: &SkillTable, caster: &SkillCaster, melee: Option<
         damage = (damage as f32 * (100 + caster.magic_attack_bonus_percent) as f32 / 100.0 + 0.5) as i32;
     }
     // A skill of no damage type (original `DAMAGE_TYPE_NONE`) has no critical hits and no skill bonus.
-    if !is_magic && !matches!(skill.skill_attr_type, ATTRIBUTE_MELEE | ATTRIBUTE_RANGE) {
-        return HitOutcome::plain(damage.max(0));
+    let mut outcome = if !is_magic && !matches!(skill.skill_attr_type, ATTRIBUTE_MELEE | ATTRIBUTE_RANGE) {
+        HitOutcome::plain(damage.max(0))
+    } else {
+        let blow = SkillBlow { damage, critical_percent: caster.critical_percent, penetrate_percent: caster.penetrate_percent, bonus_percent: caster.skill_damage_bonus_percent };
+        combat::skill_hit(&blow, defender, random)
+    };
+    if let Some(ailment) = ailment_of_skill(skill, &variables, random) {
+        outcome.ailments.extend(ailments::roll_of_skill_hit(&ailment, caster.level, defender, random));
     }
-    let blow = SkillBlow { damage, critical_percent: caster.critical_percent, penetrate_percent: caster.penetrate_percent, bonus_percent: caster.skill_damage_bonus_percent };
-    combat::skill_hit(&blow, defender, random)
+    outcome
+}
+
+/// The ailment a hit of the skill can give. The original asks for the flags in this order and takes the first.
+fn ailment_of_skill(skill: &SkillTable, variables: &[(&str, f64)], random: &mut fastrand::Rng) -> Option<SkillAilment> {
+    let kinds = [(FLAG_STUN, AilmentKind::Stun), (FLAG_SLOW, AilmentKind::Slow), (FLAG_FIRE_CONTINUED, AilmentKind::Fire), (FLAG_POISON, AilmentKind::Poison), (FLAG_BLEEDING, AilmentKind::Bleeding)];
+    let (_, kind) = kinds.into_iter().find(|(flag, _)| skill.flag & flag != 0)?;
+    let amount = evaluate(&skill.point_poly2.to_text_lossy(), variables, random) as i32;
+    let duration = evaluate(&skill.duration_poly2.to_text_lossy(), variables, random) as i32;
+    Some(SkillAilment { kind, amount, duration })
 }
 
 /// One thing a support skill does to the one it is cast on.

@@ -1,9 +1,9 @@
 //! Typed view of the server packets the client understands so far; everything else stays raw.
 
 use bytes::Bytes;
-use hyunasf_protocol::generated::game_to_client::{AuthSuccess, ChangeSkillGroup, CharacterAdd, CharacterAdditionalInfo, CharacterDelete, CharacterUpdate, Chat, DamageInfo, Dead, Empire, ItemDelDeprecated, ItemGroundAdd, ItemGroundDel, ItemOwnership, ItemSet, ItemUpdate, LoginFailure, LoginSuccess, MainCharacter, Move, Phase, PointChange, Points, SkillLevel, SpecialEffect, Target, Warp};
+use hyunasf_protocol::generated::game_to_client::{AffectAdd, AffectRemove, AuthSuccess, ChangeSkillGroup, CharacterAdd, CharacterAdditionalInfo, CharacterDelete, CharacterUpdate, Chat, CreateFly, DamageInfo, Dead, DragonSoulRefine, Empire, FlyTargeting, ItemDelDeprecated, ItemGroundAdd, ItemGroundDel, ItemOwnership, ItemSet, ItemUpdate, LoginFailure, LoginSuccess, MainCharacter, Move, Phase, PointChange, Points, SkillLevel, SpecialEffect, SpecificEffect, Target, WalkMode, Warp};
 use hyunasf_protocol::generated::common_packets::{QuickslotAdd, QuickslotDel, QuickslotSwap};
-use hyunasf_protocol::generated::constants::{QUICKSLOT_TYPE_COMMAND, QUICKSLOT_TYPE_ITEM, QUICKSLOT_TYPE_SKILL, SE_AUTO_HPUP, SE_AUTO_SPUP, SE_CRITICAL, SE_DXUP_PURPLE, SE_HPUP_RED, SE_PENETRATE, SE_SPEEDUP_GREEN, SE_SPUP_BLUE};
+use hyunasf_protocol::generated::constants::{DS_SUB_HEADER_OPEN, DS_SUB_HEADER_REFINE_FAIL, DS_SUB_HEADER_REFINE_FAIL_INVALID_MATERIAL, DS_SUB_HEADER_REFINE_FAIL_MAX_REFINE, DS_SUB_HEADER_REFINE_FAIL_NOT_ENOUGH_MATERIAL, DS_SUB_HEADER_REFINE_FAIL_NOT_ENOUGH_MONEY, DS_SUB_HEADER_REFINE_FAIL_TOO_MUCH_MATERIAL, DS_SUB_HEADER_REFINE_SUCCEED, QUICKSLOT_TYPE_COMMAND, QUICKSLOT_TYPE_ITEM, QUICKSLOT_TYPE_SKILL, SE_AUTO_HPUP, SE_AUTO_SPUP, SE_CRITICAL, SE_DXUP_PURPLE, SE_HPUP_RED, SE_PENETRATE, SE_SPEEDUP_GREEN, SE_SPUP_BLUE, WALKMODE_RUN};
 use hyunasf_protocol::generated::headers::game_to_client as header;
 use hyunasf_protocol::generated::tables::{ItemPos, PlayerItemApplyRandom, PlayerItemAttribute, Quickslot};
 use hyunasf_protocol::wire::WireCodec;
@@ -65,6 +65,32 @@ impl ItemPlace {
 
     pub(crate) fn to_wire(self) -> ItemPos {
         ItemPos { window_type: self.window, cell: self.cell }
+    }
+}
+
+/// What the server says about refining dragon stones (`GC_DRAGON_SOUL_REFINE`, `DS_SUB_HEADER_*`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DragonSoulRefineAnswer {
+    /// The alchemist opened the refining window for the character.
+    Opened,
+    /// The stones were refined; the item at this place is what came out.
+    Succeeded(ItemPlace),
+    /// The refining went wrong and used the stones up; the item at this place is what is left of them, if anything.
+    Failed(ItemPlace),
+    /// Nothing was refined and nothing was used up; the server says why in the chat.
+    Refused,
+}
+
+impl DragonSoulRefineAnswer {
+    /// `None` for a number the client does not know.
+    fn from_wire(sub_type: u8, place: ItemPlace) -> Option<Self> {
+        match u32::from(sub_type) {
+            DS_SUB_HEADER_OPEN => Some(Self::Opened),
+            DS_SUB_HEADER_REFINE_SUCCEED => Some(Self::Succeeded(place)),
+            DS_SUB_HEADER_REFINE_FAIL => Some(Self::Failed(place)),
+            DS_SUB_HEADER_REFINE_FAIL_MAX_REFINE | DS_SUB_HEADER_REFINE_FAIL_INVALID_MATERIAL | DS_SUB_HEADER_REFINE_FAIL_NOT_ENOUGH_MONEY | DS_SUB_HEADER_REFINE_FAIL_NOT_ENOUGH_MATERIAL | DS_SUB_HEADER_REFINE_FAIL_TOO_MUCH_MATERIAL => Some(Self::Refused),
+            _ => None,
+        }
     }
 }
 
@@ -212,6 +238,34 @@ pub enum ServerEvent {
         vid: u32,
         kind: SpecialEffectKind,
     },
+    /// Somebody in sight shows the effect in this file once: the puff a pet appears in (`GC_SPECIFIC_EFFECT`). The path
+    /// is as the server writes it.
+    EffectFileShown {
+        vid: u32,
+        effect_file: String,
+    },
+    /// From now on somebody in sight walks, or runs, when it moves (`GC_WALK_MODE`).
+    WalkModeChanged {
+        vid: u32,
+        walks: bool,
+    },
+    /// An object flies from one actor to another without a motion that shoots it: the light of life or spirit drawn
+    /// out of a victim, a firework (`GC_CREATE_FLY`; the kinds are the `FLY_*` numbers).
+    FlightSent {
+        kind: u8,
+        start_vid: u32,
+        end_vid: u32,
+    },
+    /// Somebody in sight takes aim: what its motion sends flying goes to `target_vid`, or to the place `x`, `y` (game
+    /// world) when nobody has that number. `is_further` adds a target to the ones named before instead of
+    /// replacing them (`GC_FLY_TARGETING`, `GC_ADD_FLY_TARGETING`).
+    FlightAimed {
+        shooter_vid: u32,
+        target_vid: u32,
+        x: i32,
+        y: i32,
+        is_further: bool,
+    },
     /// The played character has this item at this place now (whatever was there before is replaced).
     ItemPlaced {
         place: ItemPlace,
@@ -229,6 +283,21 @@ pub enum ServerEvent {
         place: ItemPlace,
         properties: ItemProperties,
     },
+    /// An effect began to work on the played character: which one (`AFFECT_*`), the point it changes (`POINT_*`, one
+    /// effect may come once for each), by how much, and for how many seconds.
+    AffectAdded {
+        kind: u32,
+        apply_on: u8,
+        apply_value: i32,
+        duration_seconds: i32,
+    },
+    /// The effect `kind` on the point `apply_on` of the played character is over.
+    AffectRemoved {
+        kind: u32,
+        apply_on: u8,
+    },
+    /// The server says something about refining dragon stones.
+    DragonSoulRefined(DragonSoulRefineAnswer),
     /// An item appeared on the ground at this game world position.
     GroundItemAdded {
         vid: u32,
@@ -318,6 +387,14 @@ pub fn decode_server_packet(bytes: Bytes) -> ClientResult<ServerEvent> {
             let info = DamageInfo::decode(&mut input)?;
             ServerEvent::Damaged { vid: info.vid, flag: info.flag, damage: info.damage }
         }
+        header::CREATE_FLY => {
+            let flight = CreateFly::decode(&mut input)?;
+            ServerEvent::FlightSent { kind: flight.kind, start_vid: flight.start_vid, end_vid: flight.end_vid }
+        }
+        header::FLY_TARGETING | header::ADD_FLY_TARGETING => {
+            let aim = FlyTargeting::decode(&mut input)?;
+            ServerEvent::FlightAimed { shooter_vid: aim.shooter_vid, target_vid: aim.target_vid, x: aim.x, y: aim.y, is_further: aim.header == header::ADD_FLY_TARGETING }
+        }
         // The misspelling is the protocol's own.
         header::SEPCIAL_EFFECT => {
             let effect = SpecialEffect::decode(&mut input)?;
@@ -325,6 +402,16 @@ pub fn decode_server_packet(bytes: Bytes) -> ClientResult<ServerEvent> {
                 Some(kind) => ServerEvent::SpecialEffectShown { vid: effect.vid, kind },
                 None => ServerEvent::Other { header: header::SEPCIAL_EFFECT, bytes },
             }
+        }
+        header::SPECIFIC_EFFECT => {
+            let effect = SpecificEffect::decode(&mut input)?;
+            // A path, not a text: it is looked up in the packs, which keep one letter for every byte of a path.
+            ServerEvent::EffectFileShown { vid: effect.vid, effect_file: effect.effect_file.as_bytes().iter().map(|byte| char::from(*byte)).collect() }
+        }
+        header::WALK_MODE => {
+            let changed = WalkMode::decode(&mut input)?;
+            // Whatever is not running is walking (`RecvWalkModePacket`).
+            ServerEvent::WalkModeChanged { vid: changed.vid, walks: u32::from(changed.mode) != WALKMODE_RUN }
         }
         header::ITEM_SET => {
             let set = ItemSet::decode(&mut input)?;
@@ -344,6 +431,21 @@ pub fn decode_server_packet(bytes: Bytes) -> ClientResult<ServerEvent> {
         header::ITEM_OWNERSHIP => {
             let ownership = ItemOwnership::decode(&mut input)?;
             ServerEvent::GroundItemOwned { vid: ownership.vid, owner_name: ownership.name.to_text_lossy() }
+        }
+        header::AFFECT_ADD => {
+            let affect = AffectAdd::decode(&mut input)?.elem;
+            ServerEvent::AffectAdded { kind: affect.kind, apply_on: affect.apply_on, apply_value: affect.apply_value, duration_seconds: affect.duration }
+        }
+        header::AFFECT_REMOVE => {
+            let removed = AffectRemove::decode(&mut input)?;
+            ServerEvent::AffectRemoved { kind: removed.kind, apply_on: removed.apply_on }
+        }
+        header::DRAGON_SOUL_REFINE => {
+            let answer = DragonSoulRefine::decode(&mut input)?;
+            match DragonSoulRefineAnswer::from_wire(answer.sub_type, ItemPlace::from_wire(&answer.pos)) {
+                Some(answer) => ServerEvent::DragonSoulRefined(answer),
+                None => ServerEvent::Other { header: header::DRAGON_SOUL_REFINE, bytes },
+            }
         }
         header::QUICKSLOT_ADD => {
             let added = QuickslotAdd::decode(&mut input)?;

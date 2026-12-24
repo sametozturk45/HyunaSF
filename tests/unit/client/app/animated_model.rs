@@ -19,6 +19,16 @@ fn sliding_clip(duration_seconds: f32) -> Arc<AnimationClip> {
     })
 }
 
+/// [`sliding_clip`] that is back at the start when its next round begins, as every motion that loops is.
+fn returning_clip(duration_seconds: f32) -> Arc<AnimationClip> {
+    let mut clip = AnimationClip::clone(&sliding_clip(duration_seconds));
+    let turn = duration_seconds * 0.75;
+    let position = &mut clip.animation.track_groups[0].transform_tracks[0].position;
+    position.knots = vec![0.0, turn, duration_seconds];
+    position.controls = vec![0.0, 0.0, 0.0, turn, 0.0, 0.0, 0.0, 0.0, 0.0];
+    Arc::new(clip)
+}
+
 fn two_bone_skeleton() -> Skeleton {
     Skeleton {
         name: "test".into(),
@@ -53,7 +63,7 @@ fn a_playback_advances_with_its_speed_and_finishes_only_when_played_once() {
     once.seek(0.25);
     assert_eq!((once.sample_time(), once.is_finished()), (0.25, false));
 
-    let mut looping = AnimationPlayback::new(sliding_clip(2.0), PlaybackMode::Looping);
+    let mut looping = AnimationPlayback::new(returning_clip(2.0), PlaybackMode::Looping);
     looping.advance(5.0);
     assert_eq!((looping.sample_time(), looping.is_finished(), looping.mode()), (1.0, false, PlaybackMode::Looping));
     // The sample is the clip's pose at that time: the root one unit along X, the hand at rest.
@@ -62,6 +72,17 @@ fn a_playback_advances_with_its_speed_and_finishes_only_when_played_once() {
     assert_eq!(local_transforms[0].position, [1.0, 0.0, 0.0]);
     assert_eq!(local_transforms[1], skeleton.bones[1].rest_transform);
     assert_eq!(AnimationPlayback::new(sliding_clip(2.0), PlaybackMode::Once).with_speed(f32::NAN).speed, 1.0);
+}
+
+#[test]
+fn only_a_looping_playback_runs_over_the_seam_of_its_clip() {
+    let mut clip = AnimationClip::clone(&sliding_clip(4.0));
+    let peak_at_the_seam = [24.0, 0.0, 0.0, 0.0, 24.0];
+    clip.animation.track_groups[0].transform_tracks[0].position = Curve { format: CurveFormat::DaK32fC32f, degree: 2, dimension: 3, knots: vec![0.0, 1.0, 2.0, 3.0, 4.0], controls: peak_at_the_seam.iter().flat_map(|value| [*value, 0.0, 0.0]).collect() };
+    let clip = Arc::new(clip);
+    let first_pose = |mode| AnimationPlayback::new(clip.clone(), mode).sample(&two_bone_skeleton())[0].position[0];
+    assert_eq!(first_pose(PlaybackMode::Once), 24.0);
+    assert_eq!(first_pose(PlaybackMode::Looping), 12.0);
 }
 
 #[test]
@@ -76,9 +97,12 @@ fn poses_carry_world_and_skinning_transforms() {
     assert_eq!(moved.world_transforms()[1].translation, [1.0, 0.0, 2.0]);
     assert_eq!(moved.skinning_transforms()[1].apply_to_point([0.0, 0.0, 2.0]), [1.0, 0.0, 2.0]);
     // Attached to a bone at (5, 0, 0): the part's own root sits on it.
-    let attached = SkeletonPose::attached(&skeleton, &AffineTransform { translation: [5.0, 0.0, 0.0], ..AffineTransform::IDENTITY });
+    let attached = SkeletonPose::attached(&skeleton, &AffineTransform { translation: [5.0, 0.0, 0.0], ..AffineTransform::IDENTITY }, &[]);
     assert_eq!(attached.world_transforms()[0].translation, [5.0, 0.0, 0.0]);
     assert_eq!(attached.skinning_transforms()[1].apply_to_point([0.0, 0.0, 2.0]), [5.0, 0.0, 2.0]);
+    // With a motion of its own the part moves on top of that.
+    let flapping = SkeletonPose::attached(&skeleton, &AffineTransform { translation: [5.0, 0.0, 0.0], ..AffineTransform::IDENTITY }, &[BoneTransform { position: [0.0, 3.0, 0.0], ..BoneTransform::IDENTITY }]);
+    assert_eq!(flapping.world_transforms()[1].translation, [5.0, 3.0, 2.0]);
 }
 
 #[test]
@@ -113,4 +137,14 @@ fn clips_report_their_size() {
     // Two knots and six controls of four bytes each; identity curves store nothing.
     assert_eq!(sliding_clip(2.0).memory_bytes(), 8 * 4);
     assert_eq!(sliding_clip(2.0).duration_seconds(), 2.0);
+}
+
+#[test]
+fn an_attached_part_is_scaled_around_its_bone_or_a_spot_beside_it() {
+    let around_bone = AttachmentScale { factors: [0.5, 2.0, 1.0], center: ScaleCenter::Bone }.transform([10.0, 20.0, 30.0]);
+    assert_eq!(around_bone.apply_to_point([10.0, 20.0, 30.0]), [10.0, 20.0, 30.0]);
+    assert_eq!(around_bone.apply_to_point([14.0, 21.0, 33.0]), [12.0, 22.0, 33.0]);
+    let beside_bone = AttachmentScale { factors: [0.5; 3], center: ScaleCenter::BesideBone { x_from_bone: -18.0, y: -40.0 } }.transform([10.0, 20.0, 30.0]);
+    assert_eq!(beside_bone.apply_to_point([-8.0, -40.0, 30.0]), [-8.0, -40.0, 30.0]);
+    assert_eq!(beside_bone.apply_to_point([10.0, 20.0, 30.0]), [1.0, -10.0, 30.0]);
 }

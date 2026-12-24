@@ -82,10 +82,10 @@ fn attacks_hits_and_deaths_are_noted() {
     world.apply(moved(7, FUNC_ATTACK, 120, 0, 0), 1.0);
     world.apply(moved(7, FUNC_ATTACK, 120, 0, 0), 2.0);
     let monster = world.actor(7).unwrap();
-    assert_eq!((monster.attack_cue, monster.position), (Some(AttackCue { motion: AttackMotion::Normal, sequence: 2 }), Vec2::new(120.0, 0.0)));
+    assert_eq!((monster.attack_cue, monster.position), (Some(AttackCue { motion: AttackMotion::Normal, sequence: 2, pass_count: 0 }), Vec2::new(120.0, 0.0)));
     // The played character's own swings come from the client.
-    world.begin_player_attack(AttackMotion::Combo(14));
-    assert_eq!(world.player_actor().unwrap().attack_cue, Some(AttackCue { motion: AttackMotion::Combo(14), sequence: 1 }));
+    world.begin_player_attack(AttackMotion::Combo(14), 0);
+    assert_eq!(world.player_actor().unwrap().attack_cue, Some(AttackCue { motion: AttackMotion::Combo(14), sequence: 1, pass_count: 0 }));
     // A hit floats a number and makes the victim flinch; a miss only floats.
     world.apply(ServerEvent::Damaged { vid: 7, flag: 1, damage: 30 }, 3.0);
     world.apply(ServerEvent::Damaged { vid: 7, flag: 1, damage: 0 }, 3.5);
@@ -212,6 +212,10 @@ fn a_skill_of_another_player_names_its_motion() {
     world.apply(moved(7, FUNC_SKILL | 27, 120, 0, 0), 1.0);
     let actor = world.actor(7).unwrap();
     assert_eq!((actor.attack_cue.map(|cue| cue.motion), actor.position, actor.is_moving()), (Some(AttackMotion::Skill(50 + 27)), Vec2::new(120.0, 0.0), false));
+    // The argument says how often to go through the repeated part of the motion; its higher bits say something else.
+    let repeated_shot = Move { header: 3, func: FUNC_SKILL as u8 | 16, arg: SKILL_MOVING_FLAG | 5, rot: 0, vid: 7, x: 120, y: 0, time: 0, duration: 0 };
+    world.apply(ServerEvent::CharacterMoved(repeated_shot), 2.0);
+    assert_eq!(world.actor(7).unwrap().attack_cue, Some(AttackCue { motion: AttackMotion::Skill(50 + 16), sequence: 2, pass_count: 5 }));
 }
 
 #[test]
@@ -392,4 +396,58 @@ fn a_player_who_left_and_comes_back_starts_afresh() {
     world.apply(added_player(7, 3, 0, 0), 2.0);
     let actor = world.actor(7).unwrap();
     assert!(!actor.is_dead && !actor.is_riding());
+}
+
+#[test]
+fn shots_go_to_the_targets_in_the_order_they_were_named_and_then_to_the_last() {
+    let mut state = WorldState::default();
+    state.apply(added(9, 6, 0, 0), 0.0);
+    let aim = |target_vid: u32, is_further: bool| ServerEvent::FlightAimed { shooter_vid: 9, target_vid, x: 100, y: 200, is_further };
+    assert_eq!(state.take_flight_target(9), None);
+    state.apply(aim(1, false), 0.0);
+    state.apply(aim(2, true), 0.0);
+    let mut shot_at = || state.take_flight_target(9).map(|target| target.vid);
+    assert_eq!([shot_at(), shot_at(), shot_at()], [Some(1), Some(2), Some(2)]);
+    // A new main target replaces all of them; one who is not in sight aims at nobody.
+    state.apply(aim(3, false), 0.0);
+    assert_eq!(state.take_flight_target(9), Some(FlightTarget { vid: 3, position: Vec2::new(100.0, 200.0) }));
+    state.apply(ServerEvent::FlightAimed { shooter_vid: 10, target_vid: 3, x: 0, y: 0, is_further: false }, 0.0);
+    assert_eq!(state.take_flight_target(10), None);
+}
+
+#[test]
+fn the_bow_range_bonus_of_the_played_character_is_kept() {
+    let mut state = WorldState::default();
+    state.begin(player(1));
+    state.apply(ServerEvent::PointChanged { vid: 1, kind: point_type::BOW_DISTANCE, value: 5 }, 0.0);
+    assert_eq!(state.status.bow_distance, 5);
+}
+
+#[test]
+fn the_deck_of_dragon_stones_at_work_is_the_one_the_server_names() {
+    let mut world = WorldState::default();
+    let added = |kind: u32| ServerEvent::AffectAdded { kind, apply_on: 0, apply_value: 0, duration_seconds: 60 };
+    let removed = |kind: u32| ServerEvent::AffectRemoved { kind, apply_on: 0 };
+    world.apply(added(541), 0.0);
+    world.apply(added(200), 0.0);
+    assert_eq!(world.active_stone_deck(), Some(0), "other effects say nothing about it");
+    world.apply(added(542), 0.0);
+    world.apply(removed(541), 0.0);
+    assert_eq!(world.active_stone_deck(), Some(1), "the end of the old deck does not end the new one");
+    world.apply(removed(542), 0.0);
+    assert_eq!(world.active_stone_deck(), None);
+}
+
+#[test]
+fn an_actor_runs_until_it_is_told_to_walk() {
+    let mut world = WorldState::default();
+    world.apply(added(9, CHAR_TYPE_NPC, 0, 0), 0.0);
+    assert!(!world.actor(9).unwrap().walks);
+    world.apply(ServerEvent::WalkModeChanged { vid: 9, walks: true }, 0.0);
+    world.apply(moved(9, FUNC_MOVE, 500, 0, 1000), 0.0);
+    assert!(world.actor(9).unwrap().walks, "it stays that way from one step to the next");
+    world.apply(ServerEvent::WalkModeChanged { vid: 9, walks: false }, 0.5);
+    assert!(!world.actor(9).unwrap().walks);
+    world.apply(ServerEvent::WalkModeChanged { vid: 10, walks: true }, 0.5);
+    assert!(world.actor(10).is_none());
 }

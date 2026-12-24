@@ -11,6 +11,7 @@
 //! * [`terrain_geometry`] (pure), [`map_loading`], [`map_scene`], [`map_viewer_options`]: maps as terrain blocks on
 //!   the GPU, loaded around the camera.
 //! * [`property_catalog`], [`map_objects`]: what stands on a block (`areadata.txt` → property → model) and where.
+//! * [`grass_field`] (pure), [`map_grass`]: the grass around the played character.
 //! * [`sky_box`]: a map's sky box, from its environment file to six pictures on the GPU.
 //! * [`interface_host`]: the open screens of a running client, prepared for drawing only when their look changes.
 //! * [`interface_view`]: a themed screen (`hyunasf-ui`) measured and drawn with the renderer and the packs.
@@ -28,17 +29,22 @@ pub mod client_settings;
 pub mod command_line;
 pub mod effect_loading;
 pub mod font_discovery;
+pub mod frame_pacer;
 pub mod game;
+pub mod grass_field;
 pub mod interface_host;
 pub mod interface_pictures;
 pub mod interface_theme;
 pub mod interface_view;
 pub mod map_coordinates;
+pub mod map_effects;
+pub mod map_grass;
 pub mod map_loading;
 pub mod map_objects;
 pub mod map_scene;
 pub mod map_viewer_options;
 pub mod map_world;
+pub mod motion_loop;
 pub mod model_loading;
 pub mod model_scene;
 pub mod pack_location;

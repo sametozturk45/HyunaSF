@@ -19,13 +19,15 @@ pub const FALLBACK_RUN_SPEED: f32 = 300.0;
 pub struct MobMotion {
     /// World units per second at the standard moving speed of 100.
     pub run_speed: f32,
+    /// The same for the walk; only pets and mounts beside their owner walk, everything else runs.
+    pub walk_speed: f32,
     /// How long the normal attack takes in milliseconds; 0 when unknown.
     pub attack_duration_ms: u32,
 }
 
 impl Default for MobMotion {
     fn default() -> Self {
-        Self { run_speed: FALLBACK_RUN_SPEED, attack_duration_ms: 0 }
+        Self { run_speed: FALLBACK_RUN_SPEED, walk_speed: FALLBACK_RUN_SPEED, attack_duration_ms: 0 }
     }
 }
 
@@ -80,11 +82,17 @@ fn load_folder(folder: &Path) -> Option<MobMotion> {
     if run_speed <= 0.0 {
         return None;
     }
+    let walk_speed = motion_file_name(&motion_list, "WALK")
+        .and_then(|file| std::fs::read_to_string(folder.join(file)).ok())
+        .and_then(|text| parse_motion_file(&text))
+        .map(|walk| -walk.accumulation_y / walk.duration)
+        .filter(|speed| *speed > 0.0)
+        .unwrap_or(FALLBACK_RUN_SPEED);
     let attack_duration_ms = motion_file_name(&motion_list, "NORMAL_ATTACK")
         .and_then(|file| std::fs::read_to_string(folder.join(file)).ok())
         .and_then(|text| parse_motion_file(&text))
         .map_or(0, |attack| (attack.duration * 1000.0) as u32);
-    Some(MobMotion { run_speed, attack_duration_ms })
+    Some(MobMotion { run_speed, walk_speed, attack_duration_ms })
 }
 
 /// The numbers of a motion file that the server needs.

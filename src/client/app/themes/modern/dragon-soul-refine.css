@@ -1,0 +1,11 @@
+/* Arındırma: taş penceresinin solunda. Kilitli hücreler `cell-lock` ile örtülür. */
+#dragon-soul-refine { right: 864; bottom: 126; width: 296; }
+#mode-tabs { direction: row; }
+#work-row { direction: row; align: center; justify: between; }
+#materials { columns: 5; rows: 3; cell-size: 32; gap: 2; cell-lock: #050303c8; }
+#arrow { width: 14; height: 14; image: "theme:modern/assets/gem.png"; }
+#result-frame { width: 56; height: 56; justify: center; align: center; border-color: #7d6443; }
+#fee-row { direction: row; justify: between; align: center; height: 20; }
+#fee { font-size: 13; text-color: $bronze-bright; }
+#automatic-button:selected { background: #3a2f28 #1e1815; border-color: $ember; }
+#automatic-button:selected text { text-color: $bone-bright; }

@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use glam::Vec2;
+use hyunasf_app::frame_pacer::FramePacer;
 use hyunasf_app::game::game_client::{GameClient, Screen};
 use hyunasf_app::game::game_options::{GameOptions, ScreenshotRun, USAGE};
 use hyunasf_app::game::screens::inventory_screen::InventoryAction;
@@ -22,7 +23,7 @@ use hyunasf_render::{FrameOutcome, GpuContext, SurfaceSize};
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{DeviceEvent, DeviceId, ElementState, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::PhysicalKey;
 #[cfg(target_os = "linux")]
 use winit::platform::wayland::WindowAttributesExtWayland;
@@ -61,6 +62,7 @@ struct WindowSession {
     context: GpuContext,
     client: GameClient,
     last_frame_at: Instant,
+    frame_pacer: FramePacer,
     /// How many of the scene's and of the interface's problems are in the log already.
     logged_problem_counts: [usize; 2],
     /// `None` while the pointer is free.
@@ -78,7 +80,7 @@ impl WindowSession {
         // Which surface format the window got decides how colors reach the screen; worth a line in the log.
         eprintln!("ekran kartı: {}", context.adapter_description());
         let client = GameClient::open(&context, options)?;
-        Ok(Self { window, context, client, last_frame_at: Instant::now(), logged_problem_counts: [0; 2], pointer_hold: None })
+        Ok(Self { window, context, client, last_frame_at: Instant::now(), frame_pacer: FramePacer::default(), logged_problem_counts: [0; 2], pointer_hold: None })
     }
 
     fn resize(&mut self, width: u32, height: u32) {
@@ -121,16 +123,16 @@ impl WindowSession {
         self.client.pointer_moved(Some(Vec2::new(position.x as f32, position.y as f32)));
     }
 
-    /// One frame: the world advances by the time since the last one, then it is drawn. The game always asks for
-    /// the next frame (the server's world keeps moving); presentation paces the loop.
+    /// One frame: the world advances by the time since the last one, then it is drawn. The next frame
+    /// follows by itself ([`GameApplication::about_to_wait`]).
     fn redraw(&mut self) -> Result<()> {
         let now = Instant::now();
         let elapsed_seconds = (now - self.last_frame_at).as_secs_f32().min(MAXIMUM_FRAME_SECONDS);
         self.last_frame_at = now;
+        self.frame_pacer.frame_began(now, self.client.frame_rate_limit());
         self.client.update(&self.context, elapsed_seconds);
         self.client.render(&mut self.context, self.window.scale_factor() as f32)?;
         self.log_new_problems();
-        self.window.request_redraw();
         Ok(())
     }
 
@@ -208,6 +210,21 @@ impl ApplicationHandler for GameApplication {
         }
         // A button, a lost focus or a message of the server may have begun or ended a turn of the camera.
         session.follow_pointer_hold();
+    }
+
+    /// Every event has been handled. The game always wants a next frame (the server's world keeps moving): at once, or
+    /// when the player's frame rate limit lets it. Events that arrive during the wait are handled right away.
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        let Some(session) = self.session.as_ref() else {
+            return;
+        };
+        match session.frame_pacer.wait_until(Instant::now()) {
+            Some(next_frame_at) => event_loop.set_control_flow(ControlFlow::WaitUntil(next_frame_at)),
+            None => {
+                event_loop.set_control_flow(ControlFlow::Wait);
+                session.window.request_redraw();
+            }
+        }
     }
 
     /// The mouse itself moved: that turns the camera, for the pointer is held in place meanwhile.
@@ -326,16 +343,20 @@ fn run_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
     if let Some(facing) = scene.facing_summary() {
         println!("yön: {facing}");
     }
+    println!("geçiş: {}", scene.fade_summary());
     println!("efekt: {}", scene.affect_effect_summary());
     println!("geçici efekt: {}", scene.passing_effect_summary());
+    println!("uçan nesne: {}", scene.flying_object_summary());
     println!("hızlı erişim: {}", client.quick_slot_summary());
     println!("hedef tahtası: {}", client.target_board_summary());
+    println!("ejderha taşları: {}", client.dragon_soul_summary());
     println!("sohbet: {}", client.chat_summary());
     println!("fare: {}", client.mouse_summary());
     println!("mini harita: {}", client.mini_map_summary());
     println!("büyük harita: {}", client.area_map_summary());
+    println!("wiki: {}", client.wiki_summary());
     let combat = scene.combat_statistics;
-    println!("dövüş: {} savurma · {} vuruş bildirildi · {} hasar sayısı (verilen) · {} hasar sayısı (alınan) · {} ölüm görüldü · can {} / {}{}", combat.swings_started, combat.hits_reported, combat.damage_numbers_dealt, combat.damage_numbers_taken, combat.deaths_seen, scene.state.status.hit_points, scene.state.status.maximum_hit_points, if scene.is_player_dead() { " · karakter öldü" } else { "" });
+    println!("dövüş: {} savurma · {} vuruş bildirildi · {} ok atıldı (en uzağı {} cm) · {} atış reddi · {} hasar sayısı (verilen) · {} hasar sayısı (alınan) · {} ölüm görüldü · can {} / {}{}", combat.swings_started, combat.hits_reported, combat.arrows_shot, combat.farthest_shot, combat.shots_refused, combat.damage_numbers_dealt, combat.damage_numbers_taken, combat.deaths_seen, scene.state.status.hit_points, scene.state.status.maximum_hit_points, if scene.is_player_dead() { " · karakter öldü" } else { "" });
     // Also when a skill was used another way than by `--use-skill` (the key of a quick slot, a click).
     let skills = scene.skill_statistics;
     if run.use_skill_vnum.is_some() || skills != Default::default() {

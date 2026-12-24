@@ -2,8 +2,9 @@
 //! across them. Corresponds to `UserInterface/UserInterface.cpp` (`PackInitialize`, which reads `pack/Index`) and
 //! `EterPack/EterPackManager.cpp` (`RegisterPack`, `GetFromPack`).
 //!
-//! Lookup order: packs earlier in `Index` win (the client's file dictionary returns the first registered entry of a
-//! name, which is how the patch packs at the top of the list override the base packs).
+//! Lookup order: a path that is in several packs is taken from the pack the original client's file dictionary happens
+//! to hand out ([`hash_table_order`](super::hash_table_order)). That is often, but not always, the pack that comes
+//! first in `Index`: about every fourth duplicate comes from a later one.
 //!
 //! Nothing is read when the collection is created except the small `Index` file. A single pack's index is read when
 //! that pack is asked for; the combined lookup table reads every index once (in parallel) on the first path lookup.
@@ -15,10 +16,14 @@ use std::sync::OnceLock;
 use anyhow::{Context, Result, anyhow, bail};
 
 use super::archive::{INDEX_FILE_EXTENSION, PackArchive};
+use super::hash_table_order::EqualKeyChains;
 use crate::formats::eter_pack_index::{PackEntry, normalize_pack_path};
 
 /// Name of the pack list file inside the pack directory.
 pub const PACK_LIST_FILE_NAME: &str = "Index";
+/// The pack the client registers a second time after the whole list (`CEterPackManager::RegisterRootPack`): all its
+/// entries are in the file dictionary twice, which shifts the order of everything else.
+const ROOT_PACK_NAME: &str = "root";
 
 /// Parses `Index`: a first line `PACK` or `FILE`, then pairs of lines (directory prefix, pack name).
 pub fn parse_pack_list(text: &str) -> Result<Vec<String>> {
@@ -76,7 +81,7 @@ impl PackCollection {
         Ok(Self::with_pack_names(directory, pack_names))
     }
 
-    /// A collection of the given packs, in priority order.
+    /// A collection of the given packs, in the order they are registered.
     pub fn with_pack_names(directory: &Path, pack_names: Vec<String>) -> Self {
         let archives = pack_names.iter().map(|_| OnceLock::new()).collect();
         Self { directory: directory.to_path_buf(), pack_names, archives, locations: OnceLock::new() }
@@ -86,7 +91,7 @@ impl PackCollection {
         &self.directory
     }
 
-    /// Pack names in priority order.
+    /// Pack names in the order of the list.
     pub fn pack_names(&self) -> &[String] {
         &self.pack_names
     }
@@ -101,7 +106,7 @@ impl PackCollection {
         self.archive_at(position)
     }
 
-    /// Every pack that can be opened, in priority order, with the error text of those that cannot.
+    /// Every pack that can be opened, in the order of the list, with the error text of those that cannot.
     pub fn archives(&self) -> Vec<(&str, Result<&PackArchive>)> {
         self.load_all_indexes();
         self.pack_names.iter().enumerate().map(|(position, name)| (name.as_str(), self.archive_at(position))).collect()
@@ -123,21 +128,16 @@ impl PackCollection {
     fn locations(&self) -> &HashMap<String, EntryLocation> {
         self.locations.get_or_init(|| {
             self.load_all_indexes();
-            let mut locations = HashMap::new();
-            for pack in 0..self.pack_names.len() {
+            let root_pack = self.pack_names.iter().position(|name| name.eq_ignore_ascii_case(ROOT_PACK_NAME));
+            let mut chains = EqualKeyChains::default();
+            for pack in (0..self.pack_names.len()).chain(root_pack) {
                 if let Ok(archive) = self.archive_at(pack) {
                     for (entry, pack_entry) in archive.entries().iter().enumerate() {
-                        // The first pack holding a name wins; inside one pack the last record of a name wins.
-                        match locations.get(&pack_entry.filename) {
-                            Some(EntryLocation { pack: known_pack, .. }) if *known_pack != pack => {}
-                            _ => {
-                                locations.insert(pack_entry.filename.clone(), EntryLocation { pack, entry });
-                            }
-                        }
+                        chains.insert(pack_entry.filename.as_str(), EntryLocation { pack, entry });
                     }
                 }
             }
-            locations
+            chains.into_first_values().into_iter().map(|(filename, location)| (filename.to_string(), location)).collect()
         })
     }
 

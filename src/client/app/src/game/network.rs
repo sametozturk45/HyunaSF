@@ -9,13 +9,14 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow};
 use hyunasf_client::events::{ItemPlace, QuickSlotContent, ServerEvent};
-use hyunasf_client::session::{PlayedCharacter, QUEST_INFO_BUTTON_BIT, SelectPhaseInfo};
+use hyunasf_client::session::{DRAGON_SOUL_REFINE_CELL_COUNT, DragonSoulRefinement, PlayedCharacter, QUEST_INFO_BUTTON_BIT, SelectPhaseInfo};
 use hyunasf_client::transport::ServerConnection;
 use hyunasf_protocol::generated::constants::{FUNC_COMBO, FUNC_MOVE, FUNC_SKILL, FUNC_WAIT};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use super::player_movement::MovementReport;
+use super::world_state::{SKILL_MOVING_FLAG, SKILL_PASS_COUNT_MASK};
 
 /// Where the servers are.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -57,10 +58,15 @@ pub enum NetworkCommand {
     /// Game phase: the played character starts this skill on this one (0: on nobody).
     UseSkill { skill_vnum: u32, target_vid: u32 },
     /// Game phase: the played character, standing at this place, plays the skill motion with this index (counted
-    /// from the first skill motion). Everybody in sight sees it.
-    ShowSkillMotion { motion_index: u8, x: i32, y: i32, rotation: u8 },
+    /// from the first skill motion). Everybody in sight sees it. `pass_count` says how often the motion's repeated
+    /// part is gone through, 0 leaves it to the motion.
+    ShowSkillMotion { motion_index: u8, pass_count: u8, allows_moving: bool, x: i32, y: i32, rotation: u8 },
     /// Game phase: the skill the played character is using connected with this one.
     HitWithSkill { skill_vnum: u8, victim_vid: u32 },
+    /// Game phase: the played character draws its bow at this one, who stands at this place: the next arrow is for it.
+    AimArrow { target_vid: u32, x: i32, y: i32 },
+    /// Game phase: the arrow leaves the string; the server works out the damage of whoever it was aimed at.
+    ShootArrow,
     /// Game phase: the skill the played character is using flies at this one, who stands at this place.
     ShootSkill { skill_vnum: u8, target_vid: u32, x: i32, y: i32 },
     /// Game phase: the played character picks this ground item up.
@@ -75,6 +81,10 @@ pub enum NetworkCommand {
     DropItem { place: ItemPlace, count: u16 },
     /// Game phase: throw the item at this place away for good.
     DestroyItem { place: ItemPlace },
+    /// Game phase: refine the dragon stones that lie in these cells of the refining window.
+    RefineDragonSoul { refinement: DragonSoulRefinement, cells: [Option<ItemPlace>; DRAGON_SOUL_REFINE_CELL_COUNT] },
+    /// Game phase: the player closed the window that refines dragon stones.
+    CloseDragonSoulRefinement,
     /// Game phase: put this into the slot `position` of the quick slot bar.
     SetQuickSlot { position: u8, content: QuickSlotContent },
     /// Game phase: empty the slot `position` of the quick slot bar.
@@ -263,9 +273,12 @@ async fn send_command(channel: &mut ServerConnection<TcpStream>, command: Networ
         // Kind 0 is the plain melee hit (skills send their number).
         NetworkCommand::Hit { victim_vid } => channel.send_attack(0, victim_vid).await?,
         NetworkCommand::UseSkill { skill_vnum, target_vid } => channel.send_use_skill(skill_vnum, target_vid).await?,
-        // The function is the skill flag with the motion in its low bits; the argument would be a loop count.
-        NetworkCommand::ShowSkillMotion { motion_index, x, y, rotation } => channel.send_move(FUNC_SKILL as u8 | motion_index, 0, rotation, x, y, client_time).await?,
+        // The function is the skill flag with the motion in its low bits.
+        NetworkCommand::ShowSkillMotion { motion_index, pass_count, allows_moving, x, y, rotation } => channel.send_move(FUNC_SKILL as u8 | motion_index, (pass_count & SKILL_PASS_COUNT_MASK) | if allows_moving { SKILL_MOVING_FLAG } else { 0 }, rotation, x, y, client_time).await?,
         NetworkCommand::HitWithSkill { skill_vnum, victim_vid } => channel.send_attack(skill_vnum, victim_vid).await?,
+        NetworkCommand::AimArrow { target_vid, x, y } => channel.send_fly_targeting(target_vid, x, y).await?,
+        // Kind 0 is the plain arrow (skills send their number).
+        NetworkCommand::ShootArrow => channel.send_shoot(0).await?,
         NetworkCommand::ShootSkill { skill_vnum, target_vid, x, y } => {
             channel.send_fly_targeting(target_vid, x, y).await?;
             channel.send_shoot(skill_vnum).await?;
@@ -276,6 +289,8 @@ async fn send_command(channel: &mut ServerConnection<TcpStream>, command: Networ
         NetworkCommand::UseItemOnItem { place, target } => channel.send_item_use_to_item(place, target).await?,
         NetworkCommand::DropItem { place, count } => channel.send_item_drop(place, count).await?,
         NetworkCommand::DestroyItem { place } => channel.send_item_destroy(place).await?,
+        NetworkCommand::RefineDragonSoul { refinement, cells } => channel.send_dragon_soul_refine(refinement, cells).await?,
+        NetworkCommand::CloseDragonSoulRefinement => channel.send_dragon_soul_refine_close().await?,
         NetworkCommand::SetQuickSlot { position, content } => channel.send_quick_slot_set(position, content).await?,
         NetworkCommand::ClearQuickSlot { position } => channel.send_quick_slot_clear(position).await?,
         NetworkCommand::SwapQuickSlots { first, second } => channel.send_quick_slot_swap(first, second).await?,

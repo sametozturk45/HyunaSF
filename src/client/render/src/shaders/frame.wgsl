@@ -150,24 +150,36 @@ fn character_shadow(world_position: vec3<f32>, distance_to_camera: f32) -> f32 {
     return mix(wide, local, local_share) * (1.0 - 50.0 * faintness / 120.0);
 }
 
-// The normal the old client's object and character shaders light with: they multiply the surface normal, axis by
-// axis, with a "normal map" they derive from the color texture, which on an even texture is (0.5, 0.5, 1). The
-// effect is that every surface counts as tilted toward straight up (`ObjectsShadowMap.hlsl`, `ShadowMap.hlsl`).
-fn shaded_normal(normal: vec3<f32>) -> vec3<f32> {
-    return normalize(normal * vec3<f32>(0.5, 0.5, 1.0));
+// The normal the old client's object, character and bark shaders light with: they multiply the surface normal, axis
+// by axis, with a "normal map" they derive from the color texture. `relief` is how the red and green of the texture
+// change across the pixel, `flatness` how little that counts. On an even texture the map is (0.5, 0.5, 1): every
+// surface counts as tilted toward straight up. Where the texture has lines and folds they catch the light
+// (`ObjectsShadowMap.hlsl`, `ShadowMap.hlsl`, `TreeShadowMap.hlsl`).
+fn shaded_normal(normal: vec3<f32>, relief: vec2<f32>, flatness: f32) -> vec3<f32> {
+    return normalize(normal * (normalize(vec3<f32>(relief, flatness)) * 0.5 + 0.5));
 }
 
-// Light arriving at a surface with the given unit normal: ambient plus the directional light. Not limited to 1:
+// Light arriving at a surface with the given `shaded_normal`: ambient plus the directional light. Not limited to 1:
 // brightly lit surfaces come out brighter than their texture, as in the old client.
-fn surface_light(normal: vec3<f32>) -> vec3<f32> {
-    let diffuse = clamp(dot(shaded_normal(normal), frame.direction_to_light.xyz), 0.0, 1.0);
+fn surface_light(lit_normal: vec3<f32>) -> vec3<f32> {
+    let diffuse = clamp(dot(lit_normal, frame.direction_to_light.xyz), 0.0, 1.0);
     return frame.ambient_color.rgb + frame.light_color.rgb * diffuse;
 }
 
-// Light arriving at a character's surface with the given unit normal.
-fn character_surface_light(normal: vec3<f32>) -> vec3<f32> {
-    let diffuse = clamp(dot(shaded_normal(normal), frame.character_direction_to_light.xyz), 0.0, 1.0);
+// Light arriving at a character's surface with the given `shaded_normal`.
+fn character_surface_light(lit_normal: vec3<f32>) -> vec3<f32> {
+    let diffuse = clamp(dot(lit_normal, frame.character_direction_to_light.xyz), 0.0, 1.0);
     return frame.character_ambient_color.rgb + frame.character_light_color.rgb * diffuse;
+}
+
+// Relief of a texture from its four neighbours at `step` (texture coordinates): the change down minus the change to
+// the right, as characters and bark have it.
+fn cross_relief(map: texture_2d<f32>, map_sampler: sampler, coordinates: vec2<f32>, step: f32) -> vec2<f32> {
+    let left = textureSample(map, map_sampler, coordinates - vec2<f32>(step, 0.0)).rg;
+    let right = textureSample(map, map_sampler, coordinates + vec2<f32>(step, 0.0)).rg;
+    let top = textureSample(map, map_sampler, coordinates - vec2<f32>(0.0, step)).rg;
+    let bottom = textureSample(map, map_sampler, coordinates + vec2<f32>(0.0, step)).rg;
+    return (bottom - top) - (right - left);
 }
 
 // Brightness of the ground where its detail normal (z out of the ground) is `detail_normal` (`TerrainBase.hlsl`).

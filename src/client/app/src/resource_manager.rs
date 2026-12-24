@@ -18,6 +18,7 @@ use crate::animated_model::AnimationClip;
 use crate::interface_pictures::{InterfaceSheet, LoadedInterfacePicture, PictureLocation};
 use crate::map_coordinates::BlockCoordinates;
 use crate::map_loading::{LoadedTerrainBlock, TerrainBlockContext};
+use crate::effect_loading::LoadedEffect;
 use crate::model_loading::{LoadedModel, ModelGeometry, normalized_pack_path};
 use crate::property_catalog::PropertyCatalog;
 use crate::resource_cache::{CacheStatistics, ResourceCache};
@@ -53,6 +54,8 @@ pub struct ResourceManager {
     animation_clips: ResourceCache<AnimationClip>,
     /// Trees grown from their `.spt` files, one per kind.
     loaded_trees: ResourceCache<LoadedTree>,
+    /// The effects placed on maps, one per script.
+    loaded_effects: ResourceCache<LoadedEffect>,
     /// Image files uploaded for the interface, shared by every picture cut from them.
     interface_sheets: ResourceCache<InterfaceSheet>,
     /// Where each interface picture is on its sheet; a few dozen bytes each.
@@ -72,6 +75,10 @@ impl ResourceManager {
     const ANIMATION_CLIP_BYTES: u64 = 128 * 1024 * 1024;
     /// Budget of the tree cache. A grown tree is 100 - 500 KiB of vertices; a map uses a few dozen kinds.
     const LOADED_TREE_BYTES: u64 = 128 * 1024 * 1024;
+    /// Budget and per entry cost of the effect cache: a script is a few KiB and the frames of its meshes come on top; its
+    /// textures are counted by the texture cache.
+    const LOADED_EFFECT_BYTES: u64 = 32 * 1024 * 1024;
+    const LOADED_EFFECT_COST_BYTES: u64 = 4 * 1024;
     /// Budget of the interface's image files. An icon is 4 - 16 KiB, a window sheet up to 1 MiB.
     const INTERFACE_SHEET_BYTES: u64 = 128 * 1024 * 1024;
     /// Budget and per entry cost of the interface picture cache (entries only point into sheets).
@@ -90,6 +97,7 @@ impl ResourceManager {
             skinned_model_geometries: ResourceCache::new(Self::SKINNED_MODEL_GEOMETRY_BYTES),
             animation_clips: ResourceCache::new(Self::ANIMATION_CLIP_BYTES),
             loaded_trees: ResourceCache::new(Self::LOADED_TREE_BYTES),
+            loaded_effects: ResourceCache::new(Self::LOADED_EFFECT_BYTES),
             interface_sheets: ResourceCache::new(Self::INTERFACE_SHEET_BYTES),
             interface_pictures: ResourceCache::new(Self::INTERFACE_PICTURE_BYTES),
             attribute_data: ResourceCache::new(Self::ATTRIBUTE_DATA_BYTES),
@@ -178,6 +186,16 @@ impl ResourceManager {
     pub fn loaded_model(&self, gpu: &GpuHandle, factory: &WorldResourceFactory, pack_path: &str) -> Result<Arc<LoadedModel>> {
         let pack_path = normalized_pack_path(pack_path);
         self.loaded_models.get_or_load(&pack_path, || Ok((LoadedModel::load(self, &pack_path, gpu, factory)?, LoadedModel::CACHE_COST_BYTES)))
+    }
+
+    /// The effect of the script at `pack_path` ready to play; every place it stands on a map shares it.
+    pub fn loaded_effect(&self, gpu: &GpuHandle, factory: &WorldResourceFactory, pack_path: &str) -> Result<Arc<LoadedEffect>> {
+        let pack_path = normalized_pack_path(pack_path);
+        self.loaded_effects.get_or_load(&pack_path, || {
+            let effect = LoadedEffect::load(self, gpu, factory, &pack_path)?;
+            let size_bytes = Self::LOADED_EFFECT_COST_BYTES + effect.mesh_memory_bytes();
+            Ok((effect, size_bytes))
+        })
     }
 
     /// The tree of the SpeedTree file at `pack_path` ready to draw, grown and uploaded once; every place it stands

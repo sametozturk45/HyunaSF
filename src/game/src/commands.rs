@@ -119,6 +119,8 @@ impl CommandRegistry {
             commands.insert(kind.command, Box::new(ActEmotion { kind }));
         }
         commands.insert("emotion_allow", Box::new(AllowEmotion));
+        commands.insert("dragon_soul", Box::new(DragonSoulDeck));
+        commands.insert("ds_list", Box::new(ListDragonSouls));
         commands.insert("ride", Box::new(Ride));
         commands.insert("unmount", Box::new(Unmount));
         Self { commands }
@@ -525,7 +527,55 @@ impl GameCommand for AllowEmotion {
     }
 }
 
-/// `/ride`: gets off the mount, or on the first one the character carries (original `do_ride`; the client sends it for
+/// `/dragon_soul activate <0|1>`, `/dragon_soul deactivate`: a deck of dragon soul stones starts or stops (original
+/// `do_dragon_soul`; the client's window sends it). Only the first letter of the word counts, as in the original.
+struct DragonSoulDeck;
+
+impl GameCommand for DragonSoulDeck {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: dragon_soul activate <deck> | deactivate"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let Some(tables) = context.tables else { return CommandOutcome::default() };
+        let change = match arguments.first().and_then(|word| word.chars().next()) {
+            Some('a') => {
+                // The original read whatever is no number as deck 0.
+                let deck = arguments.get(1).and_then(|deck| deck.parse().ok()).unwrap_or(0);
+                context.character.activate_deck(deck, tables)
+            }
+            Some('d') => context.character.deactivate_decks(tables),
+            _ => return CommandOutcome::default(),
+        };
+        CommandOutcome { item_change: Some(change), ..CommandOutcome::default() }
+    }
+}
+
+/// `/ds_list`: the stones in the stone inventory with their cells and ids (original `do_ds_list`, open to everybody).
+struct ListDragonSouls;
+
+impl GameCommand for ListDragonSouls {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: ds_list"
+    }
+
+    fn run(&self, context: &mut CommandContext, _arguments: &[&str]) -> CommandOutcome {
+        let empire = context.character.empire();
+        // The names go out as the bytes of the item table (windows-1254).
+        let packets = context.character.stone_list(context.tables).iter().map(|line| chat::chat_packet_bytes(chat::CHAT_TYPE_INFO, 0, empire, line)).collect();
+        CommandOutcome { packets, ..CommandOutcome::default() }
+    }
+}
+
+/// `/ride`: gets off the mount, or on the one that walks beside the character, or on the first one it carries (original `do_ride`; the client sends it for
 /// Ctrl+G). The horse of the stable, which the original rides first, is not in this service yet.
 struct Ride;
 
@@ -543,7 +593,7 @@ impl GameCommand for Ride {
         if character.vitals.is_dead() {
             return CommandOutcome::default();
         }
-        let change = if character.is_riding() { Some(character.dismount(context.tables)) } else { character.ride_carried_mount(context.tables) };
+        let change = if character.is_riding() { Some(character.dismount(context.tables)) } else { character.ride_mount(context.tables) };
         match change {
             Some(change) => CommandOutcome { item_change: Some(change), ..CommandOutcome::default() },
             None => CommandOutcome::message(mounts::LOCALE_NOTHING_TO_RIDE),

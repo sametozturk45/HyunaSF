@@ -6,7 +6,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, anyhow, bail};
 use glam::Vec3;
 use hyunasf_assets::client_pack::PackCollection;
-use hyunasf_assets::formats::terrain::attribute_map::{ATTRIBUTE_SIDE, AttributeMap};
+use hyunasf_assets::formats::terrain::attribute_map::{ATTRIBUTE_SIDE, AttributeFlags, AttributeMap};
 use hyunasf_assets::formats::terrain::environment::{DirectionalLight as EnvironmentLight, Environment};
 use hyunasf_assets::formats::terrain::height_map::HeightMap;
 use hyunasf_assets::formats::terrain::map::{TerrainBlock, block_file_path};
@@ -324,9 +324,24 @@ impl LoadedTerrainBlock {
 
     /// Whether the ground at a position inside the block is closed to characters (walls, cliffs, deep water).
     pub fn is_blocked_at(&self, local: MapPosition) -> bool {
+        self.attribute_at(local).is_some_and(AttributeFlags::is_blocked)
+    }
+
+    /// Whether nobody may fight at a position inside the block (`ATTRIBUTE_BANPK`).
+    pub fn is_safe_zone_at(&self, local: MapPosition) -> bool {
+        self.attribute_at(local).is_some_and(AttributeFlags::bans_player_killing)
+    }
+
+    /// Whether grass grows at a position inside the block (`ATTRIBUTE_GRASS`).
+    pub fn has_grass_at(&self, local: MapPosition) -> bool {
+        self.attribute_at(local).is_some_and(AttributeFlags::is_grass)
+    }
+
+    /// The attributes of the ground tile under a position inside the block.
+    fn attribute_at(&self, local: MapPosition) -> Option<AttributeFlags> {
         let tile_size = BLOCK_SIDE_LENGTH / ATTRIBUTE_SIDE as f32;
         let tile = |coordinate: f32| ((coordinate / tile_size) as usize).min(ATTRIBUTE_SIDE - 1);
-        self.attribute_map.attribute(tile(local.x), tile(local.y)).is_some_and(|attribute| attribute.is_blocked())
+        self.attribute_map.attribute(tile(local.x), tile(local.y))
     }
 
     /// Ground height (world z) at a position inside the block.

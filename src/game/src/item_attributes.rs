@@ -380,8 +380,9 @@ pub fn use_scroll(scroll: AttributeScroll, scroll_vnum: u32, target: &PlayerItem
 /// only lasting effect is that a bonus the first draw lost (the `USE_CHANGE_ATTRIBUTE2` table adds up to 73) stays
 /// lost, and an addon item may gain one. Kept as in the original (see `legacy-findings.md`).
 fn change_with_scroll(scroll: AttributeScroll, scroll_vnum: u32, target: &PlayerItem, target_proto: &ItemTable, table: &AttributeTable, random: &mut fastrand::Rng) -> Result<ScrollOutcome, ScrollRefusal> {
-    // The dragon soul change scroll is for dragon soul stones only, and those take no other scroll (there are no
-    // dragon soul stones here; the original's line is a plain Spanish text, the numbered refusal is used instead).
+    // The dragon soul change scroll is for dragon soul stones only, and those take no other scroll. The scroll on a stone
+    // is handled before this (`PlayerCharacter::use_alchemy_item`), so here it always lies on something else. The
+    // original's line is a plain Spanish text, the numbered refusal is used instead.
     if (u32::from(target_proto.kind) == ITEM_DS) != (scroll_vnum == DRAGON_SOUL_CHANGE_SCROLL_VNUM) {
         return Err(Some(NOT_FOR_THIS_ITEM_LINE));
     }

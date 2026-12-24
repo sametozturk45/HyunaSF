@@ -28,7 +28,7 @@ text { font-size: 12; text-color: $copy; pointer: none; }
 .close-button { image: "d:/ymir work/ui/public/close_button_01.sub"; }
 .close-button:hover { image: "d:/ymir work/ui/public/close_button_02.sub"; }
 .close-button:pressed { image: "d:/ymir work/ui/public/close_button_03.sub"; }
-slot, slots { cell-highlight: #d6a35655; item-mark: "d:/ymir work/ui/public/slotactiveeffect/00.sub"; font-size: 11; text-color: #ffffff; }
+slot, slots { cell-highlight: #d6a35655; item-mark: "d:/ymir work/ui/public/slotactiveeffect/00.sub"; item-dim: #0b0908b0; cell-lock: #0b0908c8; font-size: 11; text-color: #ffffff; }
 slot { width: 32; height: 32; background: #38291e; radius: 2; border-color: #9a7042; }
 slots { cell-background: #38291e; cell-border-color: #9a7042; cell-border-width: 1; cell-radius: 2; }
 tooltip { left: 0; top: 22; padding: 6 9; background: #100f10f7; radius: 4; border-color: $stroke; text-color: #ffffff; shadow: #00000088 12 0 3; }
@@ -39,8 +39,16 @@ tooltip { left: 0; top: 22; padding: 6 9; background: #100f10f7; radius: 4; bord
 .item-tooltip .condition { text-color: #d1b77d; }
 .item-tooltip .positive, .item-tooltip .bonus { text-color: #8fdbab; }
 .item-tooltip .rare-bonus { text-color: #b7ebc4; }
+.item-tooltip .random-bonus { text-color: #7af6d4; }
 .item-tooltip .negative, .item-tooltip .disabled { text-color: #ed9292; }
 .item-tooltip .look-title { text-color: #e2bd7d; }
 .item-tooltip .look-name { text-color: #c6d49a; }
 .item-tooltip .socket { image: "d:/ymir work/ui/game/windows/metin_slot_silver.sub"; left: -1; top: -1; padding: 2 0 1 40; height: 35; line-height: 16; text-align: start; text-color: #d6c8b5; }
 .item-tooltip .gold-socket { image: "d:/ymir work/ui/game/windows/metin_slot_gold.sub"; left: -1; top: -1; padding: 2 0 1 40; height: 35; line-height: 16; text-align: start; text-color: #d6c8b5; }
+.item-tooltip .game-master-vnum { text-color: #f863ff; }
+.item-tooltip .game-master-kind { text-color: #00cfb6; }
+.item-tooltip .game-master-sockets { text-color: #00b6d6; }
+/* İnce altın çerçeveli iç pano. */
+.gold-frame { frame-fill: #171514; frame-corners: "d:/ymir work/ui/pattern/thinboardgold/thinboard_corner_lefttop_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_corner_righttop_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_corner_rightbottom_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_corner_leftbottom_gold.tga"; frame-edges: "d:/ymir work/ui/pattern/thinboardgold/thinboard_line_top_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_line_right_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_line_bottom_gold.tga" "d:/ymir work/ui/pattern/thinboardgold/thinboard_line_left_gold.tga"; }
+/* Ortadaki başlığın iki yanındaki ince çizgi. */
+.heading-line { grow: 1; basis: 0; height: 1; background: #56412d; }

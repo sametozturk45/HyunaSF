@@ -5,11 +5,11 @@ use super::*;
 const COMBO: [ComboStep; 2] = [ComboStep { motion_name: 14, duration_seconds: 1.0, hit_time_seconds: Some(0.3), next_step_time_seconds: Some(0.6), carry_distance: 120.0 }, ComboStep { motion_name: 15, duration_seconds: 1.0, hit_time_seconds: None, next_step_time_seconds: None, carry_distance: 0.0 }];
 
 fn wolf(x: f32) -> Opponent {
-    Opponent { vid: 7, position: Vec2::new(x, 0.0), body_radius: 50.0, is_attackable: true }
+    Opponent { vid: 7, position: Vec2::new(x, 0.0), body_radius: 50.0, is_attackable: true, is_in_safe_zone: false }
 }
 
 fn situation(pursued: Option<Opponent>, attack_held: bool) -> CombatSituation<'static> {
-    CombatSituation { position: Vec2::ZERO, facing_degrees: 0.0, attack_pace: 1.0, combo: &COMBO, pursued, attack_held, steered_facing_degrees: None, can_fight: true, is_riding: false }
+    CombatSituation { position: Vec2::ZERO, facing_degrees: 0.0, attack_pace: 1.0, combo: &COMBO, pursued, attack_held, steered_facing_degrees: None, can_fight: true, is_riding: false, archer: None }
 }
 
 #[test]
@@ -176,4 +176,77 @@ fn short_weapons_reach_further_from_a_mount() {
     assert_eq!(swing_reach(Some(WeaponType::Dagger), true), MELEE_HIT_REACH + 160.0);
     assert_eq!(swing_reach(Some(WeaponType::Sword), true), MELEE_HIT_REACH);
     assert_eq!(swing_reach(None, true), MELEE_HIT_REACH);
+}
+
+/// The motion of a shot: the arrow leaves the string after 0.56 seconds, and nothing follows before its end.
+const SHOT: [ComboStep; 1] = [ComboStep { motion_name: 14, duration_seconds: 1.0, hit_time_seconds: Some(0.56), next_step_time_seconds: Some(1.5), carry_distance: 0.0 }];
+
+fn archer(selected: Option<Opponent>) -> ArcherSituation {
+    ArcherSituation { reach_bonus: 0, has_arrows: true, is_in_safe_zone: false, selected }
+}
+
+fn with_bow(pursued: Option<Opponent>, attack_held: bool, archer: ArcherSituation) -> CombatSituation<'static> {
+    CombatSituation { combo: &SHOT, archer: Some(archer), ..situation(pursued, attack_held) }
+}
+
+#[test]
+fn an_archer_stops_at_the_reach_of_the_bow_aims_and_lets_one_arrow_go() {
+    let mut combat = PlayerCombat::default();
+    combat.pursue(7);
+    let far = combat.advance(0.1, &with_bow(Some(wolf(2600.0)), false, archer(None)));
+    assert_eq!((far.walk_to, far.started), (Some(Vec2::new(2600.0, 0.0)), None));
+    let near = combat.advance(0.1, &with_bow(Some(wolf(2400.0)), false, archer(None)));
+    assert_eq!((near.started, near.aims_at, near.walk_to), (Some(StartedSwing { motion_name: 14, facing_degrees: 90.0 }), Some(7), None));
+    // The arrow leaves once, and nobody is hit by hand.
+    let before = combat.advance(0.5, &with_bow(Some(wolf(2400.0)), false, archer(None)));
+    assert_eq!((before.shoots_at, before.aims_at), (None, None));
+    let release = combat.advance(0.1, &with_bow(Some(wolf(2400.0)), false, archer(None)));
+    assert_eq!((release.shoots_at, release.connects), (Some(7), false));
+    assert_eq!(combat.advance(0.1, &with_bow(Some(wolf(2400.0)), false, archer(None))).shoots_at, None);
+    // One order is one arrow.
+    let over = combat.advance(0.5, &with_bow(Some(wolf(2400.0)), false, archer(None)));
+    assert_eq!((over.is_swinging, over.started), (false, None));
+}
+
+#[test]
+fn the_held_attack_key_shoots_at_the_selected_one_as_fast_as_the_motion_plays() {
+    let mut combat = PlayerCombat::default();
+    let held = with_bow(None, true, archer(Some(wolf(1000.0))));
+    let shots = (0..300).filter(|_| combat.advance(0.01, &held).shoots_at == Some(7)).count();
+    assert_eq!(shots, 3, "one arrow a second");
+    let mut combat = PlayerCombat::default();
+    let fast = CombatSituation { attack_pace: 2.0, ..held };
+    assert_eq!((0..300).filter(|_| combat.advance(0.01, &fast).shoots_at.is_some()).count(), 6, "twice the attack speed, twice the arrows");
+}
+
+#[test]
+fn an_arrow_keeps_its_target_when_somebody_else_is_selected() {
+    let mut combat = PlayerCombat::default();
+    combat.advance(0.1, &with_bow(None, true, archer(Some(wolf(1000.0)))));
+    let other = Opponent { vid: 8, ..wolf(-500.0) };
+    assert_eq!(combat.advance(0.6, &with_bow(None, true, archer(Some(other)))).shoots_at, Some(7));
+}
+
+#[test]
+fn the_attack_key_sends_an_archer_to_a_far_target_unless_the_direction_keys_lead_elsewhere() {
+    let mut combat = PlayerCombat::default();
+    let far = archer(Some(wolf(3000.0)));
+    assert_eq!(combat.advance(0.1, &with_bow(None, true, far)).walk_to, Some(Vec2::new(3000.0, 0.0)));
+    assert_eq!(combat.pursued_vid(), Some(7), "it is walked up to also after the key is let go");
+    let mut combat = PlayerCombat::default();
+    let steered = CombatSituation { steered_facing_degrees: Some(270.0), ..with_bow(None, true, far) };
+    assert_eq!((combat.advance(0.1, &steered).walk_to, combat.pursued_vid()), (None, None));
+}
+
+#[test]
+fn a_shot_that_cannot_be_is_refused_without_a_step_toward_the_target() {
+    let mut combat = PlayerCombat::default();
+    combat.pursue(7);
+    let refused = combat.advance(0.1, &with_bow(Some(wolf(3000.0)), false, ArcherSituation { has_arrows: false, ..archer(None) }));
+    assert_eq!(refused, CombatStep { refusal: Some(ShotRefusal::NoArrows), ..CombatStep::default() });
+    assert_eq!(combat.pursued_vid(), None);
+    // The attack key with nobody selected; and with somebody who is no opponent (an NPC), which means nothing.
+    assert_eq!(combat.advance(0.1, &with_bow(None, true, archer(None))).refusal, Some(ShotRefusal::NeedsTarget));
+    let villager = Opponent { is_attackable: false, ..wolf(100.0) };
+    assert_eq!(combat.advance(0.1, &with_bow(None, true, archer(Some(villager)))), CombatStep::default());
 }

@@ -15,7 +15,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::Value;
 
-use super::COMMON_STYLESHEET_NAME;
+use super::{COMMON_STYLESHEET_NAME, DumpSourceFolder};
 use super::formatting::{format_number, format_share};
 use super::part::{Declarations, Part};
 use super::python_values::{python_repr, python_str};
@@ -83,9 +83,13 @@ impl AdditionalPart {
 ///
 /// `state_rules`: (selector, declarations) the screen's style file gets after its parts' rules. They say what a class
 /// the screen's logic gives a part looks like (`#face.sura-male`). The selectors use the new ids.
+///
+/// `source_folder`: the dump folder the screen comes from, for a script that lies in several of them while the old
+/// client opens another one than the usual rule picks (see [`super::collect_dump_files`]).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ScreenNames {
     pub screen_name: Option<String>,
+    pub source_folder: Option<DumpSourceFolder>,
     pub identifiers: Vec<(String, String)>,
     pub additional_parts: Vec<AdditionalPart>,
     pub centered: bool,
@@ -93,7 +97,7 @@ pub struct ScreenNames {
 }
 
 impl ScreenNames {
-    const KNOWN_KEYS: [&'static str; 5] = ["additional_parts", "centered", "identifiers", "screen", "state_rules"];
+    const KNOWN_KEYS: [&'static str; 6] = ["additional_parts", "centered", "identifiers", "screen", "source", "state_rules"];
 
     /// The new id of a generated id (itself when the table does not rename it).
     pub fn renamed<'a>(&'a self, identifier: &'a str) -> &'a str {
@@ -152,6 +156,16 @@ impl NameTable {
                 return error(format!("{dump_name}: geçersiz ad {} (küçük harf, rakam ve tire; harfle başlar)", python_repr(new_name)));
             }
         }
+        let source_folder = match entry.get("source") {
+            None => None,
+            Some(name) => match name.as_str().and_then(DumpSourceFolder::from_script_folder) {
+                Some(folder) => Some(folder),
+                None => {
+                    let known = DumpSourceFolder::ALL.map(DumpSourceFolder::script_folder).join(", ");
+                    return error(format!("{dump_name}: `source` şunlardan biri olmalı: {known} ({} yazıyor)", python_repr(name)));
+                }
+            },
+        };
         let mut additions = Vec::new();
         for addition in entry.get("additional_parts").and_then(Value::as_array).into_iter().flatten() {
             additions.push(Self::additional_part(dump_name, addition)?);
@@ -167,6 +181,7 @@ impl NameTable {
         }
         Ok(ScreenNames {
             screen_name: entry.get("screen").and_then(Value::as_str).map(str::to_string),
+            source_folder,
             identifiers: identifiers.iter().map(|(old, new)| (old.clone(), new.as_str().unwrap_or_default().to_string())).collect(),
             additional_parts: additions,
             centered,

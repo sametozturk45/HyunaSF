@@ -22,7 +22,9 @@ struct ListedFile {
     pack: String,
     stored_bytes: u64,
     storage_type: &'static str,
-    /// True when a pack earlier in the lookup order holds the same path, so the client never reads this copy.
+    /// True when the client reads another copy of the same path, so it never reads this one. Which copy wins follows
+    /// from the original client's file dictionary (`hash_table_order` in `hyunasf-assets`), not from the pack's place
+    /// in `Index`: the winner can be in an earlier or in a later pack.
     overridden: bool,
 }
 

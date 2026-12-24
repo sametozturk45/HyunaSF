@@ -9,7 +9,7 @@ fn player(vid: u32, map_index: i32, x: i32, y: i32, dead: bool) -> PlayerSnapsho
     if dead {
         vitals.take_damage(1_000);
     }
-    PlayerSnapshot { vid, map_index, x, y, vitals, defender: crate::combat::DefenderProfile::new(0, 0) }
+    PlayerSnapshot { vid, map_index, x, y, walk: None, vitals, defender: crate::combat::DefenderProfile::new(0, 0) }
 }
 
 #[test]

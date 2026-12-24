@@ -7,19 +7,21 @@
 //! on what it leaves.
 
 use std::collections::HashSet;
+use std::num::NonZeroU32;
 
 use anyhow::{Context, Result};
 use glam::Vec2;
-use hyunasf_client::events::{ItemPlace, QuickSlotContent, ServerEvent};
+use hyunasf_client::events::{DragonSoulRefineAnswer, ItemPlace, QuickSlotContent, ServerEvent};
 use hyunasf_client::quest_script::QuestScript;
 use hyunasf_client::session::SelectPhaseInfo;
-use hyunasf_protocol::generated::constants::INVENTORY;
+use hyunasf_protocol::generated::constants::{DRAGON_SOUL_INVENTORY, INVENTORY};
 use hyunasf_render::{FrameOutcome, GpuContext, TextDraw};
-use hyunasf_ui::{CellAddress, InterfaceSurface, PointerButton, TextEditKey};
+use hyunasf_ui::{CellAddress, InterfaceEvent, InterfaceSurface, PointerButton, TextEditKey};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use super::chat_window::ChatMode;
+use super::dragon_soul::is_carried;
 use super::frame_rate_counter::FrameRateCounter;
 use super::game_options::GameOptions;
 use super::game_scene::{GameScene, PlayerIntent};
@@ -29,6 +31,10 @@ use super::player_movement::MovementIntent;
 use super::quest_dialogue::{DialogueAnswer, DialogueReply};
 use super::quick_slots::QUICK_SLOTS_PER_PAGE;
 use super::screens::ThemedScreen;
+use super::screens::alchemy_items::AlchemyItems;
+use super::screens::dragon_soul_question::{DragonSoulQuestion, StoneMove, StoneQuestionKind};
+use super::screens::dragon_soul_refine_screen::{DragonSoulRefineScreen, RefineRequest};
+use super::screens::dragon_soul_screen::{DragonSoulRequest, DragonSoulScreen};
 use super::screens::dialog_screen::{DialogAnswer, DialogScreen, POPUP};
 use super::screens::inventory_screen::{InventoryAction, InventoryRequest, InventoryScreen};
 use super::screens::item_cells::ItemWindows;
@@ -45,6 +51,7 @@ use super::screens::mouse_buttons_screen::{MouseActionChoice, MouseButtonsScreen
 use super::screens::quest_dialog_screen::QuestDialogScreen;
 use super::screens::target_screen::{TargetRequest, TargetScreen};
 use super::screens::task_bar_screen::{TaskBarGauges, TaskBarRequest, TaskBarScreen};
+use super::screens::wiki_screen::WikiScreen;
 use crate::interface_host::InterfaceHost;
 use crate::client_settings::{ClientSettings, SettingsFile};
 use crate::interface_theme::ThemeLibrary;
@@ -99,6 +106,9 @@ const MINI_MAP_LARGEST_MARK_SIDE: f32 = 16.0;
 /// Opens and closes the special inventory. The old client's default is `J` (and `K` its crafting window, which this
 /// client does not have); the user chose `K` (2026-12-18), and `J` does nothing.
 const SPECIAL_INVENTORY_KEY: KeyCode = KeyCode::KeyK;
+/// Opens and closes the window of the dragon stones; with a Control key held it puts the open deck to work or lets it
+/// rest (the old client's defaults).
+const DRAGON_SOUL_KEY: KeyCode = KeyCode::KeyO;
 /// With a Control key held: gets on the mount the character carries, or off the one it rides (`__PressGKey`).
 const RIDE_KEY: KeyCode = KeyCode::KeyG;
 const RIDE_COMMAND: &str = "/ride";
@@ -253,6 +263,15 @@ pub struct GameClient {
     inventory: Option<InventoryScreen>,
     /// The books, stones and other items kept apart from the bag; `None` like the inventory.
     special_inventory: Option<SpecialInventoryScreen>,
+    /// The dragon stones and the decks they are worn in; `None` like the inventory.
+    dragon_soul: Option<DragonSoulScreen>,
+    /// Where dragon stones are refined; the alchemist opens it. `None` like the inventory.
+    dragon_soul_refine: Option<DragonSoulRefineScreen>,
+    /// Asks before a dragon stone is worn or taken off, and before one is thrown away; `None` like the inventory.
+    dragon_soul_question: Option<DragonSoulQuestion>,
+    dragon_soul_drop_question: Option<ItemDropQuestion>,
+    /// The dragon stones of the character and what is used on them, as the windows were last told.
+    alchemy_items: AlchemyItems,
     /// The won and yang panel, shown while the inventory is; `None` like the inventory.
     money: Option<MoneyScreen>,
     /// `None` when the theme's character screen could not be read (the reason is among the scene's problems).
@@ -263,6 +282,8 @@ pub struct GameClient {
     mini_map: Option<MiniMapScreen>,
     /// The large picture of the whole map, a window of its own.
     area_map: Option<AreaMapScreen>,
+    /// The wiki window; `None` like the inventory.
+    wiki: Option<WikiScreen>,
     /// The board that shows whom the played character has selected.
     target_board: Option<TargetScreen>,
     /// Asks before an item is thrown onto the ground or destroyed; `None` like the inventory.
@@ -287,6 +308,8 @@ pub struct GameClient {
     theme_name: String,
     /// Where the chosen theme and scale are remembered between runs; `None` when this run remembers nothing.
     settings_file: Option<SettingsFile>,
+    /// Frames per second at most, from the settings; the window keeps to it.
+    frame_rate_limit: Option<NonZeroU32>,
     /// Seconds since a watched theme's files were last looked at.
     seconds_since_theme_files_check: f32,
     /// The last thing to tell the player about the interface, and until when (scene clock) it is shown.
@@ -319,6 +342,8 @@ impl GameClient {
         let chat = ChatScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let inventory = InventoryScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let special_inventory = SpecialInventoryScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let dragon_soul = DragonSoulScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let dragon_soul_refine = DragonSoulRefineScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let money = MoneyScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let character = CharacterScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let task_bar = TaskBarScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
@@ -326,9 +351,12 @@ impl GameClient {
         let target_board = TargetScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let mini_map = MiniMapScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let area_map = AreaMapScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let wiki = WikiScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let item_drop_question = ItemDropQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let item_split_question = ItemSplitQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let item_use_question = ItemUseQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let dragon_soul_question = DragonSoulQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let dragon_soul_drop_question = ItemDropQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let popup = DialogScreen::open(&mut interface, &POPUP).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let quest_dialog = QuestDialogScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let mut client = Self {
@@ -353,12 +381,18 @@ impl GameClient {
             interface,
             inventory,
             special_inventory,
+            dragon_soul,
+            dragon_soul_refine,
+            dragon_soul_question,
+            dragon_soul_drop_question,
+            alchemy_items: AlchemyItems::default(),
             money,
             character,
             task_bar,
             target_board,
             mini_map,
             area_map,
+            wiki,
             item_drop_question,
             item_split_question,
             item_use_question,
@@ -370,6 +404,7 @@ impl GameClient {
             theme_library,
             theme_name,
             settings_file,
+            frame_rate_limit: settings.frame_rate_limit,
             seconds_since_theme_files_check: 0.0,
             interface_notice: None,
             shown_items_revision: None,
@@ -448,6 +483,22 @@ impl GameClient {
         }
     }
 
+    /// Shows the wiki window when it is hidden, hides it when it is shown (what the inventory's wiki button does).
+    pub fn toggle_wiki(&mut self) {
+        if let Some(wiki) = &self.wiki {
+            wiki.toggle(&mut self.interface);
+        }
+    }
+
+    /// The wiki window in one word, for runs without a window.
+    pub fn wiki_summary(&self) -> &'static str {
+        match &self.wiki {
+            None => "ekran okunamadı",
+            Some(wiki) if wiki.is_shown(&self.interface) => "açık",
+            Some(_) => "kapalı",
+        }
+    }
+
     /// Asks the server for what the user did on the character window. Nothing changes here: the server answers
     /// with the character's new points.
     pub fn act_on_character(&mut self, request: CharacterRequest) {
@@ -503,11 +554,16 @@ impl GameClient {
         Ok(())
     }
 
-    /// Writes the theme, the scale and the mouse buttons' actions in use to the settings file, for the next run to start with. Failing to
+    /// How many frames per second the player wants at most; `None` is no limit.
+    pub fn frame_rate_limit(&self) -> Option<NonZeroU32> {
+        self.frame_rate_limit
+    }
+
+    /// Writes the theme, the scale, the mouse buttons' actions and the frame rate limit in use to the settings file, for the next run to start with. Failing to
     /// is no reason to disturb the game: the terminal is told.
     fn remember_settings(&self) {
         let Some(settings_file) = &self.settings_file else { return };
-        let settings = ClientSettings { theme_name: Some(self.theme_name.clone()), interface_scale: self.interface_scale, mouse_actions: self.mouse_controls.actions };
+        let settings = ClientSettings { theme_name: Some(self.theme_name.clone()), interface_scale: self.interface_scale, mouse_actions: self.mouse_controls.actions, frame_rate_limit: self.frame_rate_limit };
         if let Err(error) = settings_file.save(&settings) {
             eprintln!("uyarı: {error:#}");
         }
@@ -521,6 +577,18 @@ impl GameClient {
         }
         if self.special_inventory.is_none() {
             self.special_inventory = SpecialInventoryScreen::open(&mut self.interface).ok();
+        }
+        if self.dragon_soul.is_none() {
+            self.dragon_soul = DragonSoulScreen::open(&mut self.interface).ok();
+        }
+        if self.dragon_soul_refine.is_none() {
+            self.dragon_soul_refine = DragonSoulRefineScreen::open(&mut self.interface).ok();
+        }
+        if self.dragon_soul_question.is_none() {
+            self.dragon_soul_question = DragonSoulQuestion::open(&mut self.interface).ok();
+        }
+        if self.dragon_soul_drop_question.is_none() {
+            self.dragon_soul_drop_question = ItemDropQuestion::open(&mut self.interface).ok();
         }
         if self.money.is_none() {
             self.money = MoneyScreen::open(&mut self.interface).ok();
@@ -539,6 +607,9 @@ impl GameClient {
         }
         if self.area_map.is_none() {
             self.area_map = AreaMapScreen::open(&mut self.interface).ok();
+        }
+        if self.wiki.is_none() {
+            self.wiki = WikiScreen::open(&mut self.interface).ok();
         }
         if self.item_drop_question.is_none() {
             self.item_drop_question = ItemDropQuestion::open(&mut self.interface).ok();
@@ -564,10 +635,15 @@ impl GameClient {
         // A screen opened only now knows no items yet.
         self.shown_items_revision = None;
         self.shown_sheets = None;
-        let screens: [Option<&dyn ThemedScreen>; 15] = [
+        let screens: [Option<&dyn ThemedScreen>; 20] = [
+            self.dragon_soul.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.dragon_soul_refine.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.dragon_soul_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.dragon_soul_drop_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.mouse_buttons.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.chat.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.area_map.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.wiki.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.mini_map.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.task_bar.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.target_board.as_ref().map(|screen| screen as &dyn ThemedScreen),
@@ -656,7 +732,10 @@ impl GameClient {
             if let Some(special_inventory) = &mut self.special_inventory {
                 special_inventory.handle_own_event(&mut self.interface, &event);
             }
-            let request = button_request.or_else(|| self.item_windows().request_of(&self.interface, &event));
+            // What the alchemy windows take of an item of the inventory (a stone put into the refining window) is not
+            // the inventory's own business any more.
+            let is_taken_by_alchemy = self.handle_alchemy_event(&event);
+            let request = button_request.or_else(|| if is_taken_by_alchemy { None } else { self.item_windows().request_of(&self.interface, &event) });
             match request {
                 Some(InventoryRequest::Act(action)) => self.act_on_inventory(action),
                 Some(InventoryRequest::ConfirmDrop { cell, count }) => self.ask_to_drop_item(cell, count),
@@ -668,6 +747,8 @@ impl GameClient {
                 }
                 Some(InventoryRequest::RefuseWornDrop) => self.show_popup(WORN_ITEM_DROP_REFUSAL_KEY),
                 Some(InventoryRequest::ToggleSpecialInventory) => self.toggle_special_inventory(),
+                Some(InventoryRequest::ToggleDragonSoul) => self.toggle_dragon_soul(),
+                Some(InventoryRequest::ToggleWiki) => self.toggle_wiki(),
                 None => {}
             }
             let now = self.scene.now();
@@ -718,6 +799,154 @@ impl GameClient {
                 self.send_quest_replies(replies);
             }
         }
+    }
+
+    /// Shows the window of the dragon stones when it is hidden, hides it when it is shown (its key, and its button in the
+    /// inventory window).
+    pub fn toggle_dragon_soul(&mut self) {
+        if let Some(dragon_soul) = &self.dragon_soul {
+            dragon_soul.toggle(&mut self.interface);
+        }
+    }
+
+    fn is_refining_dragon_souls(&self) -> bool {
+        self.dragon_soul_refine.as_ref().is_some_and(|refine| refine.is_shown(&self.interface))
+    }
+
+    /// Hands something the user did to the two alchemy windows and their questions. Returns whether they took an item of
+    /// the inventory window for themselves, which that window then leaves alone.
+    fn handle_alchemy_event(&mut self, event: &InterfaceEvent) -> bool {
+        let is_refining = self.is_refining_dragon_souls();
+        // An item for the refining window: carried onto one of its cells, or clicked in the inventory while it is open.
+        let place_of = |address: CellAddress| self.dragon_soul.as_ref().and_then(|dragon_soul| dragon_soul.place_at(&self.interface, address)).or_else(|| self.inventory_place_at(address));
+        let refined_place = match event {
+            InterfaceEvent::ItemMoved { from, to, .. } if self.dragon_soul_refine.as_ref().is_some_and(|refine| refine.is_cell_of_window(*to)) => place_of(*from),
+            InterfaceEvent::ItemUsed(address) if is_refining => self.inventory_place_at(*address),
+            _ => None,
+        }
+        .filter(|place| is_carried(*place));
+        if let Some(place) = refined_place {
+            self.put_into_refinement(place);
+            return true;
+        }
+        let own_request = self.dragon_soul.as_mut().and_then(|dragon_soul| dragon_soul.handle_own_event(&mut self.interface, event, &self.alchemy_items));
+        let request = own_request.or_else(|| self.dragon_soul.as_ref()?.request_of(&self.interface, event, &self.alchemy_items, |address| self.inventory_place_at(address), is_refining));
+        if let Some(request) = request {
+            self.act_on_dragon_soul(request);
+        }
+        if let Some(request) = self.dragon_soul_refine.as_mut().and_then(|refine| refine.handle_event(&mut self.interface, event)) {
+            self.act_on_refinement(request);
+        }
+        if let Some(agreed) = self.dragon_soul_question.as_mut().and_then(|question| question.handle_event(&mut self.interface, event)) {
+            self.act_on_dragon_soul(DragonSoulRequest::MoveItem { from: agreed.from, to: agreed.to });
+        }
+        if let Some(action) = self.dragon_soul_drop_question.as_mut().and_then(|question| question.handle_event(&mut self.interface, event)) {
+            self.act_on_items_of(DRAGON_SOUL_INVENTORY, action);
+        }
+        false
+    }
+
+    /// The place in the inventory window that lies at `address` of one of the windows that show it.
+    fn inventory_place_at(&self, address: CellAddress) -> Option<ItemPlace> {
+        self.item_windows().cell_at(&self.interface, address).map(|cell| ItemPlace { window: INVENTORY as u8, cell })
+    }
+
+    /// Does what the user asked for in the window of the dragon stones. The stones change nothing here: the server
+    /// answers with their new places.
+    fn act_on_dragon_soul(&mut self, request: DragonSoulRequest) {
+        match request {
+            // The count is of no use for a stone: the old client sends zero.
+            DragonSoulRequest::MoveItem { from, to } => self.send(NetworkCommand::MoveItem { from, to, count: 0 }),
+            DragonSoulRequest::UseItemOnItem { from, to } => self.send(NetworkCommand::UseItemOnItem { place: from, target: to }),
+            DragonSoulRequest::AskToWear { from, to } => self.ask_about_stone(StoneQuestionKind::Wear, from, to),
+            DragonSoulRequest::AskToTakeOff { from, to } => self.ask_about_stone(StoneQuestionKind::TakeOff, from, to),
+            DragonSoulRequest::AskToDrop { cell } => {
+                let Some(item) = self.questioned_item_of(DRAGON_SOUL_INVENTORY, cell) else { return };
+                let item_name = self.scene.item_name(item.vnum);
+                if let Some(question) = &mut self.dragon_soul_drop_question {
+                    question.ask(&mut self.interface, item, None, &item_name);
+                }
+            }
+            DragonSoulRequest::RefuseWornDrop => self.show_popup(WORN_ITEM_DROP_REFUSAL_KEY),
+            DragonSoulRequest::Refine { place } => self.put_into_refinement(place),
+            DragonSoulRequest::Tell { text_key } => self.show_popup(text_key),
+            DragonSoulRequest::ActivateDeck { .. } | DragonSoulRequest::DeactivateDeck => {
+                if let Some(chat_line) = request.chat_line() {
+                    self.say(chat_line);
+                }
+            }
+        }
+    }
+
+    /// Puts the open deck of dragon stones to work, or lets the working one rest (what the window's button does).
+    pub fn toggle_dragon_soul_deck(&mut self) {
+        if let Some(request) = self.dragon_soul.as_ref().and_then(|dragon_soul| dragon_soul.toggle_activation(&self.alchemy_items)) {
+            self.act_on_dragon_soul(request);
+        }
+    }
+
+    fn ask_about_stone(&mut self, kind: StoneQuestionKind, from: ItemPlace, to: ItemPlace) {
+        let Some(vnum) = self.scene.state.owned_item(from).map(|owned| owned.vnum) else { return };
+        if let Some(question) = &mut self.dragon_soul_question {
+            question.ask(&mut self.interface, kind, StoneMove { vnum, from, to });
+        }
+    }
+
+    fn put_into_refinement(&mut self, place: ItemPlace) {
+        let refusal = self.dragon_soul_refine.as_mut().and_then(|refine| refine.put_item(&mut self.interface, place));
+        if let Some(refusal) = refusal {
+            self.act_on_refinement(refusal);
+        }
+    }
+
+    fn act_on_refinement(&mut self, request: RefineRequest) {
+        match request {
+            RefineRequest::Refine { refinement, cells } => self.send(NetworkCommand::RefineDragonSoul { refinement, cells }),
+            RefineRequest::Close => self.send(NetworkCommand::CloseDragonSoulRefinement),
+            RefineRequest::Tell { text_key } => self.show_popup(text_key),
+            RefineRequest::Say { text_key } => {
+                let text = self.interface.texts().get(text_key).unwrap_or(text_key).to_owned();
+                let now = self.scene.now();
+                self.scene.state.add_notice(text, now);
+            }
+        }
+    }
+
+    /// The server said something about refining: the alchemist opened the window, or this came out.
+    fn dragon_soul_was_refined(&mut self, answer: DragonSoulRefineAnswer) {
+        // The packets before this one brought what came out; the windows have to know it to show it.
+        self.show_owned_items();
+        if let Some(refine) = &mut self.dragon_soul_refine {
+            refine.handle_answer(&mut self.interface, answer);
+        }
+        if let (DragonSoulRefineAnswer::Opened, Some(dragon_soul)) = (answer, &self.dragon_soul) {
+            dragon_soul.show(&mut self.interface);
+        }
+    }
+
+    /// Tells the window of the dragon stones which deck is at work and which stones are being refined, and lets the
+    /// automatic refining go on.
+    fn update_dragon_souls(&mut self) {
+        let active_deck = self.scene.state.active_stone_deck();
+        let open_box = self.dragon_soul.as_ref().filter(|dragon_soul| dragon_soul.is_shown(&self.interface)).map(|dragon_soul| {
+            let (grade, places) = dragon_soul.open_box();
+            (grade, places.collect())
+        });
+        let now = self.scene.now();
+        if let Some(request) = self.dragon_soul_refine.as_mut().and_then(|refine| refine.advance_automatic(&mut self.interface, now, open_box)) {
+            self.act_on_refinement(request);
+        }
+        if let Some(dragon_soul) = &mut self.dragon_soul {
+            dragon_soul.set_active_deck(&mut self.interface, active_deck);
+            dragon_soul.set_refined_places(&mut self.interface, self.dragon_soul_refine.as_ref().map(DragonSoulRefineScreen::held_places).unwrap_or_default());
+        }
+    }
+
+    /// The two alchemy windows in one line, for runs without a window.
+    pub fn dragon_soul_summary(&self) -> String {
+        let stones = self.dragon_soul.as_ref().map_or_else(|| "ekran okunamadı".to_owned(), |dragon_soul| dragon_soul.summary(&self.interface));
+        let refining = self.dragon_soul_refine.as_ref().map_or_else(|| "ekran okunamadı".to_owned(), |refine| refine.summary(&self.interface));
+        format!("{stones} · arındırma {refining}")
     }
 
     /// Nobody is selected any more, and nobody attacked. (In the old client an automatic attack outlives that; here
@@ -990,7 +1219,12 @@ impl GameClient {
 
     /// The item in `cell` of the inventory window as a question remembers it.
     fn questioned_item(&self, cell: u16) -> Option<QuestionedItem> {
-        let owned = self.scene.state.owned_item(ItemPlace { window: INVENTORY as u8, cell })?;
+        self.questioned_item_of(INVENTORY, cell)
+    }
+
+    /// The item in `cell` of the server's window `window`, the same way.
+    fn questioned_item_of(&self, window: u32, cell: u16) -> Option<QuestionedItem> {
+        let owned = self.scene.state.owned_item(ItemPlace { window: window as u8, cell })?;
         Some(QuestionedItem { cell, vnum: owned.vnum, count: owned.properties.count })
     }
 
@@ -1049,10 +1283,27 @@ impl GameClient {
         }
     }
 
+    /// The same for the questions about dragon stones, which lie in a window of their own.
+    fn withdraw_outdated_stone_questions(&mut self) {
+        let is_gone = self.dragon_soul_question.as_ref().and_then(DragonSoulQuestion::asked_move).is_some_and(|asked| self.scene.state.owned_item(asked.from).map(|owned| owned.vnum) != Some(asked.vnum));
+        if let Some(question) = self.dragon_soul_question.as_mut().filter(|_| is_gone) {
+            question.withdraw(&mut self.interface);
+        }
+        let is_drop_outdated = self.dragon_soul_drop_question.as_ref().and_then(ItemDropQuestion::questioned_item).is_some_and(|asked| self.questioned_item_of(DRAGON_SOUL_INVENTORY, asked.cell) != Some(asked));
+        if let Some(question) = self.dragon_soul_drop_question.as_mut().filter(|_| is_drop_outdated) {
+            question.withdraw(&mut self.interface);
+        }
+    }
+
     /// Asks the server for what the user did with an item of the inventory window. Nothing changes here: the
     /// server answers with the items' new places.
     pub fn act_on_inventory(&mut self, action: InventoryAction) {
-        let place = |cell: u16| ItemPlace { window: INVENTORY as u8, cell };
+        self.act_on_items_of(INVENTORY, action);
+    }
+
+    /// The same for the items of the server's window `window`.
+    fn act_on_items_of(&mut self, window: u32, action: InventoryAction) {
+        let place = |cell: u16| ItemPlace { window: window as u8, cell };
         self.send(match action {
             InventoryAction::UseItem { cell } => NetworkCommand::UseItem { place: place(cell) },
             InventoryAction::MoveItem { from, to, count } => NetworkCommand::MoveItem { from: place(from), to: place(to), count },
@@ -1067,6 +1318,12 @@ impl GameClient {
     fn mark_new_items(&mut self) {
         let new_item_places = self.scene.state.take_new_item_places();
         let hovered_item = self.interface.desktop.hovered_item_cell();
+        if let Some(dragon_soul) = &mut self.dragon_soul {
+            for place in new_item_places.iter().filter(|place| u32::from(place.window) == DRAGON_SOUL_INVENTORY) {
+                dragon_soul.mark_new_item(&mut self.interface, place.cell);
+            }
+            dragon_soul.pointer_is_on_item(&mut self.interface, hovered_item);
+        }
         // Each window takes the cells that are its own.
         let new_item_cells: Vec<u16> = new_item_places.into_iter().filter(|place| u32::from(place.window) == INVENTORY).map(|place| place.cell).collect();
         if let Some(inventory) = &mut self.inventory {
@@ -1100,7 +1357,15 @@ impl GameClient {
                 special_inventory.set_items(&mut self.interface, &items);
             }
         }
+        self.alchemy_items = self.scene.alchemy_items(self.interface.texts(), now_seconds);
+        if let Some(dragon_soul) = &mut self.dragon_soul {
+            dragon_soul.set_items(&mut self.interface, &self.alchemy_items);
+        }
+        if let Some(refine) = &mut self.dragon_soul_refine {
+            refine.set_items(&mut self.interface, &self.alchemy_items);
+        }
         self.withdraw_outdated_item_questions();
+        self.withdraw_outdated_stone_questions();
         self.shown_items_revision = Some(revision);
     }
 
@@ -1135,6 +1400,7 @@ impl GameClient {
     /// Back to the login screen with the reason shown; the connection is dropped.
     fn end_session(&mut self, reason: String) {
         self.link = None;
+        self.leave_refinement();
         self.leave_chat();
         self.stop_mouse_orders();
         self.screen = Screen::Login(LoginForm::new(Some(reason)));
@@ -1146,6 +1412,13 @@ impl GameClient {
         self.mouse_controls.stop_automatic_attack();
         self.pending_mouse_orders.clear();
         self.pending_ground_click = None;
+    }
+
+    /// Closes the window that refines dragon stones without telling the server, which forgets it by itself.
+    fn leave_refinement(&mut self) {
+        if let Some(refine) = &mut self.dragon_soul_refine {
+            refine.withdraw(&mut self.interface);
+        }
     }
 
     /// Closes the chat's window and forgets the sent lines: they belong to one stay in one place.
@@ -1176,12 +1449,15 @@ impl GameClient {
                 Err(error) => self.end_session(format!("{error:#}")),
             },
             NetworkEvent::Server(ServerEvent::QuestTalked(script)) => self.show_quest_talk(&script),
+            NetworkEvent::Server(ServerEvent::DragonSoulRefined(answer)) => self.dragon_soul_was_refined(answer),
             NetworkEvent::Server(event) => self.scene.handle_server_event(event),
             NetworkEvent::Warping => {
                 // A talk does not come along to another place: the server drops it with the connection.
                 if let Some(dialog) = &mut self.quest_dialog {
                     dialog.withdraw(&mut self.interface);
                 }
+                // Nor does the alchemist's window.
+                self.leave_refinement();
                 let character_name = self.scene.state.player().map_or_else(String::new, |player| player.name.clone());
                 self.leave_chat();
                 self.stop_mouse_orders();
@@ -1209,6 +1485,7 @@ impl GameClient {
         self.handle_interface_events();
         self.mark_new_items();
         self.show_owned_items();
+        self.update_dragon_souls();
         self.show_sheets();
         self.show_target_board();
         self.show_mini_map_texts();
@@ -1264,8 +1541,10 @@ impl GameClient {
         let direction = if is_typing { Vec2::ZERO } else { self.scene.key_direction(self.key_axis(&MOVE_FORWARD_KEYS, &MOVE_BACKWARD_KEYS), self.key_axis(&MOVE_RIGHT_KEYS, &MOVE_LEFT_KEYS)) };
         // A skill the character walks up to somebody for comes before the attack that goes on by itself.
         let attacked_opponent = attacked_opponent.filter(|_| !self.scene.is_skill_reserved());
-        let intent = PlayerIntent { movement: MovementIntent { direction, new_destination }, attack_held: !is_typing && self.held_keys.contains(&KeyCode::Space), held_opponent: attacked_opponent };
-        for command in self.scene.update(context, elapsed_seconds, intent) {
+        let attack_held = !is_typing && self.held_keys.contains(&KeyCode::Space);
+        let pointed_actor = self.pointer_position.filter(|_| attack_held && self.scene.is_archer_without_target()).and_then(|screen_position| self.scene.pick_actor(context, screen_position));
+        let intent = PlayerIntent { movement: MovementIntent { direction, new_destination }, attack_held, held_opponent: attacked_opponent, pointed_actor };
+        for command in self.scene.update(context, elapsed_seconds, intent, self.interface.texts()) {
             self.send(command);
         }
     }
@@ -1386,6 +1665,8 @@ impl GameClient {
                 }
                 INVENTORY_KEY => self.toggle_inventory(),
                 SPECIAL_INVENTORY_KEY => self.toggle_special_inventory(),
+                DRAGON_SOUL_KEY if is_control_held => self.toggle_dragon_soul_deck(),
+                DRAGON_SOUL_KEY => self.toggle_dragon_soul(),
                 CHARACTER_KEY => self.toggle_character(),
                 AREA_MAP_KEY => self.toggle_area_map(),
                 NEXT_THEME_KEY => self.switch_to_next_theme(),
@@ -1538,7 +1819,6 @@ impl GameClient {
             (format!("Can {} / {} · Enerji {} / {}", status.hit_points, status.maximum_hit_points, status.spell_points, status.maximum_spell_points), TextDraw::WHITE),
             (format!("Tecrübe {} / {} · Yang {}", status.experience, status.next_experience, status.gold), TextDraw::WHITE),
             (format!("{} ({:.0}, {:.0}) · çevrede {} varlık", self.scene.map_name().unwrap_or("?"), position.x, position.y, state.actor_count().saturating_sub(1)), HINT_COLOR),
-            ("W/A/S/D ya da sol tık: yürü · canavara sol tık (basılı tut) ya da Boşluk: saldır · eşyaya sol tık ya da Z: yerden al · Esc: hedefi bırak · sağ / orta tuş sürükle: kamera · tekerlek: yakınlaş · I: envanter · K: özel envanter · C: karakter · M: harita · 1-4 / F1-F4: hızlı erişim · F6: tema · Ctrl + / - / 0: arayüz ölçeği · Enter: sohbet".to_string(), HINT_COLOR),
         ];
         if self.scene.is_player_dead() {
             status_lines.push(("Öldün · R: olduğun yerde canlan · T: şehirde canlan (sunucu birkaç saniye bekletir)".to_string(), ERROR_COLOR));

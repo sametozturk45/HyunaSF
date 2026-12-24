@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use bytes::Buf;
+use hyunasf_protocol::generated::constants::{DRAGON_SOUL_INVENTORY, DRAGON_SOUL_INVENTORY_MAX_NUM};
 use hyunasf_protocol::generated::game_to_client::{ItemDelDeprecated, ItemSet};
 use hyunasf_protocol::generated::headers::game_to_client;
 use hyunasf_protocol::generated::tables::{ItemPos, ItemTable, PlayerItem};
@@ -11,12 +12,15 @@ use hyunasf_protocol::wire::{WireCodec, WireError};
 use tracing::warn;
 
 use crate::boot_tables::BootTables;
+use crate::dragon_soul;
 use crate::item_apply_random::RandomApplies;
 use crate::special_inventory::SpecialInventoryKind;
 
 /// Window numbers of the item windows (original `EWindows`).
 pub const WINDOW_INVENTORY: u8 = 1;
 pub const WINDOW_EQUIPMENT: u8 = 2;
+/// The inventory of the dragon soul stones ([`crate::dragon_soul`]).
+pub const WINDOW_DRAGON_SOUL: u8 = DRAGON_SOUL_INVENTORY as u8;
 
 /// Cells of the carried inventory (original `INVENTORY_MAX_NUM`, extension pages included).
 pub const INVENTORY_CELL_COUNT: u16 = 1080;
@@ -64,7 +68,11 @@ impl Inventory {
                 warn!(vnum = item.vnum, id = item.id, "an item the item table does not know is left out");
                 continue;
             }
-            let free = if item.window == WINDOW_INVENTORY {
+            // Stones have an inventory of their own; one that lies among the other items moves there.
+            let is_stray_stone = item.window == WINDOW_INVENTORY && tables.and_then(|tables| tables.item(item.vnum)).is_some_and(dragon_soul::is_stone);
+            let free = if is_stray_stone {
+                false
+            } else if item.window == WINDOW_INVENTORY {
                 self.fits(item.pos, item_size(&item, tables), &[], tables)
             } else {
                 !self.items.contains_key(&(item.window, item.pos))
@@ -77,13 +85,13 @@ impl Inventory {
         }
         for mut item in displaced {
             // Like a new arrival, it goes to the pages of its kind.
-            let free_cell = match tables.and_then(|tables| tables.item(item.vnum)) {
-                Some(proto) => self.first_free_cell_for(proto, tables),
-                None => self.first_free_cell(item_size(&item, tables), &[], tables),
+            let free_place = match tables.and_then(|tables| tables.item(item.vnum)) {
+                Some(proto) => self.first_free_place_for(proto, item.vnum, tables),
+                None => self.first_free_cell(item_size(&item, tables), &[], tables).map(|cell| (WINDOW_INVENTORY, cell)),
             };
-            match free_cell {
-                Some(cell) => {
-                    (item.window, item.pos) = (WINDOW_INVENTORY, cell);
+            match free_place {
+                Some(place) => {
+                    (item.window, item.pos) = place;
                     self.put(item);
                 }
                 None => warn!(id = item.id, "no room left for a displaced item"),
@@ -124,6 +132,25 @@ impl Inventory {
             Some(kind) => kind.cells().find(|cell| self.fits(*cell, size, &[], tables)),
             None => self.first_free_cell(size, &[], tables),
         }
+    }
+
+    /// The first free cell of a stone's box in the stone inventory (original `GetEmptyDragonSoulInventory`).
+    pub fn first_free_stone_cell(&self, proto: &ItemTable, vnum: u32) -> Option<u16> {
+        dragon_soul::box_cells(proto, vnum)?.find(|cell| !self.items.contains_key(&(WINDOW_DRAGON_SOUL, *cell)))
+    }
+
+    /// Where a newly arrived item goes: a dragon soul stone into its box, everything else into the carried inventory
+    /// ([`Self::first_free_cell_for`]).
+    pub fn first_free_place_for(&self, proto: &ItemTable, vnum: u32, tables: Option<&BootTables>) -> Option<Slot> {
+        if dragon_soul::is_stone(proto) {
+            return self.first_free_stone_cell(proto, vnum).map(|cell| (WINDOW_DRAGON_SOUL, cell));
+        }
+        self.first_free_cell_for(proto, tables).map(|cell| (WINDOW_INVENTORY, cell))
+    }
+
+    /// The items of one window, by cell.
+    pub fn items_of_window(&self, window: u8) -> impl Iterator<Item = &PlayerItem> {
+        self.items.range((window, 0)..=(window, u16::MAX)).map(|(_, item)| item)
     }
 
     /// Where the item with this id is (carried or worn).
@@ -181,10 +208,10 @@ impl Inventory {
         self.items.insert((item.window, item.pos), item);
     }
 
-    /// The packets that put the carried and worn items into the client's windows (other windows, like the safebox,
+    /// The packets that put the carried and worn items and the dragon soul stones into the client's windows (other windows, like the safebox,
     /// are shown when they are opened).
     pub fn item_set_packets(&self, tables: Option<&BootTables>) -> Vec<ItemSet> {
-        self.items.values().filter(|item| matches!(item.window, WINDOW_INVENTORY | WINDOW_EQUIPMENT)).map(|item| item_set_packet(item, tables)).collect()
+        self.items.values().filter(|item| matches!(item.window, WINDOW_INVENTORY | WINDOW_EQUIPMENT | WINDOW_DRAGON_SOUL)).map(|item| item_set_packet(item, tables)).collect()
     }
 }
 
@@ -207,6 +234,7 @@ pub fn slot_of_client_cell(cell: &ItemPos) -> Option<Slot> {
     match cell.window_type {
         WINDOW_INVENTORY if cell.cell >= INVENTORY_CELL_COUNT => Some((WINDOW_EQUIPMENT, cell.cell - INVENTORY_CELL_COUNT)),
         WINDOW_INVENTORY => Some((WINDOW_INVENTORY, cell.cell)),
+        WINDOW_DRAGON_SOUL if u32::from(cell.cell) < DRAGON_SOUL_INVENTORY_MAX_NUM => Some((WINDOW_DRAGON_SOUL, cell.cell)),
         _ => None,
     }
 }
@@ -223,11 +251,14 @@ pub fn new_item(vnum: u32, count: u32, tables: Option<&BootTables>) -> PlayerIte
 }
 
 /// [`new_item`] with the random bonuses a brand-new item gets (original `CreateItem`: addon, magic item; see
-/// [`crate::item_attributes::bless_new_item`]).
+/// [`crate::item_attributes::bless_new_item`]); a dragon soul stone its own bonuses and its time.
 pub fn new_item_with_bonuses(vnum: u32, count: u32, tables: Option<&BootTables>, bonuses: crate::item_attributes::NewItemBonuses, random: &mut fastrand::Rng) -> PlayerItem {
     let mut item = new_item(vnum, count, tables);
     if let Some((tables, proto)) = tables.and_then(|tables| Some((tables, tables.item(vnum)?))) {
         crate::item_attributes::bless_new_item(&mut item.attr, proto, &tables.item_attributes, bonuses, random);
+        if dragon_soul::is_stone(proto) {
+            dragon_soul::initialize(&mut item, proto, &tables.dragon_soul, random);
+        }
     }
     item
 }
@@ -290,6 +321,21 @@ pub struct ItemChange {
     /// New items that did not fit into the inventory: they fall at the character's feet and belong to it for a
     /// while (original `AutoGiveItem` -> `AddToGround`).
     pub to_ground: Vec<PlayerItem>,
+}
+
+impl ItemChange {
+    /// Adds what a later step of the same action did. A line the first step has for the chat window stays.
+    pub fn append(&mut self, later: ItemChange) {
+        self.info_line = self.info_line.or(later.info_line);
+        self.packets.extend(later.packets);
+        self.saves.extend(later.saves);
+        self.appearance_changed |= later.appearance_changed;
+        self.mount_changed |= later.mount_changed;
+        self.intermediate_looks.extend(later.intermediate_looks);
+        self.destroys.extend(later.destroys);
+        self.shown_to_all.extend(later.shown_to_all);
+        self.to_ground.extend(later.to_ground);
+    }
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 {
-  "description": "Klasik tema üreticisinin ad tablosu (hyunasf-tools classic-theme --names). Elle düzenlenir. screens: döküm ekran adı -> { screen: dosya adı, identifiers: üretilen kimlik -> yeni kimlik, additional_parts: [{ parent: (yeni) üst kimlik, kind, identifier, classes, text, under_siblings: true ise parça üst parçasının ilk çocuğu olur (kardeşlerinin altında çizilir) }], state_rules: [{ selector, declarations: özellik -> değer }] ekran mantığının parçalara verdiği sınıfların görünümü (ekranın stil dosyasının sonuna yazılır; seçiciler yeni kimlikleri kullanır), centered: true ise pencere betikteki konumu yerine ekranın ortasında açılır (orijinalde SetCenterPosition) }. Tabloda olmayan her şey üreticinin kuralıyla kalır; ekranda olmayan kaynak kimlik ya da çakışan yeni ad üretimi durdurur. Sözleşme: docs/client/ui.md, 'Kimlik sözleşmesi'.",
+  "description": "Klasik tema üreticisinin ad tablosu (hyunasf-tools classic-theme --names). Elle düzenlenir. screens: döküm ekran adı -> { screen: dosya adı, source: aynı adlı betik birden çok döküm klasöründeyse hangisinden üretileceği (uiscript ya da locale/common/ui; yazılmazsa ikincisi geçerlidir), identifiers: üretilen kimlik -> yeni kimlik, additional_parts: [{ parent: (yeni) üst kimlik, kind, identifier, classes, text, under_siblings: true ise parça üst parçasının ilk çocuğu olur (kardeşlerinin altında çizilir) }], state_rules: [{ selector, declarations: özellik -> değer }] ekran mantığının parçalara verdiği sınıfların görünümü (ekranın stil dosyasının sonuna yazılır; seçiciler yeni kimlikleri kullanır), centered: true ise pencere betikteki konumu yerine ekranın ortasında açılır (orijinalde SetCenterPosition) }. Tabloda olmayan her şey üreticinin kuralıyla kalır; ekranda olmayan kaynak kimlik ya da çakışan yeni ad üretimi durdurur. Sözleşme: docs/client/ui.md, 'Kimlik sözleşmesi'.",
   "screens": {
     "inventorywindowex": {
       "screen": "inventory",
@@ -1741,6 +1741,491 @@
             "top": "2",
             "width": "194",
             "height": "15"
+          }
+        }
+      ]
+    },
+    "dragonsoulwindow": {
+      "screen": "dragon-soul",
+      "source": "uiscript",
+      "identifiers": {
+        "inventory-window": "dragon-soul",
+        "title-name": "title",
+        "item-slot": "bag",
+        "inventory-tab-01": "grade-1",
+        "inventory-tab-02": "grade-2",
+        "inventory-tab-03": "grade-3",
+        "inventory-tab-04": "grade-4",
+        "inventory-tab-05": "grade-5",
+        "inventory-tab-06": "grade-6",
+        "tab-button-01": "kind-1",
+        "tab-button-02": "kind-2",
+        "tab-button-03": "kind-3",
+        "tab-button-04": "kind-4",
+        "tab-button-05": "kind-5",
+        "tab-button-06": "kind-6",
+        "dragon-soul-equipment-slot-start": "stone-1",
+        "dragon-soul-equipment-slot-start-plus-1": "stone-2",
+        "dragon-soul-equipment-slot-start-plus-2": "stone-3",
+        "dragon-soul-equipment-slot-start-plus-3": "stone-4",
+        "dragon-soul-equipment-slot-start-plus-4": "stone-5",
+        "dragon-soul-equipment-slot-start-plus-5": "stone-6",
+        "deck1": "deck-1",
+        "deck2": "deck-2",
+        "activate": "activate-button",
+        "tab-text-area": "kind-title"
+      },
+      "additional_parts": [
+        {
+          "parent": "kind-1",
+          "kind": "image",
+          "classes": [
+            "kind-strip"
+          ]
+        },
+        {
+          "parent": "kind-2",
+          "kind": "image",
+          "classes": [
+            "kind-strip"
+          ]
+        },
+        {
+          "parent": "kind-3",
+          "kind": "image",
+          "classes": [
+            "kind-strip"
+          ]
+        },
+        {
+          "parent": "kind-4",
+          "kind": "image",
+          "classes": [
+            "kind-strip"
+          ]
+        },
+        {
+          "parent": "kind-5",
+          "kind": "image",
+          "classes": [
+            "kind-strip"
+          ]
+        },
+        {
+          "parent": "kind-6",
+          "kind": "image",
+          "classes": [
+            "kind-strip"
+          ]
+        },
+        {
+          "parent": "activate-button",
+          "kind": "tooltip",
+          "text": "Ctrl + O (ON/OFF)"
+        },
+        {
+          "parent": "board",
+          "kind": "tooltip",
+          "identifier": "item-tooltip",
+          "classes": [
+            "item-tooltip",
+            "thin-board"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "special-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "description"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "condition"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "normal"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "positive"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "rare-bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "negative"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "disabled"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-name"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "socket"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "gold-socket"
+          ]
+        }
+      ],
+      "state_rules": [
+        {
+          "selector": "#tab-01, #tab-02, #tab-03, #tab-04, #tab-05, #tab-06",
+          "declarations": {
+            "display": "none"
+          }
+        },
+        {
+          "selector": ".kind-strip",
+          "declarations": {
+            "top": "-2",
+            "width": "267",
+            "height": "36",
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#kind-1 .kind-strip",
+          "declarations": {
+            "left": "-2"
+          }
+        },
+        {
+          "selector": "#kind-1:selected .kind-strip",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/dragonsoul/tap01.tga\""
+          }
+        },
+        {
+          "selector": "#kind-2 .kind-strip",
+          "declarations": {
+            "left": "-42"
+          }
+        },
+        {
+          "selector": "#kind-2:selected .kind-strip",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/dragonsoul/tap02.tga\""
+          }
+        },
+        {
+          "selector": "#kind-3 .kind-strip",
+          "declarations": {
+            "left": "-82"
+          }
+        },
+        {
+          "selector": "#kind-3:selected .kind-strip",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/dragonsoul/tap03.tga\""
+          }
+        },
+        {
+          "selector": "#kind-4 .kind-strip",
+          "declarations": {
+            "left": "-122"
+          }
+        },
+        {
+          "selector": "#kind-4:selected .kind-strip",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/dragonsoul/tap04.tga\""
+          }
+        },
+        {
+          "selector": "#kind-5 .kind-strip",
+          "declarations": {
+            "left": "-162"
+          }
+        },
+        {
+          "selector": "#kind-5:selected .kind-strip",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/dragonsoul/tap05.tga\""
+          }
+        },
+        {
+          "selector": "#kind-6 .kind-strip",
+          "declarations": {
+            "left": "-202"
+          }
+        },
+        {
+          "selector": "#kind-6:selected .kind-strip",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/dragonsoul/tap06.tga\""
+          }
+        },
+        {
+          "selector": "#bag, #stone-1, #stone-2, #stone-3, #stone-4, #stone-5, #stone-6",
+          "declarations": {
+            "item-dim": "#ff00004d"
+          }
+        }
+      ]
+    },
+    "dragonsoulrefinewindow": {
+      "screen": "dragon-soul-refine",
+      "identifiers": {
+        "dragon-soul-refine-window": "dragon-soul-refine",
+        "title-name": "title",
+        "refine-slot": "materials",
+        "result-slot": "result",
+        "grade-button": "grade-mode",
+        "step-button": "step-mode",
+        "strength-button": "strength-mode",
+        "money-slot": "fee",
+        "do-refine-button": "refine-button"
+      },
+      "additional_parts": [
+        {
+          "parent": "board",
+          "kind": "button",
+          "identifier": "automatic-button"
+        },
+        {
+          "parent": "automatic-button",
+          "kind": "image",
+          "classes": [
+            "check-box"
+          ]
+        },
+        {
+          "parent": "automatic-button",
+          "kind": "image",
+          "classes": [
+            "check-mark"
+          ]
+        },
+        {
+          "parent": "automatic-button",
+          "kind": "text",
+          "text": "@SIMYA_OTO_YAZISI"
+        },
+        {
+          "parent": "board",
+          "kind": "tooltip",
+          "identifier": "item-tooltip",
+          "classes": [
+            "item-tooltip",
+            "thin-board"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "special-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "description"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "condition"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "normal"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "positive"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "rare-bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "negative"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "disabled"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-name"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "socket"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "gold-socket"
+          ]
+        }
+      ],
+      "state_rules": [
+        {
+          "selector": "#materials",
+          "declarations": {
+            "image": "none",
+            "cell-lock": "\"d:/ymir work/ui/dragonsoul/cap.tga\"",
+            "item-dim": "#00000080"
+          }
+        },
+        {
+          "selector": "#result",
+          "declarations": {
+            "columns": "1",
+            "rows": "1"
+          }
+        },
+        {
+          "selector": "#automatic-button",
+          "declarations": {
+            "left": "18",
+            "top": "205",
+            "width": "160",
+            "height": "14"
+          }
+        },
+        {
+          "selector": "#automatic-button .check-box",
+          "declarations": {
+            "left": "0",
+            "top": "0",
+            "image": "\"d:/ymir work/ui/game/refine/checkbox.tga\"",
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#automatic-button .check-mark",
+          "declarations": {
+            "left": "0",
+            "top": "-4",
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#automatic-button:selected .check-mark",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/refine/checked.tga\""
+          }
+        },
+        {
+          "selector": "#automatic-button text",
+          "declarations": {
+            "left": "20",
+            "top": "-2"
           }
         }
       ]

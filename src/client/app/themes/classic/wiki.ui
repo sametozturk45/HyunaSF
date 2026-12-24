@@ -1,0 +1,18 @@
+// Wiki, klasik tema. ELLE YAZILMIŞ: özgün pencere (uiwikipedia.py) bir ansiklopedidir, bu sayfa onda yoktur.
+// Zorunlu: `shortcut-list` ve içindeki `shortcut` satır şablonu (`keys`, `action-text` yazıları).
+window#wiki.board {
+    panel#title-bar.title-bar {
+        button#close.close-button { tooltip "@UI_CLOSE" }
+        text#title "Wiki"
+    }
+    panel#heading.horizontal-bar { text#heading-text "Kısayol Tuşları" }
+    list#shortcut-list {
+        panel.shortcut { text.keys  text.action-text }
+    }
+    panel#shortcut-scroll-bar.scroll-bar {
+        panel.scroll-bar-track { panel.edge-top  panel.edge-left  panel.edge-bottom  panel.edge-right }
+        panel#shortcut-scroll-bar-handle.scroll-bar-handle
+        button#shortcut-scroll-bar-up.scroll-bar-up
+        button#shortcut-scroll-bar-down.scroll-bar-down
+    }
+}

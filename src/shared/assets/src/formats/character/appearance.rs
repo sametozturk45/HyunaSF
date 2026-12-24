@@ -339,6 +339,14 @@ pub struct WeaponAppearance {
     pub specular_power: f32,
 }
 
+impl WeaponAppearance {
+    /// The bones a glow of the weapon hangs on: those of every hand that holds it, so both for daggers and the left one
+    /// for a bow (`CInstanceBase::AttachShiningEffect`: `PART_WEAPON`, `PART_WEAPON_LEFT`).
+    pub fn shine_bones(&self) -> impl Iterator<Item = &'static str> {
+        self.models.iter().map(|model| model.bone_name)
+    }
+}
+
 /// The shoulder sash (`CInstanceBase::SetAcce`, `CActorInstance::AttachAcce`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct SashAppearance {

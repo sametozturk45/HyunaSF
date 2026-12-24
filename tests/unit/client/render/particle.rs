@@ -133,3 +133,13 @@ fn the_color_operation_and_the_fog_flag_travel_in_the_vertex_mode() {
     assert!(vertices.iter().all(|vertex| vertex.mode == 7 | MODE_FOG_FADES_COLOR));
     assert_eq!(vertices[0].texture_coordinates, [0.0, 1.0]);
 }
+
+#[test]
+fn the_triangles_of_an_effect_are_drawn_where_they_are() {
+    let corner = |x: f32| EffectCorner { position: Vec3::new(x, 2.0, 3.0), texture_coordinates: [x, -0.5] };
+    let triangles = EffectTriangles { corners: vec![corner(0.0), corner(1.0), corner(2.0)], color: [1.0, 0.5, 0.25, 0.75] };
+    let mut vertices = Vec::new();
+    append_effect_triangles(&mut vertices, ParticleBlend::ADDITIVE, ParticleColorOperation::SelectParticleColor, &triangles);
+    assert_eq!(vertices.len(), 3);
+    assert_eq!(vertices[1], ParticleVertex { position: [1.0, 2.0, 3.0], texture_coordinates: [1.0, -0.5], color: [1.0, 0.5, 0.25, 0.75], mode: 2 | MODE_FOG_FADES_COLOR });
+}

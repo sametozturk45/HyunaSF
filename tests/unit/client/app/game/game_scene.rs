@@ -19,3 +19,11 @@ fn a_riders_name_stays_above_its_head_on_a_tall_animal() {
     assert_eq!(rider_raise(128.0), 100.0);
     assert_eq!(rider_raise(339.0), 239.0);
 }
+
+#[test]
+fn an_item_of_a_range_of_vnums_is_told_about_by_its_own() {
+    let row = ItemEntry { vnum: 110_000, name: "Elmas".to_owned(), ..ItemEntry::default() };
+    let stone = entry_of_item(&row, 110_030);
+    assert_eq!((stone.vnum, stone.name.as_str()), (110_030, "Elmas"), "the strength of the stone is in its vnum");
+    assert!(matches!(entry_of_item(&row, 110_000), Cow::Borrowed(_)));
+}

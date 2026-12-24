@@ -148,6 +148,11 @@ fn the_bonuses_of_hits_and_resistances_reach_their_points() {
     use crate::point_types::*;
     let expected = [
         (13, POINT_STUN_PCT),
+        (14, POINT_SLOW_PCT),
+        (41, POINT_POISON_REDUCE),
+        (49, POINT_IMMUNE_SLOW),
+        (92, POINT_BLEEDING_REDUCE),
+        (93, POINT_BLEEDING_PCT),
         (23, POINT_STEAL_HP),
         (24, POINT_STEAL_SP),
         (25, POINT_MANA_BURN_PCT),
@@ -163,4 +168,15 @@ fn the_bonuses_of_hits_and_resistances_reach_their_points() {
     for (apply, point) in expected {
         assert_eq!(point_of_item_apply(apply), Some(point), "apply {apply}");
     }
+}
+
+#[test]
+fn a_timed_item_is_over_at_its_moment_and_one_without_a_moment_has_not_started() {
+    let mut quiver = ItemTable { kind: ITEM_WEAPON as u8, ..ItemTable::default() };
+    quiver.limits[1] = ItemLimit { kind: LIMIT_REAL_TIME as u8, value: 86_400 };
+    let ends_at = |moment: i32| PlayerItem { sockets: [moment, 0, 0, 0, 0, 0], ..PlayerItem::default() };
+    assert!(!real_time_is_over(&ends_at(1_000), &quiver, 999));
+    assert!(real_time_is_over(&ends_at(1_000), &quiver, 1_000));
+    assert!(!real_time_is_over(&ends_at(0), &quiver, 1_000));
+    assert!(!real_time_is_over(&ends_at(1_000), &ItemTable::default(), 2_000), "an item without a time limit has other things in its sockets");
 }

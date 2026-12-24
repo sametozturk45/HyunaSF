@@ -1,6 +1,7 @@
 //! Unit tests of `src/game/src/skill_casting.rs`; compiled into that module as its `tests` child.
 
 use super::*;
+use crate::ailments::Ailment;
 use hyunasf_protocol::wire::FixedCString;
 
 fn caster() -> SkillCaster {
@@ -43,7 +44,7 @@ fn damage_skill() -> SkillTable {
 }
 
 fn victim(defense_grade: i32, is_main_target: bool) -> SkillVictim {
-    SkillVictim { defender: DefenderProfile::new(10, defense_grade), is_main_target }
+    SkillVictim { defender: DefenderProfile::new(10, defense_grade), is_main_target, distance_units: 0 }
 }
 
 #[test]
@@ -109,8 +110,8 @@ fn damage_follows_the_formula_and_the_defense() {
     let skill = damage_skill();
     let melee = AttackerProfile::player(30, 40, 30, 20, crate::job::CharacterJob::Warrior, None);
     let mut random = fastrand::Rng::with_seed(7);
-    let soft = attack_skill_hit(&skill, &caster(), Some(&melee), &victim(0, true), &mut random).damage;
-    let armored = attack_skill_hit(&skill, &caster(), Some(&melee), &victim(50, true), &mut random).damage;
+    let soft = attack_skill_hit(&skill, &caster(), Some(&Fighter::Melee(melee)), &victim(0, true), &mut random).damage;
+    let armored = attack_skill_hit(&skill, &caster(), Some(&Fighter::Melee(melee)), &victim(50, true), &mut random).damage;
     assert!(soft >= 100, "k * 100 alone is 1000, the plain hit comes on top: {soft}");
     assert!(armored < soft, "defense is subtracted for melee skills");
 }
@@ -119,8 +120,8 @@ fn damage_follows_the_formula_and_the_defense() {
 fn the_ones_around_the_main_target_take_a_share() {
     let skill = damage_skill();
     let melee = AttackerProfile::player(30, 40, 30, 20, crate::job::CharacterJob::Warrior, None);
-    let main = attack_skill_hit(&skill, &caster(), Some(&melee), &victim(0, true), &mut fastrand::Rng::with_seed(3)).damage;
-    let around = attack_skill_hit(&skill, &caster(), Some(&melee), &victim(0, false), &mut fastrand::Rng::with_seed(3)).damage;
+    let main = attack_skill_hit(&skill, &caster(), Some(&Fighter::Melee(melee)), &victim(0, true), &mut fastrand::Rng::with_seed(3)).damage;
+    let around = attack_skill_hit(&skill, &caster(), Some(&Fighter::Melee(melee)), &victim(0, false), &mut fastrand::Rng::with_seed(3)).damage;
     assert!(around < main && around > 0);
 }
 
@@ -194,7 +195,7 @@ fn thousand(skill_attr_type: u8, flag: u32) -> SkillTable {
 }
 
 fn damage_of(skill: &SkillTable, caster: &SkillCaster, defender: DefenderProfile) -> i32 {
-    attack_skill_hit(skill, caster, None, &SkillVictim { defender, is_main_target: true }, &mut fastrand::Rng::with_seed(1)).damage
+    attack_skill_hit(skill, caster, None, &SkillVictim { defender, is_main_target: true, distance_units: 0 }, &mut fastrand::Rng::with_seed(1)).damage
 }
 
 #[test]
@@ -205,7 +206,7 @@ fn the_defense_comes_off_a_melee_skill_once() {
     let mut random = fastrand::Rng::with_seed(1);
     let attack = combat::undefended_melee_damage(&melee, &target.defender, &mut random);
     assert!(attack > 100, "{attack}");
-    assert_eq!(attack_skill_hit(&skill, &caster(), Some(&melee), &target, &mut random).damage, attack - 50);
+    assert_eq!(attack_skill_hit(&skill, &caster(), Some(&Fighter::Melee(melee)), &target, &mut random).damage, attack - 50);
 }
 
 #[test]
@@ -240,10 +241,60 @@ fn the_elements_of_a_skill_meet_the_resistances_of_a_monster() {
 fn skills_are_critical_and_penetrate_after_the_defense() {
     // 390 percent on the items are 100 percent in a skill.
     let lucky = SkillCaster { critical_percent: 390, penetrate_percent: 390, ..caster() };
-    let target = SkillVictim { defender: DefenderProfile::new(10, 100), is_main_target: true };
+    let target = SkillVictim { defender: DefenderProfile::new(10, 100), is_main_target: true, distance_units: 0 };
     let mut random = fastrand::Rng::with_seed(1);
     let hit = attack_skill_hit(&thousand(ATTRIBUTE_MELEE, 0), &lucky, None, &target, &mut random);
     assert_eq!((hit.damage, hit.is_critical(), hit.is_penetrating()), (1_900, true, true), "(1000 - 100) * 2 + 100");
     let typeless = attack_skill_hit(&thousand(0, 0), &lucky, None, &target, &mut random);
     assert_eq!(typeless, HitOutcome::plain(1_000), "a skill of no damage type is never critical");
+}
+
+#[test]
+fn a_skill_gives_the_ailment_of_its_flag_by_its_second_formulas() {
+    let given = |flag: u32, chance: &str, duration: &str| {
+        let skill = SkillTable { point_poly2: FixedCString::from_text(chance), duration_poly2: FixedCString::from_text(duration), ..thousand(ATTRIBUTE_MELEE, flag) };
+        attack_skill_hit(&skill, &caster(), None, &victim(0, true), &mut fastrand::Rng::with_seed(1)).ailments
+    };
+    // The caster's `k` is 10 and its intelligence 20.
+    assert_eq!(given(0, "1000", "5"), []);
+    assert_eq!(given(FLAG_STUN, "100 * k", "2"), [Ailment::Stun { seconds: 2 }]);
+    assert_eq!(given(FLAG_SLOW, "100 * k", "10 + k"), [Ailment::Slow { seconds: 20 }]);
+    assert_eq!(given(FLAG_POISON, "10 * k", ""), [Ailment::Poison]);
+    assert_eq!(given(FLAG_BLEEDING, "10 * k", ""), [Ailment::Bleeding]);
+    assert_eq!(given(FLAG_FIRE_CONTINUED, "lv + 5 * iq * k", "iq * 0.5 * k"), [Ailment::Fire { damage: 1_030 }]);
+    assert_eq!(given(FLAG_STUN | FLAG_POISON, "1000", "3"), [Ailment::Stun { seconds: 3 }], "only the first of its flags");
+}
+
+/// An archer whose arrows always do 239 to a victim without dexterity (see the tests of `combat`).
+fn archer() -> Archer {
+    let bow = combat::WeaponStats { minimum_damage: 100, maximum_damage: 100, refine_bonus: 0 };
+    let attacker = AttackerProfile { arrow_damage: 10, ..AttackerProfile::player(20, 20, 40, 5, crate::job::CharacterJob::Assassin, Some(bow)) };
+    Archer { attacker, shoots_from_quiver: false, reach_bonus_meters: 0 }
+}
+
+#[test]
+fn an_arrow_skill_builds_on_the_shot_and_meets_the_bow_resistance_but_not_the_defense() {
+    let skill = SkillTable { point_poly: FixedCString::from_text("-(2 * atk)"), skill_attr_type: ATTRIBUTE_RANGE, flag: FLAG_ATTACK | FLAG_USE_ARROW_DAMAGE, ..damage_skill() };
+    let mut defender = DefenderProfile::new(0, 100);
+    let hit = |fighter: Option<Fighter>, defender, distance_units| attack_skill_hit(&skill, &caster(), fighter.as_ref(), &SkillVictim { defender, is_main_target: true, distance_units }, &mut fastrand::Rng::with_seed(1)).damage;
+    let shooting = Some(Fighter::Archer(archer()));
+    assert_eq!(hit(shooting, defender, 0), 478);
+    assert_eq!(hit(shooting, defender, 1_000), 358, "75 percent of 239 is 179");
+    defender.weapon_resists.bow = 50;
+    assert_eq!(hit(shooting, defender, 0), 239);
+    let without_a_bow = Some(Fighter::Melee(archer().attacker));
+    assert!((0..=2).contains(&hit(without_a_bow, defender, 0)), "only the chip");
+}
+
+#[test]
+fn a_bow_does_not_strike_up_close_for_a_melee_skill() {
+    let skill = SkillTable { point_poly: FixedCString::from_text("-atk"), ..damage_skill() };
+    let hit = attack_skill_hit(&skill, &caster(), Some(&Fighter::Archer(archer())), &victim(0, true), &mut fastrand::Rng::with_seed(1));
+    assert!((1..=5).contains(&hit.damage));
+}
+
+#[test]
+fn the_flying_arrow_skills_hit_only_by_a_shot() {
+    let only_by_shot: Vec<u32> = (0..256).filter(|vnum| hits_only_by_shot(*vnum)).collect();
+    assert_eq!(only_by_shot, [46, 47, 48, 50, 140]);
 }

@@ -16,6 +16,7 @@ use super::world_settings::WorldSettings;
 
 mod affect;
 mod dialogue;
+mod dragon_soul;
 mod messages;
 mod globals;
 mod item;
@@ -36,6 +37,7 @@ fn register_written_functions(lua: &Lua, paths: &QuestPaths, settings: &Rc<RefCe
     globals::register(lua, paths, settings);
     affect::register(lua, context);
     dialogue::register(lua, context);
+    dragon_soul::register(lua, context);
     item::register(lua, context);
     messages::register(lua, context);
     player::register(lua, context);

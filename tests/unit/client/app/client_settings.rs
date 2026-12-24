@@ -39,8 +39,15 @@ fn what_cannot_be_read_is_skipped() {
 }
 
 #[test]
+fn a_frame_rate_limit_is_a_whole_number_above_zero() {
+    let limit_of = |value: &str| ClientSettings::parse(&format!("frame-rate-limit = {value}")).frame_rate_limit;
+    assert_eq!(limit_of("240"), NonZeroU32::new(240));
+    assert!(["0", "-60", "fast", ""].into_iter().all(|value| limit_of(value).is_none()));
+}
+
+#[test]
 fn written_settings_read_back_the_same() {
-    let choices = [ClientSettings::default(), ClientSettings { theme_name: Some("modern".into()), interface_scale: None, ..ClientSettings::default() }, ClientSettings { theme_name: None, interface_scale: Some(0.75), ..ClientSettings::default() }, ClientSettings { theme_name: Some("classic".into()), interface_scale: Some(2.0), ..ClientSettings::default() }];
+    let choices = [ClientSettings::default(), ClientSettings { theme_name: Some("modern".into()), interface_scale: None, ..ClientSettings::default() }, ClientSettings { theme_name: None, interface_scale: Some(0.75), ..ClientSettings::default() }, ClientSettings { theme_name: Some("classic".into()), interface_scale: Some(2.0), ..ClientSettings::default() }, ClientSettings { frame_rate_limit: NonZeroU32::new(240), ..ClientSettings::default() }];
     for settings in choices {
         assert_eq!(ClientSettings::parse(&settings.to_text()), settings);
     }

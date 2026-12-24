@@ -19,7 +19,8 @@
 //!
 //! Rules
 //! -----
-//! * Source: `uiscript/` and `locale/common/ui/` dumps; a screen present in both comes from `locale/common/ui/`.
+//! * Source: `uiscript/` and `locale/common/ui/` dumps; a screen present in both comes from `locale/common/ui/`,
+//!   unless the names table says which one the client opens.
 //! * Kinds with behavior are only `text`, `button`, `slot`, `slots`, `tooltip`; everything else is a plain box with a
 //!   readable kind name ([`rules`]).
 //! * Ids are the original `name` in lower case with dashes ([`formatting::IdentifierRegistry`]); the names table
@@ -50,7 +51,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use self::names::{NameTable, apply_screen_names, count_helper_parts};
+use self::names::{NameTable, NameTableError, apply_screen_names, count_helper_parts};
 use self::part::Part;
 use self::pictures::{PictureCatalogue, PictureSource, pictures_named_in, shared_rule_pictures};
 use self::python_values::wildcard_matches;
@@ -66,15 +67,48 @@ pub const GENERATED_FILE_MARK: &str = "ÜRETİLMİŞ DOSYA";
 pub const COMMON_STYLESHEET_NAME: &str = "common";
 pub const COMMON_STYLESHEET_FILE_NAME: &str = "common.css";
 pub const REPORT_FILE_NAME: &str = "_report.md";
-/// Dump sub folders, in order; a screen of a later folder replaces the one of an earlier folder.
-const DUMP_SOURCE_FOLDERS: [&str; 2] = ["", "locale/common/ui"];
 
-/// Screen name -> dump file; `locale/common/ui/` wins over `uiscript/`. `include`: exact names or wildcards to keep
-/// (empty: all).
-pub fn collect_dump_files(dump_folder: &Path, include_patterns: &[String]) -> BTreeMap<String, PathBuf> {
+/// A folder of the client's layout scripts the theme is made from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DumpSourceFolder {
+    /// `uiscript/`: scripts the client opens by a fixed path.
+    Uiscript,
+    /// `locale/common/ui/`: scripts it opens through `uiScriptLocale.LOCALE_UISCRIPT_PATH`.
+    LocaleCommon,
+}
+
+impl DumpSourceFolder {
+    /// In order: a screen of a later folder replaces the one of an earlier folder.
+    pub const ALL: [Self; 2] = [Self::Uiscript, Self::LocaleCommon];
+
+    /// The scripts' folder in the client packs, which is also what the names table calls it.
+    pub fn script_folder(self) -> &'static str {
+        match self {
+            Self::Uiscript => "uiscript",
+            Self::LocaleCommon => "locale/common/ui",
+        }
+    }
+
+    pub fn from_script_folder(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|folder| folder.script_folder() == name)
+    }
+
+    /// Where the dump keeps the scripts of this folder (those of `uiscript/` lie at its top).
+    fn dump_folder(self, dump_folder: &Path) -> PathBuf {
+        match self {
+            Self::Uiscript => dump_folder.to_path_buf(),
+            Self::LocaleCommon => dump_folder.join(self.script_folder()),
+        }
+    }
+}
+
+/// Screen name -> dump file. A screen in both folders comes from `locale/common/ui/`, unless the names table says which
+/// one the client opens (`source`); a table that asks for a file the dump lacks is a [`NameTableError`].
+/// `include_patterns`: exact names or wildcards to keep (empty: all).
+pub fn collect_dump_files(dump_folder: &Path, name_table: &NameTable, include_patterns: &[String]) -> Result<BTreeMap<String, PathBuf>, NameTableError> {
     let mut screens = BTreeMap::new();
-    for relative_folder in DUMP_SOURCE_FOLDERS {
-        let folder = dump_folder.join(relative_folder);
+    for source_folder in DumpSourceFolder::ALL {
+        let folder = source_folder.dump_folder(dump_folder);
         let Ok(entries) = std::fs::read_dir(&folder) else {
             continue;
         };
@@ -93,7 +127,16 @@ pub fn collect_dump_files(dump_folder: &Path, include_patterns: &[String]) -> BT
             }
         }
     }
-    screens
+    for (screen_name, path) in &mut screens {
+        let Some(source_folder) = name_table.for_screen(screen_name).source_folder else {
+            continue;
+        };
+        *path = source_folder.dump_folder(dump_folder).join(format!("{screen_name}.json"));
+        if !path.is_file() {
+            return Err(NameTableError(format!("{screen_name}: `source` klasöründe dökümü yok: {}", source_folder.script_folder())));
+        }
+    }
+    Ok(screens)
 }
 
 /// Whether `--include` selects a screen, by its dump name or by the name its files get.

@@ -27,6 +27,7 @@
 //! | `cell-radius` | length | rounds the corners of cells in a `slots` grid |
 //! | `cell-highlight` | color | laid over the cell of a slot part the pointer is on |
 //! | `item-mark` | color or picture path | laid over every marked item of a slot part |
+//! | `cell-lock` | color or picture | laid over every cell of a slot part that takes no items right now |
 //! | `item-dim` | color | laid over every dimmed item of a slot part |
 //! | `item-rest` | color | laid over the share of a resting item of a slot part that still has to pass |
 //! | `item-filter` | `linear` (default), `nearest` | how item pictures are sampled when they are scaled |
@@ -41,7 +42,7 @@
 
 use crate::kinds;
 use crate::layout::{ContentMeasurer, DEFAULT_FONT_SIZE, LayoutRectangle};
-use crate::slots::{SlotGridStyle, SlotItem, TooltipLine};
+use crate::slots::{SlotGrid, SlotGridStyle, SlotItem, TooltipLine};
 use crate::structure::{ElementId, Structure};
 use crate::style::ComputedStyle;
 use crate::value::Value;
@@ -117,6 +118,8 @@ pub struct PaintInput<'screen> {
     pub slot_items: &'screen [Vec<SlotItem>],
     /// The cell each slot part shows in its top left corner; a part shows the cells from there on.
     pub first_shown_cells: &'screen [usize],
+    /// How many cells of each slot part take items; `None` for all.
+    pub usable_cell_counts: &'screen [Option<usize>],
     /// The box each part is cut off at, if any (see [`PaintCommand::clip`]).
     pub clips: &'screen [Option<LayoutRectangle>],
     /// The cell under the pointer.
@@ -346,12 +349,26 @@ impl Painter<'_, '_> {
                 self.push(element, corner, PaintContent::Text { text: count_text.to_owned(), size_pixels, color: faded(style.color("text-color").unwrap_or(WHITE), item_opacity) });
             }
         }
+        self.paint_locked_cells(element, style, &grid, opacity);
         if let (Some(color), Some((_, cell))) = (style.color("cell-highlight"), self.input.hovered_cell.filter(|(slots, _)| *slots == element)) {
             // A high item is highlighted as a whole, as far as the slot part reaches.
             let highlighted = grid_style.item_covering(items, cell).map_or_else(|| item_rectangle_of(cell, 1), |item| item_rectangle_of(item.cell, item.height_cells));
             if let Some(highlighted) = highlighted.map(|highlighted| LayoutRectangle { height: highlighted.height.min(rectangle.top + rectangle.height - highlighted.top), ..highlighted }) {
                 self.push(element, highlighted, PaintContent::Fill { color: faded(color, opacity), corner_radius: 0.0, edge_softness: 0.0 });
             }
+        }
+    }
+
+    /// Covers the cells that take no items right now ([`super::view::ScreenView::set_usable_cell_count`]).
+    fn paint_locked_cells(&mut self, element: ElementId, style: &ComputedStyle, grid: &SlotGrid, opacity: f32) {
+        let (Some(usable_cell_count), Some(lock)) = (self.input.usable_cell_counts.get(element.index()).copied().flatten(), style.values("cell-lock").first()) else { return };
+        for cell_rectangle in (usable_cell_count..grid.cell_count()).filter_map(|cell| grid.cell_rectangle(cell)) {
+            let cover = match (lock, lock.as_text()) {
+                (Value::Color(color), _) => PaintContent::Fill { color: faded(*color, opacity), corner_radius: 0.0, edge_softness: 0.0 },
+                (_, Some(path)) => PaintContent::Picture { path: path.to_owned(), tint: faded(WHITE, opacity), frame_insets: None, tiled: false },
+                _ => return,
+            };
+            self.push(element, cell_rectangle, cover);
         }
     }
 

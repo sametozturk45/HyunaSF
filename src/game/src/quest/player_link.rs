@@ -32,6 +32,8 @@ pub enum ConnectionRequest {
     GiveExperience { amount: u32 },
     /// A quest gave the player a timed bonus (`affect.add`): the look and the defense follow.
     AffectsChanged,
+    /// The alchemist opens the refine window of the dragon soul stones (`ds.open_refine_window`).
+    OpenDragonSoulRefine,
 }
 
 /// What a task may touch on the connection side.

@@ -212,3 +212,20 @@ fn only_players_have_a_player_place() {
     assert_eq!(world.place_of_player(3), None);
     assert_eq!(world.place_of_player(99), None);
 }
+
+#[test]
+fn a_walking_player_is_on_its_way_and_a_standing_one_is_not() {
+    let world = Arc::new(World::default());
+    let (walker, _inbox) = world.join(1, "walker", 1, 0, 0, b"walker".to_vec());
+    world.attach_vitals(1, Arc::new(Vitals::new(1, 1)), DefenderProfile::new(0, 0));
+    walker.walked(1, 0, 90, b"step", b"walker".to_vec(), WalkPath { from: (0, 0), started_ms: 1_000, duration_ms: 200 });
+    let snapshot = world.player_snapshots().remove(0);
+    assert_eq!((snapshot.current_position(1_100), snapshot.current_position(1_200)), ((0, 45), (0, 90)));
+    assert_eq!(snapshot.heading(1_100), Some(Heading { direction: (0.0, 1.0), speed: 450.0 }));
+    assert!(snapshot.heading(1_359).is_some(), "the next step may be reported a moment late");
+    assert_eq!(snapshot.heading(1_360), None);
+
+    walker.moved(1, 0, 90, b"stop", b"walker".to_vec());
+    let snapshot = world.player_snapshots().remove(0);
+    assert_eq!((snapshot.current_position(1_100), snapshot.heading(1_100)), ((0, 90), None));
+}

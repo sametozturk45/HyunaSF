@@ -629,8 +629,8 @@ Oyun istemcisinin varlık paketlerini okur: `data/client/pack/*.nid` (dizin) +
 
 | Alt komut | Ne yapar |
 |---|---|
-| `info` | Paketler arama sırasıyla: dosya sayısı, boyut, saklama türleri |
-| `list [PAKET] [--filter KALIP] [--limit N]` | Bir paketin ya da hepsinin dosyaları; `*` ve `?` kalıbı, büyük/küçük harf ayırmaz |
+| `info` | Paketler `Index`'teki sırayla: dosya sayısı, boyut, saklama türleri |
+| `list [PAKET] [--filter KALIP] [--limit N]` | Bir paketin ya da hepsinin dosyaları; `*` ve `?` kalıbı, büyük/küçük harf ayırmaz. Client'ın okumadığı kopyanın yanında "(başka paket öncelikli)" yazar |
 | `extract <YOL> -o <DOSYA> [--pack PAKET]` | Bir dosyayı çözüp diske yazar (`extern/` altına yazmayı reddeder) |
 | `model <YOL>` | Bir `.gr2` modelini okur: mesh'ler, köşe / üçgen sayıları, dokular (doku eksikse çıkış kodu 1) |
 | `strip-missing-objects -o <KLASÖR> [--except-pack PAKET]` | Haritaların `areadata.txt` dosyalarını, modeli / ağacı hiçbir pakette olmayan yerleşimler çıkarılmış olarak paket düzeninde yazar (yalnız değişenler); harita başına sayılar ve eksik dosya listesi. `tools/install-client-map-pack.sh` bununla `hyunasf_maps` paketini kurar (`docs/client/phase4-wine-client.md`, "Harita paketi") |
@@ -648,8 +648,13 @@ $ hyunasf-tools pack model "d:/ymir work/monster/wolf/wolf.gr2"
 
 ### Paket biçimi
 
-- **`Index`**: ilk satır `PACK` / `FILE`, sonra (klasör öneki, paket adı) satır çiftleri. Listedeki sıra önceliktir:
-  aynı yol birden çok pakette varsa **listede önce gelen paket kazanır** (yama paketleri bu yüzden en üstte).
+- **`Index`**: ilk satır `PACK` / `FILE`, sonra (klasör öneki, paket adı) satır çiftleri. Listedeki sıra paketlerin
+  kaydedilme sırasıdır, **öncelik sırası değildir**: aynı yol birden çok pakette varsa özgün client'ın Boost
+  `unordered_multimap` sırasının seçtiği kopya okunur. Bu çoğu zaman listede önce gelen pakettir ama her zaman değil
+  (yinelenen dosyaların yaklaşık dörtte biri sonraki bir paketten gelir). Kural ve doğrulaması: `docs/client/formats.md`,
+  "Aynı dosya birden çok pakette". Bir yolun hangi paketten okunduğunu `pack list --filter <yol>` gösterir.
+  **Tuzak:** `Index`'e paket ya da bir pakete dosya eklemek, eklenenle ilgisi olmayan yinelenen dosyalarda da kazananı
+  değiştirebilir; ekledikten sonra yinelenen dosyaların kazananını önceki hâliyle karşılaştır.
 - **Dizin (`.nid`)**: `MCOZ` kabı içinde şifreli + sıkıştırılmış `EPKD` tablosu (sürüm 2). Kayıt 192 bayt: kimlik, dosya
   adı (161 bayt, küçük harf, `/` ayraçlı), ad CRC'si, ayrılan / saklanan boyut, veri CRC'si, veri konumu, saklama türü.
 - **Veri (`.nidx`)**: her dosya kendi konumunda; saklama türü 0 düz, 1 `MCOZ` (LZO1X), 2 `MCOZ` + şifre (XTEA benzeri
@@ -793,7 +798,8 @@ CPython'la aynı sonucu verir. Bilinçli farklar (gerçek betiklerde hiç geçme
 
 `hyunasf-tools classic-theme`: `uiscript-dump` dökümündeki her ekranı Rust client'ın tema biçimine
 (`docs/client/ui.md`) çevirir: ekran başına yapı (`<ekran>.ui`) + stil (`<ekran>.css`), tema başına bir ortak stil
-dosyası (`common.css`). Kaynak `uiscript/` ve `locale/common/ui/` dökümleridir (aynı adlı ekranda ikincisi geçerli).
+dosyası (`common.css`). Kaynak `uiscript/` ve `locale/common/ui/` dökümleridir (aynı adlı ekranda ikincisi geçerli; ad
+tablosundaki `source` bunu ekran başına değiştirir).
 Çıktı incelenmek üzere `build/classic-theme/` altına yazılır; oyunun kullandığı `src/client/app/themes/` klasörüne araç
 dokunmaz.
 
@@ -874,11 +880,12 @@ sözleşmedir (`docs/client/ui.md`, "Kimlik sözleşmesi"); tablo elle düzenlen
 |---|---|
 | anahtar (`inventorywindow`) | Dökümdeki ekran adı |
 | `screen` | Dosya adı (`inventory.ui`, `inventory.css`); yoksa döküm adı. `common` olamaz |
+| `source` | Aynı adlı betik iki klasörde de varsa hangisinden üretileceği: `uiscript` ya da `locale/common/ui` (yazılmazsa ikincisi). Client'ın hangisini açtığı pencerenin Python sınıfındaki `LoadScriptFile` satırından okunur; ilk kullanan `dragonsoulwindow` |
 | `identifiers` | Üretilen kimlik -> yeni kimlik. Tabloda olmayan her kimlik üreticinin kuralıyla kalır |
 | `additional_parts` | Betikte olmayan, ekran mantığının istediği parçalar: `parent` (yeni adıyla üst parça), `kind`, isteğe bağlı `identifier`, `classes`, `text`. Üst parçanın son alt parçası olarak eklenir |
 | `centered` | `true`: pencere betikteki konumu yerine ekranın ortasında açılır (orijinalde pencerenin Python sınıfı `SetCenterPosition` çağırır, döküm bunu görmez); eni ve boyu sabit olmalı. Soru / bilgi pencereleri böyledir |
 
-Üretim şu durumlarda hata verir ve hiçbir dosya yazmaz: tablodaki ekran dökümde yok, tablodaki kaynak kimlik ekranda
+Üretim şu durumlarda hata verir ve hiçbir dosya yazmaz: tablodaki ekran dökümde yok, `source` klasöründe o ekran yok, tablodaki kaynak kimlik ekranda
 yok, yeni ad başka bir kimlikle çakışıyor, iki ekran aynı dosya adına düşüyor, ek parçanın üst parçası yok ya da
 kimliği zaten var, bilinmeyen anahtar / geçersiz ad.
 

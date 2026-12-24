@@ -781,6 +781,48 @@ fn a_worn_item_gives_its_own_bonuses_and_those_of_its_stones_and_attributes_move
 }
 
 #[test]
+fn the_percent_bonuses_of_items_count_from_the_bare_maximum_and_share_one_limit_with_the_elixirs() {
+    use hyunasf_protocol::generated::constants::{APPLY_CON, APPLY_INT, APPLY_MAX_HP, APPLY_MAX_HP_PCT, APPLY_MAX_SP, APPLY_MAX_SP_PCT, ITEM_WEAPON, WEARABLE_WEAPON};
+    use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem, PlayerItemAttribute};
+    const SWORD: u32 = 19;
+    let sword = ItemTable { vnum: SWORD, size: 2, kind: ITEM_WEAPON as u8, wear_flags: WEARABLE_WEAPON, ..ItemTable::default() };
+    let tables = BootTables { items: [(SWORD, sword)].into(), ..BootTables::default() };
+    let wearing = |character: &mut PlayerCharacter, attributes: &[(u32, i16)]| {
+        let mut worn = PlayerItem { id: 1, window: WINDOW_EQUIPMENT, pos: u16::from(equipment::WEAR_WEAPON), vnum: SWORD, count: 1, ..PlayerItem::default() };
+        for (slot, (kind, value)) in worn.attr.iter_mut().zip(attributes) {
+            *slot = PlayerItemAttribute { kind: *kind as u8, value: *value };
+        }
+        character.inventory.take((WINDOW_EQUIPMENT, u16::from(equipment::WEAR_WEAPON)));
+        character.inventory.load(vec![worn], Some(&tables));
+        character.refresh_parts(Some(&tables));
+    };
+    let maxima = |character: &PlayerCharacter| (character.max_hit_points(), character.max_spell_points());
+
+    let mut character = warrior();
+    let (bare_health, bare_spell) = maxima(&character);
+    let initial = character.job().initial_points();
+    let (per_health, per_intelligence) = (i64::from(initial.hit_points_per_health), i64::from(initial.spell_points_per_intelligence));
+
+    // Neither the plain bonus nor the attribute of the item makes the ten percent bigger.
+    wearing(&mut character, &[(APPLY_MAX_HP_PCT, 10), (APPLY_MAX_HP, 500), (APPLY_CON, 5)]);
+    assert_eq!(maxima(&character), (bare_health + bare_health / 10 + 500 + 5 * per_health, bare_spell));
+    wearing(&mut character, &[(APPLY_MAX_SP_PCT, 10), (APPLY_MAX_SP, 300), (APPLY_INT, 5)]);
+    assert_eq!(maxima(&character), (bare_health, bare_spell + bare_spell / 10 + 300 + 5 * per_intelligence));
+
+    // An elixir and an item add up below one limit; the plain bonus is not part of what is limited.
+    let mut strong = warrior();
+    (strong.table.random_hp, strong.table.random_sp) = (30_000, 10_000);
+    let (bare_health, bare_spell) = maxima(&strong);
+    wearing(&mut strong, &[(APPLY_MAX_HP_PCT, 10), (APPLY_MAX_SP_PCT, 7), (APPLY_MAX_HP, 500)]);
+    assert_eq!(maxima(&strong), (bare_health + bare_health / 10 + 500, bare_spell + bare_spell * 7 / 100), "still below the limits");
+    let points = strong.points_packet().points;
+    assert_eq!((points[POINT_MAX_HP_PCT], points[POINT_MAX_SP_PCT]), (10, 7), "the client is shown the percent as well");
+    strong.add_affect(Affect::plain(crate::affects::AFFECT_QUEST, POINT_MAX_HP_PCT as u8, 10, 300)).unwrap();
+    strong.add_affect(Affect::plain(crate::affects::AFFECT_QUEST, POINT_MAX_SP_PCT as u8, 10, 300)).unwrap();
+    assert_eq!(maxima(&strong), (bare_health + 3_500 + 500, bare_spell + 800));
+}
+
+#[test]
 fn the_time_in_the_socket_of_a_costume_is_not_read_as_a_stone() {
     use hyunasf_protocol::generated::constants::{APPLY_MAX_HP, COSTUME_HAIR, ITEM_COSTUME, ITEM_METIN};
     use hyunasf_protocol::generated::tables::{ItemApply, ItemTable, PlayerItem};
@@ -862,6 +904,104 @@ fn the_health_saved_with_the_gear_on_comes_back_when_the_gear_arrives_after_logi
     character.equipment_loaded(Some(&tables));
     let vitals = character.vitals.snapshot();
     assert_eq!((vitals.hit_points, vitals.max_hit_points), (bare_maximum + 400, bare_maximum + 500));
+}
+
+/// Three hair costumes: +10% of both maxima, +200 health, and one that gives nothing; the third attribute set is
+/// constitution and intelligence. All go into the same cell.
+const PERCENT_HAIR: u32 = 45146;
+const HEALTH_HAIR: u32 = 45147;
+const PLAIN_HAIR: u32 = 45148;
+const ATTRIBUTE_HAIR: u32 = 45149;
+
+fn hair_tables() -> BootTables {
+    use hyunasf_protocol::generated::constants::{APPLY_CON, APPLY_INT, APPLY_MAX_HP, APPLY_MAX_HP_PCT, APPLY_MAX_SP_PCT, COSTUME_HAIR, ITEM_COSTUME};
+    use hyunasf_protocol::generated::tables::{ItemApply, ItemTable};
+    let hair = |vnum, applies: &[(u32, i32)]| {
+        let mut proto = ItemTable { vnum, size: 1, kind: ITEM_COSTUME as u8, sub_type: COSTUME_HAIR as u8, ..ItemTable::default() };
+        for (slot, (kind, value)) in proto.applies.iter_mut().zip(applies) {
+            *slot = ItemApply { kind: *kind as u8, value: *value };
+        }
+        (vnum, proto)
+    };
+    BootTables { items: [hair(PERCENT_HAIR, &[(APPLY_MAX_HP_PCT, 10), (APPLY_MAX_SP_PCT, 10)]), hair(HEALTH_HAIR, &[(APPLY_MAX_HP, 200)]), hair(PLAIN_HAIR, &[]), hair(ATTRIBUTE_HAIR, &[(APPLY_CON, 5), (APPLY_INT, 5)])].into(), ..BootTables::default() }
+}
+
+/// A warrior that carries `vnums` in the first cells.
+fn carrying(vnums: &[u32], tables: &BootTables) -> PlayerCharacter {
+    use hyunasf_protocol::generated::tables::PlayerItem;
+    let mut character = warrior();
+    let items = vnums.iter().enumerate().map(|(cell, vnum)| PlayerItem { id: cell as u32 + 1, window: WINDOW_INVENTORY, pos: cell as u16, vnum: *vnum, count: 1, ..PlayerItem::default() }).collect();
+    character.inventory.load(items, Some(tables));
+    character
+}
+
+fn use_slot(character: &mut PlayerCharacter, slot: Slot, tables: &BootTables) -> ItemChange {
+    character.use_item(&inventory::client_cell(slot), Some(tables), &ItemUseRegistry::standard())
+}
+
+const WORN_HAIR: Slot = (WINDOW_EQUIPMENT, equipment::WEAR_COSTUME_HAIR as u16);
+
+#[test]
+fn health_and_spell_points_move_in_proportion_with_what_an_item_gives_to_their_maxima() {
+    let tables = hair_tables();
+    let mut character = carrying(&[PERCENT_HAIR], &tables);
+    let (bare_health, bare_spell) = (character.max_hit_points(), character.max_spell_points());
+
+    // Full stays full, on and off.
+    character.table.sp = bare_spell as i32;
+    use_slot(&mut character, (WINDOW_INVENTORY, 0), &tables);
+    assert_eq!((character.vitals.snapshot().hit_points, i64::from(character.table.sp)), (bare_health * 110 / 100, bare_spell * 110 / 100));
+    use_slot(&mut character, WORN_HAIR, &tables);
+    assert_eq!((character.vitals.snapshot().hit_points, i64::from(character.table.sp)), (bare_health, bare_spell));
+
+    // Half stays half; whoever has a single point left keeps it.
+    character.vitals.take_damage(bare_health / 2);
+    character.table.sp = 100;
+    let carried = character.inventory.slots_of(PERCENT_HAIR)[0];
+    use_slot(&mut character, carried, &tables);
+    assert_eq!((character.vitals.snapshot().hit_points, character.table.sp), (bare_health / 2 * 110 / 100, 110));
+    character.vitals.take_damage(character.vitals.snapshot().hit_points - 1);
+    use_slot(&mut character, WORN_HAIR, &tables);
+    assert_eq!(character.vitals.snapshot().hit_points, 1);
+}
+
+#[test]
+fn constitution_intelligence_and_effects_move_the_maxima_only() {
+    let tables = hair_tables();
+    let mut character = carrying(&[ATTRIBUTE_HAIR], &tables);
+    character.table.sp = 100;
+    let health = character.vitals.snapshot().hit_points;
+    use_slot(&mut character, (WINDOW_INVENTORY, 0), &tables);
+    assert!(character.max_hit_points() > health);
+    assert_eq!((character.vitals.snapshot().hit_points, character.table.sp), (health, 100));
+    character.add_affect(Affect::plain(crate::affects::AFFECT_QUEST, POINT_MAX_HP_PCT as u8, 10, 300)).unwrap();
+    assert_eq!(character.vitals.snapshot().hit_points, health);
+}
+
+#[test]
+fn a_dead_character_gets_no_health_from_an_item() {
+    let tables = hair_tables();
+    let mut character = carrying(&[PERCENT_HAIR], &tables);
+    character.table.sp = 100;
+    character.vitals.take_damage(1_000_000);
+    let mut hair = character.inventory.take((WINDOW_INVENTORY, 0)).unwrap();
+    (hair.window, hair.pos) = WORN_HAIR;
+    character.inventory.put(hair);
+    character.refresh_parts(Some(&tables));
+    assert_eq!((character.vitals.snapshot().hit_points, character.table.sp), (0, 100));
+    assert!(character.vitals.is_dead());
+}
+
+#[test]
+fn swapping_an_item_for_one_without_bonuses_tells_the_client_the_smaller_numbers() {
+    let tables = hair_tables();
+    let mut character = carrying(&[HEALTH_HAIR, PLAIN_HAIR], &tables);
+    let bare = character.max_hit_points();
+    use_slot(&mut character, (WINDOW_INVENTORY, 0), &tables);
+    assert_eq!(character.vitals.snapshot().hit_points, bare + 200);
+    let swapped = use_slot(&mut character, (WINDOW_INVENTORY, 1), &tables);
+    assert_eq!(character.vitals.snapshot().hit_points, bare);
+    assert!(swapped.packets.contains(&character.points_packet().to_wire_bytes()), "the client hears of it");
 }
 
 #[test]
@@ -1009,7 +1149,7 @@ fn rider_with(items: &[u32], tables: &BootTables) -> PlayerCharacter {
 }
 
 #[test]
-fn a_worn_mount_is_ridden_until_it_is_taken_off() {
+fn a_worn_mount_is_ridden_until_its_rider_gets_off() {
     let tables = mount_tables();
     let mut character = rider_with(&[52_001], &tables);
     // The item chosen at the creation of the character is not a mount it rides.
@@ -1031,6 +1171,49 @@ fn a_worn_mount_is_ridden_until_it_is_taken_off() {
     assert!(!character.is_riding());
     assert_eq!(character.points_packet().points[POINT_MOV_SPEED], 100);
     assert_eq!((character.table.mount_vnum, character.dismount(Some(&tables)).packets.len()), (71_300, 0), "on foot there is nothing to get off");
+}
+
+#[test]
+fn a_mount_stays_worn_beside_its_owner_and_is_ridden_again() {
+    let tables = mount_tables();
+    // Another mount lies in the inventory: the one that is there already comes first.
+    let mut character = rider_with(&[52_001, 71_124], &tables);
+    character.ride_mount(Some(&tables)).unwrap();
+    assert_eq!(character.walking_mount_vnum(Some(&tables)), None);
+
+    let change = character.dismount(Some(&tables));
+    assert_eq!((change.saves[0].window, change.saves[0].pos), MOUNT_CELL);
+    assert!(mounts::walks_beside(&change.saves[0]), "the saved item remembers it for the next login");
+    assert_eq!(character.walking_mount_vnum(Some(&tables)), Some(20_201));
+    assert_eq!(character.points_packet().points[POINT_MOUNT], 0);
+
+    // The same after a login.
+    character.equipment_loaded(Some(&tables));
+    assert!(!character.is_riding());
+
+    let change = character.ride_mount(Some(&tables)).unwrap();
+    assert!(change.mount_changed && !mounts::walks_beside(&change.saves[0]));
+    assert_eq!((character.mount_vnum(), character.walking_mount_vnum(Some(&tables))), (20_201, None));
+    assert_eq!(character.points_packet().points[POINT_MOV_SPEED], 130);
+}
+
+#[test]
+fn a_mount_that_leaves_its_cell_no_longer_walks_beside_anybody() {
+    let tables = mount_tables();
+    let mut character = rider_with(&[52_001, 71_124], &tables);
+    character.ride_mount(Some(&tables)).unwrap();
+    character.dismount(Some(&tables));
+    // Another mount takes its place and is ridden at once.
+    let second = ItemPos { window_type: WINDOW_INVENTORY, cell: 1 };
+    let change = character.use_item(&second, Some(&tables), &ItemUseRegistry::standard());
+    assert!(change.saves.iter().all(|item| !mounts::walks_beside(item)));
+    assert_eq!((character.mount_vnum(), character.walking_mount_vnum(Some(&tables))), (20_114, None));
+
+    character.dismount(Some(&tables));
+    let worn = ItemPos { window_type: WINDOW_INVENTORY, cell: inventory::INVENTORY_CELL_COUNT + MOUNT_CELL.1 };
+    let change = character.use_item(&worn, Some(&tables), &ItemUseRegistry::standard());
+    assert_eq!((change.saves[0].window, mounts::walks_beside(&change.saves[0])), (WINDOW_INVENTORY, false));
+    assert_eq!(character.walking_mount_vnum(Some(&tables)), None);
 }
 
 #[test]
@@ -1062,7 +1245,7 @@ fn changing_clothes_on_a_mount_is_a_plain_update_and_wedding_clothes_are_refused
 }
 
 #[test]
-fn a_mount_stays_on_when_the_inventory_has_no_room_for_it() {
+fn getting_off_a_mount_needs_no_room_in_the_inventory() {
     let tables = mount_tables();
     let mut character = rider_with(&[52_001], &tables);
     character.ride_carried_mount(Some(&tables)).unwrap();
@@ -1071,8 +1254,8 @@ fn a_mount_stays_on_when_the_inventory_has_no_room_for_it() {
         character.inventory.put(PlayerItem { id, window: WINDOW_INVENTORY, pos: cell, vnum: 71_124, count: 1, ..PlayerItem::default() });
         id += 1;
     }
-    let refused = character.dismount(Some(&tables));
-    assert_eq!((refused.info_line, refused.packets.len(), character.is_riding()), (Some("[LS;1130]"), 0, true));
+    let change = character.dismount(Some(&tables));
+    assert_eq!((change.info_line, character.is_riding()), (None, false));
 }
 
 #[test]
@@ -1110,7 +1293,7 @@ fn the_first_carried_mount_decides_even_when_it_is_refused() {
 fn an_attribute_bonus_tells_the_client_everything_that_follows_from_it() {
     let mut character = warrior();
     let before = character.points_packet().points;
-    for (point, moved) in [(POINT_ST, POINT_ATT_GRADE), (POINT_HT, POINT_MAX_HP), (POINT_IQ, POINT_MAX_SP), (POINT_ATTBONUS_ANIMAL, POINT_ATTBONUS_ANIMAL)] {
+    for (point, moved) in [(POINT_ST, POINT_ATT_GRADE), (POINT_HT, POINT_MAX_HP), (POINT_IQ, POINT_MAX_SP), (POINT_MAX_HP_PCT, POINT_MAX_HP), (POINT_MAX_SP_PCT, POINT_MAX_SP), (POINT_ATTBONUS_ANIMAL, POINT_ATTBONUS_ANIMAL)] {
         let packets = character.add_affect(Affect::plain(crate::affects::AFFECT_QUEST, point as u8, 5, 300)).expect("nothing of the kind runs");
         let after = character.points_packet().points;
         assert!(after[moved] > before[moved], "point {moved} follows point {point}");
@@ -1180,4 +1363,91 @@ fn one_kill_in_ten_gives_a_share_of_the_maximum_back() {
     let share = HitGain::HitPoints((character.max_hit_points() / 10) as i32);
     let given = (0..1_000).filter(|_| character.roll_kill_recovery(&mut random) == [share]).count();
     assert!((70..=130).contains(&given), "{given} of 1000");
+}
+
+#[test]
+fn the_ailment_bonuses_of_a_weapon_reach_the_hit_and_the_defense() {
+    use hyunasf_protocol::generated::constants::{APPLY_BLEEDING_PCT, APPLY_IMMUNE_SLOW, APPLY_POISON_PCT, APPLY_SLOW_PCT, ITEM_WEAPON};
+    use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem, PlayerItemAttribute};
+    let tables = BootTables { items: [(19, ItemTable { vnum: 19, kind: ITEM_WEAPON as u8, ..ItemTable::default() })].into(), ..BootTables::default() };
+    let mut worn = PlayerItem { id: 1, window: WINDOW_EQUIPMENT, pos: u16::from(equipment::WEAR_WEAPON), vnum: 19, count: 1, ..PlayerItem::default() };
+    for (slot, (kind, value)) in worn.attr.iter_mut().zip([(APPLY_SLOW_PCT, 8), (APPLY_POISON_PCT, 7), (APPLY_BLEEDING_PCT, 6), (APPLY_IMMUNE_SLOW, 1)]) {
+        *slot = PlayerItemAttribute { kind: kind as u8, value };
+    }
+    let mut character = warrior();
+    character.table.level = 42;
+    character.inventory.load(vec![worn], Some(&tables));
+    character.refresh_parts(Some(&tables));
+    let attacker = character.attacker_profile(Some(&tables)).unwrap();
+    assert_eq!((attacker.slow_percent, attacker.poison_percent, attacker.bleeding_percent), (8, 7, 6));
+    let defender = character.defender_profile(Some(&tables));
+    assert_eq!((defender.level, defender.is_slow_immune), (42, true));
+}
+
+const BOW: u32 = 2000;
+const ARROW: u32 = 8000;
+const QUIVER: u32 = 79501;
+const DAGGER: u32 = 1000;
+
+fn archery_tables() -> BootTables {
+    use hyunasf_protocol::generated::constants::{ITEM_WEAPON, LIMIT_REAL_TIME, WEAPON_ARROW, WEAPON_BOW, WEAPON_DAGGER, WEAPON_QUIVER};
+    use hyunasf_protocol::generated::tables::{ItemLimit, ItemTable};
+    let weapon = |vnum: u32, sub_type: u32, values: [i32; 6]| (vnum, ItemTable { vnum, size: 1, kind: ITEM_WEAPON as u8, sub_type: sub_type as u8, values, ..ItemTable::default() });
+    let mut quiver = weapon(QUIVER, WEAPON_QUIVER, [0, 4, 0, 25, 0, 0]);
+    quiver.1.limits[0] = ItemLimit { kind: LIMIT_REAL_TIME as u8, value: 86_400 };
+    BootTables { items: [weapon(BOW, WEAPON_BOW, [0, 0, 0, 7, 29, 8]), weapon(ARROW, WEAPON_ARROW, [0, 1, 0, 3, 0, 0]), weapon(DAGGER, WEAPON_DAGGER, [0, 0, 0, 5, 9, 0]), quiver].into(), ..BootTables::default() }
+}
+
+/// An assassin (the warrior of the other tests with another job) that wears these items.
+fn assassin_with(weapon: Option<u32>, arrows: Option<PlayerItem>, tables: &BootTables) -> PlayerCharacter {
+    let mut character = PlayerCharacter::new(7, PlayerTable { job: 1, ..warrior().table().clone() }, 1);
+    let weapon = weapon.map(|vnum| PlayerItem { id: 1, window: WINDOW_EQUIPMENT, pos: u16::from(equipment::WEAR_WEAPON), vnum, count: 1, ..PlayerItem::default() });
+    let arrows = arrows.map(|arrows| PlayerItem { id: 2, window: WINDOW_EQUIPMENT, pos: u16::from(equipment::WEAR_ARROW), count: 1, ..arrows });
+    character.inventory.load(weapon.into_iter().chain(arrows).collect(), Some(tables));
+    character.equipment_loaded(Some(tables));
+    character
+}
+
+fn arrows(vnum: u32, moment: i32) -> Option<PlayerItem> {
+    Some(PlayerItem { vnum, sockets: [moment, 0, 0, 0, 0, 0], ..PlayerItem::default() })
+}
+
+#[test]
+fn an_archer_needs_a_bow_and_arrows() {
+    let tables = archery_tables();
+    let shoots = |weapon, arrows| assassin_with(weapon, arrows, &tables).archer_profile(Some(&tables), 1_000).is_some();
+    assert!(shoots(Some(BOW), arrows(ARROW, 0)));
+    assert!(shoots(Some(BOW), arrows(QUIVER, 2_000)));
+    assert!(!shoots(Some(BOW), arrows(QUIVER, 1_000)), "the time of the quiver is over");
+    assert!(!shoots(Some(BOW), None));
+    assert!(!shoots(None, arrows(ARROW, 0)));
+    assert!(!shoots(Some(DAGGER), arrows(ARROW, 0)));
+    assert!(!shoots(Some(BOW), arrows(DAGGER, 0)));
+
+    let fighter = |weapon, arrows| assassin_with(weapon, arrows, &tables).fighter(Some(&tables), 1_000);
+    assert!(fighter(Some(BOW), arrows(ARROW, 0)).unwrap().is_archer());
+    assert!(!fighter(Some(DAGGER), arrows(ARROW, 0)).unwrap().is_archer());
+    assert_eq!(fighter(Some(BOW), None), None);
+}
+
+#[test]
+fn the_bow_the_arrow_and_the_bonuses_reach_the_shot() {
+    use hyunasf_protocol::generated::constants::APPLY_BOW_DISTANCE;
+    use hyunasf_protocol::generated::tables::ItemApply;
+    let mut tables = archery_tables();
+    let bow = tables.items.get_mut(&BOW).unwrap();
+    bow.applies[0] = ItemApply { kind: APPLY_BOW_DISTANCE as u8, value: 5 };
+    let archer = assassin_with(Some(BOW), arrows(ARROW, 0), &tables).archer_profile(Some(&tables), 1_000).unwrap();
+    assert_eq!((archer.attacker.damage_range, archer.attacker.refine_bonus, archer.attacker.arrow_damage), ((7, 29), 8, 3));
+    assert_eq!((archer.shoots_from_quiver, archer.reach_bonus_meters), (false, 5));
+    let from_quiver = assassin_with(Some(BOW), arrows(QUIVER, 2_000), &tables).archer_profile(Some(&tables), 1_000).unwrap();
+    assert_eq!((from_quiver.shoots_from_quiver, from_quiver.attacker.arrow_damage), (true, 25));
+}
+
+#[test]
+fn plain_shots_belong_to_the_assassin_and_cost_only_the_dagger_group() {
+    let cost = |job: u16, skill_group: u8| PlayerCharacter::new(7, PlayerTable { job, skill_group, ..warrior().table().clone() }, 1).plain_shot_cost();
+    assert_eq!([0, 1, 2].map(|group| cost(1, group)), [Some(0), Some(5), Some(0)]);
+    assert_eq!(cost(5, 1), Some(5), "the assassin of the other sex");
+    assert_eq!([0, 2, 3].map(|job| cost(job, 0)), [None, None, None]);
 }

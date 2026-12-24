@@ -41,4 +41,6 @@ Wine betiklerinde `HYUNASF_CLIENT_DIR` ortam değişkeni özgün client dizinini
   paket kurduysa) depo kopyası kendiliğinden değişmez. `data/client/pack` klasörünü silip yeniden yaz
   (`tools/hyunasf-tools` içinden):
   `cargo run --release -- pack split --pack-dir "../../extern/Source/Gelismis_Nidavelir2/Client/Client/pack" -o ../../data/client/pack`
+  **Dikkat:** `hyunasf_costumes`, `hyunasf_costume_tables` paketleri ve `Index`'teki satırları özgün client'ta yoktur (F4.25);
+  klasörü silmeden önce onları ayır, sonra geri koy.
 - `.gitattributes` paketleri ikili ve deltasız işaretler (zaten sıkıştırılmış ve şifreli veri).

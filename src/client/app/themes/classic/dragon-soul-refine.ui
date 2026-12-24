@@ -1,0 +1,28 @@
+// dragon-soul-refine, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: locale/common/ui/dragonsoulrefinewindow.py (hyunasf-tools classic-theme).
+window#dragon-soul-refine {
+    panel#board.board {
+        image#dragon-soul-refine-window-base-image
+        panel#title-bar.title-bar {
+            button#close.close-button { tooltip "@UI_CLOSE" }
+            text#title "@DRAGONSOUL_REFINE_WINDOW_TITLE"
+        }
+        slots#materials
+        slots#result
+        button#grade-mode.button-selectable {
+            text#grade-slot-title "@GRADE_SELECT"
+        }
+        button#step-mode.button-selectable {
+            text#step-slot-title "@STEP_SELECT"
+        }
+        button#strength-mode.button-selectable {
+            text#refine-slot-title "@STRENGTH_SELECT"
+        }
+        text#fee "123456789"
+        button#refine-button {
+            text#do-refine-button-title "@DO_REFINE"
+        }
+        button#automatic-button { image.check-box  image.check-mark  text "@SIMYA_OTO_YAZISI" }
+        tooltip#item-tooltip.item-tooltip.thin-board { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+    }
+}

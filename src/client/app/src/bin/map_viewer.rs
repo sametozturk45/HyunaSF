@@ -36,6 +36,9 @@ const FAST_FLY_MULTIPLIER: f32 = 6.0;
 const MAXIMUM_FRAME_SECONDS: f32 = 0.1;
 /// Overlay scale of screenshots: one logical pixel is one pixel.
 const SCREENSHOT_SCALE_FACTOR: f32 = 1.0;
+/// How long the effects have played in a screenshot: three seconds, in steps as long as a frame.
+const SCREENSHOT_EFFECT_STEPS: usize = 180;
+const SCREENSHOT_EFFECT_STEP_SECONDS: f32 = 1.0 / 60.0;
 
 /// +1 when only `positive` is held, -1 when only `negative` is, otherwise 0.
 fn axis(held_keys: &HashSet<KeyCode>, positive: KeyCode, negative: KeyCode) -> f32 {
@@ -91,7 +94,8 @@ impl WindowSession {
         }
     }
 
-    /// Moves the camera by the held keys for the time since the last frame. Returns whether it is moving.
+    /// Plays the effects and moves the camera by the held keys for the time since the last frame. Returns whether
+    /// anything moved.
     fn advance(&mut self) -> bool {
         let now = Instant::now();
         let seconds = (now - self.last_frame_at).as_secs_f32().min(MAXIMUM_FRAME_SECONDS);
@@ -99,8 +103,9 @@ impl WindowSession {
         let forward = axis(&self.held_keys, KeyCode::KeyW, KeyCode::KeyS);
         let right = axis(&self.held_keys, KeyCode::KeyD, KeyCode::KeyA);
         let up = axis(&self.held_keys, KeyCode::KeyE, KeyCode::KeyQ);
+        let effects_play = self.scene.advance_effects(seconds);
         if forward == 0.0 && right == 0.0 && up == 0.0 {
-            return false;
+            return effects_play;
         }
         let fast = self.held_keys.contains(&KeyCode::ShiftLeft) || self.held_keys.contains(&KeyCode::ShiftRight);
         let distance = FLY_SPEED * if fast { FAST_FLY_MULTIPLIER } else { 1.0 } * seconds;
@@ -111,7 +116,7 @@ impl WindowSession {
     fn redraw(&mut self) -> Result<()> {
         let moving = self.advance();
         let outcome = self.scene.render(&mut self.context, self.window.scale_factor() as f32)?;
-        // Keep drawing while flying; otherwise only when something changes. A skipped frame is tried again.
+        // Keep drawing while flying or while an effect is in view; otherwise only when something changes. A skipped frame is tried again.
         if moving || outcome == FrameOutcome::Skipped {
             self.window.request_redraw();
         }
@@ -186,6 +191,10 @@ fn write_screenshot(options: &MapViewerOptions, screenshot_path: &Path) -> Resul
     let started = Instant::now();
     let mut context = pollster::block_on(GpuContext::new_offscreen(SurfaceSize::new(options.size.0, options.size.1)))?;
     let mut scene = MapScene::open(&context, options)?;
+    // An effect that has just begun shows nothing yet.
+    for _ in 0..SCREENSHOT_EFFECT_STEPS {
+        scene.advance_effects(SCREENSHOT_EFFECT_STEP_SECONDS);
+    }
     if scene.render(&mut context, SCREENSHOT_SCALE_FACTOR)? != FrameOutcome::Presented {
         bail!("kare çizilemedi");
     }

@@ -2,11 +2,12 @@
 //!
 //! A frame is one render pass over the target and the depth buffer. Each internal pass first *prepares* (uploads
 //! uniforms, vertices, atlas changes) and then *draws* inside the shared render pass, in this order: sky box, terrain,
-//! meshes, trees, skinned meshes, water, particles, and the interface overlay (texts, then pictures and windows) on top.
+//! meshes, trees, skinned meshes, water, grass, fading bodies, particles, and the interface overlay (texts, then pictures and windows) on top.
 
 use crate::draw_list::{AlphaMode, DrawList, FrameView};
 use crate::gpu_context::{FrameAcquisition, GpuContext};
-use crate::mesh_pass::MeshPass;
+use crate::grass::GrassPass;
+use crate::mesh_pass::{MeshPass, MeshStage};
 use crate::particle::ParticlePass;
 use crate::resource_factory::WorldResourceFactory;
 use crate::shadow_maps::ShadowCascade;
@@ -46,6 +47,7 @@ pub struct Renderer {
     tree_pass: TreePass,
     skinned_mesh_pass: SkinnedMeshPass,
     water_pass: WaterPass,
+    grass_pass: GrassPass,
     particle_pass: ParticlePass,
     interface_pass: InterfacePass,
     font: Option<FontFace>,
@@ -85,6 +87,7 @@ impl Renderer {
             tree_pass: TreePass::new(context, &shared),
             skinned_mesh_pass: SkinnedMeshPass::new(context, &shared),
             water_pass: WaterPass::new(context, &shared),
+            grass_pass: GrassPass::new(context, &shared),
             particle_pass: ParticlePass::new(context, &shared),
             interface_pass: InterfacePass::new(context),
             font: None,
@@ -134,6 +137,7 @@ impl Renderer {
         self.tree_pass.prepare(context, &self.shared, view, &draw_list.trees);
         self.skinned_mesh_pass.prepare(context, &self.shared, &draw_list.skinned_meshes);
         self.water_pass.prepare(context, &self.shared, &draw_list.waters);
+        self.grass_pass.prepare(context, view, &draw_list.grass);
         self.particle_pass.prepare(context, view, &draw_list.particles);
         // Without a font no character has ink: texts draw nothing, pictures and plain rectangles still do.
         match &self.font {
@@ -182,6 +186,14 @@ impl Renderer {
             self.tree_pass.draw(&mut render_pass, &self.shared, &camera_volume, &draw_list.trees);
             self.skinned_mesh_pass.draw(&mut render_pass, &self.shared, &draw_list.skinned_meshes);
             self.water_pass.draw(&mut render_pass, &self.shared, &draw_list.waters);
+            self.grass_pass.draw(&mut render_pass, &self.shared, &camera_volume, &draw_list.grass);
+            // After water and grass, so that both show through: a fading body hides from what is drawn after it.
+            for body in draw_list.fading_bodies_from_behind(view.camera.pose.eye) {
+                for stage in MeshStage::FADING {
+                    self.mesh_pass.draw_fading(&mut render_pass, &self.shared, stage, &draw_list.meshes, body.meshes.clone());
+                    self.skinned_mesh_pass.draw_fading(&mut render_pass, &self.shared, stage, &draw_list.skinned_meshes, body.skinned_meshes.clone());
+                }
+            }
             self.particle_pass.draw(&mut render_pass, &self.shared, &draw_list.particles);
             self.interface_pass.draw(&mut render_pass);
         }

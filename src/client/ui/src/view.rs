@@ -77,6 +77,8 @@ pub struct ScreenView {
     slot_items: Vec<Vec<SlotItem>>,
     /// The cell each slot part shows in its top left corner ([`Self::set_first_shown_cell`]).
     first_shown_cells: Vec<usize>,
+    /// How many cells of each slot part take items ([`Self::set_usable_cell_count`]).
+    usable_cell_counts: Vec<Option<usize>>,
     input_rules: Vec<InputRule>,
     /// The `input` part that has the keyboard.
     focused_input: Option<ElementId>,
@@ -109,7 +111,7 @@ pub struct ScreenView {
     lists_anchored_to_end: Vec<ElementId>,
     /// The scroll bars the logic tied to lists ([`Self::bind_scroll_bar`]).
     scroll_bars: Vec<BoundScrollBar>,
-    /// The box each part is cut off at, for the parts of list rows: their list's.
+    /// The box each part is cut off at, for the parts of list rows: their list's, on the surface like `rectangles`.
     clips: Vec<Option<LayoutRectangle>>,
     /// Something the layout depends on changed since [`Self::layout`] ran.
     is_layout_stale: bool,
@@ -125,6 +127,7 @@ impl ScreenView {
             text_colors: vec![None; count],
             slot_items: vec![Vec::new(); count],
             first_shown_cells: vec![0; count],
+            usable_cell_counts: vec![None; count],
             input_rules: vec![InputRule::default(); count],
             focused_input: None,
             caret: 0,
@@ -424,6 +427,17 @@ impl ScreenView {
         }
     }
 
+    /// Lets only the first `count` cells the slot part `id` shows take items: the others are drawn as locked (the
+    /// style's `cell-lock`). `None`, as in the beginning, locks none. What a locked cell means for an item that is put
+    /// down on it is the screen logic's business.
+    pub fn set_usable_cell_count(&mut self, id: &str, count: Option<usize>) {
+        let Some(element) = self.structure.find(id) else { return };
+        if self.usable_cell_counts[element.index()] != count {
+            self.usable_cell_counts[element.index()] = count;
+            self.touch();
+        }
+    }
+
     /// The cell the slot part `slots` shows in its top left corner ([`Self::set_first_shown_cell`]).
     pub fn first_shown_cell(&self, slots: ElementId) -> usize {
         self.first_shown_cells[slots.index()]
@@ -471,6 +485,7 @@ impl ScreenView {
         self.text_colors.resize(count, None);
         self.slot_items.resize(count, Vec::new());
         self.first_shown_cells.resize(count, 0);
+        self.usable_cell_counts.resize(count, None);
         self.input_rules.resize(count, InputRule::default());
         self.hidden_by_logic.resize(count, false);
         self.filled_shares.resize(count, 1.0);
@@ -675,8 +690,9 @@ impl ScreenView {
             return;
         }
         self.offset = offset;
-        // Moving the whole screen changes no part's size or style: the rectangles move along.
-        for rectangle in &mut self.rectangles {
+        // Moving the whole screen changes no part's size or style: the rectangles move along, and so do the boxes the
+        // rows of lists are cut off at (left behind, they would cut the rows where the list no longer is).
+        for rectangle in self.rectangles.iter_mut().chain(self.clips.iter_mut().flatten()) {
             rectangle.left += moved[0];
             rectangle.top += moved[1];
         }
@@ -794,7 +810,7 @@ impl ScreenView {
 
     fn paint_input(&self) -> Option<PaintInput<'_>> {
         let hovered_cell = self.hovered.and_then(|target| Some((target.element, target.cell?)));
-        Some(PaintInput { structure: &self.structure, styles: &self.styles, rectangles: &self.rectangles, hidden: &self.hidden, texts: &self.texts, text_colors: &self.text_colors, slot_items: &self.slot_items, first_shown_cells: &self.first_shown_cells, clips: &self.clips, hovered_cell, carried_cell: self.carried_cell, caret: self.focused_input.filter(|_| self.is_caret_shown).map(|input| (input, self.caret)), scale: self.surface?.scale })
+        Some(PaintInput { structure: &self.structure, styles: &self.styles, rectangles: &self.rectangles, hidden: &self.hidden, texts: &self.texts, text_colors: &self.text_colors, slot_items: &self.slot_items, first_shown_cells: &self.first_shown_cells, usable_cell_counts: &self.usable_cell_counts, clips: &self.clips, hovered_cell, carried_cell: self.carried_cell, caret: self.focused_input.filter(|_| self.is_caret_shown).map(|input| (input, self.caret)), scale: self.surface?.scale })
     }
 
     /// The screen's drawing steps, back to front, as of the last [`Self::layout`].

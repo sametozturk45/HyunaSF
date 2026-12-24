@@ -13,6 +13,11 @@
 // The sun's glint is tinted warm (`warmTint` in `ShadowMap.hlsl`).
 const HIGHLIGHT_WARM_TINT: vec3<f32> = vec3<f32>(1.0, 0.82, 0.55);
 
+// The character shader's distance to the neighbouring texture places, whatever the texture's size, and how flat it
+// takes the texture to be: folds, seams and rivets stand out clearly (`ShadowMap.hlsl`).
+const CHARACTER_RELIEF_STEP: f32 = 1.0 / 2048.0;
+const CHARACTER_FLATNESS: f32 = 0.35;
+
 // What the glossy part of a character's surface adds to its texture color before the light is multiplied in
 // (`ShadowMap.hlsl`). `gloss` is the texture's alpha: only values strictly between 0 and 1 count as a gloss mask.
 // Polished equipment (`object.shine.x` above zero) mirrors its sphere map, which slides with time; every glossy
@@ -79,6 +84,7 @@ fn skinned_vertex_main(input: SkinnedVertexInput) -> VertexOutput {
 @fragment
 fn character_fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let texel = textureSample(diffuse_texture, diffuse_sampler, input.texture_coordinates);
+    let relief = cross_relief(diffuse_texture, diffuse_sampler, input.texture_coordinates, CHARACTER_RELIEF_STEP);
     if (texel.a < object.parameters.x) {
         discard;
     }
@@ -87,13 +93,14 @@ fn character_fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
     let world_normal = normalize(input.world_normal);
     let to_camera = frame.camera_position.xyz - input.world_position;
     if (dot(to_camera, world_normal) < 0.0) {
-        return vec4<f32>(texel.rgb * object.tint.rgb, 1.0);
+        return vec4<f32>(texel.rgb * object.tint.rgb, object.tint.a);
     }
     let distance_to_camera = length(to_camera);
     let distance_factor = mix(0.85, 2.0, clamp((distance_to_camera - 8000.0) / 8000.0, 0.0, 1.0));
     let shadow = character_shadow(input.world_position, distance_to_camera);
-    let light = character_surface_light(world_normal) * (1.0 - shadow);
-    let glossy = texel.rgb * object.tint.rgb + character_gloss(texel.a, shaded_normal(world_normal), to_camera / distance_to_camera, shadow);
+    let lit_normal = shaded_normal(world_normal, relief, CHARACTER_FLATNESS);
+    let light = character_surface_light(lit_normal) * (1.0 - shadow);
+    let glossy = texel.rgb * object.tint.rgb + character_gloss(texel.a, lit_normal, to_camera / distance_to_camera, shadow);
     let lit = glossy * light * distance_factor;
-    return vec4<f32>(fogged(lit, input.world_position), 1.0);
+    return vec4<f32>(fogged(lit, input.world_position), object.tint.a);
 }

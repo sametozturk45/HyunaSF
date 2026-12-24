@@ -653,6 +653,7 @@ fn names_table_errors() {
     assert!(error_of(table(json!({"identifers": {}}))).contains("bilinmeyen anahtar: identifers"));
     assert!(error_of(table(json!({"identifiers": {"item-slot": "Bag Slot"}}))).contains("geçersiz ad 'Bag Slot'"));
     assert!(error_of(table(json!({"additional_parts": [{"kind": "tooltip"}]}))).contains("`parent` ve `kind`"));
+    assert!(error_of(table(json!({"source": "locale/tr/ui"}))).contains("uiscript, locale/common/ui ('locale/tr/ui' yazıyor)"));
     assert!(error_of(table(json!({"centered": "yes"}))).contains("`centered` true ya da false"));
     assert!(error_of(table(json!({"additional_parts": [{"parent": "equipment-base", "kind": "panel", "under_siblings": "yes"}]}))).contains("`under_siblings` true ya da false"));
     for broken in [json!({"selector": "#body"}), json!({"selector": "", "declarations": {"left": "1"}}), json!({"selector": "#body", "declarations": {"left": 1}}), json!("#body { left: 1; }")] {

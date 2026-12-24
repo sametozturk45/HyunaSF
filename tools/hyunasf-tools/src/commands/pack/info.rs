@@ -1,4 +1,4 @@
-//! `pack info`: the packs listed in `pack/Index`, in the client's lookup order, with file counts and sizes.
+//! `pack info`: the packs listed in `pack/Index`, in the order of that list, with file counts and sizes.
 
 use std::collections::BTreeMap;
 use std::io::{self, Write};
@@ -15,7 +15,8 @@ use crate::output::{Report, TextTable};
 #[derive(Debug, Serialize)]
 struct PackSummary {
     name: String,
-    /// Position in the lookup order (1 = looked up first).
+    /// Position in `Index` (1 = registered first). It does not say which pack wins a path that is in several packs
+    /// (see `pack list`); the field keeps its name because scripts and the ToolKit read it.
     priority: usize,
     files: usize,
     /// Size of the data file on disk.
@@ -62,7 +63,7 @@ impl ToolCommand for InfoCommand {
     }
 
     fn definition(&self) -> Command {
-        Command::new(self.name()).about("Paketleri arama sırasıyla, dosya sayısı ve boyutlarıyla gösterir")
+        Command::new(self.name()).about("Paketleri Index'teki sırayla, dosya sayısı ve boyutlarıyla gösterir")
     }
 
     fn run(&self, arguments: &ArgMatches, context: &ToolContext) -> Result<CommandOutcome> {

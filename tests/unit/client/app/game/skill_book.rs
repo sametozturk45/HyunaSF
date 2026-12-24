@@ -5,7 +5,7 @@ use hyunasf_assets::formats::skill_catalog::SkillKind;
 use super::*;
 
 fn skill(maximum_level: u8, cannot_level_up: bool) -> SkillEntry {
-    SkillEntry { vnum: 61, kind: SkillKind::Active, grade_names: ["Finger strike".into(), "Finger blow".into(), "Finger storm".into()], description: "Strikes with one finger held out.".into(), conditions: vec!["Melee".into()], grade_icon_paths: None, maximum_level, cannot_level_up, attributes: Default::default(), weapons: Default::default(), motion_index: Some(1), motion_grade_count: 4, cost_formula: String::new(), cooldown_formula: String::new(), duration_formula: String::new(), continuation_cost_formula: String::new(), effect_lines: Vec::new(), table_target_range: 0 }
+    SkillEntry { vnum: 61, kind: SkillKind::Active, grade_names: ["Finger strike".into(), "Finger blow".into(), "Finger storm".into()], description: "Strikes with one finger held out.".into(), conditions: vec!["Melee".into()], grade_icon_paths: None, maximum_level, cannot_level_up, attributes: Default::default(), weapons: Default::default(), motion_index: Some(1), motion_grade_count: 4, motion_pass_count_formula: String::new(), cost_formula: String::new(), cooldown_formula: String::new(), duration_formula: String::new(), continuation_cost_formula: String::new(), effect_lines: Vec::new(), table_target_range: 0 }
 }
 
 fn shown(master_type: u8, level: u8) -> ShownSkillRank {

@@ -24,9 +24,9 @@ olup olmadığını söyler. Client betiği özgün client'ın `root` paketinded
 |---|---|---|---|---|---|
 | Zindanlar | `dungeon.cpp` 1915, `dungeon_info.cpp` 1659, `dungeon_info_new.cpp`, `questlua_dungeon.cpp` 2313 | — | zindan bilgisi pencereleri | parti, quest `d.*` (13 eksik, 117 çağrı) | En çok içerik açan sistem; ayrı harita örnekleri (instance) gerektirir |
 | Binek ve at | `char_horse.cpp`, `horse_rider.cpp`, `questlua_horse.cpp` | at adı (`horse_name`) | at sayfası (U8c-2b-2) | binek görünümü (client) | `horse.*` 14 eksik; binek kostümleri yapıldı (F4.21a, 2026-12-22), at kaldı (F4.21b) |
-| Evcil hayvan | `PetSystem.cpp` 648, `growth_petsystem.cpp` 1526 | kısmen | `uipetsystem.py` | — | Büyüyen pet sistemi bu sürüme özgü |
+| Evcil hayvan | `PetSystem.cpp` 648, `growth_petsystem.cpp` 1526 | kısmen | `uipetsystem.py` | — | Normal hayvan yapıldı (F4.25, 2026-12-23); büyüyen pet sistemi kaldı, bu sürüme özgü |
 | Yardımcı (buffi) | `buffi.cpp` | — | buffi sayfası | — | Bu sürüme özgü |
-| Ejderha taşı (simya) | `DragonSoul.cpp` 1232, `dragon_soul_table.cpp` | kısmen | `uidragonsoul.py` | ayrı envanter penceresi | Envanterdeki "ejderha taşı" düğmesi bugün işlevsiz |
+| Ejderha taşı (simya) | `DragonSoul.cpp` 1232, `dragon_soul_table.cpp` | kısmen | `uidragonsoul.py` | ayrı envanter penceresi | Yapıldı: client U9, sunucu F4.24 (2026-12-23); kalanlar F4.24 "Taşınmayanlar" |
 | Kuşak (acce / sash) | `char_item.cpp` dalları, kuşak birleştirme | kısmen | `uiacce.py` | kostüm sistemi (var) | Görünüm client'ta da eksik |
 | Küp / üretim (yenilenmiş) | `cuberenewal.cpp` 679, `craftingmanager.cpp` | — | `uicube.py`, `uicuberenewal.py` | tahtadaki `cube.txt` kartı | |
 | PvP ve düello | `pvp.cpp` 701, `pvp_duel.cpp` 1138 | — | — | — | İmparatorluklar arası saldırı kuralları dahil |
@@ -98,7 +98,7 @@ belgede listelenmiştir.
 | 5 | Binek ve at (sunucu + `horse.*`) | Files | 1 |
 | 6 | Binek görünümü ve at sayfası (client; U8c-2b-2 ile birleşir) | Client | 5 |
 | 7 | PvP ve düello (sunucu) + düello penceresi (client) | Files, Client | 1 |
-| 8 | Ejderha taşı (sunucu) + simya penceresi (client) | Files, Client | 1 |
+| 8 | Ejderha taşı (sunucu: bekliyor) + simya penceresi (client: 2026-12-23 yapıldı, U9) | Files, Client | 1 |
 | 9 | Kuşak (sunucu) + birleştirme penceresi ve görünüm (client) | Files, Client | 1 |
 | 10+ | Kararla seçilen diğer sistemler, aynı kalıpla | — | 1 |
 | her biri | Tema ekranları | Arayüz Tasarımcısı rolü | ilgili client kartı |

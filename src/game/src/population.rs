@@ -8,10 +8,13 @@ use hyunasf_protocol::battle_codes::{FLY_HP_SMALL, FLY_SP_SMALL};
 use hyunasf_protocol::generated::tables::MobTable;
 use tracing::debug;
 
+use crate::ailments::Throb;
 use crate::boot_tables::BootTables;
+use crate::companions::{APPEAR_SPREAD_UNITS, CompanionKind, FOLLOW_INTERVAL_MS, FollowStep, first_stroll_pause_ms, is_left_behind, mount_approach_distance, pet_follow_step};
 use crate::combat::{self, DefenderProfile, HitGain, HitOutcome};
 use crate::experience;
 use crate::metin_stone;
+use crate::mob_ai::approach_point;
 use crate::motion_data::MotionCatalog;
 use crate::non_player::{Life, MOB_KIND_MONSTER, MOB_KIND_STONE, MobAction, NonPlayer, time_reached};
 use crate::spawn_planner::{PlannedSpawn, place_group_members, plan_rule_instance, random_point_in};
@@ -71,6 +74,21 @@ pub struct Population {
     last_group_id: u32,
     /// Groups whose master died: a new group of the same rule appears when the time comes (original regen event).
     pending_groups: Vec<PendingGroup>,
+    /// The monster each player has selected (player VID, monster VID): its client shows the health bar.
+    selections: HashMap<u32, u32>,
+}
+
+/// Whose companion it is and where that player stands.
+#[derive(Debug, Clone)]
+pub struct CompanionOwner {
+    pub vid: u32,
+    pub name: String,
+    pub empire: u8,
+    pub map_index: i32,
+    pub x: i32,
+    pub y: i32,
+    /// Which way the player looks.
+    pub facing_degrees: u16,
 }
 
 /// A group that is to come back.
@@ -95,7 +113,7 @@ impl Default for Population {
 
 impl Population {
     pub fn new(random: fastrand::Rng) -> Self {
-        Self { mobs: HashMap::new(), random, catalog: None, last_group_id: 0, pending_groups: Vec::new() }
+        Self { mobs: HashMap::new(), random, catalog: None, last_group_id: 0, pending_groups: Vec::new(), selections: HashMap::new() }
     }
 
     /// Gives the population the groups and tables it needs to create monsters on its own.
@@ -127,12 +145,15 @@ impl Population {
     /// One beat of the world: monsters think (wander, chase, strike), corpses vanish and dead monsters come back.
     /// `players` are the players of the world as the beat sees them.
     pub fn tick(&mut self, world: &World, now_ms: u32, mut next_vid: impl FnMut() -> u32, players: &[PlayerSnapshot]) {
+        self.lead_companions(world, now_ms, players);
         let mut vanished = Vec::new();
         let mut returning = Vec::new();
         let mut found_targets = Vec::new();
         let mut pending_groups = Vec::new();
         let mut returns = Vec::new();
         let mut reflections = Vec::new();
+        let mut throbs = Vec::new();
+        self.selections.retain(|player_vid, _| players.iter().any(|player| player.vid == *player_vid));
         // The leader of a group is its first member that is alive (original: the party leader); the others
         // keep within reach of it.
         let mut leaders: HashMap<u32, (u32, u32, (i32, i32))> = HashMap::new();
@@ -147,9 +168,10 @@ impl Population {
         for mob in self.mobs.values_mut() {
             match mob.life {
                 Life::Alive => {
-                    if mob.take_stun_end(now_ms) {
+                    if mob.take_ended_ailments(now_ms) {
                         world.replace_appearance(mob.vid, mob.update_packet(), mob.appearance_packets());
                     }
+                    throbs.extend(mob.take_throbs(now_ms).into_iter().map(|throb| (mob.vid, throb)));
                     let leader_position = mob.group.and_then(|group| leaders.get(&group)).filter(|(_, leader_vid, _)| *leader_vid != mob.vid).map(|(_, _, position)| *position);
                     match mob.think(now_ms, players, leader_position, &mut self.random) {
                         Some(MobAction::Walk(step)) => world.move_non_player(mob.vid, mob.x, mob.y, &mob.step_packet(&step, now_ms), mob.appearance_packets()),
@@ -194,6 +216,10 @@ impl Population {
             if let Some(kill) = self.hit(world, reflection.mob_vid, reflection.player_vid, &hit, now_ms, &mut next_vid).and_then(|report| report.kill) {
                 credit_kill(world, &kill);
             }
+        }
+        for (vid, throb) in throbs {
+            let attacker_is_here = players.iter().any(|player| player.vid == throb.attacker_vid);
+            self.hurt_by_ailment(world, vid, &throb, attacker_is_here, now_ms, &mut next_vid);
         }
         // A monster that found somebody tells its group, which then fights the same player.
         for (group, victim, finder) in found_targets {
@@ -298,13 +324,37 @@ impl Population {
         self.mobs.get(&vid).map_or(0, |mob| i64::from(mob.hit_points))
     }
 
-    /// `GC_TARGET` (health bar) of a living mob, for a client that selected it.
-    pub fn target_packet(&self, vid: u32) -> Option<Vec<u8>> {
+    /// The player selected something: `GC_TARGET` (health bar) when it is a living mob. From now on the client is told
+    /// when the ailments of the mob hurt it.
+    pub fn select(&mut self, player_vid: u32, vid: u32) -> Option<Vec<u8>> {
+        self.selections.insert(player_vid, vid);
         self.mobs.get(&vid).filter(|mob| mob.life == Life::Alive).map(NonPlayer::target_packet)
     }
 
+    /// Poison, bleeding or fire takes its share (original `poison_event` and the like). It counts as damage of whoever
+    /// gave it; when that player is gone nobody is told the number and nobody gets the credit for it.
+    fn hurt_by_ailment(&mut self, world: &World, vid: u32, throb: &Throb, attacker_is_here: bool, now_ms: u32, next_vid: &mut dyn FnMut() -> u32) {
+        let Some(mob) = self.mobs.get_mut(&vid).filter(|mob| mob.life == Life::Alive) else { return };
+        let most = mob.hit_points.saturating_sub(u32::from(!throb.kind.is_deadly()));
+        let damage = throb.damage.min(most.min(i32::MAX as u32) as i32);
+        let hit = HitOutcome { damage, flag: throb.kind.damage_flag(), ..HitOutcome::default() };
+        let (health_bar, kill) = if attacker_is_here {
+            let Some(report) = self.hit(world, vid, throb.attacker_vid, &hit, now_ms, next_vid) else { return };
+            (report.target_packet, report.kill)
+        } else {
+            mob.hit_points -= damage as u32;
+            (mob.target_packet(), mob.fall_when_beaten(world, now_ms))
+        };
+        for (player_vid, _) in self.selections.iter().filter(|(_, selected)| **selected == vid) {
+            world.send_to(*player_vid, health_bar.clone());
+        }
+        if let Some(kill) = kill {
+            credit_kill(world, &kill);
+        }
+    }
+
     /// Applies a hit of the player `attacker_vid`: the players in sight see the damage number, the rays of a critical
-    /// or penetrating hit, what flies to the attacker, a stun, and the death a killing hit brings. The monster and its
+    /// or penetrating hit, what flies to the attacker, what the monster catches, and the death a killing hit brings. The monster and its
     /// whole group turn on the attacker, and a metin stone that reached a new stage calls monsters that attack the
     /// same player.
     pub fn hit(&mut self, world: &World, vid: u32, attacker_vid: u32, hit: &HitOutcome, now_ms: u32, mut next_vid: impl FnMut() -> u32) -> Option<HitReport> {
@@ -315,9 +365,12 @@ impl Population {
         mob.note_hit(now_ms);
         *mob.damage_by_player.entry(attacker_vid).or_insert(0) += damage.max(0) as u32;
         mob.set_target(attacker_vid);
-        if hit.stuns {
-            let stunned = mob.stun(now_ms);
-            world.move_non_player(vid, mob.x, mob.y, &stunned, mob.appearance_packets());
+        // Nobody catches anything from the hit that kills it.
+        let survived = mob.hit_points > 0;
+        for ailment in hit.ailments.iter().filter(|_| survived) {
+            if let Some(caught) = mob.catch_ailment(*ailment, attacker_vid, now_ms) {
+                world.move_non_player(vid, mob.x, mob.y, &caught, mob.appearance_packets());
+            }
         }
         for gain in &hit.gains {
             world.broadcast_around(vid, gain_packet(*gain, vid, attacker_vid));
@@ -325,11 +378,7 @@ impl Population {
         for packet in combat::hit_packets(vid, hit) {
             world.broadcast_around(vid, packet);
         }
-        let kill = (mob.hit_points == 0).then(|| {
-            mob.life = Life::Dying { remove_at_ms: now_ms + CORPSE_LINGER_MS };
-            world.broadcast_around(vid, combat::dead_packet(vid));
-            KillReport { vid, vnum: mob.vnum, level: mob.level, experience: mob.table.exp, gold_minimum: mob.table.gold_min, gold_maximum: mob.table.gold_max, drop_item_vnum: mob.table.drop_item_vnum, x: mob.x, y: mob.y, damage_by_player: mob.damage_by_player.iter().map(|(player, damage)| (*player, *damage)).collect(), map_index: mob.map_index, table: mob.table.clone() }
-        });
+        let kill = mob.fall_when_beaten(world, now_ms);
         let report = HitReport { damage, target_packet: mob.target_packet(), kill };
 
         // A stone that falls to its next stage calls groups; the others of a group stand together.
@@ -391,6 +440,48 @@ impl Population {
         self.spawn_map(world, map_index, &planned, mobs, now_ms, next_vid).len()
     }
 
+    /// The animal `table` describes appears beside its owner and follows it from now on (original `CPetActor::Summon`,
+    /// `CHARACTER::HorseSummon`). A pet looks at its owner. A mount looks where its rider looked, as it did under it (**on
+    /// purpose not the original**, which turned the horse the other way; the user's wish of 2026-12-24). Returns its VID.
+    pub fn summon_companion(&mut self, world: &World, owner: &CompanionOwner, kind: CompanionKind, table: &MobTable, now_ms: u32, vid: u32) -> u32 {
+        let area = SpawnArea { min_x: owner.x - APPEAR_SPREAD_UNITS, min_y: owner.y - APPEAR_SPREAD_UNITS, max_x: owner.x + APPEAR_SPREAD_UNITS, max_y: owner.y + APPEAR_SPREAD_UNITS };
+        let (x, y) = random_point_in(&area, &mut self.random);
+        let rule = Arc::new(SpawnRule { kind: SpawnKind::Monster, aggressive: false, area, facing_degrees: None, respawn_seconds: 0, percent: 100, count: 1, vnum: table.vnum });
+        let facing_degrees = match kind {
+            CompanionKind::Pet => crate::mob_ai::facing_degrees((x, y), (owner.x, owner.y)),
+            CompanionKind::Mount => owner.facing_degrees,
+        };
+        let spawn = PlannedSpawn { vnum: table.vnum, x, y, facing_degrees, home: area, aggressive: false, respawn_seconds: 0, group_slot: None, group_order: 0, rule };
+        let motion = kind.motion(self.catalog.as_ref().map(|catalog| catalog.motions.get(table.vnum)).unwrap_or_default());
+        let mut companion = NonPlayer::new(vid, owner.map_index, &spawn, table, motion, now_ms, &mut self.random);
+        companion.accompany(kind, owner.vid, &owner.name, owner.empire, now_ms, first_stroll_pause_ms(&mut self.random));
+        world.spawn_non_player(vid, companion.map_index, companion.x, companion.y, companion.appearance_packets());
+        self.mobs.insert(vid, companion);
+        vid
+    }
+
+    /// The companion `vid` leaves the world.
+    pub fn dismiss_companion(&mut self, world: &World, vid: u32) {
+        if self.mobs.get(&vid).is_some_and(|mob| mob.companion.is_some()) {
+            self.mobs.remove(&vid);
+            world.despawn_non_player(vid);
+        }
+    }
+
+    /// Companions go with their owners, each kind in its own way.
+    fn lead_companions(&mut self, world: &World, now_ms: u32, players: &[PlayerSnapshot]) {
+        for animal in self.mobs.values_mut() {
+            let shown = match animal.companion.map(|companion| companion.kind) {
+                Some(CompanionKind::Pet) => lead_pet(animal, world, now_ms, players),
+                Some(CompanionKind::Mount) => lead_mount(animal, world, now_ms, players, &mut self.random),
+                None => None,
+            };
+            if let Some(movement) = shown {
+                world.move_non_player(animal.vid, animal.x, animal.y, &movement, animal.appearance_packets());
+            }
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.mobs.len()
     }
@@ -398,6 +489,67 @@ impl Population {
     pub fn is_empty(&self) -> bool {
         self.mobs.is_empty()
     }
+}
+
+impl NonPlayer {
+    /// A monster without hit points falls and everybody in sight sees it (original `CHARACTER::Dead`).
+    fn fall_when_beaten(&mut self, world: &World, now_ms: u32) -> Option<KillReport> {
+        (self.hit_points == 0).then(|| {
+            self.life = Life::Dying { remove_at_ms: now_ms + CORPSE_LINGER_MS };
+            world.broadcast_around(self.vid, combat::dead_packet(self.vid));
+            KillReport { vid: self.vid, vnum: self.vnum, level: self.level, experience: self.table.exp, gold_minimum: self.table.gold_min, gold_maximum: self.table.gold_max, drop_item_vnum: self.table.drop_item_vnum, x: self.x, y: self.y, damage_by_player: self.damage_by_player.iter().map(|(player, damage)| (*player, *damage)).collect(), map_index: self.map_index, table: self.table.clone() }
+        })
+    }
+}
+
+/// Original `CPetActor::Update`: a pet looks where its owner is, on its way too. Returns the packets of a new walk. The pet of a
+/// fallen owner leaves; the owner's connection sends it away, because the pet's item changes with it.
+fn lead_pet(pet: &mut NonPlayer, world: &World, now_ms: u32, players: &[PlayerSnapshot]) -> Option<Vec<u8>> {
+    let companion = pet.companion.as_mut().filter(|companion| time_reached(now_ms, companion.next_look_at_ms))?;
+    companion.next_look_at_ms = now_ms.wrapping_add(FOLLOW_INTERVAL_MS);
+    let owner_vid = companion.owner_vid;
+    // An owner that left takes its companions along (`companions::SummonedCompanion`).
+    let owner = players.iter().find(|player| player.vid == owner_vid)?;
+    if owner.vitals.is_dead() {
+        world.notify(owner_vid, PlayerEvent::PetLeaves);
+        return None;
+    }
+    let owner_position = (owner.x, owner.y);
+    match pet_follow_step(pet.current_position(now_ms), owner_position, pet.map_index == owner.map_index) {
+        FollowStep::Stay => None,
+        FollowStep::Walk { to } => pet.follow_owner(now_ms, to, owner_position, true),
+        FollowStep::Run { to } => pet.follow_owner(now_ms, to, owner_position, false),
+        FollowStep::Reappear { at } => {
+            reappear(pet, world, owner.map_index, at);
+            None
+        }
+    }
+}
+
+/// Original `StateHorse` with the states around it: a mount looks at its owner only between two walks. Returns the packets of a
+/// new walk. Only an owner who is suddenly somewhere else interrupts it.
+fn lead_mount(mount: &mut NonPlayer, world: &World, now_ms: u32, players: &[PlayerSnapshot], random: &mut fastrand::Rng) -> Option<Vec<u8>> {
+    let companion = mount.companion?;
+    let owner = players.iter().find(|player| player.vid == companion.owner_vid)?;
+    let owner_position = owner.current_position(now_ms);
+    let place = mount.current_position(now_ms);
+    if mount.map_index != owner.map_index || is_left_behind(place, owner_position) {
+        let at = approach_point(place, owner_position, mount_approach_distance(random), f32::MAX);
+        reappear(mount, world, owner.map_index, at);
+        mount.companion.as_mut()?.next_look_at_ms = now_ms.wrapping_add(FOLLOW_INTERVAL_MS);
+        return None;
+    }
+    if !time_reached(now_ms, companion.next_look_at_ms) {
+        return None;
+    }
+    mount.look_after_owner(now_ms, owner_position, owner.heading(now_ms), random)
+}
+
+/// The companion vanishes where it is and is at another place at once.
+fn reappear(companion: &mut NonPlayer, world: &World, map_index: i32, place: (i32, i32)) {
+    world.despawn_non_player(companion.vid);
+    companion.put_at(map_index, place);
+    world.spawn_non_player(companion.vid, companion.map_index, companion.x, companion.y, companion.appearance_packets());
 }
 
 /// The light that flies from `from_vid` to the one who gains points.

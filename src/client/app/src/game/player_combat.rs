@@ -3,12 +3,17 @@
 //! keeps asking for it, and at the moment a swing connects the server is told whom it hit
 //! (`CPythonPlayer::__ReserveProcess_ClickActor`, `CActorInstance::InputComboAttackCommand` / `ComboProcess`).
 //!
+//! With a bow in the hand the same swing is a shot: it needs somebody to aim at, begins from as far as the bow reaches
+//! and lets the arrow go instead of connecting ([`super::archery`], the bow parts of `CPythonPlayer::NEW_Attack` and
+//! `__OnPressActor`).
+//!
 //! Pure state: positions, timings and the clock come in, decisions go out ([`CombatStep`]); the scene turns them
 //! into steps, motions and packets.
 
 use glam::Vec2;
 use hyunasf_assets::formats::character::appearance::WeaponType;
 
+use super::archery::{ArcherSituation, ShotRefusal};
 use super::world_state::facing_of_direction;
 
 /// The character attacks what it was sent to once it is this close, in centimetres, measured to the rim of the
@@ -38,7 +43,7 @@ pub struct ComboStep {
     /// The motion number the step is announced with.
     pub motion_name: u16,
     pub duration_seconds: f32,
-    /// Seconds into the motion at which it connects.
+    /// Seconds into the motion at which it connects, or at which the arrow of a shot leaves the string.
     pub hit_time_seconds: Option<f32>,
     /// Seconds into the motion from which the next step may follow.
     pub next_step_time_seconds: Option<f32>,
@@ -65,6 +70,8 @@ pub struct Opponent {
     pub body_radius: f32,
     /// Alive and of a kind that can be attacked.
     pub is_attackable: bool,
+    /// It stands where nobody may fight (`CInstanceBase::IsInSafe`). Only archers ask.
+    pub is_in_safe_zone: bool,
 }
 
 /// What the fight looks like this frame.
@@ -88,6 +95,19 @@ pub struct CombatSituation<'combo> {
     pub can_fight: bool,
     /// The character sits on a mount.
     pub is_riding: bool,
+    /// What shooting depends on; `None` without a bow in the hand.
+    pub archer: Option<ArcherSituation>,
+}
+
+impl CombatSituation<'_> {
+    /// How near the middle of `opponent` has to be for a swing or a shot at it.
+    fn engage_distance(&self, opponent: &Opponent) -> f32 {
+        self.archer.map_or(MELEE_ENGAGE_DISTANCE + opponent.body_radius, |archer| archer.engage_distance(opponent.body_radius))
+    }
+
+    fn is_in_reach(&self, opponent: &Opponent) -> bool {
+        self.position.distance(opponent.position) <= self.engage_distance(opponent)
+    }
 }
 
 /// A swing that begins this frame.
@@ -107,6 +127,13 @@ pub struct CombatStep {
     pub started: Option<StartedSwing>,
     /// The running swing connects now.
     pub connects: bool,
+    /// The swing that begins this frame is a shot at this one: the server is told now whom the arrow is for
+    /// (`CNormalBowAttack_FlyEventHandler_AutoClear::OnSetFlyTarget`).
+    pub aims_at: Option<u32>,
+    /// The arrow of the running shot leaves the string now, at this one (`OnShoot`).
+    pub shoots_at: Option<u32>,
+    /// The player asked for a shot that cannot be.
+    pub refusal: Option<ShotRefusal>,
     /// Centimetres the swing carries the character forward this frame, the way it looks: a swing is a step
     /// toward the opponent, spread evenly over its motion (`CActorInstance::AccumulationMovement`).
     pub carry_distance: f32,
@@ -118,6 +145,9 @@ struct Swing {
     /// Seconds of the motion played so far.
     motion_seconds: f32,
     has_connected: bool,
+    /// Whom the arrow is for; `None` for a swing of anything but a bow. It stays the same until the shot is over,
+    /// whoever is selected meanwhile (`CActorInstance::CanChangeTarget`).
+    aimed_vid: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -148,10 +178,26 @@ impl PlayerCombat {
         self.swing.is_some()
     }
 
-    fn start_swing(&mut self, step_index: usize, facing_degrees: f32, combo: &[ComboStep]) -> Option<StartedSwing> {
+    fn start_swing(&mut self, step_index: usize, facing_degrees: f32, combo: &[ComboStep], aimed_vid: Option<u32>) -> Option<StartedSwing> {
         let step = combo.get(step_index)?;
-        self.swing = Some(Swing { step_index, motion_seconds: 0.0, has_connected: false });
+        self.swing = Some(Swing { step_index, motion_seconds: 0.0, has_connected: false, aimed_vid });
         Some(StartedSwing { motion_name: step.motion_name, facing_degrees })
+    }
+
+    /// Whom an archer shoots at this frame, near enough or not: the one it was sent to attack, else the selected one
+    /// while the attack key is held. Asking for a shot that cannot be is answered with the reason and ends the
+    /// pursuit: nobody is walked up to in vain.
+    fn choose_mark(&mut self, archer: &ArcherSituation, pursued: Option<Opponent>, attack_held: bool) -> Result<Option<Opponent>, ShotRefusal> {
+        let mark = match (pursued, attack_held) {
+            (Some(pursued), _) => pursued,
+            (None, true) => archer.selected.ok_or(ShotRefusal::NeedsTarget)?,
+            (None, false) => return Ok(None),
+        };
+        if !mark.is_attackable {
+            return Ok(None);
+        }
+        archer.check_shot(&mark).inspect_err(|_| self.pursued_vid = None)?;
+        Ok(Some(mark))
     }
 
     /// Advances the fight by `elapsed_seconds`.
@@ -169,15 +215,22 @@ impl PlayerCombat {
             let direction = opponent.position - situation.position;
             if direction.length_squared() > f32::EPSILON { facing_of_direction(direction) } else { situation.facing_degrees }
         };
-        let is_in_reach = |opponent: &Opponent| situation.position.distance(opponent.position) <= MELEE_ENGAGE_DISTANCE + opponent.body_radius;
-        let wants_attack = situation.attack_held || pursued.as_ref().is_some_and(is_in_reach);
+        let is_in_reach = |opponent: &Opponent| situation.is_in_reach(opponent);
+        // Without a bow a swing needs nobody to be there; a shot always has somebody it is for.
+        let (pursued, refusal) = match situation.archer.as_ref().map(|archer| self.choose_mark(archer, pursued, situation.attack_held)) {
+            None => (pursued, None),
+            Some(Ok(mark)) => (mark, None),
+            Some(Err(refusal)) => (None, Some(refusal)),
+        };
+        let wants_attack = situation.archer.is_none() && situation.attack_held || pursued.as_ref().is_some_and(is_in_reach);
+        let aimed_vid = pursued.filter(|_| situation.archer.is_some()).map(|opponent| opponent.vid);
         // A swing turns toward the pursued one when it is near; otherwise it goes where the direction keys point,
         // and without them where the character looks. Like the old client the turn is taken when a step of the
         // combo starts, not in the middle of one (`CActorInstance::InputComboAttackCommand` keeps the direction
         // for `__RunNextCombo`).
         let swing_facing = pursued.as_ref().filter(|opponent| is_in_reach(opponent)).map(facing_toward).or(situation.steered_facing_degrees).unwrap_or(situation.facing_degrees);
 
-        let mut step = CombatStep::default();
+        let mut step = CombatStep { refusal, ..CombatStep::default() };
         if let Some(swing) = &mut self.swing {
             let Some(combo_step) = situation.combo.get(swing.step_index).copied() else {
                 // The combo changed under the swing (the weapon was taken off): the swing is over.
@@ -193,7 +246,8 @@ impl PlayerCombat {
             swing.motion_seconds += played_seconds;
             if !swing.has_connected && swing.motion_seconds >= combo_step.hit_time() {
                 swing.has_connected = true;
-                step.connects = true;
+                step.shoots_at = swing.aimed_vid;
+                step.connects = swing.aimed_vid.is_none();
             }
             let motion_seconds = swing.motion_seconds;
             let next_index = match swing.step_index + 1 {
@@ -202,7 +256,7 @@ impl PlayerCombat {
             };
             if wants_attack && next_index < situation.combo.len() && motion_seconds >= combo_step.next_step_time() {
                 // The next step of the combo follows without waiting for the end of this one.
-                step.started = self.start_swing(next_index, swing_facing, situation.combo);
+                step.started = self.start_swing(next_index, swing_facing, situation.combo, aimed_vid);
                 self.pursued_vid = None;
             } else if motion_seconds >= combo_step.duration_seconds {
                 self.swing = None;
@@ -210,14 +264,20 @@ impl PlayerCombat {
         }
         if self.swing.is_none() && wants_attack {
             // A fresh combo starts with its first step.
-            step.started = self.start_swing(0, swing_facing, situation.combo);
+            step.started = self.start_swing(0, swing_facing, situation.combo, aimed_vid);
             if step.started.is_some() {
                 self.pursued_vid = None;
             }
         }
+        step.aims_at = aimed_vid.filter(|_| step.started.is_some());
         step.is_swinging = self.swing.is_some();
-        if !step.is_swinging {
-            step.walk_to = pursued.filter(|opponent| !is_in_reach(opponent)).map(|opponent| opponent.position);
+        // The direction keys lead an archer away from a mark that is too far, also while the attack key is held.
+        let is_led_elsewhere = situation.archer.is_some() && situation.steered_facing_degrees.is_some();
+        if !step.is_swinging && !is_led_elsewhere {
+            let far_opponent = pursued.filter(|opponent| !is_in_reach(opponent));
+            step.walk_to = far_opponent.map(|opponent| opponent.position);
+            // One the attack key was held for is walked up to even when the key is let go (`__ReserveClickActor`).
+            self.pursued_vid = far_opponent.map(|opponent| opponent.vid).or(self.pursued_vid);
         }
         step
     }

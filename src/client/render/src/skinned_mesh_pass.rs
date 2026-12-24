@@ -12,12 +12,13 @@
 //! are the same for every draw, and a fourth group is all a pipeline may have.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use glam::Mat4;
 
-use crate::draw_list::SkinnedMeshDraw;
+use crate::draw_list::{SkinnedMeshDraw, casts_shadow, is_solid};
 use crate::gpu_context::GpuContext;
-use crate::mesh_pass::{LitMeshPipelineDescription, ObjectUniform, SHADOW_CULL_MODE, create_lit_mesh_pipeline};
+use crate::mesh_pass::{LitMeshPipelineDescription, LitMeshPipelines, MeshStage, ObjectUniform, SHADOW_CULL_MODE};
 use crate::shadow_maps::DepthPipelineDescription;
 use crate::shared_bindings::{DrawUniformPool, SharedBindings, world_shader_source};
 use crate::skinned_mesh::SkinnedMeshVertex;
@@ -141,7 +142,7 @@ impl BonePaletteBuffer {
 }
 
 pub(crate) struct SkinnedMeshPass {
-    pipeline: wgpu::RenderPipeline,
+    pipelines: LitMeshPipelines,
     /// Draws the posed meshes into a shadow map.
     shadow_pipeline: wgpu::RenderPipeline,
     object_uniforms: DrawUniformPool<ObjectUniform>,
@@ -160,7 +161,7 @@ impl SkinnedMeshPass {
         let bone_palette = BonePaletteBuffer::new(device, shared, &no_sphere_map);
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("skinned mesh shader"), source: world_shader_source!("shaders/mesh.wgsl", "shaders/skinned_mesh.wgsl") });
         let pipeline_layout = shared.pipeline_layout(device, "skinned mesh pipeline layout", &[&bone_palette.layout]);
-        let pipeline = create_lit_mesh_pipeline(context, LitMeshPipelineDescription { label: "skinned mesh pipeline", layout: &pipeline_layout, shader: &shader, vertex_entry_point: "skinned_vertex_main", vertex_buffer_layout: SkinnedMeshVertex::buffer_layout(), fragment_entry_point: "character_fragment_main", cull_mode: CHARACTER_CULL_MODE });
+        let pipelines = LitMeshPipelines::new(context, &LitMeshPipelineDescription { label: "skinned mesh pipeline", layout: &pipeline_layout, shader: &shader, vertex_entry_point: "skinned_vertex_main", vertex_buffer_layout: SkinnedMeshVertex::buffer_layout(), fragment_entry_point: "character_fragment_main", cull_mode: CHARACTER_CULL_MODE });
         let shadow_pipeline = shared.shadow_maps.create_depth_pipeline(
             device,
             DepthPipelineDescription {
@@ -173,7 +174,7 @@ impl SkinnedMeshPass {
                 cull_mode: SHADOW_CULL_MODE,
             },
         );
-        Self { pipeline, shadow_pipeline, object_uniforms: DrawUniformPool::new(context, shared, "skinned mesh object uniforms"), bone_palette }
+        Self { pipelines, shadow_pipeline, object_uniforms: DrawUniformPool::new(context, shared, "skinned mesh object uniforms"), bone_palette }
     }
 
     /// Replaces what polished armor (first) and polished weapons (second) mirror.
@@ -199,15 +200,26 @@ impl SkinnedMeshPass {
         self.bone_palette.upload(context, &palette.matrices);
     }
 
-    /// Issues the draws [`prepare`](Self::prepare) was called with, in the same order.
+    /// Issues the solid ones of the draws [`prepare`](Self::prepare) was called with, in the same order.
     pub(crate) fn draw(&self, render_pass: &mut wgpu::RenderPass<'_>, shared: &SharedBindings, draws: &[SkinnedMeshDraw<'_>]) {
-        if draws.is_empty() {
+        self.draw_stage(render_pass, shared, MeshStage::Solid, draws.iter().enumerate().filter(|(_, draw)| is_solid(&draw.tint)));
+    }
+
+    /// Draws one step of the fading body made of the draws in `body`, out of those [`prepare`](Self::prepare) was called with.
+    pub(crate) fn draw_fading(&self, render_pass: &mut wgpu::RenderPass<'_>, shared: &SharedBindings, stage: MeshStage, draws: &[SkinnedMeshDraw<'_>], body: Range<usize>) {
+        self.draw_stage(render_pass, shared, stage, body.clone().zip(&draws[body]));
+    }
+
+    /// `draws`: the draws with their numbers among all the frame's.
+    fn draw_stage<'draw, 'resources: 'draw>(&self, render_pass: &mut wgpu::RenderPass<'_>, shared: &SharedBindings, stage: MeshStage, draws: impl Iterator<Item = (usize, &'draw SkinnedMeshDraw<'resources>)>) {
+        let mut draws = draws.peekable();
+        if draws.peek().is_none() {
             return;
         }
-        render_pass.set_pipeline(&self.pipeline);
+        render_pass.set_pipeline(self.pipelines.of_stage(stage));
         render_pass.set_bind_group(0, &shared.frame_bind_group, &[]);
         render_pass.set_bind_group(Self::BONE_PALETTE_GROUP, &self.bone_palette.bind_group, &[]);
-        for (index, draw) in draws.iter().enumerate() {
+        for (index, draw) in draws {
             let index_range = draw.index_range.start.min(draw.mesh.index_count())..draw.index_range.end.min(draw.mesh.index_count());
             if index_range.is_empty() {
                 continue;
@@ -233,7 +245,7 @@ impl SkinnedMeshPass {
         render_pass.set_bind_group(Self::SHADOW_BONE_PALETTE_GROUP, &self.bone_palette.bind_group, &[]);
         for (index, draw) in draws.iter().enumerate() {
             let index_range = draw.index_range.start.min(draw.mesh.index_count())..draw.index_range.end.min(draw.mesh.index_count());
-            if index_range.is_empty() {
+            if index_range.is_empty() || !casts_shadow(&draw.tint) {
                 continue;
             }
             self.object_uniforms.bind(render_pass, index);

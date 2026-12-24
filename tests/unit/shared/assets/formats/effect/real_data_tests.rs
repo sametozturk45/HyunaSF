@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::client_effect_table::{CLIENT_EFFECTS, CLIENT_FLY_EFFECTS};
 use super::effect_data::EffectData;
+use super::effect_mesh::EffectMeshFile;
 use super::effect_usage::EffectUsageIndex;
 use super::fly_data::FlyData;
 use crate::client_pack::PackCollection;
@@ -43,6 +44,24 @@ fn every_effect_script_is_read() {
 }
 
 #[test]
+fn every_effect_mesh_is_read() {
+    let Some(packs) = packs() else { return };
+    let paths = all_paths(&packs);
+    let (mut read, mut failures) = (0, Vec::new());
+    for path in paths_ending_with(&paths, ".mde") {
+        match packs.read(path).map_err(|error| error.to_string()).and_then(|data| EffectMeshFile::parse(&data).map_err(|error| error.to_string())) {
+            Ok(_) => read += 1,
+            Err(error) => failures.push(format!("{path}: {error}")),
+        }
+    }
+    assert!(read > 900, "{read}");
+    // Three files of the packs are damaged: they do not begin with a header the old client knows either.
+    const DAMAGED: [&str; 3] = ["/pattern1.mde", "/pattern1_glow1.mde", "/statue1_glow1_1.mde"];
+    failures.retain(|failure| !DAMAGED.iter().any(|name| failure.contains(name)));
+    assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
 fn fly_scripts_and_client_tables_resolve() {
     let Some(packs) = packs() else { return };
     let paths = all_paths(&packs);
@@ -69,6 +88,13 @@ fn every_effect_file_in_the_packs() {
     }
     let (particles, meshes, lights): (usize, usize, usize) = effects.iter().fold((0, 0, 0), |(particles, meshes, lights), (_, effect)| (particles + effect.particles.len(), meshes + effect.meshes.len(), lights + effect.lights.len()));
     println!(".mse: {} okundu, {} okunamadı; parçacık {particles}, mesh {meshes}, ışık {lights}; okunamayan öğe: {reasons:?}", effects.len(), failures.len());
+    let mut billboard_types: BTreeMap<u8, BTreeSet<&str>> = BTreeMap::new();
+    for (path, effect) in &effects {
+        effect.meshes.iter().flat_map(|mesh| &mesh.elements).for_each(|element| _ = billboard_types.entry(element.billboard_type).or_default().insert(path));
+    }
+    for (billboard_type, paths) in &billboard_types {
+        println!("mesh yönelme türü {billboard_type}: {} efekt (ör. {:?})", paths.len(), paths.iter().take(6).collect::<Vec<_>>());
+    }
     let mut index = EffectUsageIndex::with_client_tables();
     for path in paths_ending_with(&paths, ".msa") {
         if let Ok(motion) = packs.read(path).map_err(|error| error.to_string()).and_then(|data| MotionData::parse(&data).map_err(|error| error.to_string())) {

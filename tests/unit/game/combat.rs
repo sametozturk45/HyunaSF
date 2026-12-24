@@ -292,12 +292,12 @@ fn a_melee_hit_is_reflected_before_the_critical() {
 #[test]
 fn a_stun_needs_a_victim_that_can_be_stunned_and_a_blocked_hit_stuns_too() {
     let stunning = AttackerProfile { stun_percent: 100, ..steady() };
-    assert!(strike(&stunning, &victim()).stuns);
-    assert!(!strike(&steady(), &victim()).stuns);
-    assert!(!strike(&stunning, &DefenderProfile { is_stun_immune: true, ..victim() }).stuns);
-    assert!(!strike(&stunning, &DefenderProfile { is_stunned: true, ..victim() }).stuns);
+    assert_eq!(strike(&stunning, &victim()).ailments, [Ailment::Stun { seconds: 4 }]);
+    assert_eq!(strike(&steady(), &victim()).ailments, []);
+    assert_eq!(strike(&stunning, &DefenderProfile { is_stun_immune: true, ..victim() }).ailments, []);
+    assert_eq!(strike(&stunning, &DefenderProfile { is_stunned: true, ..victim() }).ailments, []);
     let blocked = strike(&stunning, &DefenderProfile { block_percent: 100, ..victim() });
-    assert!(blocked.is_avoided() && blocked.stuns);
+    assert!(blocked.is_avoided() && blocked.ailments.len() == 1);
 }
 
 #[test]
@@ -342,6 +342,70 @@ fn everybody_is_told_what_kind_of_hit_it_was() {
     assert_eq!(effects, [(5, 9), (6, 9)], "SE_CRITICAL and SE_PENETRATE on the victim");
     let info = DamageInfo::decode(&mut &packets[2][..]).unwrap();
     assert_eq!((info.vid, info.damage, info.flag), (9, 70, 0b11_0001));
-    let blocked = DamageInfo::decode(&mut &hit_packets(9, &HitOutcome::avoided(DAMAGE_FLAG_BLOCK, false))[0][..]).unwrap();
+    let blocked = DamageInfo::decode(&mut &hit_packets(9, &HitOutcome::avoided(DAMAGE_FLAG_BLOCK, Vec::new()))[0][..]).unwrap();
     assert_eq!((blocked.damage, blocked.flag), (0, 0b1000));
+}
+
+/// An assassin of level 20 (attack grade 93) with a bow that always rolls 100 and an arrow of 10. Against a victim
+/// without dexterity the rating is 0.81 - 0.0505, so (93 + 210 - 40) * 0.7595 + 40 = 239 before the defense.
+fn archer() -> Archer {
+    let attacker = AttackerProfile { arrow_damage: 10, ..with_weapon(WeaponStats { minimum_damage: 100, maximum_damage: 100, refine_bonus: 0 }) };
+    Archer { attacker, shoots_from_quiver: false, reach_bonus_meters: 0 }
+}
+
+fn damage_of_arrow(archer: &Archer, distance_units: i32) -> i32 {
+    arrow_damage(archer, &DefenderProfile::new(0, 39), distance_units, &mut fastrand::Rng::with_seed(1))
+}
+
+#[test]
+fn an_arrow_counts_the_bow_twice_and_itself_once() {
+    let mut random = fastrand::Rng::with_seed(1);
+    let bare = DefenderProfile::new(0, 0);
+    assert_eq!(arrow_damage(&archer(), &bare, 0, &mut random), 239);
+    let refined = Archer { attacker: AttackerProfile { refine_bonus: 8, ..archer().attacker }, ..archer() };
+    assert_eq!(arrow_damage(&refined, &bare, 0, &mut random), 239 + 16);
+    assert_eq!(damage_of_arrow(&archer(), 0), 200);
+    assert_eq!(undefended_arrow_damage(&archer(), &DefenderProfile::new(0, 39), 0, &mut random), 239);
+}
+
+#[test]
+fn an_arrow_loses_strength_beyond_five_meters_unless_it_comes_from_a_quiver() {
+    let far = |units| damage_of_arrow(&archer(), units);
+    assert_eq!([599, 600, 1_000, 1_099, 2_499, 2_500, 9_000].map(far), [200, 190, 150, 150, 10, 0, 0]);
+    let long_bow = Archer { reach_bonus_meters: 5, ..archer() };
+    assert_eq!([1_099, 1_100, 2_500].map(|units| damage_of_arrow(&long_bow, units)), [200, 190, 50]);
+    let quiver = Archer { shoots_from_quiver: true, ..archer() };
+    assert_eq!(damage_of_arrow(&quiver, 2_500), 200);
+}
+
+#[test]
+fn a_plain_shot_has_a_reach_even_from_a_quiver() {
+    let quiver = Archer { shoots_from_quiver: true, ..archer() };
+    assert!(quiver.reaches(2_500) && !quiver.reaches(2_501));
+    let long_bow = Archer { reach_bonus_meters: 5, ..quiver };
+    assert!(long_bow.reaches(3_000) && !long_bow.reaches(3_001));
+}
+
+#[test]
+fn an_arrow_that_does_not_get_through_does_not_even_chip() {
+    assert_eq!(arrow_damage(&archer(), &DefenderProfile::new(0, 10_000), 0, &mut fastrand::Rng::with_seed(1)), 0);
+}
+
+/// The original took the bonus of the archer here.
+#[test]
+fn an_arrow_meets_the_defense_bonus_of_the_victim() {
+    let victim = DefenderProfile { defense_bonus_percent: 100, ..DefenderProfile::new(0, 39) };
+    assert_eq!(arrow_damage(&archer(), &victim, 0, &mut fastrand::Rng::with_seed(1)), 239 - 78);
+}
+
+#[test]
+fn a_shot_meets_the_bow_resistance_and_is_dodged_but_not_blocked_or_reflected() {
+    let mut random = fastrand::Rng::with_seed(1);
+    let resisting = DefenderProfile { weapon_resists: WeaponResists { bow: 50, dagger: 90, ..WeaponResists::default() }, block_percent: 100, reflect_percent: 100, ..DefenderProfile::new(0, 39) };
+    assert_eq!(arrow_hit(&archer(), &resisting, 0, 1_000, &mut random), HitOutcome::plain(100));
+    let agile = DefenderProfile { dodge_percent: 100, ..resisting };
+    let poisonous = Archer { attacker: AttackerProfile { poison_percent: 100, ..archer().attacker }, ..archer() };
+    let missed = arrow_hit(&poisonous, &agile, 0, 1_000, &mut random);
+    assert_eq!((missed.damage, missed.flag), (0, DAMAGE_FLAG_DODGE));
+    assert_eq!(missed.ailments, [Ailment::Poison], "rolled before the dodge");
 }

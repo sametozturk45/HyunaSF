@@ -1,0 +1,14 @@
+/* Wiki (obsidian): ekranın ortasında. Çukur 16 satır alır; fazlası kayar. */
+#wiki { left: 50%; top: 50%; width: 572; margin: -246 0 0 -286; gap: 8; padding: 12 12 13 12; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 22; }
+#page-title { font-size: 13; text-color: $gold; }
+#shortcut-page { direction: row; gap: 6; height: 416; padding: 8; }
+#shortcut-list { grow: 1; basis: 0; height: 100%; }
+.shortcut { direction: row; align: center; gap: 12; height: 25; padding: 0 6; border-color: #1c2331; border-width: 0 0 1 0; pointer: none; }
+/* En uzun tuş metni ("Canavara sol tık (basılı tut) ya da Boşluk") bu sütuna sığar. */
+.key-column { direction: row; width: 276; }
+.keys { padding: 2 8; background: $surface-hi; radius: 3; border-color: $line; border-width: 1 1 2 1; text-color: $gold-bright; }
+.action-text { grow: 1; basis: 0; }
+#shortcut-scroll-bar { width: 6; height: 100%; radius: 3; background: #0a0d14; }
+#shortcut-scroll-bar-handle { position: absolute; left: 0; top: 0; width: 6; height: 44; radius: 3; background: #5a4b32; }
+#shortcut-scroll-bar-handle:hover { background: $gold; }

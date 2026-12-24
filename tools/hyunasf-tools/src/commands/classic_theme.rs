@@ -118,13 +118,13 @@ impl ToolCommand for ClassicThemeCommand {
         let include_patterns: Vec<String> = arguments.get_many::<String>(INCLUDE_ARGUMENT).map(|values| values.cloned().collect()).unwrap_or_default();
         crate::commands::pack::ensure_outside_external_directory(&output_folder.join(COMMON_STYLESHEET_FILE_NAME), &context.paths.external_directory())?;
 
-        let dump_files = collect_dump_files(&dump_folder, &[]);
-        if dump_files.is_empty() {
-            bail!("{} altında döküm yok. Önce: hyunasf-tools uiscript-dump", dump_folder.display());
-        }
         let shown_names = shown_path(&names_path, repository_root);
         let name_table_error = |error: NameTableError| anyhow::anyhow!("ad tablosu ({shown_names}): {error}");
         let name_table = if names_path.is_file() { NameTable::load(&names_path).map_err(name_table_error)? } else { NameTable::default() };
+        let dump_files = collect_dump_files(&dump_folder, &name_table, &[]).map_err(name_table_error)?;
+        if dump_files.is_empty() {
+            bail!("{} altında döküm yok. Önce: hyunasf-tools uiscript-dump", dump_folder.display());
+        }
         let mut pictures = PictureCatalogue::with_cache(cache_path);
         // The packs are opened only when a picture size is not in the cache yet.
         let picture_source = PackPictureSource::open(&pack_directory);

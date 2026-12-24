@@ -15,14 +15,14 @@ use bytes::Bytes;
 use hyunasf_common::login::{is_valid_login, normalize_login};
 use hyunasf_crypto::CipherRole;
 use hyunasf_protocol::db_frame::DbFrame;
-use hyunasf_protocol::generated::client_to_game::{Empire as ClientEmpire, Chat as ClientChat, Handshake as ClientHandshake, ItemMove, ItemUse, ItemUseToItem, Login2, Attack as ClientAttack, UseSkill as ClientUseSkill, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, ItemDestroy, ItemDrop, ItemDrop2, ItemPickup as ClientItemPickup, Target as ClientTarget, Move as ClientMove, Login3, OnClick, PlayerCreate, PlayerDelete, PlayerSelect, GiveItem, QuestInputString, Refine as ClientRefine, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, ScriptSelectItem, SellRenewal};
-use hyunasf_protocol::generated::common_packets::{KeyAgreement, KeyAgreementCompleted};
-use hyunasf_protocol::generated::constants::{ITEM_ANTIFLAG_DROP, EMPIRE_MAX_NUM, PHASE_AUTH, PHASE_CLOSE, PHASE_GAME, PHASE_HANDSHAKE, PHASE_LOADING, PHASE_LOGIN, PHASE_SELECT, PLAYER_PER_ACCOUNT};
+use hyunasf_protocol::generated::client_to_game::{Empire as ClientEmpire, Chat as ClientChat, Handshake as ClientHandshake, ItemMove, ItemUse, ItemUseToItem, DragonSoulRefine as ClientDragonSoulRefine, Login2, Attack as ClientAttack, UseSkill as ClientUseSkill, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, ItemDestroy, ItemDrop, ItemDrop2, ItemPickup as ClientItemPickup, Target as ClientTarget, Move as ClientMove, Login3, OnClick, PlayerCreate, PlayerDelete, PlayerSelect, GiveItem, QuestInputString, Refine as ClientRefine, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, ScriptSelectItem, SellRenewal};
+use hyunasf_protocol::generated::common_packets::{AffectElement, KeyAgreement, KeyAgreementCompleted};
+use hyunasf_protocol::generated::constants::{DS_SUB_HEADER_OPEN, DS_SUB_HEADER_REFINE_FAIL_INVALID_MATERIAL, ITEM_ANTIFLAG_DROP, EMPIRE_MAX_NUM, PHASE_AUTH, PHASE_CLOSE, PHASE_GAME, PHASE_HANDSHAKE, PHASE_LOADING, PHASE_LOGIN, PHASE_SELECT, PLAYER_PER_ACCOUNT};
 use hyunasf_protocol::generated::db_to_game::CreateSuccess;
 use hyunasf_protocol::generated::game_to_client::{FlyTargeting as ServerFlyTargeting, AuthSuccess, Channel, Move as ServerMove, Warp, CreateFailure, Empire, Handshake as ServerHandshake, LoginFailure, LoginSuccess, Phase, PlayerCreateSuccess, Time};
-use hyunasf_protocol::generated::game_to_db::{AuthLogin, LoginByKey};
+use hyunasf_protocol::generated::game_to_db::{AddAffect, AuthLogin, LoginByKey, RemoveAffect};
 use hyunasf_protocol::generated::common_packets::NeedLoginLogInfo;
-use hyunasf_protocol::generated::tables::{AccountTable, PlayerItem, PlayerTable, EmpireSelectPacket, LogoutPacket, PlayerCreatePacket, PlayerDeletePacket, PlayerLoadPacket, QuestTable};
+use hyunasf_protocol::generated::tables::{AccountTable, MobTable, PlayerItem, PlayerTable, EmpireSelectPacket, LogoutPacket, PlayerCreatePacket, PlayerDeletePacket, PlayerLoadPacket, QuestTable};
 use hyunasf_protocol::generated::headers::{client_to_game, db_to_game, game_to_client, game_to_db};
 use hyunasf_protocol::wire::{FixedCString, WireCodec};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -33,6 +33,7 @@ use crate::auth_sessions::LoginTicket;
 use crate::character_creation::build_new_character;
 use crate::combat::{self, HitGain, StrikeKind};
 use crate::skill_casting::{self, SkillVictim};
+use crate::dragon_soul::{self, RefineWindowRequest};
 use crate::drop_tables::{self, GOLD_ITEM_VNUM};
 use crate::ground_items::{GroundDrop, Owner, AUTO_GIVE_LIFETIME_MS, AUTO_GIVE_OWNERSHIP_MS, AUTO_GIVE_UNDROPPABLE_OWNERSHIP_MS, PLAYER_DROP_LIFETIME_MS};
 use crate::commands::CommandContext;
@@ -41,7 +42,9 @@ use crate::client_stream::{ClientPacket, ClientStream, StreamError};
 use crate::db_client::DbSession;
 use crate::gm::GmLevel;
 use crate::inventory::{self, Inventory, ItemChange};
-use crate::population::{self, KillReport};
+use crate::companions::{CompanionKind, SummonedCompanion};
+use crate::mob_ai::WalkPath;
+use crate::population::{self, CompanionOwner, KillReport};
 use crate::quest::context::QuestItem;
 use crate::quest::host::QuestCommand;
 use crate::quest::player_link::{ConnectionRequest, PlayerAccess, PlayerLink, PlayerTask};
@@ -79,6 +82,12 @@ const KEY_AGREEMENT_FLUSH_DELAY: std::time::Duration = std::time::Duration::from
 pub fn now_ms() -> u32 {
     static START: OnceLock<Instant> = OnceLock::new();
     START.get_or_init(Instant::now).elapsed().as_millis() as u32
+}
+
+/// The time of day (original `get_global_time`), for what outlives the process: the end of a timed item.
+fn unix_seconds() -> i64 {
+    // A clock before 1970 counts as 1970.
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i64)
 }
 
 /// Phases of a connection (`PHASE_*`).
@@ -151,8 +160,20 @@ pub struct ClientConnection<S> {
     open_shop: Option<OpenShop>,
     /// The refine the server offered and waits an answer for (see [`crate::refine`]).
     open_refine: Option<RefineWindow>,
+    /// The refine window of the dragon soul stones is open (original `m_pointsInstant.m_pDragonSoulRefineWindowOpener`):
+    /// until it closes nothing else is done with items.
+    soul_refine_open: bool,
+    /// The stored effects of the character that wait until it is in the game (original `LoadAffect`).
+    pending_affects: Option<Vec<AffectElement>>,
+    /// The effects of the alchemy the db service has stored; the others are not stored yet.
+    stored_affects: Vec<u32>,
     /// Client time of the last step (the pace of a walk comes from the time between steps).
     last_move_time: Option<u32>,
+    /// The pet that follows the character.
+    pet: Option<SummonedCompanion>,
+    /// The worn mount that walks beside the character: its mob number and the animal (none when the mob table has no such
+    /// number).
+    walking_mount: Option<(u32, Option<SummonedCompanion>)>,
     /// Random numbers of this connection's fights (damage rolls).
     random: fastrand::Rng,
     /// Victims of the shot that is about to be fired (original `m_dwFlyTargetID` / `m_vec_dwFlyTargets`): flying
@@ -195,9 +216,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             player_events: None,
             open_shop: None,
             open_refine: None,
+            soul_refine_open: false,
+            pending_affects: None,
+            stored_affects: Vec::new(),
             quest_link: None,
             quest_tasks: None,
             last_move_time: None,
+            pet: None,
+            walking_mount: None,
             random: fastrand::Rng::new(),
             fly_targets: Vec::new(),
             phase: ConnectionPhase::Close,
@@ -331,6 +357,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             (ConnectionPhase::Game, client_to_game::QUICKSLOT_SWAP) => self.on_quickslot_swap(&packet).await?,
             (ConnectionPhase::Game, client_to_game::ITEM_GIVE) => self.on_item_give(&packet).await?,
             (ConnectionPhase::Game, client_to_game::REFINE) => self.on_refine(&packet).await?,
+            (ConnectionPhase::Game, client_to_game::DRAGON_SOUL_REFINE) => self.on_dragon_soul_refine(&packet).await?,
             (ConnectionPhase::Game, client_to_game::SCRIPT_BUTTON) => self.on_script_button(&packet).await?,
             (ConnectionPhase::Game, client_to_game::SHOP) => self.on_shop_request(&packet).await?,
             (ConnectionPhase::Game, client_to_game::SELL_RENEWAL) => self.on_sell_renewal(&packet).await?,
@@ -541,6 +568,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// Original `CInputMain::ItemUse`: double click on an item.
     async fn on_item_use(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = ItemUse::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        if self.soul_refine_open {
+            return Ok(());
+        }
         let tables = self.context.tables.current();
         let Some(character) = &mut self.character else { return Ok(()) };
         // A quest item is used by its quest (original `ITEM_QUEST` in `UseItemEx`), unless it is used up some other way.
@@ -552,6 +582,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         if let Some(change) = character.toggle_auto_recovery(&request.cell, &self.context.item_ids, tables.as_deref()) {
             return self.apply_item_change(change).await;
         }
+        if let Some(slot) = character.pet_item_at(&request.cell, tables.as_deref()) {
+            return self.use_pet_item(slot).await;
+        }
         // A potion may start an effect with a look (the speed potions): the look is sent when it changed.
         let look_before = character.effect_look();
         let change = character.use_item(&request.cell, tables.as_deref(), &self.context.item_uses);
@@ -560,6 +593,79 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             self.after_affects_changed().await?;
         }
         Ok(())
+    }
+
+    /// Original `SummonPetFromItem`: the pet of the item comes; when one is out already it goes instead, whichever item
+    /// was used.
+    async fn use_pet_item(&mut self, slot: inventory::Slot) -> Result<(), StreamError> {
+        if self.pet.is_some() {
+            return self.dismiss_pet().await;
+        }
+        if self.character.as_ref().is_none_or(|character| character.vitals.is_dead()) || !self.call_pet(slot) {
+            return Ok(());
+        }
+        let tables = self.context.tables.current();
+        let change = self.character.as_mut().map(|character| character.pet_summoned(slot, tables.as_deref())).unwrap_or_default();
+        self.apply_item_change(change).await
+    }
+
+    /// Lets the pet of the item at `slot` appear beside the character; false when there is no such animal.
+    fn call_pet(&mut self, slot: inventory::Slot) -> bool {
+        let (Some(character), Some(tables)) = (&self.character, self.context.tables.current()) else { return false };
+        let proto = character.inventory.get(slot).and_then(|item| tables.item(item.vnum));
+        let Some(table) = proto.and_then(crate::pets::pet_vnum).and_then(|vnum| tables.mobs.get(&vnum)) else {
+            warn!(item = proto.map_or(0, |proto| proto.vnum), "the pet item names no animal of the mob table");
+            return false;
+        };
+        let pet = self.summon_companion(character, CompanionKind::Pet, table);
+        self.context.world.broadcast_around(pet.vid(), crate::pets::appear_effect_packet(pet.vid()));
+        self.pet = Some(pet);
+        true
+    }
+
+    /// Lets the animal of `table` appear beside the character.
+    fn summon_companion(&self, character: &PlayerCharacter, kind: CompanionKind, table: &MobTable) -> SummonedCompanion {
+        let (x, y, _) = character.position();
+        let owner = CompanionOwner { vid: character.vid(), name: character.name(), empire: character.empire(), map_index: self.context.regions.map_index_at(x, y), x, y, facing_degrees: character.facing_degrees() };
+        let vid = self.context.population.lock().expect("population poisoned").summon_companion(&self.context.world, &owner, kind, table, now_ms(), self.context.next_vid());
+        SummonedCompanion::new(Arc::clone(&self.context), vid)
+    }
+
+    /// Lets the worn mount appear beside the character or leave, as its item says ([`crate::mounts`]). Asked after every
+    /// change of the items and once the character is in the world.
+    fn settle_walking_mount(&mut self) {
+        let tables = self.context.tables.current();
+        let wanted = self.character.as_ref().filter(|_| self.world_member.is_some()).and_then(|character| character.walking_mount_vnum(tables.as_deref()));
+        if self.walking_mount.as_ref().map(|(vnum, _)| *vnum) == wanted {
+            return;
+        }
+        self.walking_mount = None;
+        if let (Some(vnum), Some(character), Some(tables)) = (wanted, &self.character, &tables) {
+            let animal = tables.mobs.get(&vnum).map(|table| self.summon_companion(character, CompanionKind::Mount, table));
+            if animal.is_none() {
+                warn!(vnum, "the worn mount names no animal of the mob table");
+            }
+            self.walking_mount = Some((vnum, animal));
+        }
+    }
+
+    async fn dismiss_pet(&mut self) -> Result<(), StreamError> {
+        self.pet = None;
+        let tables = self.context.tables.current();
+        let change = self.character.as_mut().map(|character| character.pet_dismissed(tables.as_deref())).unwrap_or_default();
+        self.apply_item_change(change).await
+    }
+
+    /// The pet that was out at the logout comes back (original `EnterPet`), once the character is in the world and its
+    /// items are there, whichever comes last.
+    async fn resume_pet(&mut self) -> Result<(), StreamError> {
+        let tables = self.context.tables.current();
+        let Some(slot) = self.character.as_ref().and_then(|character| character.marked_pet_item(tables.as_deref())) else { return Ok(()) };
+        if self.world_member.is_none() || self.pet.is_some() || !self.call_pet(slot) {
+            return Ok(());
+        }
+        let change = self.character.as_mut().map(|character| character.pet_resumed(slot, tables.as_deref())).unwrap_or_default();
+        self.apply_item_change(change).await
     }
 
     /// Original `CInputMain::QuickslotAdd`: a hotbar slot is set; the answer is what makes the client draw it.
@@ -593,6 +699,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// Original `CInputMain::ItemGive`: the player hands an item to an NPC; the `take` scripts of the NPC decide what happens.
     async fn on_item_give(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = GiveItem::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        if self.soul_refine_open {
+            return Ok(());
+        }
         let tables = self.context.tables.current();
         let Some(character) = &self.character else { return Ok(()) };
         let npc_vnum = self.context.population.lock().expect("population poisoned").vnum_of(request.target_vid);
@@ -649,6 +758,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let Ok(request) = ClientRefine::decode(&mut &packet.bytes[..]) else { return self.close().await };
         // Whatever the answer says, the offer is answered (original `ClearRefineMode`).
         let window = self.open_refine.take();
+        if self.soul_refine_open {
+            return Ok(());
+        }
         if self.open_shop.is_some() {
             return self.send_info(refine::OTHER_WINDOW_LINE).await;
         }
@@ -667,6 +779,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// Original `CInputMain::ItemUseToItem`: an item is put down on another one to be used on it.
     async fn on_item_use_to_item(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = ItemUseToItem::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        if self.soul_refine_open {
+            return Ok(());
+        }
         let tables = self.context.tables.current();
         // A refine scroll opens the refine window for the item it is put on (original `UseItemEx` `USE_TUNING`).
         if let (Some(character), Some(tables)) = (&self.character, tables.as_deref())
@@ -679,9 +794,82 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         self.apply_item_change(change).await
     }
 
+    /// Original `CInputMain::Analyze` `HEADER_CG_DRAGON_SOUL_REFINE`: the refine window of the stones closes, or what
+    /// lies in it is refined. Every refine gets an answer, also without a window (the original only wrote a line then).
+    async fn on_dragon_soul_refine(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
+        let Ok(request) = ClientDragonSoulRefine::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        let (kind, slots) = match dragon_soul::window_request(&request) {
+            Some(RefineWindowRequest::Close) => {
+                self.soul_refine_open = false;
+                return Ok(());
+            }
+            Some(RefineWindowRequest::Refine(kind, slots)) => (kind, slots),
+            None => return Ok(()),
+        };
+        let (true, Some(character), Some(tables)) = (self.soul_refine_open, &mut self.character, self.context.tables.current()) else {
+            self.send_info("[SYSTEM ERROR]You cannot upgrade dragon soul without refine window.").await?;
+            return self.stream.send(&dragon_soul::window_packet(DS_SUB_HEADER_REFINE_FAIL_INVALID_MATERIAL, None)).await;
+        };
+        let change = character.refine_stones(kind, &slots, &tables, &self.context.item_ids, &mut self.random);
+        self.apply_item_change(change).await?;
+        self.save_character();
+        Ok(())
+    }
+
+    /// Original `CInputDB::AffectLoad`: the stored effects arrive; they start when the character is in the game.
+    async fn on_affects_loaded(&mut self, frame: &DbFrame) -> Result<(), StreamError> {
+        // `u32 player id | u32 count | count effects`.
+        let mut input = frame.payload.get(8..).unwrap_or_default();
+        let count = frame.payload.get(4..8).map_or(0, |bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize);
+        if count > input.len() / <AffectElement as WireCodec>::WIRE_SIZE {
+            warn!("malformed DG_AFFECT_LOAD");
+            return Ok(());
+        }
+        let affects: Result<Vec<AffectElement>, _> = (0..count).map(|_| AffectElement::decode(&mut input)).collect();
+        let Ok(mut affects) = affects else {
+            warn!("malformed DG_AFFECT_LOAD");
+            return Ok(());
+        };
+        // Only the effects of the alchemy are stored by this server so far; the others stay in the database untouched.
+        affects.retain(|affect| crate::dragon_soul_actions::is_alchemy_affect(affect.kind));
+        self.stored_affects = affects.iter().map(|affect| affect.kind).collect();
+        self.pending_affects = Some(affects);
+        if self.phase == ConnectionPhase::Game { self.resume_stored_affects().await } else { Ok(()) }
+    }
+
+    /// The stored effects of a character that is in the game start again.
+    async fn resume_stored_affects(&mut self) -> Result<(), StreamError> {
+        let (Some(character), Some(tables)) = (&mut self.character, self.context.tables.current()) else { return Ok(()) };
+        let Some(affects) = self.pending_affects.take() else { return Ok(()) };
+        let change = character.resume_alchemy(&affects, &tables);
+        self.apply_item_change(change).await
+    }
+
+    /// Tells the db service which effects of the alchemy started or ended since the last time (original `AddAffect` /
+    /// `RemoveAffect`, which send it at once).
+    fn store_affects(&mut self) {
+        let Some(character) = &self.character else { return };
+        // What was stored has not started yet: it only looks as if it had ended.
+        if self.pending_affects.is_some() {
+            return;
+        }
+        let (pid, running) = (character.player_id(), character.alchemy_affect_kinds());
+        for kind in self.stored_affects.iter().filter(|kind| !running.contains(kind)) {
+            self.db.send(game_to_db::REMOVE_AFFECT, Bytes::from(RemoveAffect { pid, kind: *kind, apply_on: 0 }.to_wire_bytes()));
+        }
+        for kind in running.iter().filter(|kind| !self.stored_affects.contains(kind)) {
+            let elem = AffectElement { kind: *kind, duration: crate::auto_recovery::INFINITE_AFFECT_DURATION, ..AffectElement::default() };
+            self.db.send(game_to_db::ADD_AFFECT, Bytes::from(AddAffect { pid, elem }.to_wire_bytes()));
+        }
+        self.stored_affects = running;
+    }
+
     /// Original `CInputMain::ItemMove`: an item is dragged to another cell.
     async fn on_item_move(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = ItemMove::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        if self.soul_refine_open {
+            return self.send_info(dragon_soul::REFINE_WINDOW_OPEN_LINE).await;
+        }
         let tables = self.context.tables.current();
         let Some(character) = &mut self.character else { return Ok(()) };
         let change = character.move_item(&request.cell, &request.cell_to, u32::try_from(request.count).unwrap_or(0), &self.context.item_ids, tables.as_deref());
@@ -689,7 +877,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     }
 
     /// Tells the client what an item action did and hands the changed items to the db service.
-    async fn apply_item_change(&mut self, change: ItemChange) -> Result<(), StreamError> {
+    async fn apply_item_change(&mut self, mut change: ItemChange) -> Result<(), StreamError> {
+        // A pet goes when its item does.
+        if let Some(character) = self.character.as_mut().filter(|character| character.has_lost_pet_item()) {
+            self.pet = None;
+            let without_pet = character.pet_dismissed(self.context.tables.current().as_deref());
+            change.packets.extend(without_pet.packets);
+            change.saves.extend(without_pet.saves);
+        }
         if let Some(line) = change.info_line {
             self.send_info(line).await?;
         }
@@ -712,7 +907,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 let undroppable = tables.as_deref().and_then(|tables| tables.item(item.vnum)).is_some_and(|proto| proto.anti_flags & ITEM_ANTIFLAG_DROP != 0);
                 let owner = Owner { player_id: character.player_id(), name: character.name() };
                 let ownership_ms = if undroppable { AUTO_GIVE_UNDROPPABLE_OWNERSHIP_MS } else { AUTO_GIVE_OWNERSHIP_MS };
-                let drop = GroundDrop { lifetime_ms: AUTO_GIVE_LIFETIME_MS, ownership_ms, ..GroundDrop::new(map_index, (x, y), item.vnum, item.count, Some(owner), false) };
+                // It is made already: it is picked up with what it has.
+                let drop = GroundDrop { original: Some(item.clone()), lifetime_ms: AUTO_GIVE_LIFETIME_MS, ownership_ms, ..GroundDrop::new(map_index, (x, y), item.vnum, item.count, Some(owner), false) };
                 self.context.ground_items.lock().expect("ground items poisoned").drop_item(&self.context.world, self.context.next_vid(), drop, now_ms());
             }
             // Items used up are deleted for good (`GD_ITEM_DESTROY`: item id and player id).
@@ -743,6 +939,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             let look = if change.mount_changed { appearance.clone() } else { character.update_packet().to_wire_bytes() };
             member.appearance_changed(&look, appearance);
         }
+        self.settle_walking_mount();
+        self.store_affects();
         Ok(())
     }
 
@@ -787,7 +985,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 self.send_look_update().await?;
             }
         }
-        Ok(())
+        self.settle_walking_mount();
+        self.resume_pet().await
     }
 
     /// Original `CInputDB::QuestLoad`: the quest flags of the character arrive (`u32 count | count rows`).
@@ -842,6 +1041,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             self.stream.send(&packet).await?;
         }
         self.character = Some(character);
+        self.soul_refine_open = false;
+        self.pending_affects = None;
+        self.stored_affects.clear();
         Ok(())
     }
 
@@ -892,8 +1094,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         self.stream.send(&info.to_wire_bytes()).await?;
         self.stream.send(&update.to_wire_bytes()).await?;
         // The server clock (original `get_global_time`, unix seconds) and the channel this core belongs to.
-        let unix_seconds = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |elapsed| elapsed.as_secs() as i32);
-        self.stream.send(&Time { header: game_to_client::TIME, time: unix_seconds }.to_wire_bytes()).await?;
+        self.stream.send(&Time { header: game_to_client::TIME, time: unix_seconds() as i32 }.to_wire_bytes()).await?;
         self.stream.send(&Channel { header: game_to_client::CHANNEL, channel: self.context.channel }.to_wire_bytes()).await?;
         // Game masters get the console of the client (original `ChatPacket(CHAT_TYPE_COMMAND, "ConsoleEnable")`).
         if self.character.as_ref().is_some_and(|character| character.gm_level().is_game_master()) {
@@ -904,7 +1105,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         if self.character.as_ref().is_some_and(|character| character.quests.is_loaded()) {
             self.quest_command(|link| QuestCommand::Login { link });
         }
-        Ok(())
+        self.settle_walking_mount();
+        self.resume_pet().await?;
+        self.resume_stored_affects().await
     }
 
     /// Original `CInputMain::Chat`: a line of text typed by the player.
@@ -962,7 +1165,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 time: movement.time,
                 duration,
             };
-            member.moved(self.context.regions.map_index_at(movement.x, movement.y), movement.x, movement.y, &step.to_wire_bytes(), character.appearance_packets());
+            let map_index = self.context.regions.map_index_at(movement.x, movement.y);
+            if movement.func == MOVE_FUNCTION_WALK {
+                let walk = WalkPath { from: (old_x, old_y), started_ms: now_ms(), duration_ms: duration };
+                member.walked(map_index, movement.x, movement.y, &step.to_wire_bytes(), character.appearance_packets(), walk);
+            } else {
+                member.moved(map_index, movement.x, movement.y, &step.to_wire_bytes(), character.appearance_packets());
+            }
         }
         Ok(())
     }
@@ -970,7 +1179,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// Original `CInputMain::Target`: the player selects something; a monster answers with its health bar.
     async fn on_target(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = ClientTarget::decode(&mut &packet.bytes[..]) else { return self.close().await };
-        let target_packet = self.context.population.lock().expect("population poisoned").target_packet(request.vid);
+        let Some(character) = &self.character else { return Ok(()) };
+        let target_packet = self.context.population.lock().expect("population poisoned").select(character.vid(), request.vid);
         match target_packet {
             Some(bytes) => self.stream.send(&bytes).await,
             None => Ok(()),
@@ -1005,6 +1215,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 ConnectionRequest::OpenShop { vid, npc_vnum, shop_vnum } => self.start_shop(vid, npc_vnum, shop_vnum).await?,
                 ConnectionRequest::Warp { x, y } => self.warp_to(x, y).await?,
                 ConnectionRequest::GiveExperience { amount } => self.apply_experience(amount).await?,
+                // Original `DragonSoul_RefineWindow_Open`.
+                ConnectionRequest::OpenDragonSoulRefine => {
+                    self.soul_refine_open = true;
+                    self.stream.send(&dragon_soul::window_packet(DS_SUB_HEADER_OPEN, None)).await?;
+                }
                 ConnectionRequest::AffectsChanged => self.after_affects_changed().await?,
             }
         }
@@ -1079,6 +1294,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
 
     /// Original `CShopManager::Buy`.
     async fn buy_from_shop(&mut self, position: usize) -> Result<(), StreamError> {
+        if self.soul_refine_open {
+            return Ok(());
+        }
         let (Some(open), Some(character), Some(tables)) = (&self.open_shop, &mut self.character, self.context.tables.current()) else { return Ok(()) };
         // Walking away from the shopkeeper ends the deal.
         let keeper_position = self.context.population.lock().expect("population poisoned").position_of(open.keeper_vid);
@@ -1102,6 +1320,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
 
     /// Original `CShopManager::Sell`.
     async fn sell_to_shop(&mut self, cell: u16, count: u32) -> Result<(), StreamError> {
+        if self.soul_refine_open {
+            return Ok(());
+        }
         let (Some(character), Some(tables)) = (&mut self.character, self.context.tables.current()) else { return Ok(()) };
         match shop::sell(character, cell, count, &tables) {
             Ok((change, _paid)) => self.apply_item_change(change).await,
@@ -1162,7 +1383,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     }
 
     /// Original `CInputMain::Attack` + `CHARACTER::Attack` for a plain melee hit; skill attacks (`kind > 0`) go to
-    /// [`Self::on_skill_attack`]. Shots wait for the arrow system; hits on targets that are out of reach or not
+    /// [`Self::on_skill_attack`], arrows come with [`Self::on_shoot`]. Hits on targets that are out of reach or not
     /// attackable are dropped.
     async fn on_attack(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = ClientAttack::decode(&mut &packet.bytes[..]) else { return self.close().await };
@@ -1197,7 +1418,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             population.hit(&self.context.world, request.vid, character.vid(), &hit, now_ms(), || self.context.next_vid()).map(|report| (report, hit.gains))
         };
         let Some((report, gains)) = report else { return Ok(()) };
-        self.take_hit_gains(&gains).await?;
+        self.plain_hit_landed(report, &gains).await
+    }
+
+    /// What the attacker gets to know of its plain hit, and what it gets out of it.
+    async fn plain_hit_landed(&mut self, report: population::HitReport, gains: &[HitGain]) -> Result<(), StreamError> {
+        self.take_hit_gains(gains).await?;
         self.stream.send(&report.target_packet).await?;
         if let Some(kill) = report.kill {
             population::credit_kill(&self.context.world, &kill);
@@ -1311,17 +1537,21 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         Ok(())
     }
 
-    /// Original `CHARACTER::Shoot` + `CFuncShoot`: the shot is fired and hits the targets that were named. Only the
-    /// flying skills are handled; plain arrows and the arrow skills need the arrow system.
+    /// Original `CHARACTER::Shoot` + `CFuncShoot`: the shot is fired and hits the targets that were named: a plain
+    /// arrow (kind 0) or a flying skill. Kind 1 is the bolt of a monster and nothing a player can fire.
     async fn on_shoot(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = ClientShoot::decode(&mut &packet.bytes[..]) else { return self.close().await };
         let targets = std::mem::take(&mut self.fly_targets);
         let skill_vnum = u32::from(request.kind);
         debug!(skill = skill_vnum, targets = targets.len(), "shot received");
+        if request.kind == 0 {
+            for target in targets {
+                self.shoot_arrow_at(target).await?;
+            }
+            return Ok(());
+        }
         let tables = self.context.tables.current();
-        let Some(skill) = tables.as_deref().and_then(|tables| tables.skills.get(&skill_vnum)) else { return Ok(()) };
-        if request.kind <= 1 || skill.flag & skill_casting::FLAG_USE_ARROW_DAMAGE != 0 {
-            debug!(skill = skill_vnum, "arrow shots are not handled yet");
+        if request.kind == 1 || !tables.as_deref().is_some_and(|tables| tables.skills.contains_key(&skill_vnum)) {
             return Ok(());
         }
         let Some(character) = &mut self.character else { return Ok(()) };
@@ -1335,12 +1565,51 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         Ok(())
     }
 
+    /// Original `CFuncShoot`, type 0: one plain arrow. It is refused without a word when the character cannot shoot,
+    /// cannot pay for the shot or the target is out of reach.
+    async fn shoot_arrow_at(&mut self, target_vid: u32) -> Result<(), StreamError> {
+        let tables = self.context.tables.current();
+        let Some(character) = &mut self.character else { return Ok(()) };
+        if character.vitals.is_dead() {
+            return Ok(());
+        }
+        let (Some(cost), Some(archer)) = (character.plain_shot_cost(), character.archer_profile(tables.as_deref(), unix_seconds())) else {
+            debug!("the character has no bow and arrows to shoot with");
+            return Ok(());
+        };
+        let (archer_x, archer_y, _) = character.position();
+
+        let (payment, report) = {
+            let mut population = self.context.population.lock().expect("population poisoned");
+            let Some(victim_position) = population.attackable_position(target_vid) else { return Ok(()) };
+            let distance = crate::mob_ai::distance((archer_x, archer_y), victim_position) as i32;
+            if !archer.reaches(distance) {
+                debug!(target = target_vid, distance, "the target is out of the bow's reach");
+                return Ok(());
+            }
+            let Some(defender) = population.defender_profile(target_vid) else { return Ok(()) };
+            let payment = if cost == 0 {
+                None
+            } else {
+                let Some(payment) = character.spend_spell_points(cost) else { return Ok(()) };
+                Some(payment)
+            };
+            let hit = combat::arrow_hit(&archer, &defender, distance, population.hit_points_of(target_vid), &mut self.random);
+            (payment, population.hit(&self.context.world, target_vid, character.vid(), &hit, now_ms(), || self.context.next_vid()).map(|report| (report, hit.gains)))
+        };
+        if let Some(packet) = payment {
+            self.stream.send(&packet).await?;
+        }
+        let Some((report, gains)) = report else { return Ok(()) };
+        self.plain_hit_landed(report, &gains).await
+    }
+
     /// Original `CHARACTER::Attack` with a skill kind: one hit of an attack skill. With a splash skill every
     /// monster around the target takes the hit too (the ones around less).
     async fn on_skill_attack(&mut self, request: &ClientAttack) -> Result<(), StreamError> {
         let skill_vnum = u32::from(request.kind);
         let tables = self.context.tables.current();
-        if !tables.as_deref().is_some_and(|tables| tables.skills.contains_key(&skill_vnum)) {
+        if skill_casting::hits_only_by_shot(skill_vnum) || !tables.as_deref().is_some_and(|tables| tables.skills.contains_key(&skill_vnum)) {
             return Ok(());
         }
         let Some(character) = &mut self.character else { return Ok(()) };
@@ -1362,7 +1631,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let Some(skill) = tables.as_deref().and_then(|tables| tables.skills.get(&skill_vnum)) else { return Ok(()) };
         let Some(character) = &mut self.character else { return Ok(()) };
         let caster = character.skill_caster(skill_vnum, tables.as_deref());
-        let melee = character.attacker_profile(tables.as_deref());
+        let fighter = character.fighter(tables.as_deref(), unix_seconds());
+        // Original `CFuncShoot`: an arrow skill without bow and arrows hits nobody (and takes no hit of its use).
+        if skill.flag & skill_casting::FLAG_USE_ARROW_DAMAGE != 0 && !fighter.is_some_and(|fighter| fighter.is_archer()) {
+            return Ok(());
+        }
         let attacker_position = character.position();
         let main_target = match character.skill_usage.main_target(skill_vnum) {
             0 => target_vid,
@@ -1400,8 +1673,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                     break;
                 }
                 let Some(defender) = population.defender_profile(victim_vid) else { continue };
-                let victim = SkillVictim { defender, is_main_target: victim_vid == main_target };
-                let hit = skill_casting::attack_skill_hit(skill, &caster, melee.as_ref(), &victim, &mut self.random);
+                let distance_units = population.position_of(victim_vid).map_or(0, |place| crate::mob_ai::distance((attacker_position.0, attacker_position.1), place) as i32);
+                let victim = SkillVictim { defender, is_main_target: victim_vid == main_target, distance_units };
+                let hit = skill_casting::attack_skill_hit(skill, &caster, fighter.as_ref(), &victim, &mut self.random);
                 if let Some(report) = population.hit(&self.context.world, victim_vid, player_vid, &hit, now, || self.context.next_vid()) {
                     reports.push((victim_vid, report));
                 }
@@ -1452,9 +1726,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         for packet in character.recovery_tick() {
             self.stream.send(&packet).await?;
         }
-        // The running elixirs fill the pools of the character.
+        // The running elixirs fill the pools of the character, and the working dragon soul stones wear down.
         let tables = self.context.tables.current();
-        let refill = character.auto_recovery_tick(tables.as_deref());
+        let mut refill = character.auto_recovery_tick(tables.as_deref());
+        if let Some(tables) = tables.as_deref() {
+            refill.append(character.stone_tick(tables));
+        }
         if character.effect_look() != look_before {
             self.after_affects_changed().await?;
         }
@@ -1480,6 +1757,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 self.quest_command(|link| QuestCommand::Kill { link, monster_vnum });
                 Ok(())
             }
+            PlayerEvent::PetLeaves => self.dismiss_pet().await,
             PlayerEvent::ResetAllData => self.reset_all_data().await,
             PlayerEvent::SkillEffects { skill_vnum, effects } => self.apply_skill_effects(skill_vnum, &effects).await,
         }
@@ -1517,6 +1795,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             let Ok(request) = ItemDrop::decode(&mut &packet.bytes[..]) else { return self.close().await };
             (request.cell, request.gold, 0)
         };
+        if self.soul_refine_open {
+            return if gold > 0 { Ok(()) } else { self.send_info(dragon_soul::REFINE_WINDOW_OPEN_LINE).await };
+        }
         let tables = self.context.tables.current();
         let Some(character) = &mut self.character else { return Ok(()) };
         let (x, y, _) = character.position();
@@ -1545,6 +1826,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// Original `CInputMain::ItemDestroy`: the item is thrown away for good.
     async fn on_item_destroy(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = ItemDestroy::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        if self.soul_refine_open {
+            return self.send_info(dragon_soul::REFINE_WINDOW_OPEN_LINE).await;
+        }
         let Some(character) = &mut self.character else { return Ok(()) };
         let change = character.destroy_item(&request.cell);
         self.apply_item_change(change).await
@@ -1648,6 +1932,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let table = character.save_table(map_index, &self.peer_ip);
         debug!(name = %table.name.to_text_lossy(), x, y, "saving the character");
         self.db.send(game_to_db::PLAYER_SAVE, Bytes::from(table.to_wire_bytes()));
+        self.store_affects();
+        let Some(character) = &mut self.character else { return };
         // The quest flags that changed since the last save (`GD_QUEST_SAVE` carries bare rows, no count).
         let rows = character.quests.take_unsaved_rows(character.player_id());
         if !rows.is_empty() {
@@ -1789,7 +2075,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         info!(name = %character.name(), x, y, map_index, "warping");
         self.save_character();
         // The character vanishes for the others; the client lets go of this connection and comes back.
-        (self.world_member, self.world_inbox, self.player_events) = (None, None, None);
+        (self.world_member, self.world_inbox, self.player_events, self.pet, self.walking_mount) = (None, None, None, None, None);
         // Clients are sent to the public address of the stack when one is configured, like in the character list.
         let address = self.context.proxy_address.unwrap_or(core.octets);
         let warp = Warp { header: game_to_client::WARP, x, y, addr: i32::from_le_bytes(address), port: core.port };
@@ -1834,7 +2120,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// The countdown is over: tell the db service and leave the game the way the command asked.
     async fn finish_exit(&mut self, command: ExitCommand) -> Result<(), StreamError> {
         // The character leaves the world: the others see it vanish.
-        (self.world_member, self.world_inbox, self.player_events) = (None, None, None);
+        (self.world_member, self.world_inbox, self.player_events, self.pet, self.walking_mount) = (None, None, None, None, None);
         if let Some(account) = &self.account {
             let notice = NeedLoginLogInfo { player_id: account.id };
             self.db.send(game_to_db::VALID_LOGOUT, Bytes::from(notice.to_wire_bytes()));
@@ -2012,6 +2298,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             db_to_game::LOGIN_ALREADY => self.login_failure("ALREADY").await,
             db_to_game::PLAYER_LOAD_SUCCESS => self.on_player_loaded(&frame).await,
             db_to_game::ITEM_LOAD => self.on_items_loaded(&frame).await,
+            db_to_game::AFFECT_LOAD => self.on_affects_loaded(&frame).await,
             db_to_game::QUEST_LOAD => {
                 self.on_quests_loaded(&frame);
                 Ok(())

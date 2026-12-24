@@ -1,0 +1,43 @@
+// dragon-soul, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/dragonsoulwindow.py (hyunasf-tools classic-theme).
+window#dragon-soul {
+    panel#board.board {
+        image#equipment-base
+        button#grade-1
+        button#grade-2
+        button#grade-3
+        button#grade-4
+        button#grade-5
+        button#grade-6
+        slots#bag
+        slot#stone-1
+        slot#stone-2
+        slot#stone-3
+        slot#stone-4
+        slot#stone-5
+        slot#stone-6
+        button#deck-1
+        button#deck-2
+        panel#title-bar.title-bar {
+            button#close.close-button { tooltip "@UI_CLOSE" }
+            text#title "@DRAGONSOUL_TITLE"
+        }
+        panel#tab-control {
+            image#tab-01
+            image#tab-02
+            image#tab-03
+            image#tab-04
+            image#tab-05
+            image#tab-06
+            button#kind-1 { image.kind-strip }
+            button#kind-2 { image.kind-strip }
+            button#kind-3 { image.kind-strip }
+            button#kind-4 { image.kind-strip }
+            button#kind-5 { image.kind-strip }
+            button#kind-6 { image.kind-strip }
+        }
+        text#kind-title "@DRAGONSOUL_TAP_TITLE_1"
+        button#activate-button { text.button-label "@DRAGONSOUL_ACTIVATE"  tooltip "Ctrl + O (ON/OFF)" }
+        tooltip#item-tooltip.item-tooltip.thin-board { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+    }
+}

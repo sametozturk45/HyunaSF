@@ -87,7 +87,7 @@ impl MapScene {
             (format!("Harita: {} · {count_x} x {count_y} blok · yükseklik ölçeği {}", map.name, map.setting.height_scale), TextDraw::WHITE),
             (format!("Kamera: harita ({:.0}, {:.0}) · z {:.0} · yaw {:.0}° · pitch {:.0}°", position.x, position.y, self.camera.position.z, self.camera.yaw_radians.to_degrees(), self.camera.pitch_radians.to_degrees()), TextDraw::WHITE),
             (format!("Görünen: {} blok (halka {}) · {} doku katmanı (çizim çağrısı) · {} blokta su", statistics.visible_block_count, self.world.block_radius(), statistics.layer_count, statistics.water_block_count), TextDraw::WHITE),
-            (format!("Nesneler: {} bina, {} ağaç çiziliyor · çizilmeyen: {} ağaç (okunamadı), {} efekt, {} bilinmeyen", statistics.model_count, statistics.tree_count, statistics.undrawn.trees, statistics.undrawn.effects, statistics.undrawn.unknown), TextDraw::WHITE),
+            (format!("Nesneler: {} bina, {} ağaç, {} çimen demeti çiziliyor · {} efekt ({} tanesi görünüyor, {} parçacık) · çizilmeyen: {} ağaç, {} efekt (okunamadı), {} bilinmeyen, {} dosyası olmayan", statistics.model_count, statistics.tree_count, statistics.grass_tuft_count, statistics.effect_count, statistics.seen_effect_count, statistics.seen_particle_count, statistics.undrawn.trees, statistics.undrawn.effects, statistics.undrawn.unknown, statistics.undrawn.missing), TextDraw::WHITE),
             (format!("Bellek: arazi {:.1} MB ({} blok) · doku {:.1} MB ({} doku) · son blok yükleme {:.0} ms", megabytes(block_statistics.resident_bytes), block_statistics.resident_count, megabytes(texture_statistics.resident_bytes), texture_statistics.resident_count, self.world.last_block_load_duration().as_secs_f64() * 1000.0), HELP_COLOR),
             (format!("Ekran kartı: {}", context.adapter_description()), HELP_COLOR),
         ];
@@ -106,6 +106,13 @@ impl MapScene {
         format!("{} blok {:.0} ms'de yüklendi · arazi belleği {:.1} MB · {} doku {:.1} MB · {} doku katmanı", block_statistics.resident_count, self.world.last_block_load_duration().as_secs_f64() * 1000.0, block_statistics.resident_bytes as f64 / (1024.0 * 1024.0), texture_statistics.resident_count, texture_statistics.resident_bytes as f64 / (1024.0 * 1024.0), self.world.statistics().layer_count)
     }
 
+    /// Plays the map's effects `elapsed_seconds` further. Returns whether any is in view, that is, whether the next
+    /// frame will look different.
+    pub fn advance_effects(&mut self, elapsed_seconds: f32) -> bool {
+        self.world.advance_effects(&Camera { pose: self.camera.pose(), projection: self.projection }, elapsed_seconds);
+        self.world.statistics().seen_effect_count > 0
+    }
+
     /// Draws one frame into `context`. `scale_factor` is the monitor's (1 for screenshots); it sizes the overlay.
     pub fn render(&mut self, context: &mut GpuContext, scale_factor: f32) -> Result<FrameOutcome> {
         self.focus_world_on_camera(context);
@@ -116,7 +123,7 @@ impl MapScene {
         let line_height = self.renderer.measure_text("", font_size)[1];
 
         let mut draw_list = DrawList::new();
-        self.world.draw(&mut draw_list);
+        self.world.draw(&mut draw_list, &self.camera.pose());
         for (line_index, (text, color)) in lines.into_iter().enumerate() {
             draw_list.draw_text(TextDraw::new(text, [margin, margin + line_index as f32 * line_height], font_size).with_color(color));
         }

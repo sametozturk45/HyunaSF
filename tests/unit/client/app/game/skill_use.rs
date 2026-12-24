@@ -20,6 +20,7 @@ fn skill(attribute_words: &str, weapon_words: &str) -> SkillEntry {
         weapons: SkillWeapons::of_words(weapon_words),
         motion_index: Some(1),
         motion_grade_count: 4,
+        motion_pass_count_formula: String::new(),
         cost_formula: "30+140*k".into(),
         cooldown_formula: "10".into(),
         duration_formula: String::new(),
@@ -185,4 +186,14 @@ fn riders_and_walkers_have_skills_of_their_own() {
     assert_eq!(check_riding(&of_riders, false, 40), Err(SkillRefusal::NeedsMount));
     assert_eq!(check_riding(&of_riders, true, 19), Err(SkillRefusal::NotUsable));
     assert_eq!(check_riding(&of_riders, true, 20), Ok(()));
+}
+
+#[test]
+fn a_better_archer_lets_more_arrows_go_and_the_number_fits_its_four_bits() {
+    let repeated_shot = SkillEntry { motion_pass_count_formula: "2 + floor(6 * SkillPoint)".into(), ..skill("ATTACK_SKILL", "BOW") };
+    // 5, 50 and 125 percent of the skill's power.
+    assert_eq!([1, 20, 40].map(|level| motion_pass_count(&repeated_shot, level)), [2, 5, 9]);
+    // Most skills say nothing: the motion decides.
+    assert_eq!(motion_pass_count(&skill("ATTACK_SKILL", "BOW"), 40), 0);
+    assert_eq!(motion_pass_count(&SkillEntry { motion_pass_count_formula: "300".into(), ..skill("", "") }, 1), 15);
 }

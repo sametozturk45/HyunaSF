@@ -31,6 +31,7 @@ use hyunasf_assets::formats::motion::race_data::SkinReplacement;
 use hyunasf_render::{AlphaMode, BoneMatrix, DrawList, GpuContext, MeshDraw, Renderer, SkinnedMeshDraw, SurfaceShine};
 
 use crate::model_loading::{GeometryPart, ModelMaterials, normalized_pack_path};
+use crate::motion_loop::MotionLoop;
 use crate::resource_manager::ResourceManager;
 use crate::skinned_model::SkinnedModelGeometry;
 
@@ -84,17 +85,25 @@ pub struct AnimationPlayback {
     elapsed_seconds: f32,
     /// Clip seconds per real second.
     speed: f32,
+    /// The part of a clip played once that is gone through several times.
+    motion_loop: MotionLoop,
 }
 
 impl AnimationPlayback {
     /// `clip` from its start, at its own speed.
     pub fn new(clip: Arc<AnimationClip>, mode: PlaybackMode) -> Self {
-        Self { clip, mode, elapsed_seconds: 0.0, speed: 1.0 }
+        Self { clip, mode, elapsed_seconds: 0.0, speed: 1.0, motion_loop: MotionLoop::NONE }
     }
 
     /// Plays `speed` clip seconds per real second (the client scales motions by attack and movement speed).
     pub fn with_speed(mut self, speed: f32) -> Self {
         self.speed = if speed.is_finite() { speed.max(0.0) } else { 1.0 };
+        self
+    }
+
+    /// Goes through a part of the clip several times before it ends; for a clip played [`PlaybackMode::Once`].
+    pub fn with_loop(mut self, motion_loop: MotionLoop) -> Self {
+        self.motion_loop = motion_loop;
         self
     }
 
@@ -104,6 +113,11 @@ impl AnimationPlayback {
 
     pub fn mode(&self) -> PlaybackMode {
         self.mode
+    }
+
+    /// Clip seconds played since the start, every round of a looping clip counted.
+    pub fn elapsed_seconds(&self) -> f32 {
+        self.elapsed_seconds
     }
 
     /// Moves the clock by `delta_seconds` of real time.
@@ -120,19 +134,33 @@ impl AnimationPlayback {
 
     /// The time of the clip to show now.
     pub fn sample_time(&self) -> f32 {
-        playback_time(self.mode, self.clip.duration_seconds(), self.elapsed_seconds)
+        let elapsed_seconds = if self.mode == PlaybackMode::Once { self.motion_loop.clip_seconds(self.elapsed_seconds) } else { self.elapsed_seconds };
+        playback_time(self.mode, self.clip.duration_seconds(), elapsed_seconds)
+    }
+
+    /// Clip seconds a clip played once has been going, its repeated part counted every time, up to its end.
+    pub fn played_seconds(&self) -> f32 {
+        self.elapsed_seconds.min(self.length_seconds())
+    }
+
+    /// Clip seconds until a clip played once is over.
+    fn length_seconds(&self) -> f32 {
+        self.clip.duration_seconds() + self.motion_loop.added_seconds()
     }
 
     /// A clip played once has reached its end (a looping one never does).
     pub fn is_finished(&self) -> bool {
-        self.mode == PlaybackMode::Once && self.elapsed_seconds >= self.clip.duration_seconds()
+        self.mode == PlaybackMode::Once && self.elapsed_seconds >= self.length_seconds()
     }
 
     /// The local transform of every bone of `skeleton` at the current time (bones the clip does not animate keep
     /// their rest pose): what [`AnimatedModel::apply_local_transforms`] takes, alone or blended with another
     /// playback's.
     pub fn sample(&self, skeleton: &Skeleton) -> Vec<BoneTransform> {
-        self.clip.animation.sample_skeleton(skeleton, self.sample_time())
+        match self.mode {
+            PlaybackMode::Looping => self.clip.animation.sample_looping_skeleton(skeleton, self.sample_time()),
+            PlaybackMode::Once => self.clip.animation.sample_skeleton(skeleton, self.sample_time()),
+        }
     }
 }
 
@@ -173,10 +201,11 @@ impl SkeletonPose {
         Self::from_world_transforms(skeleton, skeleton.world_transforms(local_transforms))
     }
 
-    /// The rest pose of a model that hangs on a bone of another one: `parent_bone_world` is that bone's world
+    /// The pose of a model that hangs on a bone of another one, with one local transform per bone of its own
+    /// (missing ones are the rest pose): `parent_bone_world` is that bone's world
     /// transform (`CGrannyModelInstance::UpdateWorldPose` passes it to Granny as the pose's offset).
-    pub fn attached(skeleton: &Skeleton, parent_bone_world: &AffineTransform) -> Self {
-        Self::from_world_transforms(skeleton, skeleton.world_transforms_from(parent_bone_world, &[]))
+    pub fn attached(skeleton: &Skeleton, parent_bone_world: &AffineTransform, local_transforms: &[BoneTransform]) -> Self {
+        Self::from_world_transforms(skeleton, skeleton.world_transforms_from(parent_bone_world, local_transforms))
     }
 
     /// Model space transform of every bone.
@@ -187,6 +216,36 @@ impl SkeletonPose {
     /// Bind pose to posed model space, one per bone.
     pub fn skinning_transforms(&self) -> &[AffineTransform] {
         &self.skinning_transforms
+    }
+}
+
+/// The size of a model that hangs on a bone, taken around a point of the body's model space.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AttachmentScale {
+    /// Factors along the body's own axes, not the bone's.
+    pub factors: [f32; 3],
+    /// What stays in place while everything else moves toward it or away from it.
+    pub center: ScaleCenter,
+}
+
+/// The point an [`AttachmentScale`] leaves where it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ScaleCenter {
+    /// The bone the part hangs on.
+    Bone,
+    /// A point at the bone's height: `x_from_bone` beside it and `y` from the body's middle.
+    BesideBone { x_from_bone: f32, y: f32 },
+}
+
+impl AttachmentScale {
+    /// The transform of model space that scales a part whose bone is at `bone_position`.
+    pub fn transform(&self, bone_position: [f32; 3]) -> AffineTransform {
+        let center = match self.center {
+            ScaleCenter::Bone => bone_position,
+            ScaleCenter::BesideBone { x_from_bone, y } => [bone_position[0] + x_from_bone, y, bone_position[2]],
+        };
+        let linear = std::array::from_fn(|row| std::array::from_fn(|column| if row == column { self.factors[row] } else { 0.0 }));
+        AffineTransform { linear, translation: std::array::from_fn(|axis| center[axis] * (1.0 - self.factors[axis])) }
     }
 }
 
@@ -221,6 +280,10 @@ struct ModelPart {
     geometry: Arc<SkinnedModelGeometry>,
     materials: ModelMaterials,
     mount: PartMount,
+    /// The size of an attached part; `None` keeps the model's own.
+    scale: Option<AttachmentScale>,
+    /// The motion an attached part plays by itself, over and over (the wings among the sashes).
+    own_motion: Option<AnimationPlayback>,
     /// One per mesh of the geometry.
     meshes: Vec<PosedMesh>,
     /// For every mesh, for every material part of it: whether a skin names its texture as the one to replace. The
@@ -254,7 +317,7 @@ impl ModelPart {
                 PosedMesh { binding, bone_matrices: Vec::new() }
             })
             .collect();
-        Ok((Self { geometry, materials, mount, meshes, is_skinned, shines: Vec::new() }, warnings))
+        Ok((Self { geometry, materials, mount, scale: None, own_motion: None, meshes, is_skinned, shines: Vec::new() }, warnings))
     }
 
     /// Makes surfaces of the part shine with `power` (an item's shininess; nothing shines at zero): those whose
@@ -275,9 +338,13 @@ impl ModelPart {
         let skinning_transforms = match self.mount {
             PartMount::Linked => body_pose.skinning_transforms(),
             PartMount::Attached { parent_bone_index } => {
-                let parent_bone_world = body_pose.world_transforms().get(parent_bone_index).copied().unwrap_or(AffineTransform::IDENTITY);
+                let bone_world = body_pose.world_transforms().get(parent_bone_index).copied().unwrap_or(AffineTransform::IDENTITY);
+                let parent_bone_world = self.scale.map_or(bone_world, |scale| scale.transform(bone_world.translation).after(&bone_world));
                 attached_pose = match self.geometry.main_skeleton() {
-                    Some(skeleton) => SkeletonPose::attached(skeleton, &parent_bone_world),
+                    Some(skeleton) => {
+                        let local_transforms = self.own_motion.as_ref().map(|playback| playback.sample(skeleton)).unwrap_or_default();
+                        SkeletonPose::attached(skeleton, &parent_bone_world, &local_transforms)
+                    }
                     // Without bones of its own the part is carried by the parent bone as it is.
                     None => SkeletonPose { skinning_transforms: vec![parent_bone_world], world_transforms: vec![parent_bone_world] },
                 };
@@ -360,7 +427,7 @@ impl AnimatedModel {
     }
 
     /// Hangs a model on the bone of the body called `bone_name` (a weapon on `equip_right`); it follows that bone
-    /// rigidly, in the rest pose of its own skeleton.
+    /// rigidly, in the rest pose of its own skeleton until it is given a motion.
     pub fn attach_part(&mut self, resources: &ResourceManager, context: &GpuContext, renderer: &Renderer, pack_path: &str, bone_name: &str) -> Result<PartHandle> {
         let parent_bone_index = self.skeleton().bone_index(bone_name).with_context(|| format!("'{}' iskeletinde '{bone_name}' adlı kemik yok", self.body().geometry.pack_path))?;
         let (part, warnings) = ModelPart::load(resources, context, renderer, pack_path, &[], PartMount::Attached { parent_bone_index }, None)?;
@@ -382,6 +449,27 @@ impl AnimatedModel {
         if let Some(Some(part)) = self.parts.get_mut(handle.0) {
             part.polish(power, WEAPON_SPHERE_MAP_INDEX, false);
         }
+    }
+
+    /// Gives an attached part another size (the shoulder sash, which is made for the largest body).
+    pub fn scale_part(&mut self, handle: PartHandle, scale: AttachmentScale) {
+        if let Some(Some(part)) = self.parts.get_mut(handle.0) {
+            part.scale = Some(scale);
+            part.follow(&self.pose);
+        }
+    }
+
+    /// Lets an attached part play `clip` over and over, whatever the body does
+    /// (`CGrannyModelInstance::SetMotionPointer`); [`advance_own_motions`](Self::advance_own_motions) moves it on.
+    pub fn play_own_motion(&mut self, handle: PartHandle, clip: Arc<AnimationClip>) {
+        if let Some(Some(part)) = self.parts.get_mut(handle.0) {
+            part.own_motion = Some(AnimationPlayback::new(clip, PlaybackMode::Looping));
+        }
+    }
+
+    /// Moves the parts' own motions on; they show with the next pose.
+    pub fn advance_own_motions(&mut self, delta_seconds: f32) {
+        self.parts.iter_mut().flatten().filter_map(|part| part.own_motion.as_mut()).for_each(|playback| playback.advance(delta_seconds));
     }
 
     /// Takes a linked or attached part off again (changing the weapon, the hair). The body stays; asking to remove
@@ -416,15 +504,15 @@ impl AnimatedModel {
         self.set_pose(SkeletonPose::bind(self.skeleton()));
     }
 
-    /// Poses the model as `animation` has it at `time_seconds` (clamped to the animation; a playback's
-    /// [`sample_time`](AnimationPlayback::sample_time) does the looping).
+    /// Poses the model as `animation` has it at `time_seconds` (clamped to the animation; one that loops is
+    /// shown by [`apply_playback`](Self::apply_playback)).
     pub fn apply_animation(&mut self, animation: &Animation, time_seconds: f32) {
         self.apply_local_transforms(&animation.sample_skeleton(self.skeleton(), time_seconds));
     }
 
     /// Poses the model as `playback` has it now.
     pub fn apply_playback(&mut self, playback: &AnimationPlayback) {
-        self.apply_animation(&playback.clip().animation, playback.sample_time());
+        self.apply_local_transforms(&playback.sample(self.skeleton()));
     }
 
     /// Poses the model with one local transform per bone of [`skeleton`](Self::skeleton) (missing ones are the rest

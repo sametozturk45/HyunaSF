@@ -92,6 +92,36 @@ fn rows_that_do_not_fit_are_scrolled_and_cut_off_at_the_list() {
 }
 
 #[test]
+fn rows_of_a_dragged_screen_are_cut_off_where_the_list_is_now() {
+    let mut view = log_view();
+    view.set_list_rows("quests", long_rows());
+    view.set_list_scroll("quests", 25.0);
+    view.layout(SURFACE, &FixedSizes);
+    let list = view.structure().find("quests").unwrap();
+    let (box_before, commands_before) = (view.rectangle(list), view.paint(&FixedSizes));
+
+    // Farther than the list is large, both ways, without a new layout: dragging does not cause one.
+    for offset in [[300.0, 200.0], [-300.0, -200.0]] {
+        view.set_offset(offset);
+        let moved = [offset[0] * SURFACE.scale, offset[1] * SURFACE.scale];
+        let list_box = view.rectangle(list);
+        assert_eq!([list_box.left, list_box.top], [box_before.left + moved[0], box_before.top + moved[1]]);
+        let commands = view.paint(&FixedSizes);
+        assert_eq!(commands.len(), commands_before.len(), "no row is skipped at {offset:?}");
+        for (command, before) in commands.iter().zip(&commands_before) {
+            assert_eq!(command.clip, before.clip.map(|_| list_box), "at {offset:?}");
+        }
+        assert_eq!(shown_texts(&view), ["Kurt Avı", "3", "Kayıp Mektup"]);
+        // What a new layout would say is the same.
+        let mut placed_anew = log_view().with_offset_of(&view);
+        placed_anew.set_list_rows("quests", long_rows());
+        placed_anew.set_list_scroll("quests", 25.0);
+        placed_anew.layout(SURFACE, &FixedSizes);
+        assert_eq!(commands, placed_anew.paint(&FixedSizes));
+    }
+}
+
+#[test]
 fn the_scroll_bar_shows_how_far_its_list_is_scrolled_and_hides_while_everything_fits() {
     let mut view = log_view();
     let (bar, handle) = (view.structure().find("bar").unwrap(), view.structure().find("handle").unwrap());

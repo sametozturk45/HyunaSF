@@ -1,0 +1,14 @@
+/* Arındırma (obsidian): ejderha taşı penceresinin solunda, alt kenarları aynı hizada. */
+#dragon-soul-refine { right: 900; bottom: 96; width: 296; gap: 8; padding: 12 12 13 12; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 22; }
+#mode-tabs { direction: row; gap: 4; }
+#work-row { direction: row; align: center; justify: between; padding: 9 18 9 10; }
+#materials { columns: 5; rows: 3; cell-size: 32; gap: 2; padding: 1; image: "theme:obsidian/assets/slot-tile-34.png"; image-fit: tile; }
+#arrow { width: 16; height: 16; image: "theme:obsidian/assets/refine-arrow.png"; pointer: none; }
+#result { width: 32; height: 32; shadow: #e6c47850 12 0 0; }
+#fee-row { direction: row; justify: between; align: center; min-height: 20; padding: 0 4; }
+#fee { font-size: 13; text-color: $gold-bright; }
+#automatic-button:selected { image: "theme:obsidian/assets/btn-hover.png"; shadow: #6fb2f2a0 14 0 0; }
+#automatic-button:selected text { text-color: $gold-bright; }
+#refine-button { min-width: 96; }
+.item-tooltip { position: absolute; }

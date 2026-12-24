@@ -544,7 +544,7 @@ fn lying_heading_degrees(origin: &Mat4) -> f32 {
 }
 
 /// One playing effect (`CEffectInstance`): call [`Self::advance`] every frame, then draw
-/// [`Self::particle_batches`]; drop it once [`Self::is_over`].
+/// [`Self::particle_batches`] and the effect's meshes as they are at [`Self::age_seconds`]; drop it once [`Self::is_over`].
 #[derive(Debug, Clone, PartialEq)]
 pub struct EffectInstance {
     effect: Arc<EffectData>,
@@ -553,13 +553,37 @@ pub struct EffectInstance {
     /// Effect space to drawn space, as of the last step.
     origin: Mat4,
     emitting: bool,
+    /// Seconds played so far.
+    age_seconds: f32,
+    /// The age at which the last of the effect's meshes is over; 0 without meshes.
+    meshes_end_at: f32,
 }
 
 impl EffectInstance {
     /// Starts playing `effect` from its beginning. Instances with the same seed play exactly alike.
     pub fn new(effect: Arc<EffectData>, seed: u64) -> Self {
         let particle_systems = effect.particles.iter().enumerate().map(|(system_index, system)| ParticleSystemInstance::new(system_index, system)).collect();
-        Self { effect, particle_systems, random: EffectRandom::new(seed), origin: Mat4::IDENTITY, emitting: true }
+        Self { effect, particle_systems, random: EffectRandom::new(seed), origin: Mat4::IDENTITY, emitting: true, age_seconds: 0.0, meshes_end_at: 0.0 }
+    }
+
+    /// The same for an effect with meshes: they keep it alive until it is `meshes_end_at` seconds old.
+    pub fn with_meshes_until(mut self, meshes_end_at: f32) -> Self {
+        self.meshes_end_at = meshes_end_at;
+        self
+    }
+
+    pub fn age_seconds(&self) -> f32 {
+        self.age_seconds
+    }
+
+    /// Effect space to drawn space, as of the last step.
+    pub fn origin(&self) -> Mat4 {
+        self.origin
+    }
+
+    /// Its meshes show; they are gone at once when it is stopped, while the living particles play out.
+    pub fn shows_meshes(&self) -> bool {
+        self.emitting
     }
 
     pub fn effect(&self) -> &Arc<EffectData> {
@@ -574,14 +598,15 @@ impl EffectInstance {
         if !elapsed_seconds.is_finite() || elapsed_seconds <= 0.0 {
             return;
         }
+        self.age_seconds += elapsed_seconds;
         let step_count = (elapsed_seconds / MAXIMUM_STEP_SECONDS).ceil().max(1.0);
         let step_seconds = elapsed_seconds / step_count;
         for _ in 0..step_count as u32 {
             for system_instance in &mut self.particle_systems {
                 system_instance.update(&self.effect.particles[system_instance.system_index], step_seconds, &origin, self.emitting, &mut self.random);
             }
-            // Mesh elements (`CEffectMeshInstance`) and light elements (`CLightInstance`) are updated here once
-            // they are played; they keep the effect alive like the particle systems do.
+            // Light elements (`CLightInstance`) are updated here once they are played; they keep the effect alive
+            // like the particle systems do.
         }
     }
 
@@ -595,7 +620,8 @@ impl EffectInstance {
     /// themselves. An effect is not over before its first step, and one that is not emitting ends when its
     /// particles do.
     pub fn is_over(&self) -> bool {
-        self.particle_systems.iter().all(|system_instance| !system_instance.alive || (!self.emitting && system_instance.started && system_instance.particles.is_empty()))
+        let meshes_are_over = !self.emitting || self.age_seconds >= self.meshes_end_at;
+        meshes_are_over && self.particle_systems.iter().all(|system_instance| !system_instance.alive || (!self.emitting && system_instance.started && system_instance.particles.is_empty()))
     }
 
     /// How many particles are alive in all systems together.
@@ -604,8 +630,7 @@ impl EffectInstance {
     }
 
     /// What to draw this frame: per particle system and texture frame the live particles in drawn space, in the
-    /// order the old client draws them (systems in file order, frames in order). Mesh elements will get their own
-    /// list beside this one.
+    /// order the old client draws them (systems in file order, frames in order).
     pub fn particle_batches(&self) -> Vec<ParticleBatch<'_>> {
         let mut batches = Vec::new();
         for system_instance in &self.particle_systems {

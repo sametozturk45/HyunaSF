@@ -301,7 +301,7 @@ Buff / destek (`skill_casting::support_effects` → `PlayerCharacter::apply_skil
 * Sunucunun modellediği noktalar: hız (ATT/MOV/CAST), MAX_HP/MAX_SP, ATT/DEF_GRADE_BONUS; diğer noktalar (kritik, blok, kaçınma,
   yansıtma...) listeye girer; savaş formüllerine F4.17a ve F4.22 ile bağlandı.
 
-Henüz yok: `CG_SHOOT` (ok becerileri, `USE_ARROW_DAMAGE`), yavaşlatma/sersemletme/zehir/yanma/kanama etkileri ve bağışıklıkları,
+Yavaşlatma / sersemletme / zehir / yanma / kanama F4.23a ile (canavarlara), oklar F4.23b ile geldi. Henüz yok:
 parti buff'ları, `MUYEONG`/charge becerileri, `AMSEOP` arkadan vuruş çarpanı, zincir şimşek, buff'ların DB'ye kaydedilmesi (oturum kapanınca
 buff'lar kaybolur), süre başına SP maliyetinin (`sp_cost`) düşülmesi.
 
@@ -388,11 +388,23 @@ Formüllerin Rust tarafında ve DB'de kaynağı yoktu; aşağıdaki kurallar kul
 | Beceri hasarı / karşı koyma | Skill vuruşunda aynı kural |
 | Blok | Düz vuruş `bonus` % ihtimalle 0 hasar |
 
-Dışarıda: zehir / yavaşlatma, sınıf bonusları (oyuncuya karşı dövüş yok), `ATTBONUS_CZ`. Sersemletme, HP / SP emme, silah / büyü dirençleri ve elementler F4.22 ile geldi.
+Dışarıda: sınıf bonusları (oyuncuya karşı dövüş yok), `ATTBONUS_CZ`. Sersemletme, HP / SP emme, silah / büyü dirençleri ve elementler F4.22 ile geldi.
 
 Açık:
 
-- [ ] F4.17b — azami HP / SP yüzdesi (`APPLY_MAX_HP_PCT / MAX_SP_PCT`): formülde özel iksir için 3500 sınırı var, eşya için aynı sınır mı?
+- [x] F4.17b — azami HP / SP yüzdesi (`APPLY_MAX_HP_PCT / MAX_SP_PCT`), karar (kullanıcı, 2026-12-23): özgündeki gibi. Özgün
+  `PointChange(POINT_MAX_HP)` kaynağa bakmaz: iksir ve eşya yüzdeleri toplanır, birlikte en çok 3500 can / 800 SP verir. Yüzde yalnız
+  çıplak tabandan hesaplanır (sınıf + rastgele kısım + eğitilmiş VIT / INT, özgün `GetRealPoint`); düz bonuslar ve eşya / etkiden gelen
+  VIT / INT üstüne eklenir. Önceden Rust bunları da tabana katıyordu (iksirler fazla veriyordu), düzeltildi. Yüzdenin kendisi de
+  (nokta 119 / 120) client'a gider. Kod: `player_character.rs` `max_hit_points` / `max_spell_points`, `equipment::point_of_item_apply`.
+  Bonusu taşıyanlar: 20000-21099 arası zırhlar, bazı saç kostümleri, ejderha taşları.
+- [x] F4.17e — azami can / SP veren eşya takılınca o anki can / SP de aynı oranda büyür, çıkınca küçülür (özgün `ApplyPoint`; karar
+  kullanıcı, 2026-12-23). Düz ve yüzde bonuslar, taş, takı mücevheri, efsun ve ejderha taşı destesi dahil. VIT / INT, iksir ve etkiler
+  yalnız azamiyi oynatır; ölüye işlemez. Girişte oran yoktur, kayıtlı can / SP geri gelir (deste yeniden başlarken de), yoksa her girişte
+  can artardı. Fark: özgün `float` ile hesaplar, Rust tam sayıyla (dolu bar tam dolu kalır); aynı eşyada VIT ve can varsa oran VIT'siz
+  hesaplanır (özgünde bonusların sırasına bağlı). Kod: `vitals::MaximumRatio`, `PlayerCharacter::refresh_parts` / `gear_resumed`.
+  Aynı işte düzelen hata: eşya değiştirirken puanlar "çıplak" ara durumla karşılaştırılıyordu, bonuslu eşyanın yerine bonussuz takılınca
+  client düşen değerleri duymuyordu.
 - [x] F4.17c — skill hasarında savunma iki kez düşülüyordu; özgünde `atk` savunmasızdır, savunma bir kez, sonda düşer (2026-12-22, F4.22).
 - [ ] F4.17d — giyme şartı (`check_wearable`) hâlâ verilen statlara bakıyor, bonuslu toplamlara değil.
 
@@ -741,10 +753,10 @@ Kod: `mounts.rs` (saf kurallar), `equipment.rs`, `player_character.rs` (`mount_v
 
 - **Binmek = binek kostümünü giymek** (`ENABLE_MOUNT_COSTUME_EX_SYSTEM`): `COSTUME_MOUNT` eşyası 21. giyme hücresine
   (`WEAR_COSTUME_MOUNT`) girer; `APPLY_MOUNT` değeri hayvanın mob numarasıdır (`POINT_MOUNT`). Binme durumu
-  saklanmaz, giyilenden türer: yeniden girişte karakter bineklidir, ölünce inmez (`DISABLE_STOP_RIDING_WHEN_DIE`).
+  giyilenden türer (inmiş olmak eşyanın soketindedir, F4.21a-2); ölünce inmez (`DISABLE_STOP_RIDING_WHEN_DIE`).
   Tablodaki 245 bineğin hepsi bu türdür.
 - **`/ride`** (özgün client'ta Ctrl+G): binekteyse iner, değilse normal envanter sayfalarındaki ilk bineğe biner; binek
-  yoksa `[LS;501]`. **`/unmount`** yalnız iner. İnerken envanterde yer yoksa binek kalır, `[LS;1130]`.
+  yoksa `[LS;501]`. **`/unmount`** yalnız iner. **2026-12-23'te değişti (F4.21a-2):** inince eşya çantaya dönmez.
 - **Görünüm:** özgün client binek numarasını yalnız karakter yeniden eklenirken okur (`CHARACTER_UPDATE`'tekini yok
   sayar). Bu yüzden binince / inince karakterin kendisine ve görenlere `CHARACTER_ADD` + `CHAR_ADDITIONAL_INFO` +
   `CHARACTER_UPDATE` gider; binekten bineğe geçişte arada yaya görünüm yollanır.
@@ -767,6 +779,67 @@ ilk girişte seçilen binek / evcil hayvan / kostüm hediyesi (`intromount.*`; k
 `/item 71124`, `/ride` ile eşya 21. hücreye geçti; yeniden girişten sonra `/ride` ile çantaya döndü, ardından duygu
 gösterildi. **Doğrulanmadı:** hayvanın görünümü (Rust client bineği çizmiyor; özgün client'ta denenmedi), canlıda ikinci
 oyuncu, canlıda ret mesajları ve hasar / tecrübe artışı.
+
+## F4.21a-2 — inince binek takılı kalır ve etrafta dolaşır (2026-12-23, commit'lenmedi)
+
+**Karar (kullanıcı, 12-23):** binekten inince eşya kostüm hücresinden çıkmaz, hayvan oyuncunun etrafında yürür. **Orijinalden bilinçli
+fark:** orijinalde binek kostümü inince çantaya döner (`UnEquipSpecialRideUniqueItem`); sahibinin yanında yürüyen yalnız ahırdaki
+attır (`HorseSummon`, `StateHorse`). Bu dilimde yalnız mesafeler o attan alındı, yürüyüş biçimi evcil hayvanla ortaktı; at gibi yürümesi
+F4.21a-3'te geldi.
+
+Kod: `mounts.rs` (`dismount`, `ride_mount`, `walking_mount_vnum`), `companions.rs` (takip ve gezinme kuralları),
+`population.rs` (`summon_companion`, `lead_companions`), `non_player.rs` (`look_after_owner`), `connection.rs` (`settle_walking_mount`). Testler:
+`tests/unit/game/{companions,population,player_character}.rs`, `tests/player/mounts.rs`.
+
+- **İnme / binme:** `/ride` ya da `/unmount` ile inince eşya 21. hücrede kalır, soket 2 = 1 olur ve kaydedilir. `/ride` önce yanda
+  yürüyen bineğe, o yoksa çantadaki ilk bineğe biner. İnmek için çantada yer gerekmez.
+- **Çıkışta, girişte ve ışınlanmada** durum korunur: inmiş giren inmiş gelir, hayvan da onunla gelir.
+- **Eşya hücreden çıkınca** soket sıfırlanır ve hayvan gider. Başka binek takılırsa ona hemen binilir.
+- **Efsunlar yalnız binekteyken sayılır** (hız, canavara karşı güç, tecrübe ...); inince eskisi gibi düşer. **Varsayım**, karar
+  kullanıcının: takılıyken yayayken de sayılsın mı.
+- **Dolaşma** (`StateHorse`; takibin bugünkü hâli F4.21a-3'te): sahibine 4 m'den uzaksa peşinden gider, 1,5-3 m kala durur.
+  Yakındayken 5-12 saniyede bir 2-4 m gezinir. Sahibi ölünce yanında bekler. NPC sayılır, vurulmaz.
+- **İnince yönü** (düzeltme, 2026-12-24, kullanıcı isteği): hayvan, binicisinin baktığı yöne bakarak belirir
+  (`CompanionOwner::facing_degrees`). Önceden çevredeki rastgele noktadan sahibine dönüyordu, yani her inişte başka yöne bakıyordu.
+  İlk gezintisine de 5-12 saniye sonra çıkar (`first_stroll_pause_ms`); yoksa yarım saniye sonra başka yöne dönüyordu. **Orijinalden
+  bilinçli fark:** at sahibinin tersine bakar (`HorseSummon`: `GetRotation() + 180`) ve hemen gezinir. Evcil hayvan eskisi gibi sahibine bakar.
+- **Attan farklar:** 45 m'den uzaksa sahibinin yanında yeniden belirir (atta böyle bir kural yoktu); sunucuda hareket verisi
+  olmayan 47 binek (137'den) 300 yerine 741 hızla koşar, yoksa yaya sahibinin (450) gerisinde kalırdı; gezinirken zeminin yürünebilir
+  olduğuna bakılmaz (sunucuda bu veri okunmuyor, canavarlar da bakmıyor).
+
+## F4.21a-3 — yanda yürüyen binek askeri at gibi yürür (2026-12-24, commit'lenmedi)
+
+**Karar (kullanıcı, 12-24):** yürüyüş evcil hayvandan değil askeri attan alınsın. Kaynak: `char_state.cpp` (`StateHorse`, `StateMove`),
+`char.cpp` (`CHARACTER::Follow`, `IsChangeAttackPosition`, `Goto`). Kod: `companions.rs` (`meeting_point`, `changes_side`, `place_beside`),
+`non_player.rs` (`look_after_owner`), `population.rs` (`lead_mount`, `lead_pet`), `world.rs` (`PlayerSnapshot::{walk, current_position,
+heading}`), `mob_ai.rs` (`WalkPath`). Evcil hayvanın kuralları ve test değerleri değişmedi; iki hayvanın yolu artık ayrı fonksiyonlarda.
+
+- **Yoldayken bakmaz:** hedefine varır, 1, 2 ya da 3 saniye dinlenir, sonra yeniden bakar (gezinti de böyle). Varış, özgündeki gibi durum
+  vuruşuyla fark edilir (takipte 0,5 sn, gezintide 0,16 sn).
+- **Sahibinin gideceği yere koşar:** sahibi yürüyorsa yönü ve hızıyla buluşma noktası hesaplanır; yol, şimdiki uzaklıktan uzun olmaz.
+  Sahibi duruyorsa ya da hayvandan hızlı uzaklaşıyorsa olduğu yere gider. Sahibin yeri artık adımın sonu değil o anki yeridir; hızı son
+  adımının uzunluğu ve süresidir (özgün kendi hareket verisinden hesaplar).
+- **Koşma / yürüme:** yalnız 7 m'den **uzaksa** koşuya geçer; 4-7 m arasında kipi neyse öyle gider. Yürümeye yalnız gezinti geçirir,
+  ilk kip koşudur.
+- **Durduğu yan değişir:** sahibine 5 m'den yakınsa geldiği yönün çevresinde (iki kez ±90°), uzaksa herhangi bir yanda durur. Yanı,
+  menzil + 1 m'den uzaktayken 1 saniyede, yakındayken 10 saniyede bir değiştirebilir; pratikte her takipte değiştirir. Boss ve üstü
+  rütbe düz gelir (137 binekten 2'si).
+
+**Attan farklar** (F4.21a-2'dekiler sürer): 45 m'de yeniden belirme yoldayken de denetlenir; doğduğu yerden 80 m uzaklaşınca geri dönme
+(`ENABLE_AGGR_MOB_AWAY_FIX`) binek için alınmadı; seçilen yanın yürünebilir olduğuna bakılmaz (özgün en çok 15 kez yeniden dener, sunucu
+bu veriyi okumuyor), hayvan bazen duvarın ya da suyun içinde durabilir.
+
+**Karar bekliyor (yürüme hızı):** özgün `GetMoveMotionSpeed` yürüme hareketini yalnız oyuncuda seçer; at ve evcil hayvan yürürken de yolun
+süresi koşu hızından hesaplanır. Bizde yürüyen hayvanın süresi yürüme hızındandır (F4.25'ten beri; karar kaydı yok, değiştirilmedi). Öneri:
+böyle kalsın. Rust client yolu paketteki sürede oynatır; koşu süresi verilirse hayvan yürüme hareketiyle 2,5 kat hızlı kayar.
+
+**Test:** `tests/unit/game/{companions,population,world}.rs`, `tests/player/mounts.rs`. 18 kural bilerek bozuldu, hepsi yakalandı.
+`a_mount_runs_after_its_owner_also_in_the_middle_of_a_stroll` özgünle çelişiyordu (at gezintisini yarıda bırakmaz); yerine
+`a_mount_finishes_its_stroll_and_rests_before_it_runs_after_its_owner` geldi.
+**Doğrulama:** clippy sıfır uyarı, `cargo test --workspace` 2287 geçti / 0 kaldı / 61 atlandı. Canlıda (`channel-1`, test hesabı, geçici bot,
+32003) paket kaydı: yolda sapma yok, varıştan 1-3 saniye sonra yeni yol, 23 m gerideyken koşuya geçiş, her seferinde başka yan. Başsız Rust
+client ile binme, inme, 5 saniye koşu, durma: hayvan sahibinin yanına geldi. **Doğrulanmadı:** gerçek pencerede akıcılık, ikinci oyuncunun
+gözünden, haritalar arası ışınlanma, özgün (Wine) client.
 
 ## Düzeltmeler — 2026-12-18 (kullanıcı geri bildirimi)
 
@@ -834,7 +907,7 @@ canavarlar yakın dövüş vurur (özgünde düz vuruşları yok); hasar sayıs�
 
 - canavarların kendi kritik / delici / sersemletme / zehir / yavaşlatma şansları (`mob_proto` `ENCHANT_*`; kritik 959, delici
   1259, sersemletme 516 canavarda var): oyunu zorlaştırır, karar kullanıcının;
-- oyuncunun sersemlemesi; zehir, kanama, yavaşlatma (`SLOW_PCT`, `POISON_PCT`, `POISON_REDUCE`); mana kalkanı;
+- oyuncunun sersemlemesi; mana kalkanı (oyuncunun canavara verdiği zehir, kanama ve yavaşlatma F4.23a ile geldi);
 - `EXP_DOUBLE_BONUS`, `GOLD_DOUBLE_BONUS`, `POTION_BONUS`, `MALL_ITEMBONUS / GOLDBONUS`, sınıf bonusları ve dirençleri,
   `ATTBONUS_CZ`, `DAMAGE_SP_RECOVER`, `REFLECT_CURSE`, `SKILL_RESIST_PENETRATE`, `FLAG_IGNORE_TARGET_RATING` (beceri 62).
 
@@ -843,3 +916,190 @@ formülden elle hesaplandı), `tests/in-game/combat.rs` (iki oyuncu: izleyen, ba
 **Doğrulama:** clippy sıfır uyarı, `cargo test --workspace` 2028 geçti / 0 kaldı / 61 atlandı. Canlıda (`channel-1` yeniden kuruldu)
 test hesabı kaplanlara vururken client `EFFECT_CRITICAL` x1, `EFFECT_DAMAGE_CRITICAL` x1, `EFFECT_PENETRATE` x8 çizdi.
 **Doğrulanmadı:** canlıda çalma, sersemletme, yansıtma, dirençli canavara vuruş ve beceri kritiği; gerçek pencere.
+
+## F4.23a — durum etkileri: zehir, kanama, yanma, yavaşlatma, sersemletme (2026-12-23, commit'lenmedi)
+
+Kaynak: `char_resist.cpp` (`AttackedByPoison / Bleeding / Fire` ve olayları), `battle.h` (`AttackAffect`,
+`SkillAttackAffect`), `battle.cpp` (`NormalAttackAffect`), `char_skill.cpp` (`FuncSplashDamage`). Kod: `ailments.rs` (saf:
+zarlar ve canavarın üstünde süren etkiler), `combat.rs`, `skill_casting.rs`, `non_player.rs`, `population.rs`
+(`hurt_by_ailment`), efsun eşlemeleri `equipment.rs` / `point_types.rs`. **Kapsam: oyuncu canavara verir.** Oyuncuya veren bir şey yok.
+
+| Etki | Düz vuruş (efsun) | Beceri (bayrağı) | Ne yapar |
+|---|---|---|---|
+| Zehir | `POISON_PCT` 12, yüzde | 33, 35, 36 (`ATTACK_POISON`), yüzde | 3 saniyede bir, 10 kez; öldürmez, 1 can bırakır; bulut 31 sn |
+| Kanama | `BLEEDING_PCT` 93, yüzde | 170 (`ATTACK_BLEEDING`), yüzde | Zehir gibi, ama öldürebilir; sayı zehir renginde |
+| Yanma | yok | 92, 93 (`ATTACK_FIRE_CONT`): ikinci puan formülü hasar, ikinci süre formülü şans | 3 saniyede bir, 5 kez; öldürebilir; alev 16 sn |
+| Yavaşlatma | `SLOW_PCT` 14, yüzde | 80 (`ATTACK_SLOW`), binde | Yürüme hızı 30 düşer; düz vuruşta 20 sn |
+| Sersemletme | `STUN_PCT` 13 (F4.22) | 18, 107, 171 (`ATTACK_STUN`), binde | Düz vuruşta 4 sn, beceride formülün süresi |
+
+- **Zehir ve kanama hasarı** azami canın bindesi, canavarın rütbesine göre 80 / 50 / 40 / 30 / 25 / 1; `mob_proto` `RESIST_POISON`
+  bu sayıdan **düşer** (80 ve üstü tam koruma). İlk acı hemen gelir.
+- Bir canavar ömründe bir kez zehirlenir ya da kanar; biri diğerini de engeller. Saldırandan yüksek seviyede tutma şansı
+  düşer: 1-8 seviye farkta %90 / 80 / 70 / 50 / 30 / 10 / 5 / 0.
+- Bloklanan vuruş da etki verir; öldüren vuruş vermez. Beceride yalnız ilk bayrak sayılır (sersemletme, yavaşlatma, yanma, zehir,
+  kanama sırasıyla). Bağışıklık: `IMMUNE_STUN`, `IMMUNE_SLOW`; `IMMUNE_POISON` özgünde de okunmaz.
+- Hasar etkiyi verenindir: tecrübe ve düşürme payına girer, öldürürse öldürme onundur. Veren oyundan çıktıysa etki sürer ama sayı
+  görünmez, pay yazılmaz.
+- Canavarı **seçmiş** olan oyuncuların can çubuğu her acıda güncellenir (`Population::select`; özgün `BroadcastTargetPacket`).
+- `POISON_REDUCE` 41, `BLEEDING_REDUCE` 92, `IMMUNE_SLOW` 49 puanları sayılır ve gösterilir; oyuncuya etki veren bir şey olmadığı için
+  bugün karşılıkları yok.
+
+**Özgünden bilinçli fark:** etki hasarının sayısını görüş alanındaki herkes görür (F4.22'deki gibi; özgünde yalnız hedefi seçmiş saldıran).
+
+**Taşınmayanlar:** canavarların kendi etki şansları (karar kullanıcının, F4.22) ve oyuncunun bu etkilere yakalanması; 66'nın iyi
+etkileri silmesi (canavarda iyi etki yok); `CRUSH` itmesi; eşya kutusundan çıkan zehir / yavaşlatma; `/poison`, `/slow`, `/stun` GM komutları.
+
+**Test:** `tests/unit/game/{ailments,combat,skill_casting,non_player,population,equipment,player_character}.rs`,
+`tests/in-game/combat.rs` (iki oyuncu: izleyen, zehir işaretini ve sayısını görür).
+**Doğrulama:** clippy sıfır uyarı, `cargo test --workspace` 2079 geçti / 0 kaldı / 61 atlandı. Canlıda (`channel-1` yeniden kuruldu) efsunlu
+kılıçla: 2602'ye zehir üç saniyede bir on kez 88 vurdu (2940 canın binde 30'u), işaret 31 saniyede kalktı; 101 yavaşladı, hızı 100'den 70'e indi.
+**Doğrulanmadı:** canlıda kanama, yanma, beceriyle verilen etkiler, etkinin öldürmesi, özgün (Wine) client.
+
+## F4.23b — ok hasarı ve ok becerileri (2026-12-23, commit'lenmedi)
+
+Kaynak: `char_battle.cpp` (`CFuncShoot`, `GetArrowAndBow`, `UseArrow`), `battle.cpp` (`CalcArrowDamage`), `char_skill.cpp`
+(`FuncSplashDamage`), `input_main.cpp` (`Attack`). Kod: `combat.rs` (`Archer`, `arrow_damage`, `arrow_hit`), `skill_casting.rs`
+(`Fighter`, `hits_only_by_shot`), `player_character.rs` (`archer_profile`, `plain_shot_cost`), `equipment.rs` (`real_time_is_over`),
+`connection.rs` (`on_shoot`, `shoot_arrow_at`).
+
+- **Kim atar:** düz oku (`CG_SHOOT` tür 0) yalnız ninja atar. Elde yay, ok yuvasında ok ya da süresi bitmemiş sadak gerekir; yoksa
+  atış sessizce düşer. Tür 1 (canavarın büyü topu) oyuncuya kapalı.
+- **Bedel:** hançer grubundaki ninja ok başına 5 SP öder (yetmezse atış yok); yay grubu ve grupsuz ninja ödemez.
+- **Ok harcanmaz:** özgünde sayacı düşüren satırlar yorumda. Korundu.
+- **Hasar:** yayın zarı iki kat + okun `value3`'ü; sonrası düz vuruş gibi (isabet, yükseltme, yüzde efsunları, ırk / element). Savunmayı
+  geçemeyen ok 0 vurur, 1-5'lik çizik yoktur.
+- **Mesafe:** 5 metreye kadar tam, sonra metre başına %5 düşer (25 metrede 0). `BOW_DISTANCE` efsunu tam hasar mesafesini metre olarak
+  uzatır. Sadaktan çıkan ok güç kaybetmez.
+- **Kurban:** ok direnci düşer, kaçınabilir; bloklayamaz, yansıtamaz. Zehir / sersemletme gibi vuruş efsunları okta da işler
+  (kaçınılsa bile).
+- **Beceriler** 46, 47, 48, 50: `atk` okun savunmasız hasarıdır; alan becerisinde her kurbanın kendi mesafesi sayılır. Yay ve ok yoksa
+  vurmaz. Yalnız atışla vururlar; `CG_ATTACK` ile bildirilen vuruş reddedilir. 51 özgündeki gibi `CG_ATTACK` ile bildirilir, `atk`'sı yine
+  oktur. 50 ve 51 zehirler.
+
+**Özgünden bilinçli farklar:**
+
+- Düz atışın menzili var: 25 metre + `BOW_DISTANCE`. Özgün sunucuda sınır yoktu: çok uzaktan ok 0 vurur ama yine zehirlerdi, sadak ise
+  client kimi söylerse her mesafeden tam vururdu.
+- Bitiş anı yazılmamış sadak (soket 0 = 0) süresiz sayılır. Özgün, saati eşya oluşurken kurar; bizde süreli eşyaların saati henüz yok.
+- Ok, kurbanın **kendi** `DEF_BONUS` yüzdesine takılır (yakın dövüş gibi). Özgün yanlışlıkla okçununkini kullanıyordu: savunma efsunu takan
+  okçu daha az vuruyordu. Karar (kullanıcı, 2026-12-23): düzeltildi.
+
+**Taşınmayanlar:** 140 (atlı ok; at sistemiyle), `CRUSH` itmesi (50, 51), yürürken atılan okun 0 vurması, saldırı hızı denetimi (yakın
+dövüşte de yok), oyuncuya ok atma. Rust client düz ok atmıyor (`docs/client/game.md`, "yay / ok").
+
+**Test:** `tests/unit/game/{combat,skill_casting,player_character,equipment}.rs`, `tests/in-game/archery.rs` (izleyenin gördüğü sayı,
+SP, menzil, beceri). Sahte db servisine iki ninja eklendi: `archer`, `cutthroat` (`tests/common`).
+**Doğrulama:** clippy sıfır uyarı, `cargo test --workspace` 2097 geçti / 0 kaldı / 61 atlandı. Canlıda (`channel-1` yeniden kuruldu)
+1. seviye ninja 2000 yayı ve 8000 okuyla köpeklere attı: 5 metre içinde 12-39, 17 metrede 6-10, 23 metrede 3, 27 metrede vuruş yok.
+**Doğrulanmadı:** canlıda ok becerileri, SP bedeli, sadak; özgün (Wine) client.
+
+## F4.24 — ejderha taşı ve simya (2026-12-23, commit'lenmedi)
+
+Kaynak: `DragonSoul.cpp`, `dragon_soul_table.cpp`, `char_dragonsoul.cpp`, `item.cpp` (süre ve efsun), `char_item.cpp` (taşıma,
+`UseItemEx`, `CanHandleItem`), `input_main.cpp` (paket 205), `questlua_dragonsoul.cpp`. Client tarafı: `docs/client/ui.md` "Ejderha taşı ve
+arındırma" (U9).
+
+| Kod | İş |
+|---|---|
+| `dragon_soul.rs` | Saf kurallar: vnum, kutu ve takma hücresi, efsunlar, süre, arındırma, 205 / 209 paketleri |
+| `dragon_soul_table.rs`, `apply_names.rs` | `dragon_soul_table.txt` okuyucusu; dosya bozuksa kanal çekirdeği açılmaz |
+| `dragon_soul_actions.rs` | Karakterin taşlarla yaptıkları: takma, deste, süre, çıkarıcı, şarj, arındırma |
+| `connection.rs` | Paket 205, pencere açıkken eşya engelleri, 540-542 etkilerinin db kaydı |
+| `quest/api/dragon_soul.rs` | `ds.is_qualified`, `ds.open_refine_window`, `ds.give_qualification` |
+
+**Envanter.** Yeni taş nereden gelirse gelsin (GM, dükkân, düşme, görev) efsunlarını ve tam süresini alır, pencere 5'teki kendi kutusuna
+girer. Eskiden normal envanterde kalmış taş girişte kutusuna taşınır. Takma hücresi `EQUIPMENT` 32-43 (client'ta 1112-1123). Çıkarırken
+hedef uygun değilse kutuda ilk boş yer bulunur, yer yoksa `[LS;1130]`.
+
+**Desteler.** `/dragon_soul activate <0|1>` ve `deactivate`. Yalnız çalışan destedeki, süresi olan taşların efsunları sayılır. Süre yalnız
+çalışırken düşer, dakikada bir ve bitince yazılır; biten taş kaybolmaz, durur. Çalışan taş kalmazsa deste kapanır. Çalışan deste
+(etki 541 / 542) ve ehliyet (540) `GD_ADD_AFFECT` / `GD_REMOVE_AFFECT` ile saklanır, girişte yeniden başlar. **Öbür etkiler hâlâ
+saklanmıyor** (kart #22); veritabanındaki satırlarına dokunulmaz.
+
+**Arındırma.** Sınıf ve saflık: iki eş taş, sonuç tablodaki ağırlıklarla; çıkan taş yenidir (efsun ve süre baştan). Seviye: bir taş + bir
+malzeme; başarısızlıkta bir seviye düşer, +0 yok olur; efsun türleri kalır, değerleri tablodan yeniden hesaplanır. Süre her durumda tama
+döner (özgün). Çıkan taşın paketi yanıttan önce gider. Pencere açıkken taşıma, atma ve yok etme `[LS;1069]` ile, kullanma, NPC'ye verme,
+yükseltme, alış ve satış sessizce reddedilir.
+
+**Taşa eşya.** 100100 / 100101 takılı taşı çıkarır (her zaman başarılı), 100200 taşı ejderha kalbine çevirir, 100000-100002 süre doldurur,
+71097 ek efsunları yeniden çeker.
+
+**Özgünden bilinçli farklar:**
+
+- Her arındırma isteği yanıt alır. Özgün, pencere kapalıyken, takılı taşta ve boş seviye isteğinde yanıtsız bırakıyordu; client'ın
+  otomatik geliştirmesi 5 saniye bekliyordu.
+- Saflık arındırmasında ilk yerdeki takılı taş da reddedilir (özgün yalnız ikinciden sonrasına bakıyordu).
+- Ağırlığı sıfır olan sonuç hiç çekilmez (özgünde zar tam 0 gelirse çekilebiliyordu).
+- Yerelleştirilmemiş Korece / İspanyolca metinlerin yerine client'taki satırlar (**varsayım**): `[LS;397]`, `[LS;1420]`, `[LS;1404]`,
+  `[LS;1066]`, `[LS;1093;saniye]`.
+
+**Sayılmayan efsunlar:** sınıfa karşı saldırı ve direnç (`ATT_BONUS_TO_WARRIOR` ...,
+`RESIST_WARRIOR` ...; PvP yok). Taşta görünürler, etkileri yoktur.
+
+**Ehliyet:** taş kullanmak için istenmez (özgündeki gibi; karar kullanıcı, 2026-12-23).
+
+**Taşınmayanlar:** `DragonSoulExtTables` (özgün zarı atıp sonucu yok sayıyor); 51501-51999 kutuları (kutu sistemi yok); ejderha kalbinin
+bir günlük ömrü (gerçek zamanlı eşya saatleri sunucuda hiç yok); ticaret, depo ve küp engelleri (o sistemler yok). Bu işten önce `/item`
+ile yapılmış taşlar efsunsuz ve süresizdir, yeniden yapılmalıdır.
+
+**Test:** `tests/unit/game/{apply_names,dragon_soul_table,dragon_soul,dragon_soul_actions}.rs`, `tests/in-game/dragon_soul.rs` (Rust client
+ağ katmanı: takma, deste ve yeniden giriş, sağ tıkla çıkarma, gerçek 20001 görevi ve üç arındırma). Sahte db servisi artık etkileri ve boş
+görev listesini de yolluyor.
+**Doğrulama:** clippy sıfır uyarı, `cargo test --workspace` 2204 geçti / 0 kaldı / 61 atlandı; beş kural bozulunca ilgili test kırmızıya
+döndü. Canlıda (`channel-1` yeniden kuruldu, geçici bot): takma, deste, simyacıyla konuşma, sınıf / saflık / seviye arındırması, taştan
+kalp çıkarma, bir dakikada 60 saniye düşme, çıkarma. db servisi yeniden başlatıldıktan sonra taşlar, takılı taş (`EQUIPMENT` 32) ve deste
+SQL'den geri geldi. Başsız Rust client'ta taş penceresi takılı taşı ve etkin desteyi gösterdi.
+**Doğrulanmadı:** canlıda süre doldurma, çıkarıcı ve 71097 (birim testinde), süresi biten taş, simyacı dükkânı, client penceresinden
+fareyle arındırma, özgün (Wine) client.
+
+## F4.25 — evcil hayvan ve kış kostüm setleri (2026-12-23, commit'lenmedi)
+
+Kaynak: `PetSystem.cpp`, `char.cpp` (`SummonPetFromItem`, `EnterPet`). Kod: `pets.rs` (kurallar ve karakterin hayvan eşyası),
+`population.rs` (`summon_pet`, `lead_pets`, `dismiss_pet`), `non_player.rs` (`Companion`, yürüyüş), `connection.rs` (`use_pet_item`,
+`call_pet`, `resume_pet`). Testler: `tests/unit/game/pets.rs`, `tests/unit/game/population.rs`, `tests/player/pets.rs`.
+Takip kuralları 2026-12-23'te `companions.rs`'e ayrıldı (`summon_companion`, `lead_companions`, `SummonedCompanion`); binek 2026-12-24'te kendi yürüyüşünü aldı (F4.21a-3).
+
+- **Çağırma:** `ITEM_PET` / `PET_PAY` eşyasına çift tıklayınca değer 0'daki mob sahibinin en çok 1 m yanında belirir. Bir hayvan
+  dışarıdayken hangi hayvan eşyası kullanılırsa kullanılsın hayvan gider; yenisi bir sonraki kullanımda gelir (özgündeki gibi).
+- **Eşya:** hayvan dışarıdayken soket 2 = 1'dir ve eşyanın efsunları sahibine sayılır. 34004 ve 34009 özgünde yalnız zindanda
+  efsun verir; zindan henüz olmadığı için şimdilik vermez.
+- **Takip:** 3 m'den uzaksa yürür, 9 m'den uzaksa koşar, 2 m kala durur; 45 m'den uzaksa ya da harita farklıysa sahibinin yanında
+  yeniden belirir. Yürüme ve koşma hızı mob'un hareket verisinden gelir (`MobMotion::walk_speed`).
+- **Yürüme modu (`GC_WALK_MODE`):** mod değişince görenlere, hayvan yürüme modundayken de görünüş paketinin sonunda
+  (`NonPlayer::appearance_packets`) onu yeni gören herkese gider: sonradan gelen oyuncu ve yeniden belirme aynı yoldan. Client yeni
+  varlığı koşar saydığı için koşma modu ayrıca yollanmaz. Yeniden belirme modu sıfırlamaz. Özgün (`CHARACTER::EncodeInsertPacket`)
+  modu yalnız varlık yoldayken yollar; bizde duran hayvan için de gider, yoksa sonraki yürüyüşü koşar görünürdü.
+- **Gitme:** sahip ölünce soket 0 olur ve hayvan gider; eşya elden çıkınca da gider. Çıkışta ve ışınlanmada soket 1 kalır, hayvan
+  girişte geri gelir. Hayvanın ömrü `SummonedCompanion` tutamağına bağlıdır: bağlantı nasıl biterse bitsin dünyada sahipsiz hayvan kalmaz.
+- **Vurulmaz:** tablodaki türü ne olursa olsun NPC sayılır.
+
+**Özgünden farklar:** yeniden belirme sahibin arkasında değil, hayvanın geldiği yöndedir (dünya oyuncunun baktığı yönü bilmiyor).
+Özgün 250 ms'lik vuruşta 400 ms geçince bakar, biz 500 ms'de bir bakarız.
+
+**Taşınmayanlar:** büyüyen hayvan (`growth_petsystem.cpp`), hayvan eşyasının görünüm değişimi, `pet.*` quest fonksiyonları.
+
+### Kış setleri (veri)
+
+Üç tema: Kutup Işığı, Kristal Melek, Altın Yılbaşı. 33 eşya, 3 binek, 3 hayvan.
+
+| | Kutup Işığı | Kristal Melek | Altın Yılbaşı |
+|---|---|---|---|
+| Kostüm / saç | 57571 / 57573 | 57586 / 57588 | 57601 / 57603 |
+| Silah: kılıç, bıçak, hançer, yay, çan, yelpaze | 57575-57580 | 57590-57595 | 57605-57610 |
+| Kanat | 86091 | 86101 | 86111 |
+| Hayvan (mob) | 57582 (34437) | 57597 (34438) | 57612 (34439) |
+| Binek (mob) | 57583 (20600) | 57598 (20601) | 57613 (20602) |
+
+- **Sunucu:** satırlar `data/server/proto/*`, hareket verisi `data/server/game/monster/ivan_ch2026_*`.
+- **Client:** paketler `hyunasf_costumes` (model, doku, simge) ve `hyunasf_costume_tables` (değişen 13 tablo). `Index`'teki yerleri bilerek
+  seçildi (5. ve 20. sıra): aynı yolu taşıyan dosyalarda kazananı bu sıra belirler, başka yere taşınırsa ilgisiz dosyalar değişir.
+- **Uyarlananlar:** bu sürümde kanat türü yok, kanatlar kuşak (`COSTUME_ACCE`) oldu; client kuşağın arka efektini vnum'un son üç
+  hanesinden seçtiği için setin 85584 / 85588 / 85592 numaraları değişti. Bineğin mob'u `APPLY_MOUNT`'a yazıldı. Kutup Işığı bineğinin
+  arşivde olmayan `run.msa`'sı öteki ikisinin kuralıyla yazıldı (yürüyüşün süresi, iki katı yol).
+- Setin eşyaları efsunsuz gelir; efsun eklenmedi.
+
+**Doğrulama:** clippy sıfır uyarı, `cargo test --workspace` 2243 geçti; kuralların beşi bilerek bozulunca testler kırıldı. Tablo satır
+sayılarını sabitleyen test (`tests/modules/proto/real_data.rs`) yeni sayılara güncellendi. Canlıda (test hesabı, sura, başsız client): üç
+temanın kostümü, saçı, kılıcı, kanadı, bineği ve hayvanı göründü; hayvan takip etti, çıkıp girince geri geldi.
+**Doğrulanmadı:** canlıda öbür sınıflar ve öbür silahlar, sahibin ölümü, eşyayı elden çıkarma, ikinci oyuncunun gözünden hayvan (üçü
+testte var); özgün (Wine) client'a kurulmadı.

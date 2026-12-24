@@ -12,15 +12,16 @@ use hyunasf_protocol::wire::WireCodec;
 use hyunasf_protocol::wire::FixedCString;
 
 use crate::boot_tables::BootTables;
-use crate::combat::{AttackerProfile, DefenderProfile, ElementPercents, HitGain, RaceAttackBonuses, WeaponResists, WeaponStats};
-use crate::vitals::Vitals;
+use crate::dragon_soul;
+use crate::combat::{Archer, AttackerProfile, DefenderProfile, ElementPercents, HitGain, RaceAttackBonuses, WeaponResists, WeaponStats};
+use crate::vitals::{MaximumRatio, Vitals};
 use crate::equipment::{self, Wearer};
 use crate::generated::experience_table::EXPERIENCE_TABLE;
 use crate::gm::GmLevel;
 use crate::affects::{Affect, AffectList};
 use crate::auto_recovery::{self, AutoRecoveryItem, AutoRecoveryKind};
 use crate::quest::player_quests::PlayerQuests;
-use crate::inventory::{self, Inventory, ItemChange, Slot, WINDOW_EQUIPMENT, WINDOW_INVENTORY};
+use crate::inventory::{self, Inventory, ItemChange, Slot, WINDOW_DRAGON_SOUL, WINDOW_EQUIPMENT, WINDOW_INVENTORY};
 use crate::job::CharacterJob;
 use crate::mounts;
 use crate::world::PlayerProgress;
@@ -28,12 +29,12 @@ use hyunasf_protocol::generated::constants::{INVENTORY_NORMAL_MAX_NUM, PLAYER_MA
 use crate::item_ids::ItemIdAllocator;
 use crate::item_use::{ItemUseRegistry, UseResult};
 use crate::point_types::*;
-use crate::skill_casting::{SkillCaster, SkillEffect, SkillUsage, WeaponNumbers};
+use crate::skill_casting::{Fighter, SkillCaster, SkillEffect, SkillUsage, WeaponNumbers};
 use crate::skills::{self, Learner, SkillPointPool, SkillUpRefusal};
 
 /// Original `CHAR_TYPE_PC`.
 const CHARACTER_TYPE_PLAYER: u8 = 6;
-/// The most the percent bonuses of the special elixirs add (original `PointChange` of `POINT_MAX_HP` / `_SP`).
+/// The most the percent bonuses of elixirs and worn items add together (original `PointChange` of `POINT_MAX_HP` / `_SP`).
 const MAX_PERCENT_BONUS_HIT_POINTS: i64 = 3500;
 const MAX_PERCENT_BONUS_SPELL_POINTS: i64 = 800;
 /// Original default of `POINT_MOV_SPEED` / `POINT_ATT_SPEED` / `POINT_CASTING_SPEED` (percent).
@@ -76,6 +77,10 @@ const NO_ROOM_LINE: &str = "[LS;1130]";
 const HIGHEST_MAGIC_RESIST_REDUCTION: i32 = 50;
 /// One kill in this many gives hit points and spell points back (original `!number(0, 9)`).
 const KILL_RECOVERY_ONE_IN: u32 = 10;
+/// The skill group of the assassin that shoots (the other one fights with daggers).
+const ARCHER_SKILL_GROUP: u8 = 2;
+/// What a plain shot costs an assassin of the dagger group.
+const PLAIN_SHOT_SPELL_POINTS: i32 = 5;
 
 /// A point change to tell the client about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,8 +118,12 @@ pub struct PlayerCharacter {
     spell_point_recovery: i64,
     /// Cooldowns and hit counts of the skills used lately.
     pub skill_usage: SkillUsage,
+    /// The id of the item whose pet is out (see [`crate::pets`]).
+    pub(crate) active_pet_item: Option<u32>,
     /// What the worn gear adds to the points (refreshed whenever the equipment changes).
     gear: GearStats,
+    /// Seconds the working dragon soul stones were worn since their time was last written down, by wear cell.
+    pub(crate) stone_clocks: std::collections::BTreeMap<u16, i32>,
 }
 
 /// Numbers of the worn gear the points of the character window depend on.
@@ -131,7 +140,7 @@ struct GearStats {
 
 impl PlayerCharacter {
     pub fn new(vid: u32, table: PlayerTable, empire: u8) -> Self {
-        let mut character = Self { vid, table, empire, play_time_checkpoint: Instant::now(), inventory: Inventory::default(), gm_level: GmLevel::PLAYER, vitals: Arc::new(Vitals::new(0, 1)), hit_point_recovery: 0, spell_point_recovery: 0, affects: AffectList::default(), quests: PlayerQuests::default(), skill_usage: SkillUsage::default(), gear: GearStats::default() };
+        let mut character = Self { vid, table, empire, play_time_checkpoint: Instant::now(), inventory: Inventory::default(), gm_level: GmLevel::PLAYER, vitals: Arc::new(Vitals::new(0, 1)), hit_point_recovery: 0, spell_point_recovery: 0, affects: AffectList::default(), quests: PlayerQuests::default(), skill_usage: SkillUsage::default(), active_pet_item: None, gear: GearStats::default(), stone_clocks: Default::default() };
         // A character saved with no hit points (or never played) starts with full health.
         let maximum = character.max_hit_points();
         let stored = i64::from(character.table.hp);
@@ -187,6 +196,7 @@ impl PlayerCharacter {
         let items = self.inventory.take_all();
         self.quests.clear_all();
         self.affects.clear();
+        self.stone_clocks.clear();
         self.hit_point_recovery = 0;
         self.spell_point_recovery = 0;
         let maximum = self.max_hit_points();
@@ -224,6 +234,11 @@ impl PlayerCharacter {
         (self.table.x, self.table.y, self.table.z)
     }
 
+    /// Which way the character looks: directions are stored in steps of five degrees.
+    pub fn facing_degrees(&self) -> u16 {
+        u16::from(self.table.dir) * 5
+    }
+
     /// The character walked to a new place (the client reports where it is; the server trusts it for now).
     pub fn move_to(&mut self, x: i32, y: i32, direction: u8) {
         (self.table.x, self.table.y, self.table.dir) = (x, y, direction);
@@ -246,6 +261,8 @@ impl PlayerCharacter {
     /// Original `UseItem` (double click) for what this service can use so far: wearing and taking off equipment.
     pub fn use_item(&mut self, cell: &ItemPos, tables: Option<&BootTables>, registry: &ItemUseRegistry) -> ItemChange {
         match inventory::slot_of_client_cell(cell) {
+            // A stone of the alchemy goes back into its box; one that lies there is not used by a double click.
+            Some(worn @ (WINDOW_EQUIPMENT, cell)) if dragon_soul::deck_of_wear_cell(cell).is_some() => tables.map_or_else(ItemChange::default, |tables| self.take_stone_out(worn, None, None, tables)),
             // A worn item goes back to the first place that fits it.
             Some(worn @ (WINDOW_EQUIPMENT, _)) => self.take_off(worn, None, tables),
             // A carried item is used up when it is a usable kind ...
@@ -262,11 +279,14 @@ impl PlayerCharacter {
     /// Original `UseItemEx` with a target (`ITEM_USE_TO_ITEM`: an item is put down on another one): spirit stones
     /// ([`Self::set_stone`]), the stone remover ([`Self::remove_stones`]), the cleaning scroll
     /// ([`Self::clean_sockets`]), the bonus scrolls ([`Self::use_attribute_scroll`]) and the accessory diamonds and
-    /// jewels ([`Self::use_accessory_scroll`]). Everything else is left as it is.
+    /// jewels ([`Self::use_accessory_scroll`]), and the items of the alchemy ([`Self::use_alchemy_item`]). Everything else is left as it is.
     pub fn use_item_on_item(&mut self, cell: &ItemPos, target_cell: &ItemPos, tables: Option<&BootTables>, item_ids: &ItemIdAllocator, random: &mut fastrand::Rng) -> ItemChange {
         let (Some(used), Some(target), Some(tables)) = (inventory::slot_of_client_cell(cell), inventory::slot_of_client_cell(target_cell), tables) else { return ItemChange::default() };
         if used == target || self.vitals.is_dead() {
             return ItemChange::default();
+        }
+        if let Some(change) = self.use_alchemy_item(used, target, tables, item_ids, random) {
+            return change;
         }
         match self.inventory.get(used).and_then(|item| tables.item(item.vnum)) {
             Some(proto) if crate::stone_setting::is_stone(proto) => self.set_stone(used, target, tables, random),
@@ -412,7 +432,7 @@ impl PlayerCharacter {
 
     /// Changes the item at `target_slot` with `update`, tells the client and stores it; a worn item's bonuses are
     /// counted again and the points go to the client.
-    fn replace_target_item(&mut self, target_slot: Slot, tables: &BootTables, update: impl FnOnce(&mut PlayerItem)) -> ItemChange {
+    pub(crate) fn replace_target_item(&mut self, target_slot: Slot, tables: &BootTables, update: impl FnOnce(&mut PlayerItem)) -> ItemChange {
         let mut change = ItemChange::default();
         let Some(mut target) = self.inventory.take(target_slot) else { return change };
         update(&mut target);
@@ -474,14 +494,23 @@ impl PlayerCharacter {
         }
         // `AutoGiveItem` makes the item without the magic chance.
         let mut random = fastrand::Rng::new();
-        match self.give_new_item(vnum, count, crate::item_attributes::NewItemBonuses::Addon, item_ids, tables, &mut random) {
+        let mut item = inventory::new_item_with_bonuses(vnum, count, tables, crate::item_attributes::NewItemBonuses::Addon, &mut random);
+        crate::item_apply_random::set_rolled(&mut item, &inventory::roll_random_applies(vnum, tables, &mut random));
+        self.give_made_item(item, item_ids, tables)
+    }
+
+    /// [`Self::auto_give_item`] for an item that is made already (original `AutoGiveItem(LPITEM)`): it keeps what it
+    /// has, on the ground too.
+    pub(crate) fn give_made_item(&mut self, item: PlayerItem, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> ItemChange {
+        let (vnum, count) = (item.vnum, item.count);
+        match self.receive_item(item.clone(), item_ids, tables) {
             Ok((mut packets, saves)) => {
                 packets.push(crate::chat::chat_packet(crate::chat::CHAT_TYPE_COMMAND, 0, self.empire(), &format!("DropInfo {vnum} {count}")));
                 ItemChange { packets, saves, ..ItemChange::default() }
             }
             Err(reason) => {
                 tracing::debug!(vnum, reason, "a given item falls to the ground");
-                ItemChange { to_ground: vec![PlayerItem { vnum, count, owner: self.player_id(), ..PlayerItem::default() }], ..ItemChange::default() }
+                ItemChange { to_ground: vec![PlayerItem { owner: self.player_id(), ..item }], ..ItemChange::default() }
             }
         }
     }
@@ -592,9 +621,9 @@ impl PlayerCharacter {
             POINT_MAX_HP | POINT_MAX_HP_PCT => {
                 // The bar of the health follows the bonus (a smaller maximum also cuts the current value).
                 self.vitals.set_maximum(self.max_hit_points());
-                &[POINT_MAX_HP]
+                if point == POINT_MAX_HP { &[POINT_MAX_HP] } else { &[POINT_MAX_HP_PCT, POINT_MAX_HP] }
             }
-            POINT_MAX_SP_PCT => &[POINT_MAX_SP],
+            POINT_MAX_SP_PCT => &[POINT_MAX_SP_PCT, POINT_MAX_SP],
             POINT_ATT_GRADE_BONUS => &[POINT_ATT_GRADE],
             POINT_DEF_GRADE_BONUS => &[POINT_DEF_GRADE, POINT_CLIENT_DEF_GRADE, POINT_MAGIC_DEF_GRADE],
             POINT_MAGIC_ATT_GRADE_BONUS => &[POINT_MAGIC_ATT_GRADE],
@@ -748,6 +777,11 @@ impl PlayerCharacter {
     }
 
     fn move_item_between(&mut self, from: Slot, to: Slot, count: u32, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> ItemChange {
+        // The stones of the alchemy have their own inventory, their own wear cells and their own rules.
+        let is_stone_place = |slot: Slot| slot.0 == WINDOW_DRAGON_SOUL || (slot.0 == WINDOW_EQUIPMENT && dragon_soul::deck_of_wear_cell(slot.1).is_some());
+        if is_stone_place(from) || is_stone_place(to) {
+            return tables.map_or_else(ItemChange::default, |tables| self.move_stone(from, to, tables));
+        }
         match (from.0, to.0) {
             // Dragged onto a wear cell: only the cell the item belongs to takes it.
             (WINDOW_INVENTORY, WINDOW_EQUIPMENT) => match self.wear_cell_of(from, tables) {
@@ -817,12 +851,15 @@ impl PlayerCharacter {
         // step an assassin that swaps a dagger for a bow keeps the dagger in the other hand.
         // For the same reason a rider that changes mounts is on foot in between.
         let mount_before = self.mount_vnum();
+        let points_before = self.points_packet().to_wire_bytes();
         let looked_bare = previous.is_some() && (self.refresh_parts(tables) || self.mount_vnum() != mount_before);
         let mut moved = moved;
         (moved.window, moved.pos) = worn_slot;
+        mounts::forget_walking_beside(&mut moved, worn_slot);
         match (previous, previous_cell) {
             (Some(mut old), Some(cell)) => {
                 (old.window, old.pos) = (WINDOW_INVENTORY, cell);
+                mounts::forget_walking_beside(&mut old, worn_slot);
                 if cell != carried.1 {
                     change.packets.push(inventory::item_delete_packet(carried).to_wire_bytes());
                 }
@@ -840,7 +877,7 @@ impl PlayerCharacter {
         change.packets.push(inventory::item_set_packet(&moved, tables).to_wire_bytes());
         self.inventory.put(moved.clone());
         change.saves.push(moved);
-        self.finish_equipment_change(change, tables)
+        self.finish_equipment_change_since(change, &points_before, tables)
     }
 
     /// Takes the worn item off; it lands on `target` when given (it must fit there), else on the first place that fits.
@@ -856,6 +893,7 @@ impl PlayerCharacter {
         let Some(cell) = cell else { return ItemChange { info_line: target.is_none().then_some(NO_ROOM_LINE), ..ItemChange::default() } };
         self.inventory.take(worn_slot);
         (item.window, item.pos) = (WINDOW_INVENTORY, cell);
+        mounts::forget_walking_beside(&mut item, worn_slot);
         let mut change = ItemChange::default();
         change.packets.push(inventory::item_delete_packet(worn_slot).to_wire_bytes());
         change.packets.push(inventory::item_set_packet(&item, tables).to_wire_bytes());
@@ -976,8 +1014,14 @@ impl PlayerCharacter {
     }
 
     /// After wearing or taking off: the look may have changed.
-    fn finish_equipment_change(&mut self, mut change: ItemChange, tables: Option<&BootTables>) -> ItemChange {
-        let (look_before, points_before, mount_before) = (self.update_packet().to_wire_bytes(), self.points_packet().to_wire_bytes(), self.mount_vnum());
+    pub(crate) fn finish_equipment_change(&mut self, change: ItemChange, tables: Option<&BootTables>) -> ItemChange {
+        let points_before = self.points_packet().to_wire_bytes();
+        self.finish_equipment_change_since(change, &points_before, tables)
+    }
+
+    /// The same when the points moved before already; `points_before` is what the client was told last.
+    pub(crate) fn finish_equipment_change_since(&mut self, mut change: ItemChange, points_before: &[u8], tables: Option<&BootTables>) -> ItemChange {
+        let (look_before, mount_before) = (self.update_packet().to_wire_bytes(), self.mount_vnum());
         self.refresh_parts(tables);
         if self.update_packet().to_wire_bytes() != look_before {
             change.packets.push(self.look_since(mount_before));
@@ -995,7 +1039,30 @@ impl PlayerCharacter {
     /// Recomputes what the character looks like from what it wears (original `ModifyPoints`): armor, weapon and
     /// the costumes over them decide the parts of the model ([`equipment::visible_parts`]). Returns whether the
     /// look changed.
+    ///
+    /// The health and the spell points move in the proportion in which the items moved their maxima (original
+    /// `ApplyPoint`: `APPLY_MAX_HP`, `APPLY_MAX_HP_PCT` and the two of the spell points). What constitution and
+    /// intelligence give moves the maximum only, and so do effects.
     pub fn refresh_parts(&mut self, tables: Option<&BootTables>) -> bool {
+        let points = self.job().initial_points();
+        let from_attributes = |character: &Self| (i64::from(character.health()) * i64::from(points.hit_points_per_health), i64::from(character.intelligence()) * i64::from(points.spell_points_per_intelligence));
+        let (health_before, spell_before) = (self.max_hit_points(), self.max_spell_points());
+        let (constitution_before, intelligence_before) = from_attributes(self);
+        let changed = self.refresh_gear(tables);
+        let (constitution_after, intelligence_after) = from_attributes(self);
+
+        let health = MaximumRatio { before: health_before, after: self.max_hit_points() - (constitution_after - constitution_before) };
+        self.vitals.set_maximum_in_proportion(self.max_hit_points(), health);
+        let max_spell_points = self.max_spell_points();
+        let spell = MaximumRatio { before: spell_before, after: max_spell_points - (intelligence_after - intelligence_before) };
+        if spell.after != spell.before && !self.vitals.is_dead() {
+            self.table.sp = spell.of(i64::from(self.table.sp)).min(max_spell_points) as i32;
+        }
+        changed
+    }
+
+    /// The look and the sums of what is worn, without touching the health.
+    fn refresh_gear(&mut self, tables: Option<&BootTables>) -> bool {
         let worn = |wear: u8| self.inventory.get((WINDOW_EQUIPMENT, u16::from(wear))).and_then(|item| tables?.item(item.vnum));
         let look = equipment::WornLook {
             body: worn(equipment::WEAR_BODY),
@@ -1009,15 +1076,21 @@ impl PlayerCharacter {
         let changed = parts != self.table.parts;
         self.table.parts = parts;
         self.gear = self.worn_gear(tables);
-        // The gear moves the most health the character can have (health bonuses, constitution).
-        self.vitals.set_maximum(self.max_hit_points());
         changed
     }
 
     /// The worn items arrive after the character itself (login): the look and the points follow them. The health
     /// was saved with the gear on, so what the bare maximum cut off at the start is given back.
     pub fn equipment_loaded(&mut self, tables: Option<&BootTables>) {
-        self.refresh_parts(tables);
+        self.rest_loaded_stones();
+        self.gear_resumed(tables);
+    }
+
+    /// Login only: what was worn (or worked) at the logout counts again, and the health is the saved one as far as it
+    /// fits. It was saved with the gear on: moved in proportion it would grow at every login.
+    pub(crate) fn gear_resumed(&mut self, tables: Option<&BootTables>) {
+        self.refresh_gear(tables);
+        self.vitals.set_maximum(self.max_hit_points());
         let cut_off = i64::from(self.table.hp) - self.vitals.snapshot().hit_points;
         if cut_off > 0 {
             self.vitals.recover(cut_off);
@@ -1035,8 +1108,13 @@ impl PlayerCharacter {
             .map(|proto| proto.values[1] + 2 * proto.values[5])
             .sum();
         let weapon = worn(equipment::WEAR_WEAPON).and_then(|item| tables?.item(item.vnum)).filter(|proto| u32::from(proto.kind) == ITEM_WEAPON);
+        // Of the dragon soul stones only the ones that work right now count.
+        let working_stones = (0..dragon_soul::DECK_COUNT).flat_map(dragon_soul::deck_cells).filter_map(|cell| self.inventory.get((WINDOW_EQUIPMENT, cell))).filter(|stone| dragon_soul::is_active(stone));
+        // A mount gives its bonuses (and is ridden) only while it carries the character.
         let applies = (0..equipment::WEAR_CELL_COUNT)
-            .filter_map(&worn)
+            .filter_map(|wear| worn(wear).filter(|item| wear != equipment::WEAR_COSTUME_MOUNT || !mounts::walks_beside(item)))
+            .chain(working_stones)
+            .chain(self.pet_item_with_bonuses(tables))
             .filter_map(|item| Some((item, tables?, tables?.item(item.vnum)?)))
             .flat_map(|(item, tables, proto)| equipment::worn_item_bonuses(item, proto, tables))
             .collect();
@@ -1063,12 +1141,6 @@ impl PlayerCharacter {
 
     pub fn is_riding(&self) -> bool {
         self.mount_vnum() != 0
-    }
-
-    /// Gets off the mount: its item goes back to the inventory (original `UnEquipSpecialRideUniqueItem`). Without
-    /// room it stays on and the player is told; on foot nothing happens.
-    pub fn dismount(&mut self, tables: Option<&BootTables>) -> ItemChange {
-        self.take_off((WINDOW_EQUIPMENT, u16::from(equipment::WEAR_COSTUME_MOUNT)), None, tables)
     }
 
     /// Gets on the first mount on the ordinary inventory pages (original `do_ride`). `None` when there is none. A
@@ -1100,6 +1172,45 @@ impl PlayerCharacter {
                 Some((proto.sub_type, WeaponStats { minimum_damage: proto.values[3], maximum_damage: proto.values[4], refine_bonus: proto.values[5] }))
             }
         };
+        Some(self.attacker_with(weapon))
+    }
+
+    /// What this character brings to a shot. `None` without a bow in hand and arrows in their cell, or when the time of
+    /// the quiver is over (original `GetArrowAndBow`). Shooting does not use arrows up: the original has the lines that
+    /// did commented out in `UseArrow`.
+    pub fn archer_profile(&self, tables: Option<&BootTables>, now_unix_seconds: i64) -> Option<Archer> {
+        use hyunasf_protocol::generated::constants::{ITEM_WEAPON, WEAPON_ARROW, WEAPON_BOW, WEAPON_QUIVER};
+        let worn_weapon = |cell: u8| {
+            let worn = self.inventory.get((WINDOW_EQUIPMENT, u16::from(cell)))?;
+            let proto = tables?.item(worn.vnum)?;
+            (u32::from(proto.kind) == ITEM_WEAPON).then_some((worn, proto))
+        };
+        let (_, bow) = worn_weapon(equipment::WEAR_WEAPON).filter(|(_, proto)| u32::from(proto.sub_type) == WEAPON_BOW)?;
+        let (arrows, arrow_proto) = worn_weapon(equipment::WEAR_ARROW)?;
+        let shoots_from_quiver = match u32::from(arrow_proto.sub_type) {
+            WEAPON_ARROW => false,
+            WEAPON_QUIVER if equipment::real_time_is_over(arrows, arrow_proto, now_unix_seconds) => return None,
+            WEAPON_QUIVER => true,
+            _ => return None,
+        };
+        let mut attacker = self.attacker_with(Some((bow.sub_type, WeaponStats { minimum_damage: bow.values[3], maximum_damage: bow.values[4], refine_bonus: bow.values[5] })));
+        attacker.arrow_damage = arrow_proto.values[3];
+        Some(Archer { attacker, shoots_from_quiver, reach_bonus_meters: self.total_bonus(POINT_BOW_DISTANCE as u8) })
+    }
+
+    /// How this character fights right now, for the skills; `None` when its weapon is of no use (a bow without arrows).
+    pub fn fighter(&self, tables: Option<&BootTables>, now_unix_seconds: i64) -> Option<Fighter> {
+        self.archer_profile(tables, now_unix_seconds).map(Fighter::Archer).or_else(|| self.attacker_profile(tables).map(Fighter::Melee))
+    }
+
+    /// The spell points of one plain shot, or `None` for a class that does not shoot (original `CFuncShoot`, type 0): an
+    /// assassin shoots for free until it chooses the way of the dagger.
+    pub fn plain_shot_cost(&self) -> Option<i32> {
+        (self.job() == CharacterJob::Assassin).then_some(if matches!(self.table.skill_group, 0 | ARCHER_SKILL_GROUP) { 0 } else { PLAIN_SHOT_SPELL_POINTS })
+    }
+
+    /// The numbers of this character with a weapon (its sub type and its damage) in hand.
+    fn attacker_with(&self, weapon: Option<(u8, WeaponStats)>) -> AttackerProfile {
         let mut profile = self.bare_attacker(weapon.map(|(_, stats)| stats));
         profile.weapon_sub_type = weapon.map(|(sub_type, _)| sub_type);
         // Buffs of the attack grade (original `POINT_ATT_GRADE_BONUS`).
@@ -1112,6 +1223,9 @@ impl PlayerCharacter {
         profile.hit_recovery_hit_points_percent = self.total_bonus(POINT_HIT_HP_RECOVERY as u8);
         profile.hit_recovery_spell_points_percent = self.total_bonus(POINT_HIT_SP_RECOVERY as u8);
         profile.stun_percent = self.total_bonus(POINT_STUN_PCT as u8);
+        profile.slow_percent = self.total_bonus(POINT_SLOW_PCT as u8);
+        profile.poison_percent = self.total_bonus(POINT_POISON_PCT as u8);
+        profile.bleeding_percent = self.total_bonus(POINT_BLEEDING_PCT as u8);
         // In the order of `combat::ELEMENT_RACE_FLAGS`.
         profile.element_bonuses = ElementPercents([POINT_ENCHANT_ELECT, POINT_ENCHANT_FIRE, POINT_ENCHANT_ICE, POINT_ENCHANT_WIND, POINT_ENCHANT_EARTH, POINT_ENCHANT_DARK].map(|point| self.total_bonus(point as u8)));
         profile.monster_bonus_percent = self.total_bonus(POINT_ATTBONUS_MONSTER as u8);
@@ -1119,7 +1233,7 @@ impl PlayerCharacter {
         profile.stone_bonus_percent = self.total_bonus(POINT_ATTBONUS_STONE as u8);
         // In the order of `combat::BONUS_RACE_FLAGS`.
         profile.race_bonuses = RaceAttackBonuses([POINT_ATTBONUS_ANIMAL, POINT_ATTBONUS_UNDEAD, POINT_ATTBONUS_DEVIL, POINT_ATTBONUS_HUMAN, POINT_ATTBONUS_ORC, POINT_ATTBONUS_MILGYO, POINT_ATTBONUS_INSECT, POINT_ATTBONUS_DESERT].map(|point| self.total_bonus(point as u8)));
-        Some(profile)
+        profile
     }
 
     /// Original `PointChange(POINT_EXP, amount)` with its level steps: the experience fills the bar of the level;
@@ -1464,6 +1578,10 @@ impl PlayerCharacter {
     /// The player asked to end an effect of the list (a click on its icon): the packets for the owner. `key` is what
     /// the client's list calls the effect.
     pub fn remove_affects_by_client_key(&mut self, key: u32) -> Vec<Vec<u8>> {
+        // A deck of dragon soul stones is stopped in its own window.
+        if crate::dragon_soul_actions::is_alchemy_affect(key) {
+            return Vec::new();
+        }
         let mut packets = Vec::new();
         for removed in self.affects.remove_by_client_key(key) {
             packets.push(removed.remove_packet());
@@ -1704,9 +1822,9 @@ impl PlayerCharacter {
             self.inventory.put(stack.clone());
             return Ok((vec![packet], vec![stack]));
         }
-        let cell = self.inventory.first_free_cell_for(proto, tables).ok_or("Not enough inventory space.")?;
+        let (window, cell) = self.inventory.first_free_place_for(proto, template.vnum, tables).ok_or("Not enough inventory space.")?;
         let id = item_ids.allocate().ok_or("No item ids left.")?;
-        let item = PlayerItem { id, window: WINDOW_INVENTORY, pos: cell, count, owner: self.player_id(), ..template };
+        let item = PlayerItem { id, window, pos: cell, count, owner: self.player_id(), ..template };
         let packet = inventory::new_item_set_packet(&item, tables).to_wire_bytes();
         self.inventory.put(item.clone());
         Ok((vec![packet], vec![item]))
@@ -1749,7 +1867,7 @@ impl PlayerCharacter {
     pub fn take_item_to_drop(&mut self, cell: &ItemPos, count: u32, tables: Option<&BootTables>) -> Result<(PlayerItem, ItemChange), Box<ItemChange>> {
         use hyunasf_protocol::generated::constants::{ITEM_ANTIFLAG_DROP, ITEM_ANTIFLAG_GIVE};
         let nothing = || Box::new(ItemChange::default());
-        let slot = inventory::slot_of_client_cell(cell).filter(|slot| slot.0 == WINDOW_INVENTORY).ok_or_else(nothing)?;
+        let slot = inventory::slot_of_client_cell(cell).filter(|slot| matches!(slot.0, WINDOW_INVENTORY | WINDOW_DRAGON_SOUL)).ok_or_else(nothing)?;
         let item = self.inventory.get(slot).cloned().ok_or_else(nothing)?;
         if self.vitals.is_dead() {
             return Err(nothing());
@@ -1777,7 +1895,7 @@ impl PlayerCharacter {
 
     /// Original `DestroyItem`: the carried item is thrown away for good.
     pub fn destroy_item(&mut self, cell: &ItemPos) -> ItemChange {
-        let Some(slot) = inventory::slot_of_client_cell(cell).filter(|slot| slot.0 == WINDOW_INVENTORY) else { return ItemChange::default() };
+        let Some(slot) = inventory::slot_of_client_cell(cell).filter(|slot| matches!(slot.0, WINDOW_INVENTORY | WINDOW_DRAGON_SOUL)) else { return ItemChange::default() };
         if self.vitals.is_dead() {
             return ItemChange::default();
         }
@@ -1812,6 +1930,7 @@ impl PlayerCharacter {
     pub fn defender_profile(&self, tables: Option<&BootTables>) -> DefenderProfile {
         let armor = self.worn_gear(tables).armor;
         DefenderProfile {
+            level: i32::from(self.table.level),
             dexterity: self.dexterity(),
             defense_grade: i32::from(self.table.level) + self.health() * 100 / 125 + armor + self.total_bonus(POINT_DEF_GRADE_BONUS as u8),
             damage_resist_percent: self.total_bonus(POINT_RESIST_NORMAL_DAMAGE as u8),
@@ -1837,7 +1956,8 @@ impl PlayerCharacter {
             human_resist_percent: self.total_bonus(POINT_RESIST_HUMAN as u8),
             reflect_percent: self.total_bonus(POINT_REFLECT_MELEE as u8),
             is_stun_immune: self.total_bonus(POINT_IMMUNE_STUN as u8) != 0,
-            // Nothing stuns a player yet; and a player is neither a monster nor a stone.
+            is_slow_immune: self.total_bonus(POINT_IMMUNE_SLOW as u8) != 0,
+            // Nothing stuns or poisons a player yet; and a player is neither a monster nor a stone.
             ..DefenderProfile::default()
         }
     }
@@ -1861,19 +1981,25 @@ impl PlayerCharacter {
         EXPERIENCE_TABLE.get(self.level()).copied().unwrap_or(NEXT_EXPERIENCE_BEYOND_TABLE)
     }
 
-    // The maxima follow the original `ComputePoints`: class base + saved random part + attribute bonus.
+    // The maxima follow the original `ComputePoints`: class base + saved random part + trained attribute is the bare
+    // maximum (`GetRealPoint`). The percent bonuses, from elixirs and worn items together, count from that alone and
+    // stop at a limit; the plain bonuses and the attributes given by gear and effects come on top of it
+    // (`PointChange` of `POINT_MAX_HP` / `POINT_MAX_SP`).
 
     pub fn max_hit_points(&self) -> i64 {
         let points = self.job().initial_points();
-        let base = i64::from(points.max_hit_points) + i64::from(self.table.random_hp) + i64::from(self.health()) * i64::from(points.hit_points_per_health) + i64::from(self.total_bonus(POINT_MAX_HP as u8));
-        // The special sun elixir adds a percent (original `POINT_MAX_HP_PCT`, at most 3500 points).
-        base + (base * i64::from(self.total_bonus(POINT_MAX_HP_PCT as u8)) / 100).min(MAX_PERCENT_BONUS_HIT_POINTS)
+        let per_health = i64::from(points.hit_points_per_health);
+        let bare = i64::from(points.max_hit_points) + i64::from(self.table.random_hp) + i64::from(self.table.ht) * per_health;
+        let from_percent = (bare * i64::from(self.total_bonus(POINT_MAX_HP_PCT as u8)) / 100).min(MAX_PERCENT_BONUS_HIT_POINTS);
+        bare + from_percent + i64::from(self.total_bonus(POINT_HT as u8)) * per_health + i64::from(self.total_bonus(POINT_MAX_HP as u8))
     }
 
     fn max_spell_points(&self) -> i64 {
         let points = self.job().initial_points();
-        let base = i64::from(points.max_spell_points) + i64::from(self.table.random_sp) + i64::from(self.intelligence()) * i64::from(points.spell_points_per_intelligence) + i64::from(self.total_bonus(POINT_MAX_SP as u8));
-        base + (base * i64::from(self.total_bonus(POINT_MAX_SP_PCT as u8)) / 100).min(MAX_PERCENT_BONUS_SPELL_POINTS)
+        let per_intelligence = i64::from(points.spell_points_per_intelligence);
+        let bare = i64::from(points.max_spell_points) + i64::from(self.table.random_sp) + i64::from(self.table.iq) * per_intelligence;
+        let from_percent = (bare * i64::from(self.total_bonus(POINT_MAX_SP_PCT as u8)) / 100).min(MAX_PERCENT_BONUS_SPELL_POINTS);
+        bare + from_percent + i64::from(self.total_bonus(POINT_IQ as u8)) * per_intelligence + i64::from(self.total_bonus(POINT_MAX_SP as u8))
     }
 
     fn max_stamina(&self) -> i64 {
@@ -1924,7 +2050,7 @@ impl PlayerCharacter {
         points.points[POINT_SUB_SKILL] = i64::from(self.table.sub_skill_point);
         points.points[POINT_PLAYTIME] = i64::from(self.table.playtime);
         // The numbers of the character window: attack, defense, magic, weapon damage and the bonus points.
-        for point in [POINT_ATT_GRADE, POINT_DEF_GRADE, POINT_CLIENT_DEF_GRADE, POINT_MAGIC_ATT_GRADE, POINT_MAGIC_DEF_GRADE, POINT_WEAPON_MIN, POINT_WEAPON_MAX].into_iter().chain(BONUS_ONLY_POINTS).chain(ITEM_FIGHT_POINTS).chain(ITEM_HELD_POINTS).chain(MOUNT_POINTS) {
+        for point in [POINT_ATT_GRADE, POINT_DEF_GRADE, POINT_CLIENT_DEF_GRADE, POINT_MAGIC_ATT_GRADE, POINT_MAGIC_DEF_GRADE, POINT_WEAPON_MIN, POINT_WEAPON_MAX].into_iter().chain(BONUS_ONLY_POINTS).chain(ITEM_FIGHT_POINTS).chain(ITEM_HELD_POINTS).chain(MAXIMUM_PERCENT_POINTS).chain(MOUNT_POINTS) {
             points.points[point] = self.point_value(point);
         }
         points
@@ -1962,7 +2088,7 @@ impl PlayerCharacter {
         CharacterAdd {
             header: game_to_client::CHARACTER_ADD,
             vid: self.vid,
-            angle: f32::from(u16::from(self.table.dir)) * 5.0, // directions are stored in steps of five degrees
+            angle: f32::from(self.facing_degrees()),
             x,
             y,
             z,

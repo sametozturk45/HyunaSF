@@ -1,0 +1,30 @@
+/* Ejderha taşları: özel envanterin solunda. Takılı taşlar altıgen dizilir (özgün penceredeki sıra), altında iki deste ve etkinleştirme. */
+#dragon-soul { right: 500; bottom: 126; width: 356; }
+#altar { align-self: center; width: 230; height: 178; }
+#altar-seal { position: absolute; left: 50%; top: 50%; width: 120; height: 120; margin: -60 0 0 -60; image: "theme:modern/assets/seal.png"; opacity: 0.5; pointer: none; }
+#stone-1, #stone-2, #stone-3, #stone-4, #stone-5, #stone-6 { position: absolute; }
+#stone-1 { left: 99; top: 10; }
+#stone-2 { left: 32; top: 40; }
+#stone-3 { left: 32; top: 106; }
+#stone-4 { left: 99; top: 136; }
+#stone-5 { left: 166; top: 106; }
+#stone-6 { left: 166; top: 40; }
+#deck-row { direction: row; align: center; gap: 8; }
+#activate-button { min-width: 116; }
+#activate-button:selected { background: #86171a #4a0b0e; border-color: #ee8a68; shadow: #e2503c80 14 0 0; }
+#activate-button:selected text { text-color: #fbe9dc; }
+#kind-tabs { direction: row; justify: between; }
+.category { width: 42; height: 40; justify: center; align: center; background: $well; border-color: #2a221d; }
+.category:hover { background: #2a231f; border-color: $bronze; }
+.category:pressed { background: #4a0b0e; }
+.category:selected { background: #8e1519c0 #4a0b0ec0; border-color: #b0493c; }
+.kind-icon { width: 32; height: 32; pointer: none; }
+#kind-1 .kind-icon { image: "icon/item/110000.tga"; }
+#kind-2 .kind-icon { image: "icon/item/120000.tga"; }
+#kind-3 .kind-icon { image: "icon/item/130000.tga"; }
+#kind-4 .kind-icon { image: "icon/item/140000.tga"; }
+#kind-5 .kind-icon { image: "icon/item/150000.tga"; }
+#kind-6 .kind-icon { image: "icon/item/160000.tga"; }
+#grade-tabs { direction: row; }
+#grade-tabs .tab text { font-size: 10; }
+#bag { align-self: center; columns: 8; rows: 4; cell-size: 32; gap: 2; }

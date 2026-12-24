@@ -1,0 +1,17 @@
+/* Wiki: ekranın ortasında. Pano 16 satır alır; fazlası kayar. */
+#wiki { left: 50%; top: 50%; width: 580; margin: -254 0 0 -290; gap: 8; padding: 9 9 12 9; }
+window#wiki.window { background: #00000000; frame-fill: "theme:neo/assets/board-content-seamless.png"; shadow: none; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 30; padding: 1 3 5 3; border-color: #56412d; border-width: 0 0 1 0; }
+#title { font-size: 17; text-color: #f0d7ac; }
+#page-heading { direction: row; align: center; gap: 10; height: 18; pointer: none; }
+#page-title { font-size: 13; text-color: #e1c491; }
+#shortcut-page { direction: row; gap: 6; height: 430; padding: 14; }
+#shortcut-list { grow: 1; basis: 0; height: 100%; }
+.shortcut { direction: row; align: center; gap: 12; height: 25; padding: 0 6; border-color: #3a2c20; border-width: 0 0 1 0; pointer: none; }
+/* En uzun tuş metni ("Canavara sol tık (basılı tut) ya da Boşluk") bu sütuna sığar. */
+.key-column { direction: row; width: 276; }
+.keys { padding: 2 8; background: $surface-raised; radius: 3; border-color: $stroke; border-width: 1 1 2 1; text-color: $mint; }
+.action-text { grow: 1; basis: 0; }
+#shortcut-scroll-bar { width: 8; height: 100%; radius: 4; background: $surface-inset; border-color: #473528; }
+#shortcut-scroll-bar-handle { position: absolute; left: 0; top: 0; width: 8; height: 42; radius: 4; background: #977044; }
+#shortcut-scroll-bar-handle:hover { background: $mint; }

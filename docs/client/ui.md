@@ -124,6 +124,7 @@ Görünüm özellikleri (`paint.rs`; bir parçada çizim sırası da budur):
 | `cell-border-color` | renk | `slots` ızgarasındaki her hücrenin kenarlığı |
 | `cell-border-width` | uzunluk | hücre kenarlığının kalınlığı (yazılmazsa 1) |
 | `cell-radius` | uzunluk | `slots` ızgarasındaki hücrelerin köşe yuvarlaklığı |
+| `cell-lock` | renk ya da resim | `slots` ızgarasında mantığın kapattığı hücrelerin üstüne serilir (`ScreenView::set_usable_cell_count`: baştan kaç hücre eşya alır; yazılmadıysa hiçbiri kapalı değildir) |
 | `cell-highlight` | renk | slot parçasında imlecin altındaki hücrenin üstüne serilir |
 | `item-mark` | renk ya da resim | slot parçasında işaretli eşyanın (yeni gelen, açık olan) üstüne serilir |
 | `item-dim` | renk | slot parçasında soluk eşyanın (orada duran ama şu an geçerli olmayan) üstüne serilir |
@@ -419,7 +420,7 @@ olduğu (`DialogAnswer`: `Accept`, `Destroy`, `Cancel`). Şimdiki türler:
   `--drop-answer drop|destroy|cancel` dörtte üçünde cevaplar; çıktıda `yere atma:`, `eşya:` ve `envanter:` satırları.
 * **Bilinen sunucu davranışı:** oyuncunun attığı eşya yerde 5 saniye kalır (`PLAYER_DROP_LIFETIME_MS`,
   `game/src/ground_items.rs`), sonra yok olur.
-* **Yapılmadı:** yang / won atma (para panelinden sürükleme yok), ejderha taşı envanteri, özel dükkân kurarken
+* **Yapılmadı:** yang / won atma (para panelinden sürükleme yok), özel dükkân kurarken
   atmanın engellenmesi (dükkân yok), ses (`money.wav` vb.).
 
 ## Yığın bölme, eşyayı eşyaya kullanma, yeni eşya (U6d)
@@ -533,6 +534,78 @@ Kaynak: `uiextendinventory.py` (`CustomInventoryWindow`: `__LoadWindow`, `Select
   (`game/src/inventory.rs`, `NORMAL_CELL_COUNT` notu). Orijinalde her kategori yalnız kendi türünü alır ve yeni eşya
   türüne göre oraya düşer.
 
+## Ejderha taşı ve arındırma (U9, 2026-12-23)
+
+Simyanın iki penceresi; özgünü `uidragonsoul.py` + `uiscript/dragonsoulwindow.py`, `dragonsoulrefinewindow.py`.
+**Sunucu tarafı henüz yok:** pencereler açılıyor, istekler gidiyor, ama taş takma, etkinleştirme ve arındırma sunucuda
+yazılana kadar bir sonuç doğurmaz.
+
+**Taş penceresi (`dragon-soul`)**, `O` ya da envanterdeki ejderha taşı düğmesi:
+
+* 6 tür x 6 sınıf = 36 kutu, her biri 8 x 4 hücre (pencere `DRAGON_SOUL_INVENTORY`, kutu başı `tür * 192 + sınıf * 32`).
+  Taşın türü, sınıfı, saflığı ve seviyesi vnum'undadır (`DragonStone::from_vnum`).
+* İki deste, destede altı yuva (envanter penceresi, hücre `1112 + deste * 6 + tür`). Sağ tık ya da sürükleme takar ve
+  çıkarır; ikisi de önce sorar (`DRAGON_SOUL_EQUIP_WARNING*`, `DRAGON_SOUL_UNEQUIP_WARNING*`). Süresi bitmiş taş takılmaz.
+  Sorulan taş yerinden kalkarsa soru geri çekilir.
+* Etkinleştirme (`Ctrl + O` ya da düğme) `/dragon_soul activate <deste>` / `/dragon_soul deactivate` sohbet satırıdır.
+  Hangi destenin çalıştığını **yalnız sunucunun etkisi** söyler (`GC_AFFECT_ADD` / `REMOVE`, 541 ve 542). Destede süresi
+  olan taş yoksa istek gönderilmez. Öbür desteye geçmek çalışanı kapatır.
+* Envanterden bir taşın üstüne: çıkarıcı, süre doldurucu, efsun değiştirici (71097) "eşyayı eşyaya kullan" isteğidir.
+
+**Arındırma penceresi (`dragon-soul-refine`)**, sunucunun "aç" yanıtıyla (paket 209) açılır:
+
+* Sınıf: aynı tür ve sınıftan 2 taş; saflık: ayrıca aynı saflık; seviye: 1 taş + 1 malzeme. Hücrelerin kaçının dolacağı
+  `cell-lock` ile görünür. Ücretler ve seviye sınırları özgün client'ın tablosudur (`dragon_soul_refinement.rs`);
+  sunucu yine kendi tablosuna bakar.
+* Taş eklemek: pencere açıkken taş penceresinde ya da envanterde sağ tık, ya da sürükleme. Çıkarmak: sağ tık ya da dışarı bırakma.
+* Yanıtlar: başarılı / başarısız (sonuç hücresinde çıkan taş), ret (taşlar yerinde kalır). Sonuç eşyasının paketi yanıttan **önce** gelmelidir.
+* Otomatik geliştirme: açık kutudaki taşları ikişer ikişer arındırır, her partide yanıtı bekler (en çok 5 sn), ret
+  gelince durur; ilk üç sınıfın üstünde çalışmaz (`SIMYA_REFINE_UYARI`).
+
+**Özgünden bilinçli farklar:** arındırmaya konan taş taş penceresinde soluk görünür; ipucu resimleri (boş hücrede ne
+beklendiği) gölge yerine soluk eşyadır; otomatik geliştirme süreyle değil yanıtla ilerler; taş taşın üstüne
+bırakılınca istek gitmez (sunucu zaten bir şey yapmıyor).
+
+**Düzeltilen hata:** eşya tablosunda bir satır bir vnum aralığını (taşın bütün seviyeleri) temsil edebilir; ipucu
+seviyeyi satırın vnum'undan okuduğu için hep "+0" yazardı. Artık eşyanın kendi vnum'undan okunur.
+
+Kod: saf `game/dragon_soul.rs`, `game/dragon_soul_refinement.rs`; ekranlar `screens/dragon_soul_screen.rs`,
+`dragon_soul_refine_screen.rs`, `dragon_soul_question.rs`, `alchemy_items.rs`; paketler `core/src/session.rs`
+(`send_dragon_soul_refine`), `core/src/events.rs` (`DragonSoulRefineAnswer`).
+
+Temalar: dört temada da iki ekranın dosyaları var, tema x ekran testi yeşil (2026-12-23). `modern` elle yazıldı;
+`classic` üretilir (Tool Developer).
+
+* **`classic`:** `dragon-soul`, client'ın gerçekten açtığı `uiscript/dragonsoulwindow.py`den üretilir (6 sınıf; aynı adlı
+  `locale/common/ui/` betiği 5 sınıflı eski düzendir, `uidragonsoul.py` onu `ENABLE_DS_GRADE_MYTH` açıkken okumaz). Seçili
+  türün sekme resmi `kind-N:selected` ile gelir. Soluk taş özgündeki gibi kırmızı örtülüdür (`DisableSlot`, %30); arındırmanın
+  boş hücre ipuçlarında örtü siyahtır. `result` betikte 2 x 3 hücredir, sözleşmeye uyarak tek hücreye indirildi (özgün de
+  yalnız ilkini kullanır). `automatic-button` özgündeki onay kutusudur. Pencerenin sağ kenarı betikteki gibi envanterin
+  sol kenarındaki sayfa düğmelerinin üstüne biner (yaklaşık 23 piksel); pencere sürüklenebilir.
+* **`neo`:** takılı taşlar tunç bir çarkın çemberinde (`assets/alchemy-wheel.png`), desteler ve etkinleştirme sağında;
+  çalışan deste düğmeyi kor rengine çevirir. Pencere hedef tahtasının altından başlar.
+* **`obsidian`:** taşlar bir kristalin köşelerinde (`assets/alchemy-crystal.png`), etkinleştirme ortasında, desteler iki
+  yanında; türler çantanın solunda iki sütun. Pencere görev çubuğunun üstünde durur.
+* **Yerleşim:** arayüz genişliği 1280 iken envanter, özel envanter, taş ve arındırma pencereleri yan yana sığar. `modern`de
+  taş penceresi özel envanterin tam üstüne açılıyordu; iki simya penceresi sola alındı. O genişlikte arındırma, soldaki
+  karakter penceresiyle çakışır (dört pencere bütün eni kaplar); geniş ekranda yer vardır.
+* `neo` ve `obsidian` `common.css`: `cell-lock`, ipucunun `random-bonus` ve `game-master-*` renkleri; `neo`da ayrıca
+  `item-dim` ve `.gold-frame` (ince altın çerçeve).
+
+## Wiki penceresi (U10, 2026-12-23)
+
+Ekran `wiki`, mantık `game/screens/wiki_screen.rs`. Envanterdeki `wiki-button` açıp kapatır (özgünde `ClickWiki`), `Esc` ve
+çarpı kapatır; tuşu yoktur. İlk ve şimdilik tek sayfası **Kısayol Tuşları**dır (kullanıcı isteği): solda tuş, sağda ne
+yaptığı. Metinler `game/shortcuts.rs` `SHORTCUTS` listesindedir. Oyun ekranının sol üstündeki kısayol
+ipucu satırı kalktı (kullanıcı kararı, 2026-12-23): kısayolların tek yeri bu penceredir. `game_client.rs` içinde bir tuş değişirse liste de değişmelidir. Özgün wiki (`uiwikipedia.py`: eşya,
+canavar, sandık, harita, rehber ansiklopedisi) taşınmadı; bu sayfa onda yoktur, bu yüzden klasikte de **elle yazılmıştır**.
+Modern envanterde düğme başlıkta, çarpının solundadır.
+
+`neo` ve `obsidian` (2026-12-23, Arayüz Tasarımcısı): tuşlar tuş kapağı görünümünde (`text.keys`, `panel.key-column` içinde; en
+uzun metin sığar), pano 16 satır alır, fazlası kayar. Envanter düğmesi iki temada da başlıkta, sıralama düğmesiyle çarpının
+arasındadır: `neo` özgün `inv_wiki_00..02.png` resimlerini, `obsidian` kendi `assets/icon-wiki-{normal,hover,pressed}.png`
+çizimini kullanır. `neo`da başlık çizgisi `.heading-line` ejderha taşı ekranından `common.css`'e taşındı.
+
 ## Modern tema ve ayar dosyası (U7)
 
 **Modern tema** (`src/client/app/themes/modern/`, **elle yazılmış**, üretici dokunmaz). İlk hâli (2026-12-06) yalnız
@@ -558,7 +631,7 @@ Yeni bir ekran eklenince her temaya dosyaları yazılmalıdır (tema x sözleşm
 
 **Ayar dosyası** (`app/src/client_settings.rs`: `ClientSettings`, `SettingsFile`). `anahtar = değer` satırları, `#`
 yorum; anahtarlar `theme`, `interface-scale`, `left-mouse-button`, `right-mouse-button` (`move-and-attack`,
-`automatic-attack`, `camera`). Yer: `HYUNASF_SETTINGS_FILE`, yoksa
+`automatic-attack`, `camera`) ve `frame-rate-limit` (saniyede en çok kaç kare; satır yoksa ya da `0` ise sınır yok). Yer: `HYUNASF_SETTINGS_FILE`, yoksa
 `$XDG_CONFIG_HOME/hyunasf/client.conf` (`~/.config/hyunasf/client.conf`). Tema (`F6`) ya da ölçek (`Ctrl +` / `-` /
 `0`) her değiştiğinde yazılır (yanına yazılıp üzerine taşınır). Okuma hoşgörülüdür: bilinmeyen anahtar ve okunamayan
 değer atlanır. Öncelik: komut satırı (`--theme`, `--interface-scale`) > ayar dosyası > varsayılan (`classic`, ekranın
@@ -1330,6 +1403,21 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
         da kendi dosyalarını aldı (2026-12-22, Arayüz Tasarımcısı); tema x ekran testi yeşil. O dosyaların doğrulaması:
         önizleme 1x / 1,5x / 2x, `hyunasf-app` birim testleri, başsız canlı koşu (sohbet açık, sol seçenekler açık).
         **Doğrulanmadı:** bu iki temada gerçek pencerede fare, boy tutamağı ve seçenek seçme.
+  - [ ] **U9 Ejderha taşı ve arındırma** (2026-12-23, kullanıcı isteği; client kısmı bitti): ayrıntı "Ejderha taşı ve
+        arındırma". Kite `cell-lock` eklendi. Doğrulama: birim testleri (kurallar bilerek bozuldu, testler yakaladı),
+        önizleme 1x / 2x, başsız canlı koşuda taş penceresi `modern` ve (ödünç) `classic` temada açıldı, 0 uyarı.
+        **Kalan:** sunucu tarafı. ~~`neo`, `obsidian` dosyaları~~ (2026-12-23, Arayüz Tasarımcısı: sözleşme testi yeşil,
+        önizleme 1x / 1,5x / 2x, başsız canlı koşuda boş taş penceresi iki temada, 0 uyarı; soluk taş (`item-dim`) ve
+        arındırma penceresi canlıda görülmedi). `classic` dosyaları da geldi (2026-12-23, üretici,
+        Tool Developer: önizleme 1x / 2x, kilitli hücreler dahil, 0 uyarı; canlıda görülmedi).
+        **Doğrulanmadı:** sunucuyla uçtan uca takma, etkinleştirme, arındırma; canlıda dolu pencere; gerçek pencere;
+        özgün client ile yan yana.
+  - [x] **U10 Wiki penceresi, kısayol tuşları** (2026-12-23, kullanıcı isteği): ayrıntı "Wiki penceresi". Doğrulama: birim
+        testleri (kurallar bilerek bozuldu, testler yakaladı), clippy sıfır uyarı, önizleme 1x / 2x, başsız canlı koşu
+        (klasik ve modern: düğmeye tıklayınca açıldı; modern: ikinci tıklama ve `Esc` kapattı), 0 uyarı.
+        `neo`, `obsidian` dosyaları ve envanter düğmeleri (2026-12-23, Arayüz Tasarımcısı): sözleşme testi yeşil, önizleme
+        1x / 1,5x / 2x ve kayan uzun liste, başsız canlı koşuda düğme açtı; `neo`da ikinci tıklama, `obsidian`da `Esc` kapattı,
+        0 uyarı. **Doğrulanmadı:** gerçek pencerede; kaydırma çubuğunun fareyle sürüklenmesi (bugünkü 15 satır sığıyor).
 - [x] **U7b Modern tema baştan** (2026-12-22, Arayüz Tasarımcısı): 15 ekran + `assets/`, bkz. "Modern tema ve ayar dosyası (U7)".
         Doğrulama: sözleşme testi yeşil; önizleme 1x / 1,5x / 2x; başsız canlı koşu 1x / 1,5x / 2x, 0 uyarı (enerji küresinin
         alttan boşalması dahil). Göstergenin yalnız enini ölçtüğü için kırmızıya dönen
@@ -1345,7 +1433,7 @@ Paralel (tool-developer-nu0s):
       ekranı + `common.css` dosyasını `build/classic-theme/` altına yazıyor (127 temiz, 9'unda eksik resim uyarısı);
       ad tablosu `tools/client-ui/classic-theme-names.json`; not `docs/progress/agent-notes/ui-classic-theme.md`
       (sayfa tabloları dahil), rapor `build/classic-theme/_report.md`. **Canlı temada üretilmiş dosyalar:**
-      `src/client/app/themes/classic/common.css`, `inventory.ui`, `inventory.css`, `task-bar.*`, `character.*`, `item-question.*`, `item-count.*`, `question.*`, `popup.*` (elle düzenlenmez; üretici yeniden
+      `src/client/app/themes/classic/common.css`, `inventory.ui`, `inventory.css`, `task-bar.*`, `character.*`, `item-question.*`, `item-count.*`, `question.*`, `popup.*`, `mini-map.*`, `area-map.*`, `special-inventory.*`, `quest-dialog.*`, `dragon-soul.*`, `dragon-soul-refine.*` (elle düzenlenmez; üretici yeniden
       çalıştırılıp kopyalanır). Diğer ekranlar, ekran mantıkları yazıldıkça alınır.
       **Karar (kullanıcı, 2026-12-02):** envanter, client'ın gerçekten açtığı genişletilmiş düzenden
       (`InventoryWindowEx.py`) üretilir; ad tablosunda `inventorywindowex` -> `inventory`. Sade düzen
@@ -1375,6 +1463,19 @@ düğmeleri `page-1..4`, kategori düğmeleri `category-books` `category-stones`
 `category-chests` `category-changers`; bunlar sözleşmededir. Seçili sayfa ve kategori `:selected` olur. İpucu parçası
 `item-tooltip` (eşya ipucunun sınıfları). Envanterdeki `special-inventory-button` (isteğe bağlı) bu pencereyi
 açıp kapatır (2026-12-18'e kadar `mall-button` açıyordu; o artık bir şey yapmaz).
+
+Ejderha taşı (`dragon-soul`, kaynak `dragonsoulwindow`): tür düğmeleri `kind-1..6`, sınıf düğmeleri `grade-1..6`, `bag`
+(8 x 4 hücre), yuvalar `stone-1..6`, deste düğmeleri `deck-1..2`, `activate-button` zorunlu; açık olan tür, sınıf ve
+deste ile çalışan destede `activate-button` `:selected` olur. İsteğe bağlı: `kind-title` (yazı), `close`,
+`item-tooltip` (eşya ipucunun sınıfları). `bag` için `item-dim` ve `item-mark` verilmelidir.
+
+Arındırma (`dragon-soul-refine`, kaynak `dragonsoulrefinewindow`): `grade-mode` `step-mode` `strength-mode` (seçili olan
+`:selected`), `materials` (5 x 3 hücre; `cell-lock` ve `item-dim`), `result` (tek hücre), `fee` (yazı), `refine-button`
+zorunlu; `automatic-button` (çalışırken `:selected`), `close`, `item-tooltip` isteğe bağlı.
+
+Wiki (`wiki`, elle yazılmış): liste `shortcut-list`, satır şablonu `shortcut` (`keys` ve `action-text` sınıflı iki yazı)
+zorunlu; başlık "Kısayol Tuşları" temanın kendi yazısıdır. İsteğe bağlı: `close`, `shortcut-scroll-bar` ve `-handle` `-up`
+`-down`. Envanterdeki `wiki-button` (isteğe bağlı) bu pencereyi açıp kapatır; temada yoksa pencere açılamaz (tuşu yok).
 
 Mini harita (`mini-map`): `open-window`, `close-window`, `map-picture` (haritanın çizildiği parça,
 `content: mini-map`), `scale-up-button`, `scale-down-button`, `mini-map-hide-button`, `mini-map-show-button`

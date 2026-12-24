@@ -632,15 +632,266 @@ bloklar arka planda yüklensin.
 parçacığında yükleniyor (`MapWorld::follow`, `background_loader.rs`; ayrıntı `docs/client/render.md`). Ölçüm (c1, `map_viewer`
 kopyası, iki sınır geçişi, ikişer koşu): geçişteki en uzun işlemci karesi 24-46 ms -> 1,2-1,6 ms; blokların tamamlanma süresi aynı
 (25-47 ms). Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2048 geçti / 0 kaldı / 61 atlandı; canlıda başsız koşuda
-karakter blok sınırını yürüyerek iki yönde geçti (0 uyarı). **Doğrulanmadı:** gerçek pencerede takılma ve FPS. Release client
-yeniden kuruldu; Docker'a dokunulmadı. Bu dört dilim (zemin, işlemci, varlıklar, bloklar) tek commit'tedir.
+karakter blok sınırını yürüyerek iki yönde geçti (0 uyarı). **Gerçek pencerede (kullanıcı, 12-23):** yaklaşık 1080 FPS
+(başlangıçta 208), yürürken takılma yok. Release client yeniden kuruldu; Docker'a dokunulmadı. Bu dört dilim (zemin, işlemci, varlıklar, bloklar) tek commit'tedir.
 
-**Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~, ~~F4.21a binek kostümleri~~ (2026-12-22; ardından öneri F4.21b at) (2026-12-21; canlıya geçti, 2026-12-22; sırada AR7 ve `item_award` atışı kararı), ~~Q6 köy başlangıç görevleri~~ (Q6a 2026-12-20, Q6b 2026-12-22), F4.12b kalanları, araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
+**2026-12-23 (kare hızı sınırı, Client Geliştirici, commit'lenmedi):** kullanıcı isteği: ayar dosyasında `frame-rate-limit`
+(satır yoksa sınır yok); kullanıcının dosyasına 240 yazıldı. Kod: `app/src/frame_pacer.rs` (saf) ve `main.rs` `about_to_wait`;
+bekleme sırasında gelen girdi hemen işlenir. Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2052 geçti / 0 kaldı / 61
+atlandı; görünmez gamescope içinde giriş ekranı Wayland ve X11'de 240,0 FPS (sınırsız 1700-1860). **Doğrulanmadı:** kullanıcının
+masaüstünde, oyun içinde. Release client yeniden kuruldu; Docker'a dokunulmadı. Oyun içinden değiştirmek için ayarlar penceresi
+gerekir (henüz yok).
+
+**2026-12-23 (görünüm denetimi ve uzak nesneler, Client Geliştirici, commit'lenmedi):** kullanıcı isteği: karakter shader'ları
+bozuk, nesneler özgünden donuk duruyor; uzaktakiler düşük kalitede çizilsin. Çalışan özgün client'la yan yana bakılarak bulunan
+ve düzeltilenler: yinelenen dosyalarda yanlış paketin seçilmesi, shader'ın dokudan türettiği kabartmanın olmaması, kuşağın
+çizilmemesi, haritadaki efektlerin oynamaması, binaların uzakta basit modele geçmemesi. Ayrıntı `docs/client/game.md` ("Işık ve ton",
+"Kuşak", "Uzaktaki nesneler", "Haritadaki efektler") ve `docs/client/formats.md` ("Aynı dosya birden çok pakette").
+Karakter ve canavarlara basit model **eklenmedi**: ölçüldü, 100 kişilik kalabalıkta bile kazanç yok. Ölçüm (c1, 1920x1080, görünmez
+gamescope): bütün bu eklerle 932 FPS; kabartmasız 938, haritadaki efektler olmadan 937. Doğrulama: clippy sıfır uyarı; `cargo test
+--workspace` 2060 geçti / **1 kaldı** / 61 atlandı; başsız ekran görüntüleri. **Kırık test düzeltildi (Tool
+Developer, 2026-12-23, commit'lenmedi):** `hyunasf-tools` `bitknit_and_64_bit_models_are_read`; örnek dosyası `item/weapon/07000.gr2`
+artık özgündeki gibi `yw_etc`'den geliyor ve o kopya BitKnit değil. Yeni örnek `item/weapon/wicked snake/sword.gr2`: BitKnit2 bölümü
+taşıyor ve tek pakette (`patch_season_1`) olduğu için paket sırasından etkilenmez. `docs/setup/tools.md` ile `pack list` / `pack info`
+açıklamaları yeni sıraya göre düzeltildi. Clippy sıfır uyarı, `cargo test -p hyunasf-tools -p hyunasf-toolkit` 0 kaldı (bütün workspace testi
+yeniden koşulmadı); release araç ikilileri yeniden kuruldu. **Doğrulanmadı:** gerçek pencerede görünüm ve FPS; c1 dışındaki
+haritalarda görünüm. Release client yeniden kuruldu; Docker'a dokunulmadı. **Bulgular (karar kullanıcının):** ağaç geometrisi özgün DLL
+çıktısı değil, yeniden kurulmuş (taçlar daha küçük); karakter kenarında özgünde de olan beyaz tırtık; çim, bulut ve su yansıması yok;
+efektlerin mesh öğeleri yok; özgün (Wine) client bugünkü sunucuya bağlanınca "Unknown packet header: 240" ile kopuyor (eşya
+paketinin boyu `apply_random` ile değişti).
+
+**2026-12-23 (F4.23a durum etkileri, kart #20, Files Geliştirici, commit'lenmedi):** oyuncunun vuruşu ve becerileri canavarı artık
+zehirliyor, kanatıyor, yakıyor, yavaşlatıyor ve (beceriyle de) sersemletiyor. Kurallar ve taşınmayanlar `docs/game/phase4-game-service.md`
+F4.23a. Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2079 geçti / 0 kaldı / 61 atlandı; canlıda zehir ve yavaşlatma özgün sayılarla
+görüldü. Docker yığını (`channel-1`) yeniden kuruldu; release client değişmedi. **Doğrulanmadı:** canlıda kanama, yanma, beceriyle verilen
+etkiler, etkinin öldürmesi; özgün client. **Bulgular (karar kullanıcının):** (1) Rust client karakterlerin üstünde yalnız GM işaretini çiziyor
+(`game_scene.rs` `AFFECT_EFFECTS`), zehir sayısını da ayırmıyor (`passing_effects.rs`): zehir bulutu, alev, yavaşlama ve sersemleme yıldızları
+görünmüyor, efektler pakette hazır (client işi); (2) öldüren vuruşun fazlası Rust'ta tecrübe payına tam yazılıyor, özgün kalan
+canla sınırlıyor (`population.rs` `hit`): birlikte kesilen canavarda son vuran fazla pay alabilir.
+
+**2026-12-23 (F4.23b ok hasarı ve ok becerileri, kart #21, Files Geliştirici, commit'lenmedi):** sunucuda ninja yayla düz ok atabiliyor;
+46 / 47 / 48 / 50 / 51 becerileri ok hasarı veriyor (50 ve 51 zehirliyor). Kurallar, bilinçli farklar ve taşınmayanlar
+`docs/game/phase4-game-service.md` F4.23b. Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2097 geçti / 0 kaldı / 61 atlandı;
+canlıda düz ok ve mesafeyle düşen hasar görüldü. Docker yığını (`channel-1`) yeniden kuruldu; release client değişmedi. Test hesabının 2
+numaralı yuvasına ninja eklendi (`OkTesti`). **Doğrulanmadı:** canlıda ok becerileri, SP bedeli, sadak; özgün client. **Bulgular (karar
+kullanıcının):** (1) Rust client düz ok atmıyor: yaylı ninja orada düz saldırıyla vuramaz. Karar
+(kullanıcı, 2026-12-23): Client Geliştirici'ye devredildi; (2) özgünde savunma efsunu okçunun kendi hasarını düşürüyordu. Karar (kullanıcı,
+2026-12-23): düzeltildi, kurbanın kendi efsunu sayılıyor.
+
+**2026-12-23 (yay ve uçan oklar, F4.23b'nin client kısmı, Client Geliştirici, commit'lenmedi):** yaylı ninja Rust client'ta düz ok atıyor:
+menzile (24 m) kadar yürür, durur, atar; ok yoksa, hedef yoksa ya da güvenli bölgedeyse neden sohbette yazar. Oklar (kendi ve çevredekilerin)
+gövdesi, izi ve patlamasıyla çiziliyor; bunun için `.mde` okuyucusu, efekt mesh çizimi ve uçuş hareketi yazıldı. 46 / 47 / 48 / 50'nin yalnız
+`CG_SHOOT`, 51'in yalnız `CG_ATTACK` ile bildirildiği paket verisiyle sınandı. Ayrıntı `docs/client/game.md` "Yay ve ok", "Uçan nesneler".
+Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2130 geçti / 0 kaldı / 61 atlandı; yedi kural bilerek bozuldu, yedisinde de test kırmızıya döndü; canlıda (test hesabı, başsız) 24 m'den dört atışta
+dört hasar, oksuz / hedefsiz / güvenli bölgede ret, `Boşluk` ile atış ve havadaki ok görüntüde görüldü. Release client yeniden kuruldu;
+sunucuya dokunulmadı. **Doğrulanmadı:** gerçek pencere; başka oyuncunun okunun ekranda görünüşü (paketin ikinci client'a ulaştığı testte);
+canlıda ok becerileri, sadak, binekte yay, erkek ninja, hançer grubunun SP bedeli; özgün client ile yan yana. **Bulgular (karar
+kullanıcının):** (1) sunucu nişanın hedefini yalnız canavar / NPC'ler arasında arıyor (`Population::position_of`): oyuncuya atılan ok yere atılmış
+sayılır, oyuncuya saldırı eklenirken düzelmeli; (2) 46 özgünde hareketini döndürüp birden çok ok atar, burada tek; (3) özgün, ok becerilerinin
+menziline yay menzili puanını da ekler, client'ın beceri menzili eklemiyor; (4) mesh çizimi hazır: haritadaki efektlerin (su çarkı, ışınlanma
+kapısı) ve uçan ışığın (`GC_CREATE_FLY`) önüne geçen büyük iş kalmadı.
+
+**2026-12-23 (art arda ok, uçan ışık, efekt mesh'leri, Client Geliştirici, commit'lenmedi):** kullanıcının onayladığı üç iş. (1) 46 numaralı
+beceri art arda ok atıyor (seviyeye göre 2'den başlar, seviye 20'de 5); hareketi döngülü öbür beceriler de artık özgündeki kadar sürüyor.
+**Menzil yarısı yapılmadı:** yay menzili puanını sunucu beceride saymıyor, client'ta eklemek SP'yi boşa harcatırdı. (2) `GC_CREATE_FLY`: çalınan
+can / mananın ışığı canavardan karaktere uçuyor. (3) efektlerin mesh parçaları çiziliyor (su çarkı, ışınlanma kapısı, fener). Ayrıntı
+`docs/client/game.md` "Yay ve ok", "Uçan nesneler", "Haritadaki efektler". Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2144 geçti /
+0 kaldı / 61 atlandı; dokuz kural bilerek bozuldu, dokuzunda da test kırmızıya döndü; harita görüntüleri eski / yeni yan yana; kare hızı
+mesh'lerle değişmiyor (c1'de üç yer). Art arda ok ve ışık canlı sunucuda, ama 46'yı öğrenilmiş sayan ve her hasarda ışık uçuran
+**geçici bir kopyayla** görüldü; gerçek `GC_CREATE_FLY` paketi entegrasyon testinde. Release client yeniden kuruldu; sunucuya dokunulmadı.
+**Doğrulanmadı:** gerçek pencere; 46'yı gerçekten öğrenmiş karakter; başka oyuncunun art arda okları; canlıda gerçek can çalma; kameraya dönen
+mesh türleri (yalnız birim test); özgün client ile yan yana. **Bulgular (karar kullanıcının):** (1) ok becerilerine yay menzili puanı:
+önce sunucu (`connection.rs` `hit_with_skill`), sonra client; (2) efektlerin ışık öğeleri çizilmiyor; (3) `phase4-game-service.md` F4.23b'deki
+"Rust client düz ok atmıyor" satırı eskidi (belge Files Geliştirici'nin). Yukarıdaki paragrafın 2, 3 ve 4 numaralı bulguları böylece kapandı ya da
+buraya taşındı.
+
+**2026-12-23 (U9 ejderha taşı ve arındırma, client kısmı, Client Geliştirici, commit'lenmedi):** kullanıcı isteği: simya baştan sona
+taşınıyor. Client bitti: taş penceresi (`O`, `Ctrl + O`), takma / çıkarma sorusu, deste etkinleştirme, arındırma penceresi (sınıf, saflık,
+seviye, otomatik), paketler 205 / 209 ve etki 126 / 127. Ayrıntı `docs/client/ui.md` "Ejderha taşı ve arındırma". **Sunucu tarafı yok**, Files
+Geliştirici'ye devredildi; klasik ekranlar Tool Developer'a, `neo` / `obsidian` Arayüz Tasarımcısı'na. Doğrulama: clippy sıfır uyarı;
+`cargo test --workspace` 2171 geçti / **1 kaldı** / 61 atlandı. Kalan test `every_theme_of_the_repository_keeps_every_screen_contract`: üç
+temada iki ekran eksik, dosyalar gelince yeşile döner. Başsız canlı koşu: boş taş penceresi iki temada açıldı. Release client yeniden kuruldu;
+yığına dokunulmadı. **Doğrulanmadı:** sunucuyla uçtan uca hiçbir simya işlemi, canlıda dolu pencere, gerçek pencere, özgün client ile yan
+yana. **Bulgu:** özgünde ehliyet şartı kapalı derlenmiş (`ENABLE_NO_DSS_QUALIFICATION`), quest betikleri yine de `ds.is_qualified` soruyor.
+
+**2026-12-23 (U9 `neo` ve `obsidian` ekranları, Arayüz Tasarımcısı, commit'lenmedi):** iki tema `dragon-soul` ve `dragon-soul-refine`
+ekranlarının kendi dosyalarını aldı; `modern`de iki pencere, özel envanterin üstüne açılmasın diye sola alındı. Ayrıntı
+`docs/client/ui.md` "Ejderha taşı ve arındırma". Yukarıdaki paragrafta kırmızı olan tema x ekran testi yeşile döndü (`classic` dosyaları
+da gelmişti). Doğrulama: `cargo test -p hyunasf-app --lib screens` 112 geçti; önizleme 1x / 1,5x / 2x; başsız canlı koşuda boş taş
+penceresi, 0 uyarı. Rust kodu değişmedi, ikili yeniden kurulmadı (temalar derlenmez). **Doğrulanmadı:** soluk taş görünümü (önizleme
+aracında kelimesi yok), canlıda arındırma ve dolu pencere, gerçek pencerede fare. **Bulgu:** `neo` ve `obsidian`ın envanter, özel
+envanter ve görev çubuğu ipuçlarında `random-bonus` ve `game-master-*` satır şablonları **yok** (`modern`de var; renkleri artık
+`common.css`te hazır); eklenmesi ayrı bir küçük iş.
+
+**2026-12-23 (U9 `classic` ekranları, Tool Developer, commit'lenmedi):** `dragon-soul` ve `dragon-soul-refine` klasik temaya üretildi
+(`hyunasf-tools classic-theme`; dört dosya `themes/classic/` altında, elle düzenlenmez). Üretici aynı adlı iki betikten yanlışını
+alıyordu; ad tablosuna `source` anahtarı geldi (`docs/setup/tools.md` "`classic-theme`"). Öbür ekranlar ve `common.css` bayt bayt aynı
+kaldı. Klasiğe özgü seçimler: `docs/client/ui.md` "Ejderha taşı ve arındırma". Doğrulama: clippy sıfır uyarı; `cargo test --workspace`
+2173 geçti / 0 kaldı / 61 atlandı (tema x ekran testi dahil); üretilen dosyalar `classic_theme_real_data` ile depodakilere eşit; önizleme
+1x / 2x (seçili tür, sınıf, deste, etkin düğme, işaretli taş, kilitli hücreler), 0 uyarı. Release `hyunasf-tools` ve `hyunasf-toolkit`
+yeniden kuruldu; client temayı klasörden okur. **Doğrulanmadı:** canlıda klasik temada açma, soluk taşın kırmızı örtüsü (önizlemenin
+kelimesi yok), gerçek pencere, özgün client ile yan yana. **Açık:** klasik ipuçlarında `random-bonus` ve `game-master-*` satırları hâlâ
+renksiz (AR5 / U8i istekleri, beş ekran birlikte yapılmalı).
+
+**2026-12-23 (F4.24 ejderha taşı ve simya, sunucu kısmı, Files Geliştirici, commit'lenmedi):** taş takma, iki deste, süre, üç arındırma,
+çıkarıcılar, süre doldurma, 71097, `ds.*` quest fonksiyonları ve `/ds_list`. Çalışan deste veritabanında saklanır. Ayrıntı
+`docs/game/phase4-game-service.md` F4.24. Doğrulama: clippy sıfır uyarı; `cargo test --workspace` 2204 geçti / 0 kaldı / 61 atlandı;
+canlıda geçici botla takma, deste, simyacı, üç arındırma, kalp çıkarma, süre düşmesi ve db yeniden başlayınca geri yükleme; başsız client'ta
+pencere. Yığın yeniden kuruldu; release client'ı ilgilendiren kod değişmedi. **Doğrulanmadı:** canlıda süre doldurma / çıkarıcı / 71097,
+süresi biten taş, simyacı dükkânı, pencereden fareyle arındırma, özgün client. **Bulgular (karar kullanıcının):** (1) taşlardaki
+`MAX_HP_PCT` / `MAX_SP_PCT` sayılmıyor (F4.17b kararına bağlı), sınıfa karşı saldırı / direnç de (PvP yok); (2) arındırmada taşın süresi tama
+döner (özgün, korundu); (3) `tests/in-game/archery.rs` test listesinde (`tests/Cargo.toml`) yoktu, liste yeniden üretilince eklendi.
+
+**2026-12-23 (F4.17b azami can / SP yüzdesi, Files Geliştirici, commit'lenmedi):** kullanıcı kararı "orijinalde nasılsa öyle": eşya ve
+ejderha taşlarındaki `MAX_HP_PCT` / `MAX_SP_PCT` artık sayılıyor, iksirlerle ortak sınır 3500 can / 800 SP; yüzde yalnız çıplak tabandan
+hesaplanır (iksirler de düzeldi). Aynı kararla ejderha taşı ehliyeti istenmiyor (kod değişmedi). Ayrıntı
+`docs/game/phase4-game-service.md` F4.17b. Doğrulama: clippy sıfır uyarı; `cargo test --workspace` 2205 geçti / 0 kaldı / 61 atlandı;
+canlıda geçici botla 45146 saç kostümü: 985 -> 1083 can, 400 -> 440 SP, çıkarınca eski hâli. Docker yığını yeniden kuruldu; client kodu
+değişmedi. **Doğrulanmadı:** canlıda yüzdeli ejderha taşı, iksir ve sınıra ulaşan karakter (sınır birim testinde), client penceresi.
+
+
+**2026-12-23 (F4.17e can / SP oranı, Files Geliştirici, commit'lenmedi):** can / SP bonuslu eşya takınca o anki can ve SP de özgündeki
+gibi aynı oranda büyür, çıkınca küçülür (kullanıcı onayı); girişte kayıtlı değer gelir. Eşya değiştirirken client'a gitmeyen puanlar da
+düzeldi. Ayrıntı `docs/game/phase4-game-service.md` F4.17e. Doğrulama: clippy sıfır uyarı; `cargo test --workspace` 2210 geçti / 0 kaldı /
+61 atlandı; altı kural bozulunca ilgili test kırmızıya döndü; canlıda geçici botla takma 985/985 -> 1083/1083 can, 400/400 -> 440/440 SP,
+yeniden giriş aynı değerler, çıkarma 985/985. Docker yığını yeniden kuruldu; client kodu değişmedi. **Doğrulanmadı:** canlıda yaralı
+karakterle takma, ejderha taşı destesi, client penceresi. **Bulgu (karar kullanıcının):** özgün her girişte can ve SP'yi tamamen
+doldurur; bizde kayıtlı değer gelir.
+
+**2026-12-23 (çimen, rüzgâr ve hareket geçişleri, Client Geliştirici, commit'lenmedi):** kullanıcı "animasyonlar ve çimen özgünden biraz
+farklı duruyor" dedi. (1) Özgünün hiç taşınmamış çimen katmanı eklendi; (2) ağaç rüzgârı dağıtılan ayara çıkarıldı (0,4 -> 1,4); (3)
+bekleme varyantları, yumuşak geçişler ve özgündeki geçiş süreleri geldi. Ayrıntı: `docs/client/game.md` "Çimen", "Ağaçlar", "Hareket
+geçişleri". Doğrulama: clippy sıfır uyarı, `cargo test --workspace` yeşil (veritabanı testleri atlandı; SQL'e dokunulmadı), çimen
+`map_viewer` ile `map_n_threeway` görüntüsünde, c1'de başsız oyun koşusu 0 uyarı. Release client yeniden kuruldu, yığına
+dokunulmadı. **Doğrulanmadı:** gerçek pencerede hareketin akışı ve rüzgâr, özgün client ile yan yana karşılaştırma, oyun içinde
+`map_n_threeway` / `wasteland`. **Bulgular (karar kullanıcının):** bugünkü harita paketinde a1 / b1 / c1'in çimen işaretleri yok, bu yüzden
+köylerde çimen çıkmaz (özgünde de kaynak koda göre çıkmaz); çimen dokulu zemine kendimiz çimen ekleyelim mi. `GC_DAMAGE_INFO` vuranı
+taşımadığı için arkadan vurulma ve yere düşme hareketleri yapılamadı.
+
+**2026-12-23 (U10 wiki penceresi, Client Geliştirici, commit'lenmedi):** envanterdeki wiki düğmesi çalışıyor (modern temaya da
+eklendi) ve "Kısayol Tuşları" sayfalı bir pencere açıyor; ayrıntı `docs/client/ui.md` "Wiki penceresi". Doğrulama: clippy sıfır
+uyarı, `cargo test --workspace` 2228 geçti, 1 kırmızı: `every_theme_of_the_repository_keeps_every_screen_contract` (`neo` ve
+`obsidian` temalarında `wiki` ekranı yok; Arayüz Tasarımcısı'na devredildi), iki temada başsız canlı koşu 0 uyarı. Release
+client yeniden kuruldu, yığına dokunulmadı. **Doğrulanmadı:** gerçek pencerede. **Karar (kullanıcı, 2026-12-23):**
+ekrandaki ipucu satırı kalktı (aşağıda). **Karar bekliyor:** listede olmayan tuşlar (`Q` / `E`, `Ctrl + G`, `Shift + 1-4`, `Shift` + tık, ölünce `R` / `T`) eklensin mi.
+
+**2026-12-23 (U10 neo ve obsidian, Arayüz Tasarımcısı, commit'lenmedi):** iki temaya `wiki` ekranı ve envanterdeki wiki düğmesi
+eklendi; yukarıdaki kırmızı sözleşme testi artık yeşil. Ayrıntı `docs/client/ui.md` "Wiki penceresi". Doğrulama:
+`cargo test -p hyunasf-app --lib` 502 geçti (bütün workspace yeniden koşulmadı, Rust kodu değişmedi), önizleme 1x / 1,5x / 2x 0
+uyarı, başsız canlı koşuda iki temada `wiki: açık` ve yeniden `kapalı`. Tema dosyaları derlenmediği için ikili yeniden
+kurulmadı. **Doğrulanmadı:** gerçek pencerede; kaydırma çubuğunu fareyle sürüklemek.
+
+**2026-12-23 (U10 liste kırpma ve ipucu satırı, Client Geliştirici, commit'lenmedi):** kullanıcı gerçek pencerede wiki penceresini
+sürükleyince satırların kesildiğini bildirdi. Neden: `ScreenView::set_offset` parçaların dikdörtgenlerini kaydırıyor, liste
+satırlarının kesildiği kutuları (`clips`) eski yerinde bırakıyordu; listesi olan her sürüklenebilir pencereyi, bütün temalarda
+etkiliyordu. Kutular artık birlikte kayıyor; test: `rows_of_a_dragged_screen_are_cut_off_where_the_list_is_now` (düzeltmeden önce
+kırmızıydı). Kullanıcı kararıyla sol üstteki kısayol ipucu satırı da kalktı (`hint_line`), öbür durum satırları duruyor.
+Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2229 geçti, 0 kırmızı (61 atlandı); modern temada başsız canlı koşuda satır
+yok, wiki penceresi `--input` ile sürüklenirken 15 satırın hepsi tam, 0 uyarı. Release client yeniden kuruldu, yığına dokunulmadı.
+**Doğrulanmadı:** gerçek pencerede; öbür temalarda ve görev listesinde canlı sürükleme.
+
+**2026-12-23 (F4.25 evcil hayvan ve kış setleri, Files Geliştirici, commit'lenmedi):** kullanıcının indirdiği Kutup Işığı / Kristal
+Melek / Altın Yılbaşı setleri oyuna eklendi (33 eşya, 3 binek, 3 hayvan; iki yeni client paketi). **Karar (kullanıcı, 12-23):** setin
+gerektirdiği ama bizde olmayan sistemler ilk sıraya alınır; eksik olan evcil hayvandı ve yazıldı (çağırma, takip, efsun, girişte
+dönüş). Ayrıntı ve eşya numaraları `docs/game/phase4-game-service.md` F4.25. Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2243
+geçti; başsız canlı koşuda üç tema da göründü, hayvan takip etti ve yeniden girişte geldi. `channel-1` yığını yeniden kuruldu.
+**Doğrulanmadı:** öbür sınıflar ve silahlar canlıda, özgün (Wine) client. **Bulgular (karar kullanıcının):** set bir mağazadan alınma,
+depo herkese açık: commit'ten önce yayınlama hakkı; eşyaların nereden elde edileceği (şimdi yalnız `/item`) ve efsunları; büyüyen
+hayvan sistemi. Paketlerin kaynak klasörü yalnız `build/tmp/aurora-angel-set` altındadır, kalıcı üretici yok.
+
+**2026-12-23 (kış setlerinin client görselleri, Client Geliştirici, commit'lenmedi):** silah kostümleri `shining.txt`'teki efektle
+parlıyor (hançerde iki el), hayvan belirirken efekti oynuyor (`GC_SPECIFIC_EFFECT`), hayvan yavaş giderken koşmak yerine yürüyor
+(`GC_WALK_MODE`). Ayrıntı `docs/client/game.md` "Silah kostümü parıltısı", "Bir kez oynayan efektler", "Hareket geçişleri".
+Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2253 geçti, 0 kırmızı (61 atlandı); kurallar bilerek bozulunca testler kırıldı.
+Canlıda (test hesabı, sura, kılıç) parıltı ve belirme efekti görüldü. Dört sınıfın iki cinsiyeti, her sınıfın kullandığı bütün silah
+türleriyle ve üç hayvan, gerçek sahneye sunucu paketi biçiminde veri verilerek başsız çizildi: eksik model ya da doku yok. Release
+client yeniden kuruldu, yığına dokunulmadı. **Doğrulanmadı:** gerçek pencere; öbür sınıflar gerçek sunucu bağlantısıyla (hesabın öbür
+karakterleri GM değil, eşya alamıyor); hayvanın yürüyüşünün akıcılığı (yalnız tek kare ve testler). **Bulgular:** (1) sunucu, hayvanı
+sonradan gören oyuncuya ve hayvan sahibinin yanında yeniden belirince yürüme modunu yollamıyor; o client hayvanı mod bir daha
+değişene kadar koşar gösterir (özgünü `CHARACTER::EncodeInsertPacket`). **Düzeltildi (2026-12-23, bir sonraki paragraf).** (2) Binek ve hayvanların
+kendi efektleri (`.msm` `AttachingData` tür 2: fener, kanat, pati, taç) client'ta hiçbir ırk için çizilmiyor; önerilen sonraki dilim.
+
+**2026-12-23 (F4.25 eki, hayvanın yürüme modu, Files Geliştirici, commit'lenmedi):** yürüme modundaki hayvanın görünüş paketi artık
+`GC_WALK_MODE` ile bitiyor; hayvanı sonradan gören oyuncu ve yeniden belirmeyi gören herkes modu hayvanla birlikte öğreniyor. Ayrıntı
+`docs/game/phase4-game-service.md` "F4.25". Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2255 geçti, 0 kırmızı (61 atlandı);
+iki yeni birim testi ve uçtan uca hayvan testine eklenen "sonradan giren oyuncu" adımı, kural bozulunca kırıldı. Yığın yeni
+imajla yeniden başlatıldı (beş servis de aynı imaj kimliğinde), test hesabı başsız client ile oyuna girdi. **Doğrulanmadı:** hayvanın
+yürüme modu canlı sunucuda (iki gerçek client ister), özgün (Wine) client.
+
+**2026-12-23 (F4.21a-2, inince binek takılı kalır, Files Geliştirici, commit'lenmedi):** **karar (kullanıcı, 12-23):** binekten inince
+kostüm hücreden çıkmıyor, hayvan oyuncunun etrafında dolaşıyor; `/ride` (Ctrl+G) ona yeniden bindiriyor. Orijinalde kostüm çantaya
+döner, yanda yürüyen yalnız ahırdaki attır; dolaşma kuralları ondan alındı. Evcil hayvanın takip kodu `companions.rs`'e ayrıldı, ikisi de
+onu kullanıyor. Ayrıntı `docs/game/phase4-game-service.md` "F4.21a-2". Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2265
+geçti, 0 kırmızı (61 atlandı); canlıda başsız client ile binme, inme (eşya 21. hücrede kaldı), inmiş hâlde yeniden giriş, koşunca
+takip, yeniden binme. `channel-1` yığını yeniden kuruldu; client kodu değişmedi. **Doğrulanmadı:** gerçek pencere (yürüyüşün akıcılığı),
+canlıda ikinci oyuncunun gözünden ve ölümde, haritalar arası ışınlanma, özgün (Wine) client. **Bulgu:** çok büyük bineklerde
+(gergedan 32003) hayvan iner inmez oyuncunun üstünde belirip kamerayı kapatabiliyor (orijinal atın belirme mesafesi, en çok 1 m).
+
+**2026-12-24 (binek beklerken yere batıyor: inceleme, Files Geliştirici, kod değişmedi):** kullanıcı bildirdi (Kristal Melek bineği, mob 20601).
+**Neden client'ta:** `src/shared/assets/src/formats/granny/animation.rs` `Curve::sample` 2. ve 3. derece eğrileri B-spline yerine
+kontrol noktaları arasında düz çizgi sayıyor (`docs/client/formats.md` "Ara değer hesabı", bilinen varsayım). Eğrinin başındaki tekrarlı
+düğümler (0, 0, 0, 1.77 ...) yüzünden hareket başlarken kemikler zıplıyor. 20601 `wait1.gr2`: gövde ilk anda 12 cm, 0,3 sn'de 24 cm
+batıyor. Çizilebilen 135 bineğin 55'inde bekleme başlarken en az bir kemik 5 cm+ zıplıyor (B-spline ile 0); gövdesi 5 cm+ zıplayan 7,
+10 cm+ yalnız 20601. **Denenen çözüm** (geçici programda, depoda değil): d. derece için i-d..i kontrolleri, uç düğümler tekrarlı,
+quaternion'lar aynı işarete çevrilip sonuç normalize. Zıplama gidiyor; 20601'in `wait1`'inde yumuşak 16 cm'lik batma kalıyor (ayaklar
+gövdeyle birlikte iniyor; dosyanın kendisinden görünüyor, `granny2.dll` ile karşılaştırılmadı). **Karar (kullanıcı, 12-24):** eğri
+okuyucusu düzeltilsin (bütün karakter ve canavar hareketlerini etkiler); 20601'in `wait1`'i kapatılsın, hep `wait` oynasın. İkisi de
+Client Geliştirici'ye devredildi.
+
+**2026-12-24 (binek beklemesi: B-spline eğrileri ve 20601'in `wait1`'i, Client Geliştirici, commit'lenmedi):** yukarıdaki iki karar uygulandı.
+`Curve::sample` derece 2 / 3 eğrileri B-spline olarak hesaplıyor; `hyunasf_costumes` paketinde 20601'in `motlist.txt`'i yalnız
+`wait` (pay 100) içeriyor. Ayrıntı `docs/client/formats.md` "Ara değer hesabı", `docs/client/game.md` "Binekler". **Özgünle karşılaştırıldı:**
+`granny2.dll` penceresiz Wine'da çalıştırıldı, 122 dosyada derece 2 / 3 aynı çıktı; `wait1`'in 16 cm'lik batması özgünde de var. İncelemedeki
+"quaternion'lar aynı işarete çevrilir" adımı özgünde yok, uygulanmadı. **Paket:** kaynak depodakiyle aynıydı (367 dosya), yeniden
+paketlenince yalnız `motlist.txt` değişti; eski paket `build/tmp/mount-wait-pack/backup/`. **Doğrulama:** clippy sıfır uyarı, `cargo test
+--workspace` 2270 geçti, 0 kırmızı (61 atlandı); yeni testler eski hesapla kırılıyor. Poz hesabının süresi değişmedi (gövde başına
+2,5-5 µs). Başsız: 20601 canlıda altı ayrı anda, eyer hep 169-170 cm'de; savaşçı koşu / kombo / beceri, kurt saldırısı, yaban domuzu
+beklemesi görüntüleyicide. Release client yeniden kuruldu; yığına dokunulmadı. **Doğrulanmadı:** gerçek pencerede akıcılık; öbür
+ırkların ve canavarların hareketleri gözle. Döngü dikişi ayrı iş oldu (aşağıda).
+
+**2026-12-24 (döngü dikişi, Client Geliştirici, commit'lenmedi):** karar (kullanıcı, 12-24): özgün gibi olsun. Başa saran hareketlerde (bekleme,
+yürüme, koşma) eğrinin iki ucu birbirini biçimlendiriyor; tek sefer oynayanlar (saldırı, beceri) değişmedi. Ayrıntı `docs/client/formats.md`
+"Döngü dikişi"; kod `Animation::sample_looping_skeleton`, `AnimationPlayback::sample`. **Doğrulama:** özgün `granny2.dll` ile 12 hareketin iki turu
+(145.888 kemik pozu) aynı; clippy sıfır uyarı, `cargo test --workspace` 2275 geçti, 0 kırmızı (61 atlandı); kurallar bilerek bozulunca testler kırıldı. İki eski testin yapay hareketi döngüye uygun değildi
+(sonu başına dönmüyordu), kapalı hâle getirildi; beklenen değerler aynı. Poz hesabı gövde başına 2,7-5,2 µs. Release client yeniden
+kuruldu; yığına dokunulmadı. **Doğrulanmadı:** gerçek pencerede akıcılık.
+
+**2026-12-24 (F4.21a-3, yanda yürüyen binek askeri at gibi yürüyor, Files Geliştirici, commit'lenmedi):** **karar (kullanıcı, 12-24):** yürüyüş
+evcil hayvandan değil attan alınsın. Binek yoldayken yön değiştirmiyor, varınca 1-3 saniye dinleniyor, yürüyen sahibinin gideceği yere
+koşuyor, 7 m'nin altında kipini koruyor ve her seferinde sahibinin başka yanında duruyor. Evcil hayvan değişmedi. Ayrıntı
+`docs/game/phase4-game-service.md` "F4.21a-3". Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2287 geçti, 0 kırmızı (61 atlandı);
+18 kural bozulunca testler kırıldı; canlıda geçici botla paket kaydı ve başsız client ile binme, inme, koşu, durma. `channel-1` yığını
+yeniden kuruldu; client kodu değişmedi. **Doğrulanmadı:** gerçek pencerede akıcılık, ikinci oyuncunun gözünden, haritalar arası ışınlanma,
+özgün (Wine) client. **Bulgu:** dinlenme yüzünden uzun koşuda hayvan 20 m'den fazla geride kalabiliyor (canlıda 23,6 m); özgün kuralın sonucu.
+
+**2026-12-24 (F4.21a-2 düzeltmesi, inince hayvanın yönü, Files Geliştirici, commit'lenmedi):** kullanıcı bildirdi: binip inerken yön
+rastgele. Karakterin yönü denemelerde korunuyordu; rastgele bakan, inince yanda beliren hayvandı. Artık binicisinin baktığı yöne bakarak
+beliriyor ve ilk gezintisine 5-12 saniye sonra çıkıyor (özgünde yarım saniye; o zaman hemen başka yöne dönüyordu). Ayrıntı
+`docs/game/phase4-game-service.md` "F4.21a-2". Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2290 geçti, 0
+kırmızı (61 atlandı); üç yeni test eski kuralla kırılıyor; canlıda başsız client ile üç yönde inildi, 1,5 sn sonra hayvan hâlâ karakterle aynı yöne bakıyordu. `channel-1` yığını yeniden kuruldu; client kodu değişmedi. Bineğin yerinde
+solup karakterin altında belirmesi (özgün: 0,5 sn belirme, ~0,67 sn solma) Client Geliştirici'ye devredildi. **Doğrulanmadı:** gerçek
+pencere, özgün (Wine) client.
+
+**2026-12-24 (belirme ve kaybolma geçişi, Client Geliştirici, commit'lenmedi):** kullanıcı bildirdi: binince yandaki hayvan karakterin altına
+ışınlanmış gibi duruyor. Artık bütün varlıklar özgündeki gibi 0,5 saniyede belirip ~0,67 saniyede soluyor; binerken yandaki hayvan yerinde
+solar, binici ile binek birlikte belirir. Ayrıntı `docs/client/game.md` "Belirme ve kaybolma", `docs/client/render.md` "Saydamlaşan gövdeler".
+Doğrulama: clippy sıfır uyarı, `cargo test --workspace` 2296 geçti, 0 kırmızı (61 atlandı); çizim kuralları bilerek bozulunca test kırıldı;
+canlıda başsız client ile binme ve inmenin geçiş ortası karelerine bakıldı. Release client yeniden kuruldu; yığına dokunulmadı.
+**Doğrulanmadı:** gerçek pencerede akıcılık, başka oyuncunun binmesi, aynı `vid` ile yeniden belirme, gelinlik, kare hızına etkisi (ölçülmedi).
+
+**2026-12-24 (23-24 Aralık işleri commit'lendi, kış setlerinin verisi hariç):** yukarıda "commit'lenmedi" yazan F4.17b'den belirme geçişine kadar
+bütün 23-24 Aralık işleri tek commit'tedir. **Commit'lenmeyen, yalnız yerelde duran:** satın alınmış kış setlerinin verisi, yayınlama hakkı kararı beklediği
+için (F4.25): `data/client/pack/hyunasf_costume*`, `Index`, `data/server/proto/*` (39 satır), `data/server/game/monster/ivan_ch2026_*` ve
+satır sayılarını sabitleyen `tests/modules/proto/real_data.rs`. Bunlar birlikte commit'lenir ya da birlikte bekler; silme, geri alma. Set
+paketine bakan iki test, paket yoksa atlanıyor. Doğrulama: clippy sıfır uyarı; `cargo test --workspace` hem çalışma ağacında hem set verisi
+olmayan ayrı bir kopyada yeşil (kopyada tek kırmızı, atlanması eklenen testti; düzeltince o crate yeniden koşuldu).
+
+**Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~, ~~F4.21a binek kostümleri~~ (2026-12-22; ardından öneri F4.21b at) (2026-12-21; canlıya geçti, 2026-12-22; sırada AR7 ve `item_award` atışı kararı), ~~Q6 köy başlangıç görevleri~~ (Q6a 2026-12-20, Q6b 2026-12-22), F4.12b kalanları (~~durum etkileri~~ F4.23a, 2026-12-23; ~~ok becerileri ve ok hasarı~~ F4.23b, 2026-12-23; sırada buff kaydı ve SP düşümü, kart #22), araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
 kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2
 (at / buffi sayfaları; önce karar: binek ve yardımcı client'ta / sunucuda yokken bu sayfalar yalnız gösterim olur).
 
-**Kullanıcıdan bekleyenler:** uçan ışık (`GC_CREATE_FLY`) çiziminin önceliği; F4.21b (at) onayı ve ilk giriş hediyeleri kararı (F4.21a); `item_award` eşyalarının atışı kararı; 6-8 Aralık işlerinin gerçek pencerede denenmesi; F4.17a hasar testi; eşyadan gelen
-max HP / SP yüzdesinde 3500 sınırı kararı (F4.17b); mip zinciri eksik 39 dokunun yeniden sıkıştırılması kararı.
+**Kullanıcıdan bekleyenler:** yürüyen binek ve evcil hayvanın yol süresi yürüme hızından mı (şimdiki, öneri) özgündeki gibi koşu hızından mı hesaplansın (F4.21a-3, 2026-12-24); kış setlerinin yayınlama hakkı, elde edilişi ve efsunları (F4.25, 2026-12-23); köylerde çimen işareti olmayan zemine çimen eklensin mi (2026-12-23); girişte can / SP özgündeki gibi tamamen dolsun mu (şimdi kayıtlı değer gelir); canavarların kendi kritik / zehir / sersemletme / yavaşlatma şansları (F4.22, F4.23a); durum etkilerinin client'ta çizilmesinin önceliği (F4.23a); ok becerilerinin menziline yay menzili puanı eklensin mi (önce sunucu, sonra client; 2026-12-23); inmiş bineğin efsunları yayayken de sayılsın mı (F4.21a-2, 2026-12-23; şimdi yalnız binekteyken); F4.21b (at) onayı ve ilk giriş hediyeleri kararı (F4.21a); `item_award` eşyalarının atışı kararı; 6-8 Aralık işlerinin gerçek pencerede denenmesi; F4.17a hasar testi;
+mip zinciri eksik 39 dokunun yeniden sıkıştırılması kararı.
 
 ## SON DURUM — 2026-12-01 gece yarısı (Rust client: gökyüzü kutusu)
 

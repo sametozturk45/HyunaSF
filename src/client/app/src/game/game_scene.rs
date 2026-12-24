@@ -2,6 +2,7 @@
 //! camera that circles the character. It owns the client's world state and the character's movement, and draws
 //! into any [`GpuContext`] (a window, or an offscreen target for automated checks).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
@@ -9,7 +10,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, anyhow};
 use glam::{Mat4, Vec2, Vec3};
 use hyunasf_assets::client_pack::PackCollection;
-use hyunasf_assets::formats::character::appearance::WeaponType;
+use hyunasf_assets::formats::character::appearance::{Outfit, WeaponType};
 use hyunasf_assets::formats::character::item_catalog::{DEFAULT_DROP_MODEL_PATH, ItemEntry, item_type};
 use hyunasf_assets::formats::effect::client_effect_table::{CLIENT_EFFECTS, ClientEffect};
 use hyunasf_assets::formats::interface_texts::InterfaceTexts;
@@ -25,18 +26,23 @@ use hyunasf_client::events::{ChatMessage, ItemPlace, QuickSlotContent, ServerEve
 use hyunasf_client::quest_notice::QuestNotice;
 use hyunasf_client::quest_script::{QuestScript, ScriptSyntaxError, parse_script};
 use hyunasf_client::session::PlayedCharacter;
-use hyunasf_render::{Camera, DirectionalLight, DrawList, FrameOutcome, FrameView, GpuContext, OrbitCameraController, PerspectiveProjection, PixelRectangle, Renderer, TextDraw};
+use hyunasf_render::{Camera, CameraAxes, DirectionalLight, DrawList, FrameOutcome, FrameView, GpuContext, OrbitCameraController, PerspectiveProjection, PixelRectangle, Renderer, TextDraw};
 use hyunasf_ui::{InterfaceSurface, TooltipLine};
 
-use hyunasf_protocol::generated::constants::{INVENTORY, INVENTORY_MAX_NUM, WEAR_WEAPON};
-use super::actor_animation::{ActorAnimator, ActorSignals, MotionRequest};
+use hyunasf_protocol::generated::constants::{DRAGON_SOUL_INVENTORY, INVENTORY, INVENTORY_MAX_NUM, WEAR_ARROW, WEAR_WEAPON};
+use super::actor_animation::{ActorAnimator, ActorSignals, MotionRequest, RequestedMotion};
 use super::area_map::{AreaMapView, AreaMark, PLAYER_MARK_PICTURE_PATH as AREA_MAP_PLAYER_MARK_PICTURE_PATH, area_mark, area_picture_paths, is_player_mark_shown};
 use super::quest_dialogue::{DialogueNames, DialoguePage, write_out_names};
-use super::actor_catalog::{ActorAssets, ActorCatalog, ActorMotions, CLIENT_LANGUAGE, MotionClip, PlayerLook, SADDLE_BONE_NAME};
+use super::actor_catalog::{WeaponShine, ActorAssets, ActorCatalog, ActorMotions, CLIENT_LANGUAGE, MotionClip, MotionLaunch, PlayerLook, SADDLE_BONE_NAME};
+use super::actor_fade::ActorFade;
 use super::actor_sight::ActorSight;
 use super::atlas::{ATLAS_FILE, AtlasEntry, MapAtlas};
+use super::dragon_soul::{AlchemyRole, alchemy_role};
 use super::character_status::{BattleValues, WeaponPower, skill_formula_values};
 use super::emotions::{ALLOW_EMOTION_COMMAND, CHOOSE_PARTNER_TEXT_KEY, EMOTIONS, Emotion, emotion_of};
+use super::archery::{ArcherSituation, RefusalTeller, ShotRefusal};
+use super::flying_object::FlightAim;
+use super::flying_objects::{FlyingObjects, LaunchOrder, quiver_fly_file};
 use super::ground_item_pose::{GroundItemPose, REST_HEIGHT_ABOVE_GROUND};
 use super::item_on_item::effect_on_items;
 use super::item_tooltip::{TooltipCatalog, TooltipViewer, is_switched_on, item_tooltip_lines, line_class};
@@ -47,7 +53,9 @@ use super::player_movement::{MovementIntent, MovementReport, PlayerMovement, rid
 use super::particle_effect::EffectInstance;
 use super::passing_effects::{EffectPlace, EffectRequest};
 use super::player_skill::{PlayerSkill, ReservedSkill, ReservedTarget, SkillCast, SkillSituation};
-use super::skill_use::{SelectedActor, SkillAim, SkillCooldowns, SkillFormulaValues, SkillRefusal, SkillUser, RIDING_SKILL_VNUM, check_riding, check_usable, choose_aim};
+use super::sent_flight::SentFlight;
+use super::skill_use::{SelectedActor, SkillAim, SkillCooldowns, SkillFormulaValues, SkillRefusal, SkillUser, RIDING_SKILL_VNUM, check_riding, check_usable, choose_aim, motion_pass_count};
+use super::screens::alchemy_items::{AlchemyItem, AlchemyItems};
 use super::screens::character_emotion_page::ListedEmotion;
 use super::screens::character_quest_page::QuestSheet;
 use super::screens::character_screen::CharacterSheet;
@@ -58,15 +66,16 @@ use super::skill_tooltip::skill_tooltip_lines;
 use super::screens::inventory_screen::InventoryItem;
 use super::screens::target_screen::{ShownTarget, monster_title, player_title};
 use super::screens::task_bar_screen::{QuickSlotSheet, ShownQuickSlot};
-use super::world_state::{Actor, ActorKind, AttackMotion, affect_bit, DAMAGE_NUMBER_SECONDS, GroundItem, NORMAL_ATTACK_SPEED, OwnedItem, WorldState, direction_of_facing, facing_of_direction, translated_npc_name};
-use crate::animated_model::AnimatedModel;
-use crate::effect_loading::LoadedEffect;
+use super::world_state::{Actor, ActorKind, AttackMotion, affect_bit, DAMAGE_NUMBER_SECONDS, FlightTarget, GroundItem, NORMAL_ATTACK_SPEED, OwnedItem, WorldState, direction_of_facing, facing_of_direction, translated_npc_name};
+use crate::animated_model::{AnimatedModel, AttachmentScale, ScaleCenter};
+use crate::effect_loading::EffectLibrary;
 use crate::font_discovery::{DiscoveredFont, discover_interface_font};
 use crate::interface_host::InterfaceHost;
 use crate::interface_view::EmbeddedPiece;
 use crate::map_coordinates::{BLOCK_SIDE_LENGTH, MapPosition};
 use crate::map_world::MapWorld;
 use crate::model_loading::LoadedModel;
+use crate::motion_loop::MotionLoop;
 use crate::pack_location::pack_directory;
 use crate::resource_manager::{ResourceBudgets, ResourceManager};
 
@@ -174,10 +183,29 @@ impl AffectEffect {
 /// (poison, stun, the skills' auras...) join this list as their effects are needed.
 const AFFECT_EFFECTS: [AffectEffect; 1] = [AffectEffect { affect_bit: affect_bit::GAME_MASTER, client_effect_name: "EFFECT_AFFECT + AFFECT_YMIR" }];
 
-/// The effect of a visible condition while it plays on an actor.
-struct PlayingAffectEffect {
-    /// The file of the effect; the key of the loaded effect it is an instance of.
-    effect_file: &'static str,
+/// Why an effect plays on an actor for as long as its reason lasts.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum LastingEffectReason {
+    /// The actor has this visible condition ([`AFFECT_EFFECTS`]).
+    Condition { affect_bit: u32 },
+    /// It holds a weapon that glows with this effect in the hand with this bone.
+    WeaponShine { effect_file: Arc<str>, bone_name: &'static str },
+}
+
+impl LastingEffectReason {
+    /// The bone the effect hangs on; empty for the actor's feet.
+    fn bone_name(&self) -> &'static str {
+        match self {
+            Self::Condition { affect_bit } => AFFECT_EFFECTS.iter().find(|affect_effect| affect_effect.affect_bit == *affect_bit).and_then(AffectEffect::client_effect).map_or("", |client_effect| client_effect.attach_bone),
+            Self::WeaponShine { bone_name, .. } => bone_name,
+        }
+    }
+}
+
+/// An effect that lasts as long as its reason, while it plays on an actor.
+struct PlayingLastingEffect {
+    /// The file of the effect in the [`EffectLibrary`].
+    effect_file: Arc<str>,
     instance: EffectInstance,
 }
 
@@ -191,9 +219,26 @@ enum PassingEffectAnchor {
 
 /// An effect that plays once ([`EffectRequest`]) while it plays.
 struct PlayingPassingEffect {
-    /// The file of the effect; the key of the loaded effect it is an instance of.
-    effect_file: &'static str,
+    /// The file of the effect in the [`EffectLibrary`].
+    effect_file: Arc<str>,
     anchor: PassingEffectAnchor,
+    instance: EffectInstance,
+}
+
+/// Somebody the server took away, while it fades (`m_kDeadInstList`). It is no part of the world any more: nobody can
+/// select, click or hit it, it has no name, and another one with its vid may be there already. It goes on with the
+/// motion and the walk it was in, and its effects stay as they are until it is gone.
+struct LeavingActor {
+    actor: Actor,
+    visual: ActorVisual,
+    effects: Vec<LeavingEffect>,
+}
+
+/// An effect on somebody who fades away.
+struct LeavingEffect {
+    /// The file of the effect in the [`EffectLibrary`].
+    effect_file: Arc<str>,
+    bone_name: &'static str,
     instance: EffectInstance,
 }
 
@@ -205,6 +250,8 @@ pub struct PlayerIntent {
     pub attack_held: bool,
     /// The mouse button is held on this actor, or it is attacked until it falls: keep walking up to it and attacking it.
     pub held_opponent: Option<u32>,
+    /// The pointer is on this actor. The attack key of an archer who has nobody selected selects it.
+    pub pointed_actor: Option<u32>,
 }
 
 /// What happened in the fights of the played character since it entered the world (for automated checks).
@@ -212,6 +259,11 @@ pub struct PlayerIntent {
 pub struct CombatStatistics {
     pub swings_started: u32,
     pub hits_reported: u32,
+    /// Plain arrows that left the string, and shots that could not be, as often as the player was told.
+    pub arrows_shot: u32,
+    /// From how far the farthest of them was shot, in centimetres.
+    pub farthest_shot: u32,
+    pub shots_refused: u32,
     /// Hit numbers seen over others and over the played character.
     pub damage_numbers_dealt: u32,
     pub damage_numbers_taken: u32,
@@ -266,6 +318,8 @@ struct RunningSkill {
     reach: SkillReach,
 }
 
+/// A shot at a place goes this high above the ground (`RecvFlyTargetingPacket`, "TEMPORARY HEIGHT").
+const AIMED_PLACE_HEIGHT: f32 = 60.0;
 /// A skill without hit windows in its motion takes effect after this part of the motion.
 const SKILL_FALLBACK_EFFECT_FRACTION: f32 = 0.4;
 
@@ -282,6 +336,12 @@ pub struct GroundItemStatistics {
 struct GroundItemVisual {
     model: Arc<LoadedModel>,
     pose: GroundItemPose,
+}
+
+/// The point a sash is scaled around (`CGraphicThingInstance::RecalcAccePositionMatrixFromBoneMatrix`): its bone, but
+/// for the male warrior (race number 0, which the client takes for "none") a fixed spot behind its back.
+fn sash_scale_center(race: PlayerRace) -> ScaleCenter {
+    if race == PlayerRace::WarriorMale { ScaleCenter::BesideBone { x_from_bone: -18.0, y: -40.0 } } else { ScaleCenter::Bone }
 }
 
 /// How one actor is shown.
@@ -317,10 +377,10 @@ impl MountVisual {
         let mut model = AnimatedModel::load(resources, context, renderer, &assets.model_path)?;
         model.bone_world_matrix(SADDLE_BONE_NAME).with_context(|| format!("'{}' iskeletinde '{SADDLE_BONE_NAME}' kemiği yok; üstüne binilemez", assets.model_path))?;
         // A run that can not be read is reported when it is played.
-        let run_speed = assets.motions.moving().and_then(|run| resources.animation_clip(&run.animation_path).ok()).map(|clip| clip.animation.carrying_speed()).filter(|speed| *speed > 0.0);
+        let run_speed = assets.motions.moving().first().and_then(|run| resources.animation_clip(&run.animation_path).ok()).map(|clip| clip.animation.carrying_speed()).filter(|speed| *speed > 0.0);
         // The pose the model was made in has the saddle elsewhere on some animals (by up to two metres); a waiting
         // motion that can not be read leaves that one, and is reported when it is played.
-        if let Some(wait) = assets.motions.wait.as_ref().and_then(|wait| resources.animation_clip(&wait.animation_path).ok()) {
+        if let Some(wait) = assets.motions.wait.first().and_then(|wait| resources.animation_clip(&wait.animation_path).ok()) {
             model.apply_animation(&wait.animation, 0.0);
         }
         let seat_height = model.bone_world_matrix(SADDLE_BONE_NAME).unwrap_or_default().w_axis.z;
@@ -343,12 +403,16 @@ struct ActorVisual {
     /// built again.
     parts: [u32; 5],
     mount_vnum: u32,
+    /// The glow of the weapon in its hands.
+    weapon_shines: Vec<WeaponShine>,
     /// What the actor sits on; `None` on foot, and when the mount could not be loaded.
     mount: Option<MountVisual>,
     /// A dead rider lies on the ground beside the saddle (`CInstanceBase::Die` takes it off).
     is_on_saddle: bool,
     /// Whether this frame can show the actor or its shadow ([`ActorSight`]); it is neither posed nor drawn otherwise.
     is_in_sight: bool,
+    /// How solid the actor is, its mount included.
+    fade: ActorFade,
 }
 
 impl ActorVisual {
@@ -358,11 +422,11 @@ impl ActorVisual {
             Ok(model) => ActorBody::Animated(Box::new(model)),
             Err(_) => ActorBody::Still(resources.loaded_model(context, renderer, &assets.model_path)?),
         };
-        Ok(Self { body, motions: assets.motions.clone(), animator: ActorAnimator::new(signals), parts, mount_vnum: 0, mount: None, is_on_saddle: false, is_in_sight: false })
+        Ok(Self { body, motions: assets.motions.clone(), animator: ActorAnimator::new(signals), parts, mount_vnum: 0, weapon_shines: Vec::new(), mount: None, is_on_saddle: false, is_in_sight: false, fade: ActorFade::appearing() })
     }
 
     /// Loads a player as it looks with what it wears: the armour's body, the hair, the weapon in its hands
-    /// (`CInstanceBase::SetArmor`, `SetHair`, `SetWeapon`). A part that can not be loaded is reported and left
+    /// and the sash on its back (`CInstanceBase::SetArmor`, `SetHair`, `SetWeapon`, `SetAcce`). A part that can not be loaded is reported and left
     /// off; only a missing body fails.
     fn load_player(resources: &ResourceManager, context: &GpuContext, renderer: &Renderer, look: &PlayerLook, parts: [u32; 5], signals: &ActorSignals, problems: &mut Vec<String>) -> Result<Self> {
         let appearance = &look.appearance;
@@ -383,7 +447,25 @@ impl ActorVisual {
                 }
             }
         }
-        Ok(Self { body: ActorBody::Animated(Box::new(model)), motions: look.motions.clone(), animator: ActorAnimator::new(signals), parts, mount_vnum: 0, mount: None, is_on_saddle: false, is_in_sight: false })
+        // Without a line in the scale table the original client draws the sash at size zero: it is not there.
+        if let Some(sash) = &appearance.sash
+            && let Some(factors) = sash.scale
+        {
+            match model.attach_part(resources, context, renderer, &sash.model_path, sash.bone_name) {
+                Ok(handle) => {
+                    model.scale_part(handle, AttachmentScale { factors, center: sash_scale_center(look.race) });
+                    model.polish_weapon(handle, sash.specular_power);
+                    // Wings carry a motion in their model file; most sashes have none and hang still.
+                    if let Ok(clip) = resources.animation_clip(&sash.model_path) {
+                        model.play_own_motion(handle, clip);
+                    }
+                }
+                Err(error) => problems.push(format!("{error:#}")),
+            }
+        }
+        // Whoever wears a wedding dress is there at once.
+        let fade = if Outfit::of_shape(body.shape) == Outfit::WeddingDress { ActorFade::Solid } else { ActorFade::appearing() };
+        Ok(Self { body: ActorBody::Animated(Box::new(model)), motions: look.motions.clone(), animator: ActorAnimator::new(signals), parts, mount_vnum: 0, weapon_shines: look.weapon_shines.clone(), mount: None, is_on_saddle: false, is_in_sight: false, fade })
     }
 
     /// Smallest box around the actor's own body in its bind pose, in the body's space.
@@ -431,23 +513,26 @@ impl ActorVisual {
         self.mount.as_ref().filter(|_| self.is_on_saddle).map_or(Mat4::IDENTITY, MountVisual::seat_matrix)
     }
 
-    /// The motion file the animator's request stands for, if the actor has one.
-    fn motion_for(motions: &ActorMotions, request: MotionRequest) -> Option<&MotionClip> {
+    /// The motion file the animator's request stands for, if the actor has one; `variant_roll` (`0..100`) picks one of
+    /// several.
+    fn motion_for(motions: &ActorMotions, request: MotionRequest, variant_roll: u8) -> Option<&MotionClip> {
         match request {
-            MotionRequest::Wait => motions.wait.as_ref(),
+            MotionRequest::Wait => motions.wait.pick(variant_roll),
             // Races without a moving motion slide in their standing one.
-            MotionRequest::Moving => motions.moving().or(motions.wait.as_ref()),
-            MotionRequest::Attack { motion, variant } => motions.attack(motion, variant).map(|attack| &attack.clip),
-            MotionRequest::Damage => motions.damage.as_ref(),
-            MotionRequest::Dead => motions.dead.as_ref(),
+            MotionRequest::Moving => motions.moving().pick(variant_roll).or(motions.wait.pick(variant_roll)),
+            MotionRequest::Walking => motions.walking().pick(variant_roll).or(motions.wait.pick(variant_roll)),
+            MotionRequest::Attack { motion, variant, .. } => motions.attack(motion, variant).map(|attack| &attack.clip),
+            MotionRequest::Damage => motions.damage.pick(variant_roll),
+            MotionRequest::Dead => motions.dead.pick(variant_roll),
             MotionRequest::Emotion { motion_name } => motions.emotion(motion_name),
         }
     }
 
     /// Plays the motion that fits `signals` `elapsed_seconds` further and, while the actor is in sight, poses the
-    /// body. The motion of an unseen actor goes on, so that it is where it should be when it comes into view. Motions
-    /// that can not be loaded are reported and treated as missing.
+    /// body. The motion of an unseen actor goes on, so that it is where it should be when it comes into view, and so
+    /// does its fading. Motions that can not be loaded are reported and treated as missing.
     fn animate(&mut self, resources: &ResourceManager, signals: &ActorSignals, elapsed_seconds: f32, problems: &mut Vec<String>) {
+        self.fade.advance(elapsed_seconds);
         self.is_on_saddle = !signals.is_dead;
         if let Some(mount) = &mut self.mount {
             Self::play(&mut mount.animator, &mount.motions, resources, signals, elapsed_seconds, problems);
@@ -457,17 +542,42 @@ impl ActorVisual {
         }
         if let ActorBody::Animated(model) = &mut self.body {
             Self::play(&mut self.animator, &self.motions, resources, signals, elapsed_seconds, problems);
+            model.advance_own_motions(elapsed_seconds);
             if self.is_in_sight {
                 Self::pose(model, &mut self.animator);
             }
         }
     }
 
+    /// What the actor's own motion sent flying in the last [`Self::animate`], and where it left (model space).
+    fn launches(&self) -> Vec<(MotionLaunch, Vec3)> {
+        let Some(progress) = self.animator.attack_progress() else { return Vec::new() };
+        let launches = Self::motion_for(&self.motions, progress.request, 0).map_or(&[][..], |motion| &motion.launches);
+        launches
+            .iter()
+            .flat_map(|launch| std::iter::repeat_n(launch, progress.times_passed(launch.time_seconds)))
+            .map(|launch| {
+                // The old client adds the bone's place without turning it the way the actor faces; here the arrow
+                // leaves the hand that holds it.
+                let bone_position = self.bone_matrix(&launch.bone_name).map_or(Vec3::ZERO, |bone_matrix| bone_matrix.w_axis.truncate());
+                (launch.clone(), bone_position + Vec3::from(launch.offset))
+            })
+            .collect()
+    }
+
+    /// The middle of the body, in model space (`CActorInstance::OnGetFlyTargetPosition`).
+    fn center(&self) -> Vec3 {
+        let (minimum, maximum) = self.body_bounds();
+        self.seat_matrix().transform_point3((minimum + maximum) * 0.5)
+    }
+
     /// Plays the one of `motions` that fits `signals` on one model's animator.
     fn play(animator: &mut ActorAnimator, motions: &ActorMotions, resources: &ResourceManager, signals: &ActorSignals, elapsed_seconds: f32, problems: &mut Vec<String>) {
-        animator.update(signals, elapsed_seconds, |request| {
-            let motion = Self::motion_for(motions, request)?;
-            resources.animation_clip(&motion.animation_path).map_err(|error| problems.push(format!("{error:#}"))).ok()
+        animator.update(signals, elapsed_seconds, |request, variant_roll| {
+            let motion = Self::motion_for(motions, request, variant_roll)?;
+            let pass_count = if let MotionRequest::Attack { pass_count, .. } = request { pass_count } else { 0 };
+            let clip = resources.animation_clip(&motion.animation_path).map_err(|error| problems.push(format!("{error:#}"))).ok()?;
+            Some(RequestedMotion { clip, motion_loop: motion.motion_loop(pass_count) })
         });
     }
 
@@ -479,14 +589,16 @@ impl ActorVisual {
     }
 
     fn draw<'visual>(&'visual self, draw_list: &mut DrawList<'visual>, model_matrix: Mat4) {
-        if let Some(mount) = &self.mount {
-            mount.model.draw(draw_list, model_matrix);
-        }
-        let body_matrix = model_matrix * self.seat_matrix();
-        match &self.body {
-            ActorBody::Animated(model) => model.draw(draw_list, body_matrix),
-            ActorBody::Still(model) => model.draw(draw_list, body_matrix),
-        }
+        draw_list.draw_fading(self.fade.opacity(), model_matrix.w_axis.truncate(), |draw_list| {
+            if let Some(mount) = &self.mount {
+                mount.model.draw(draw_list, model_matrix);
+            }
+            let body_matrix = model_matrix * self.seat_matrix();
+            match &self.body {
+                ActorBody::Animated(model) => model.draw(draw_list, body_matrix),
+                ActorBody::Still(model) => model.draw(draw_list, body_matrix),
+            }
+        });
     }
 }
 
@@ -519,6 +631,8 @@ pub struct GameScene {
     pub state: WorldState,
     movement: Option<PlayerMovement>,
     combat: PlayerCombat,
+    /// Keeps a held button from telling the player every frame why no arrow flies.
+    shot_refusals: RefusalTeller,
     /// The skill the character is using or walking up to its target for.
     skill: PlayerSkill,
     /// The skill whose motion is playing, as the scene needs it to report its hits.
@@ -537,17 +651,24 @@ pub struct GameScene {
     outgoing_commands: Vec<NetworkCommand>,
     /// Actor (by vid) -> how it is shown; `None` for actors whose model could not be loaded (a name only).
     actor_visuals: HashMap<u32, Option<ActorVisual>>,
-    /// The effects of the visible conditions ([`AFFECT_EFFECTS`]) and the passing ones, by effect file, loaded when
-    /// first seen; `None` for an effect that could not be loaded.
-    loaded_effects: HashMap<&'static str, Option<LoadedEffect>>,
-    /// (actor vid, condition bit) -> the effect playing on that actor for that condition.
-    playing_affect_effects: HashMap<(u32, u32), PlayingAffectEffect>,
+    /// Those the server took away, until they have faded.
+    leaving_actors: Vec<LeavingActor>,
+    /// How many faded away since the character entered the world (for automated checks).
+    faded_actor_count: u32,
+    /// The effects that play on actors, the lasting and the passing ones, loaded when first seen.
+    effect_library: EffectLibrary,
+    /// (actor vid, reason) -> the effect playing on that actor for that reason.
+    playing_lasting_effects: HashMap<(u32, LastingEffectReason), PlayingLastingEffect>,
     /// Passing effects the server's packets asked for since the last frame.
     requested_effects: Vec<EffectRequest>,
     playing_passing_effects: Vec<PlayingPassingEffect>,
-    /// How often each passing effect began since the character entered the world, by the client's name of the effect
-    /// (for automated checks).
-    passing_effects_started: BTreeMap<&'static str, u32>,
+    /// Arrows and bolts in the air.
+    flying_objects: FlyingObjects,
+    /// What the server sent flying since the last frame.
+    requested_flights: Vec<LaunchOrder<'static>>,
+    /// How often each passing effect began since the character entered the world, by its name
+    /// ([`EffectRequest::name`]; for automated checks).
+    passing_effects_started: BTreeMap<Arc<str>, u32>,
     /// Ground item (by vid) -> how it is shown; `None` for items whose model could not be loaded (a name only).
     ground_item_visuals: HashMap<u32, Option<GroundItemVisual>>,
     /// Where the names of the ground items were drawn in the last frame: (vid, left, top, right, bottom) in
@@ -621,6 +742,7 @@ impl GameScene {
         camera.minimum_distance = CAMERA_MINIMUM_DISTANCE;
         camera.maximum_distance = CAMERA_MAXIMUM_DISTANCE;
         camera.pitch_radians = CAMERA_START_PITCH_DEGREES.to_radians();
+        let flying_objects = FlyingObjects::new(context, &renderer);
         Ok(Self {
             renderer,
             resources,
@@ -636,6 +758,7 @@ impl GameScene {
             state: WorldState::default(),
             movement: None,
             combat: PlayerCombat::default(),
+            shot_refusals: RefusalTeller::default(),
             skill: PlayerSkill::default(),
             running_skill: None,
             skill_cooldowns: SkillCooldowns::default(),
@@ -647,10 +770,14 @@ impl GameScene {
             combat_statistics: CombatStatistics::default(),
             outgoing_commands: Vec::new(),
             actor_visuals: HashMap::new(),
-            loaded_effects: HashMap::new(),
-            playing_affect_effects: HashMap::new(),
+            leaving_actors: Vec::new(),
+            faded_actor_count: 0,
+            effect_library: EffectLibrary::default(),
+            playing_lasting_effects: HashMap::new(),
             requested_effects: Vec::new(),
             playing_passing_effects: Vec::new(),
+            flying_objects,
+            requested_flights: Vec::new(),
             passing_effects_started: BTreeMap::new(),
             ground_item_visuals: HashMap::new(),
             ground_item_name_boxes: Vec::new(),
@@ -727,9 +854,13 @@ impl GameScene {
         self.outgoing_commands.clear();
         self.state.begin(character);
         self.actor_visuals.clear();
-        self.playing_affect_effects.clear();
+        self.leaving_actors.clear();
+        self.faded_actor_count = 0;
+        self.playing_lasting_effects.clear();
         self.requested_effects.clear();
         self.playing_passing_effects.clear();
+        self.flying_objects.clear();
+        self.requested_flights.clear();
         self.passing_effects_started.clear();
         self.ground_item_visuals.clear();
         self.ground_item_name_boxes.clear();
@@ -774,8 +905,15 @@ impl GameScene {
         self.requested_effects.extend(match &event {
             ServerEvent::Damaged { vid, flag, .. } => EffectRequest::of_damage(*vid, *flag),
             ServerEvent::SpecialEffectShown { vid, kind } => EffectRequest::of_special_effect(*vid, *kind),
+            ServerEvent::EffectFileShown { vid, effect_file } => EffectRequest::of_effect_file(*vid, effect_file),
             _ => None,
         });
+        if let ServerEvent::FlightSent { kind, start_vid, end_vid } = event {
+            self.request_sent_flight(kind, start_vid, end_vid);
+        }
+        if let ServerEvent::CharacterRemoved { vid } = &event {
+            self.let_fade_away(*vid);
+        }
         let newly_added = if let ServerEvent::CharacterAdded(added) = &event { Some((added.vid, added.race_num)) } else { None };
         let newly_described = if let ServerEvent::CharacterDescribed(description) = &event { Some(description.vid) } else { None };
         let now = self.now();
@@ -793,6 +931,23 @@ impl GameScene {
             let (vid, name) = (actor.vid, translated_npc_name(&actor.name, actor.race, self.monster_names.get(actor.race)));
             self.state.name_actor(vid, &name);
         }
+    }
+
+    /// Takes the body of the actor `vid`, whom the server is about to take away, out of the world and lets it fade
+    /// where it is. The played character is gone at once (`__RemoveCharacterManagerActor`).
+    fn let_fade_away(&mut self, vid: u32) {
+        let Some(mut visual) = self.actor_visuals.remove(&vid).flatten() else { return };
+        let Some(actor) = self.state.actor(vid).filter(|_| Some(vid) != self.state.player_vid()).cloned() else { return };
+        visual.fade = ActorFade::leaving();
+        let lasting_effects = self.playing_lasting_effects.extract_if(|(actor_vid, _), _| *actor_vid == vid);
+        let mut effects: Vec<LeavingEffect> = lasting_effects.map(|((_, reason), playing)| LeavingEffect { effect_file: playing.effect_file, bone_name: reason.bone_name(), instance: playing.instance }).collect();
+        for playing in std::mem::take(&mut self.playing_passing_effects) {
+            match playing.anchor {
+                PassingEffectAnchor::Bone { actor_vid, bone_name } if actor_vid == vid => effects.push(LeavingEffect { effect_file: playing.effect_file, bone_name, instance: playing.instance }),
+                _ => self.playing_passing_effects.push(playing),
+            }
+        }
+        self.leaving_actors.push(LeavingActor { actor, visual, effects });
     }
 
     /// The name shown for the item `vnum`: the item table's, or its number when the table does not know it.
@@ -815,7 +970,8 @@ impl GameScene {
     /// An item of the played character as the interface shows it; `None` for an item the client's tables have no
     /// picture for.
     fn shown_owned_item(&self, owned: &OwnedItem, viewer: TooltipViewer, texts: &InterfaceTexts) -> Option<InventoryItem> {
-        let entry = self.actor_catalog.item(owned.vnum)?;
+        let row = self.actor_catalog.item(owned.vnum)?;
+        let entry = &entry_of_item(row, owned.vnum);
         let catalog = ClientTables { actor_catalog: &self.actor_catalog, monster_names: &self.monster_names };
         Some(InventoryItem {
             cell: owned.place.cell,
@@ -850,6 +1006,17 @@ impl GameScene {
         }
         items.sort_by_key(|item| item.cell);
         items
+    }
+
+    /// The items of the played character that are something to the alchemy: dragon stones, carried and worn, and what is
+    /// used on them. One the client's tables have no picture for is left out, as in [`Self::inventory_items`].
+    pub fn alchemy_items(&self, texts: &InterfaceTexts, now_seconds: i64) -> AlchemyItems {
+        let viewer = self.tooltip_viewer(now_seconds);
+        let items = self.state.owned_items().filter(|owned| matches!(u32::from(owned.place.window), INVENTORY | DRAGON_SOUL_INVENTORY)).filter_map(|owned| {
+            let role = alchemy_role(owned.vnum, self.actor_catalog.item(owned.vnum)?, &owned.properties);
+            (role != AlchemyRole::Other).then(|| Some(AlchemyItem { place: owned.place, role, shown: self.shown_owned_item(owned, viewer, texts)? })).flatten()
+        });
+        AlchemyItems::new(items.collect())
     }
 
     /// The job of the played character; `None` before the character is in the world.
@@ -1355,11 +1522,37 @@ impl GameScene {
     /// The actor `vid` as the fight sees it.
     fn opponent(&self, vid: u32) -> Option<Opponent> {
         let actor = self.state.actor(vid)?;
-        Some(Opponent { vid, position: actor.position, body_radius: self.body_radius(vid), is_attackable: actor.kind.is_attackable() && !actor.is_dead })
+        Some(Opponent { vid, position: actor.position, body_radius: self.body_radius(vid), is_attackable: actor.kind.is_attackable() && !actor.is_dead, is_in_safe_zone: self.is_safe_zone(actor.position) })
+    }
+
+    /// Whether nobody may fight at this game world position.
+    fn is_safe_zone(&self, position: Vec2) -> bool {
+        self.map.as_ref().is_some_and(|map| map.world.is_safe_zone(map.entry.to_map_position(position)))
+    }
+
+    /// What shooting depends on now; `None` when the played character holds no bow (`CActorInstance::IsBowMode`).
+    fn archer(&self, position: Vec2) -> Option<ArcherSituation> {
+        if self.held_weapon_type() != Some(WeaponType::Bow) {
+            return None;
+        }
+        let selected = self.state.target().map(|target| target.vid).filter(|vid| self.is_alive(*vid)).and_then(|vid| self.opponent(vid));
+        let has_arrows = matches!(self.worn_weapon_type(WEAR_ARROW), Some(WeaponType::Arrow | WeaponType::Quiver));
+        Some(ArcherSituation { reach_bonus: self.state.status.bow_distance, has_arrows, is_in_safe_zone: self.is_safe_zone(position), selected })
+    }
+
+    fn is_alive(&self, vid: u32) -> bool {
+        self.state.actor(vid).is_some_and(|actor| !actor.is_dead)
+    }
+
+    /// Whether the attack key has nobody to shoot at: the character holds a bow and has nobody alive selected. The one
+    /// under the pointer is taken then ([`PlayerIntent::pointed_actor`], `__ChangeTargetToPickedInstance`).
+    pub fn is_archer_without_target(&self) -> bool {
+        self.held_weapon_type() == Some(WeaponType::Bow) && !self.state.target().is_some_and(|target| self.is_alive(target.vid))
     }
 
     /// The steps of the combo the played character swings with what it holds.
     fn player_combo(&self) -> Vec<ComboStep> {
+        let holds_bow = self.held_weapon_type() == Some(WeaponType::Bow);
         let visual = self.state.player_vid().and_then(|vid| self.actor_visuals.get(&vid)).and_then(Option::as_ref);
         let attacks = visual.map_or(&[][..], |visual| visual.motions.attacks.as_slice());
         attacks
@@ -1367,7 +1560,8 @@ impl GameScene {
             .map(|attack| ComboStep {
                 motion_name: attack.motion_name,
                 duration_seconds: attack.clip.duration_seconds,
-                hit_time_seconds: attack.clip.first_hit_time_seconds(),
+                // The hit window of a shot's motion reaches nobody; what counts is when the arrow leaves.
+                hit_time_seconds: if holds_bow { attack.clip.shot_times_seconds.first().copied() } else { attack.clip.first_hit_time_seconds() },
                 next_step_time_seconds: attack.clip.next_combo_time_seconds,
                 carry_distance: attack.clip.distance_per_cycle,
             })
@@ -1387,7 +1581,7 @@ impl GameScene {
 
     /// How far a swing of the played character connects with the weapon it holds.
     fn player_swing_reach(&self) -> f32 {
-        swing_reach(self.held_weapon_sub_type().and_then(|sub_type| WeaponType::from_number(i64::from(sub_type))), self.is_player_riding())
+        swing_reach(self.held_weapon_type(), self.is_player_riding())
     }
 
     /// Centimetres per second the played character runs, on its own feet or its mount's.
@@ -1424,8 +1618,39 @@ impl GameScene {
         }
     }
 
+    /// The arrow of the played character's shot leaves the string: the server is told, as long as the one it was aimed
+    /// at is still there to be hit (`OnShoot`).
+    fn shoot_arrow(&mut self, target_vid: u32) {
+        let target = self.state.actor(target_vid).filter(|actor| !actor.is_dead);
+        if let Some((target, position)) = target.zip(self.player_position()) {
+            self.combat_statistics.arrows_shot += 1;
+            self.combat_statistics.farthest_shot = self.combat_statistics.farthest_shot.max(target.position.distance(position) as u32);
+            self.outgoing_commands.push(NetworkCommand::ShootArrow);
+        }
+    }
+
+    /// The next thing the played character sends flying goes to `target_vid`; the server tells everybody around.
+    fn aim_flight(&mut self, target_vid: u32) {
+        let (Some(player_vid), Some(target)) = (self.state.player_vid(), self.state.actor(target_vid)) else { return };
+        let position = target.position;
+        self.outgoing_commands.push(NetworkCommand::AimArrow { target_vid, x: position.x.round() as i32, y: position.y.round() as i32 });
+        self.state.aim_flight(player_vid, FlightTarget { vid: target_vid, position }, false);
+    }
+
+    /// The player asked for a shot that cannot be and is told why (`OnCannotShotError`, `OnCannotUseSkill`).
+    fn tell_shot_refusal(&mut self, refusal: ShotRefusal, texts: &InterfaceTexts) {
+        let now = self.now();
+        if !self.shot_refusals.is_worth_telling(refusal, now) {
+            return;
+        }
+        self.combat_statistics.shots_refused += 1;
+        if let Some(sentence) = texts.get(refusal.text_key()) {
+            self.state.add_notice(sentence.to_owned(), now);
+        }
+    }
+
     /// Advances the played character's fight and says how it may move meanwhile.
-    fn advance_combat(&mut self, elapsed_seconds: f32, intent: &PlayerIntent) -> MovementIntent {
+    fn advance_combat(&mut self, elapsed_seconds: f32, intent: &PlayerIntent, texts: &InterfaceTexts) -> MovementIntent {
         let Some((position, facing_degrees)) = self.movement.as_ref().map(|movement| (movement.position, movement.facing_degrees)) else {
             return intent.movement;
         };
@@ -1434,6 +1659,9 @@ impl GameScene {
             self.combat.stop_pursuing();
         } else if let Some(vid) = intent.held_opponent.filter(|vid| self.is_opponent(*vid)) {
             self.combat.pursue(vid);
+        }
+        if let Some(vid) = intent.pointed_actor.filter(|_| intent.attack_held && self.is_archer_without_target()) {
+            self.select_actor(vid);
         }
         let combo = self.player_combo();
         let attack_speed = if self.state.status.attack_speed > 0 { self.state.status.attack_speed as f32 } else { f32::from(NORMAL_ATTACK_SPEED) };
@@ -1447,6 +1675,7 @@ impl GameScene {
             steered_facing_degrees: (intent.movement.direction != Vec2::ZERO).then(|| facing_of_direction(intent.movement.direction)),
             can_fight: !self.is_player_dead(),
             is_riding: self.is_player_riding(),
+            archer: self.archer(position),
         };
         let step = self.combat.advance(elapsed_seconds, &situation);
 
@@ -1454,6 +1683,12 @@ impl GameScene {
         // step turns the character.
         if step.connects {
             self.report_hits(position, facing_degrees);
+        }
+        if let Some(target_vid) = step.shoots_at {
+            self.shoot_arrow(target_vid);
+        }
+        if let Some(refusal) = step.refusal {
+            self.tell_shot_refusal(refusal, texts);
         }
         if step.carry_distance > 0.0 {
             self.carry_player_forward(step.carry_distance);
@@ -1466,8 +1701,12 @@ impl GameScene {
             self.swing_turn = Some(SwingTurn::new(drawn_facing_degrees, started.facing_degrees));
             movement.facing_degrees = started.facing_degrees;
             let (x, y, rotation) = movement.packet_position();
-            self.state.begin_player_attack(AttackMotion::Combo(started.motion_name));
+            self.state.begin_player_attack(AttackMotion::Combo(started.motion_name), 0);
             self.combat_statistics.swings_started += 1;
+            // Everybody has to know whom the arrow is for before they see it leave the string.
+            if let Some(target_vid) = step.aims_at {
+                self.aim_flight(target_vid);
+            }
             // Motion numbers of combo steps are small; one that does not fit the packet's byte is not announced.
             if let Ok(motion_name) = u8::try_from(started.motion_name) {
                 self.outgoing_commands.push(NetworkCommand::SwingCombo { motion_name, x, y, rotation });
@@ -1509,9 +1748,22 @@ impl GameScene {
 
     /// Sub type of the weapon in the played character's hand; `None` for the empty hand.
     fn held_weapon_sub_type(&self) -> Option<u8> {
-        let weapon_place = ItemPlace { window: INVENTORY as u8, cell: (INVENTORY_MAX_NUM + WEAR_WEAPON) as u16 };
-        let details = &self.actor_catalog.item(self.state.owned_item(weapon_place)?.vnum)?.details;
+        self.worn_weapon_sub_type(WEAR_WEAPON)
+    }
+
+    fn held_weapon_type(&self) -> Option<WeaponType> {
+        self.worn_weapon_type(WEAR_WEAPON)
+    }
+
+    /// Sub type of the weapon (or the arrows) worn at `wear_cell` (`WEAR_*`); `None` when there is none.
+    fn worn_weapon_sub_type(&self, wear_cell: u32) -> Option<u8> {
+        let place = ItemPlace { window: INVENTORY as u8, cell: (INVENTORY_MAX_NUM + wear_cell) as u16 };
+        let details = &self.actor_catalog.item(self.state.owned_item(place)?.vnum)?.details;
         (details.item_type == item_type::WEAPON).then_some(details.sub_type)
+    }
+
+    fn worn_weapon_type(&self, wear_cell: u32) -> Option<WeaponType> {
+        self.worn_weapon_sub_type(wear_cell).and_then(|sub_type| WeaponType::from_number(i64::from(sub_type)))
     }
 
     /// The one the played character has selected, as aiming a skill sees it from `position`.
@@ -1581,8 +1833,12 @@ impl GameScene {
         let clip = motion_name.and_then(|name| player_visual?.motions.attack(AttackMotion::Skill(name), 0)).map(|attack| &attack.clip);
         // The motion to show: none for a skill without one, and none the body has no file for.
         let shown_motion_name = motion_name.filter(|_| clip.is_some());
-        let duration_seconds = clip.map_or(0.0, |clip| clip.duration_seconds);
-        let (hit_times_seconds, shot_times_seconds) = clip.map(|clip| (clip.hit_times_seconds.clone(), clip.shot_times_seconds.clone())).unwrap_or_default();
+        let pass_count = motion_pass_count(&skill, rank.level);
+        let motion_loop = clip.map_or(MotionLoop::NONE, |clip| clip.motion_loop(pass_count));
+        let duration_seconds = clip.map_or(0.0, |clip| clip.duration_seconds + motion_loop.added_seconds());
+        // A moment in the repeated part of the motion comes once per pass.
+        let moments_of = |places: &[f32]| places.iter().flat_map(|place| motion_loop.moments_of(*place)).collect::<Vec<f32>>();
+        let (hit_times_seconds, shot_times_seconds) = clip.map(|clip| (moments_of(&clip.hit_times_seconds), moments_of(&clip.shot_times_seconds))).unwrap_or_default();
         let is_attack = skill.attributes.contains(SkillAttributes::ATTACK_SKILL);
         // A motion that sends something flying and swings nothing reaches its target with the shot.
         let is_shot = hit_times_seconds.is_empty() && !shot_times_seconds.is_empty();
@@ -1612,11 +1868,14 @@ impl GameScene {
         // A skill breaks off the swing in progress.
         self.combat = PlayerCombat::default();
         self.reserved_ground_item = None;
+        if let Some(target_vid) = target_vid.filter(|_| reach == SkillReach::Shot) {
+            self.aim_flight(target_vid);
+        }
         if let Some(name) = shown_motion_name {
-            self.state.begin_player_attack(AttackMotion::Skill(name));
+            self.state.begin_player_attack(AttackMotion::Skill(name), pass_count);
             // Skill motions are numbered below the flag bit of the move function; one that is not is not announced.
             if let Some(motion_index) = u8::try_from(name - motion_name::SKILL).ok().filter(|index| *index < 0x80) {
-                self.outgoing_commands.push(NetworkCommand::ShowSkillMotion { motion_index, x, y, rotation });
+                self.outgoing_commands.push(NetworkCommand::ShowSkillMotion { motion_index, pass_count, allows_moving, x, y, rotation });
             }
         }
         self.outgoing_commands.push(NetworkCommand::UseSkill { skill_vnum: vnum, target_vid: target_vid.unwrap_or(0) });
@@ -1722,12 +1981,12 @@ impl GameScene {
 
     /// Advances the world by `elapsed_seconds`: the played character fights and walks as `intent` asks, everybody
     /// else moves along their walks, the map stays loaded around the character and the camera on it. Returns
-    /// what the server has to be told, in order.
-    pub fn update(&mut self, context: &GpuContext, elapsed_seconds: f32, intent: PlayerIntent) -> Vec<NetworkCommand> {
+    /// what the server has to be told, in order. `texts` are the sentences the player is told with.
+    pub fn update(&mut self, context: &GpuContext, elapsed_seconds: f32, intent: PlayerIntent, texts: &InterfaceTexts) -> Vec<NetworkCommand> {
         let now = self.now();
         let intent = if self.is_player_meeting_for_emotion() { self.intent_while_meeting() } else { intent };
         // While a skill's motion plays the character swings at nobody.
-        let movement_intent = if self.skill.is_casting() { intent.movement } else { self.advance_combat(elapsed_seconds, &intent) };
+        let movement_intent = if self.skill.is_casting() { intent.movement } else { self.advance_combat(elapsed_seconds, &intent, texts) };
         let movement_intent = self.advance_skill(elapsed_seconds, &intent, movement_intent);
         let movement_intent = self.advance_item_pickup(&intent, movement_intent);
         let movement_intent = self.advance_actor_click(&intent, movement_intent);
@@ -1783,9 +2042,16 @@ impl GameScene {
         map.world.follow(context, &self.renderer, &self.resources, map.entry.to_map_position(movement.position));
         let player_position = movement.position;
         self.follow_player();
+        let camera = self.camera();
+        if let Some(map) = &mut self.map {
+            map.world.advance_effects(&camera, elapsed_seconds);
+        }
         self.animate_actors(context, player_position, elapsed_seconds);
-        self.advance_affect_effects(context, elapsed_seconds);
+        self.animate_leaving_actors(elapsed_seconds, now);
+        self.advance_lasting_effects(context, elapsed_seconds);
         self.advance_passing_effects(context, elapsed_seconds);
+        self.launch_flying_objects(context);
+        self.advance_flying_objects(elapsed_seconds);
         self.show_ground_items(context, player_position);
         report
     }
@@ -1933,17 +2199,9 @@ impl GameScene {
             .actors()
             .filter(|actor| actor.position.distance(player_position) <= ACTOR_DRAW_DISTANCE)
             .map(|actor| {
-                let attack_speed = player_attack_speed.filter(|_| Some(actor.vid) == player_vid).unwrap_or(actor.attack_speed);
-                let signals = ActorSignals {
-                    is_moving: actor.is_moving(),
-                    moving_pace: f32::from(actor.moving_speed.max(1)) / NORMAL_ACTOR_MOVING_SPEED,
-                    is_dead: actor.is_dead,
-                    attack: actor.attack_cue,
-                    attack_pace: f32::from(attack_speed.max(1)) / f32::from(NORMAL_ATTACK_SPEED),
-                    hit_sequence: actor.hit_sequence,
-                    emotion: actor.emotion_cue,
-                };
-                (actor.vid, actor.race, actor.parts, actor.mount_vnum, signals)
+                let is_player = Some(actor.vid) == player_vid;
+                let attack_speed = player_attack_speed.filter(|_| is_player).unwrap_or(actor.attack_speed);
+                (actor.vid, actor.race, actor.parts, actor.mount_vnum, Self::signals_of(actor, attack_speed, is_player))
             })
             .collect();
         let mut problems = Vec::new();
@@ -1956,7 +2214,10 @@ impl GameScene {
                 None => false,
             };
             if !is_current {
-                let visual = self.load_actor_visual(context, race, parts, mount_vnum, &signals);
+                // Whoever mounts or dismounts appears anew, together with its animal; whoever only changes its
+                // equipment stays as solid as it was.
+                let kept_fade = self.actor_visuals.get(&vid).and_then(Option::as_ref).filter(|visual| visual.mount_vnum == mount_vnum).map(|visual| visual.fade);
+                let visual = self.load_actor_visual(context, race, parts, mount_vnum, &signals).map(|visual| ActorVisual { fade: kept_fade.unwrap_or(visual.fade), ..visual });
                 self.actor_visuals.insert(vid, visual);
             }
             if let Some(Some(visual)) = self.actor_visuals.get_mut(&vid) {
@@ -1972,27 +2233,69 @@ impl GameScene {
         self.actor_visuals.retain(|vid, _| state.actor(*vid).is_some());
     }
 
-    /// Plays the effects of the visible conditions on the actors that are shown: an effect starts when its
-    /// condition is first seen on an actor, follows the bone it hangs on (`CActorInstance::UpdateAttachingInstances`:
-    /// the bone's matrix, then the actor's) and ends with the condition or the actor.
-    fn advance_affect_effects(&mut self, context: &GpuContext, elapsed_seconds: f32) {
+    /// What the animator of `actor` has to know, whose attacks go at `attack_speed`.
+    fn signals_of(actor: &Actor, attack_speed: u8, is_player: bool) -> ActorSignals {
+        ActorSignals {
+            is_moving: actor.is_moving(),
+            walks: actor.walks,
+            moving_pace: f32::from(actor.moving_speed.max(1)) / NORMAL_ACTOR_MOVING_SPEED,
+            is_dead: actor.is_dead,
+            attack: actor.attack_cue,
+            attack_pace: f32::from(attack_speed.max(1)) / f32::from(NORMAL_ATTACK_SPEED),
+            hit_sequence: actor.hit_sequence,
+            flinches_while_moving: is_player,
+            variant_seed: actor.vid,
+            emotion: actor.emotion_cue,
+        }
+    }
+
+    /// Lets those who were taken away go on with what they were doing while they fade, and forgets the ones nothing is
+    /// left of (`CInstanceBase::UpdateDeleting`).
+    fn animate_leaving_actors(&mut self, elapsed_seconds: f32, now: f64) {
+        let Some(map) = &self.map else { return };
+        let sight = ActorSight::new(&self.camera(), map.world.environment().light_travel);
+        let mut problems = Vec::new();
+        for LeavingActor { actor, visual, effects } in &mut self.leaving_actors {
+            actor.advance_walk(now);
+            let actor_matrix = Self::actor_matrix(map, actor);
+            visual.is_in_sight = sight.reaches(visual.bounds(), &actor_matrix);
+            visual.animate(&self.resources, &Self::signals_of(actor, actor.attack_speed, false), elapsed_seconds, &mut problems);
+            for effect in effects {
+                effect.instance.advance(elapsed_seconds, actor_matrix * visual.bone_matrix(effect.bone_name).unwrap_or(Mat4::IDENTITY));
+            }
+        }
+        let leaving_count = self.leaving_actors.len();
+        self.leaving_actors.retain(|leaving| !leaving.visual.fade.is_gone());
+        self.faded_actor_count += (leaving_count - self.leaving_actors.len()) as u32;
+        problems.into_iter().for_each(|problem| self.note_problem(problem));
+    }
+
+    /// Plays the effects of the visible conditions and of glowing weapons on the actors that are shown: an effect starts
+    /// when its reason is first seen on an actor, follows the bone it hangs on
+    /// (`CActorInstance::UpdateAttachingInstances`: the bone's matrix, then the actor's) and ends with the reason or
+    /// the actor.
+    fn advance_lasting_effects(&mut self, context: &GpuContext, elapsed_seconds: f32) {
         let Some(map) = &self.map else { return };
         let mut still_playing = HashSet::new();
         let mut problems = Vec::new();
         for actor in self.state.actors() {
             // Only actors with a body carry effects; the others are too far away or have nothing to hang them on.
             let Some(Some(visual)) = self.actor_visuals.get(&actor.vid) else { continue };
-            for affect_effect in AFFECT_EFFECTS.iter().filter(|affect_effect| actor.has_affect(affect_effect.affect_bit)) {
-                let Some(client_effect) = affect_effect.client_effect() else { continue };
-                let loaded = self.loaded_effects.entry(client_effect.effect_file).or_insert_with(|| LoadedEffect::load(&self.resources, context, &self.renderer, client_effect.effect_file).map_err(|error| problems.push(format!("{error:#}"))).ok());
-                let (Some(loaded), Some(bone_matrix)) = (loaded, visual.bone_matrix(client_effect.attach_bone)) else { continue };
-                let key = (actor.vid, affect_effect.affect_bit);
-                let playing = self.playing_affect_effects.entry(key).or_insert_with(|| PlayingAffectEffect { effect_file: client_effect.effect_file, instance: loaded.start(u64::from(actor.vid)) });
+            let conditions = AFFECT_EFFECTS.iter().filter(|affect_effect| actor.has_affect(affect_effect.affect_bit)).filter_map(|affect_effect| {
+                let client_effect = affect_effect.client_effect()?;
+                Some((LastingEffectReason::Condition { affect_bit: affect_effect.affect_bit }, client_effect.effect_file, client_effect.attach_bone))
+            });
+            let weapon_shines = visual.weapon_shines.iter().map(|shine| (LastingEffectReason::WeaponShine { effect_file: Arc::clone(&shine.effect_file), bone_name: shine.bone_name }, &*shine.effect_file, shine.bone_name));
+            for (reason, effect_file, bone_name) in conditions.chain(weapon_shines) {
+                let Some(loaded) = self.effect_library.load(&self.resources, context, &self.renderer, effect_file, &mut problems) else { continue };
+                let Some(bone_matrix) = visual.bone_matrix(bone_name) else { continue };
+                let key = (actor.vid, reason);
+                let playing = self.playing_lasting_effects.entry(key.clone()).or_insert_with(|| PlayingLastingEffect { effect_file: effect_file.into(), instance: loaded.start(u64::from(actor.vid)) });
                 playing.instance.advance(elapsed_seconds, Self::actor_matrix(map, actor) * bone_matrix);
                 still_playing.insert(key);
             }
         }
-        self.playing_affect_effects.retain(|key, _| still_playing.contains(key));
+        self.playing_lasting_effects.retain(|key, _| still_playing.contains(key));
         problems.into_iter().for_each(|problem| self.note_problem(problem));
     }
 
@@ -2002,20 +2305,18 @@ impl GameScene {
         let Some(map) = &self.map else { return };
         let mut problems = Vec::new();
         for request in std::mem::take(&mut self.requested_effects) {
-            let EffectRequest { actor_vid, place, client_effect } = request;
+            let EffectRequest { actor_vid, place, name, effect_file } = request;
             // Nobody to show it on: too far away, or gone already.
             let (Some(actor), Some(Some(visual))) = (self.state.actor(actor_vid), self.actor_visuals.get(&actor_vid)) else { continue };
-            let effect_file = client_effect.effect_file;
-            let loaded = self.loaded_effects.entry(effect_file).or_insert_with(|| LoadedEffect::load(&self.resources, context, &self.renderer, effect_file).map_err(|error| problems.push(format!("{error:#}"))).ok());
-            let Some(loaded) = loaded else { continue };
+            let Some(loaded) = self.effect_library.load(&self.resources, context, &self.renderer, &effect_file, &mut problems) else { continue };
             let anchor = match place {
-                EffectPlace::OnActor => PassingEffectAnchor::Bone { actor_vid, bone_name: client_effect.attach_bone },
+                EffectPlace::OnActor { bone_name } => PassingEffectAnchor::Bone { actor_vid, bone_name },
                 EffectPlace::AboveHead => {
                     let head_position = Self::drawn_position(map, actor.position) + Vec3::Z * visual.height();
                     PassingEffectAnchor::Fixed(Mat4::from_translation(head_position) * Mat4::from_rotation_z(self.camera.yaw_radians))
                 }
             };
-            let started = self.passing_effects_started.entry(client_effect.index_name).or_default();
+            let started = self.passing_effects_started.entry(name).or_default();
             *started += 1;
             // Every start plays a little differently, as in the old client.
             let seed = u64::from(actor_vid) << 32 | u64::from(*started);
@@ -2035,6 +2336,63 @@ impl GameScene {
             !playing.instance.is_over()
         });
         problems.into_iter().for_each(|problem| self.note_problem(problem));
+    }
+
+    /// Notes what the server sends flying from one actor to another; nothing flies unless both are in sight
+    /// (`RecvCreateFlyPacket`). It is worked out at once: who it comes from may be gone by the next frame.
+    fn request_sent_flight(&mut self, kind: u8, start_vid: u32, end_vid: u32) {
+        let (Some(map), Some(sender), Some(target_center)) = (&self.map, self.state.actor(start_vid), self.body_center(end_vid)) else { return };
+        let Some(flight) = SentFlight::of_kind(kind) else {
+            self.note_problem(format!("bilinmeyen uçan nesne türü: {kind}"));
+            return;
+        };
+        let feet = Self::drawn_position(map, sender.position);
+        let facing = Self::actor_matrix(map, sender).transform_vector3(Vec3::NEG_Y).normalize_or_zero();
+        let place_in_the_sky = flight.place_in_the_sky(feet, facing, self.flying_objects.chances());
+        let (target_vid, aim) = place_in_the_sky.map_or((end_vid, FlightAim::Body(target_center)), |place| (0, FlightAim::Place(place)));
+        self.requested_flights.push(LaunchOrder { fly_file: flight.fly_file, start: flight.start(feet), target_vid, aim });
+    }
+
+    /// Lets fly what the motions of this frame let go of, to the targets the actors aim at. Without a target nothing
+    /// flies (`CActorInstance::ProcessMotionEventFly`). What the server sent flying starts too.
+    fn launch_flying_objects(&mut self, context: &GpuContext) {
+        for order in std::mem::take(&mut self.requested_flights) {
+            let problems = self.flying_objects.launch(&self.resources, context, &self.renderer, order);
+            problems.into_iter().for_each(|problem| self.note_problem(problem));
+        }
+        let launches: Vec<(u32, MotionRequest, MotionLaunch, Vec3)> = self.actor_visuals.iter().filter_map(|(vid, visual)| Some((*vid, visual.as_ref()?))).flat_map(|(vid, visual)| {
+            let request = visual.animator.attack_progress().map(|progress| progress.request);
+            visual.launches().into_iter().filter_map(move |(launch, start)| Some((vid, request?, launch, start)))
+        }).collect();
+        for (shooter_vid, request, launch, start) in launches {
+            let Some(target) = self.state.take_flight_target(shooter_vid) else { continue };
+            let (Some(map), Some(shooter)) = (&self.map, self.state.actor(shooter_vid)) else { continue };
+            let start = Self::actor_matrix(map, shooter).transform_point3(start);
+            let aim = self.body_center(target.vid).map_or_else(|| FlightAim::Place(Self::drawn_position(map, target.position) + Vec3::Z * AIMED_PLACE_HEIGHT), FlightAim::Body);
+            // A quiver has an arrow of its own for plain shots, and for every shot from the saddle. What others wear
+            // there is not told.
+            let is_plain_shot = !matches!(request, MotionRequest::Attack { motion: AttackMotion::Skill(_), .. });
+            let shoots_from_quiver = Some(shooter_vid) == self.state.player_vid() && self.worn_weapon_type(WEAR_ARROW) == Some(WeaponType::Quiver) && (is_plain_shot || shooter.is_riding());
+            let fly_file = quiver_fly_file().filter(|_| shoots_from_quiver).unwrap_or(&launch.fly_file);
+            let problems = self.flying_objects.launch(&self.resources, context, &self.renderer, LaunchOrder { fly_file, start, target_vid: target.vid, aim });
+            problems.into_iter().for_each(|problem| self.note_problem(problem));
+        }
+    }
+
+    fn advance_flying_objects(&mut self, elapsed_seconds: f32) {
+        let Some(map) = &self.map else { return };
+        let (state, actor_visuals) = (&self.state, &self.actor_visuals);
+        self.flying_objects.advance(elapsed_seconds, |vid| Self::center_of_actor(map, state.actor(vid)?, actor_visuals.get(&vid)), |place| map.world.ground_height(MapPosition::from_world(place)));
+    }
+
+    /// Where the middle of the actor `vid`'s body is (drawn space); `None` when it is not there.
+    fn body_center(&self, vid: u32) -> Option<Vec3> {
+        Self::center_of_actor(self.map.as_ref()?, self.state.actor(vid)?, self.actor_visuals.get(&vid))
+    }
+
+    fn center_of_actor(map: &PlayedMap, actor: &Actor, visual: Option<&Option<ActorVisual>>) -> Option<Vec3> {
+        let center = visual.and_then(Option::as_ref).map_or(Vec3::Z * FALLBACK_ACTOR_HEIGHT * 0.5, ActorVisual::center);
+        Some(Self::actor_matrix(map, actor).transform_point3(center))
     }
 
     /// Which way the ground under a game world position faces (drawn space, unit length), from the heights a
@@ -2192,7 +2550,7 @@ impl GameScene {
         let mut draw_list = DrawList::new();
         let view = match &self.map {
             Some(map) => {
-                map.world.draw(&mut draw_list);
+                map.world.draw(&mut draw_list, &camera.pose);
                 for item in self.state.ground_items() {
                     if let Some(Some(visual)) = self.ground_item_visuals.get(&item.vid) {
                         visual.model.draw(&mut draw_list, Self::ground_item_matrix(map, item, visual, now));
@@ -2205,13 +2563,21 @@ impl GameScene {
                         visual.draw(&mut draw_list, Self::actor_matrix(map, actor));
                     }
                 }
-                let affect_effects = self.playing_affect_effects.values().map(|playing| (playing.effect_file, &playing.instance));
-                let passing_effects = self.playing_passing_effects.iter().map(|playing| (playing.effect_file, &playing.instance));
-                for (effect_file, instance) in affect_effects.chain(passing_effects) {
-                    if let Some(Some(loaded)) = self.loaded_effects.get(effect_file) {
-                        loaded.draw(instance, &mut draw_list);
+                for leaving in self.leaving_actors.iter().filter(|leaving| leaving.visual.is_in_sight) {
+                    leaving.visual.draw(&mut draw_list, Self::actor_matrix(map, &leaving.actor));
+                }
+                let axes = CameraAxes::of(&camera.pose);
+                // The glow of a weapon is no bigger than who holds it: nobody sees it where the holder is not seen.
+                let is_shown = |vid: &u32, reason: &LastingEffectReason| matches!(reason, LastingEffectReason::Condition { .. }) || self.actor_visuals.get(vid).and_then(Option::as_ref).is_some_and(|visual| visual.is_in_sight);
+                let lasting_effects = self.playing_lasting_effects.iter().filter(|((vid, reason), _)| is_shown(vid, reason)).map(|(_, playing)| (&playing.effect_file, &playing.instance));
+                let passing_effects = self.playing_passing_effects.iter().map(|playing| (&playing.effect_file, &playing.instance));
+                let leaving_effects = self.leaving_actors.iter().filter(|leaving| leaving.visual.is_in_sight).flat_map(|leaving| &leaving.effects).map(|effect| (&effect.effect_file, &effect.instance));
+                for (effect_file, instance) in lasting_effects.chain(passing_effects).chain(leaving_effects) {
+                    if let Some(loaded) = self.effect_library.get(effect_file) {
+                        loaded.draw(instance, &axes, &mut draw_list);
                     }
                 }
+                self.flying_objects.draw(&camera.pose, &mut draw_list);
                 map.world.frame_view(camera)
             }
             None => FrameView::new(camera, DirectionalLight::default(), MENU_CLEAR_COLOR),
@@ -2230,10 +2596,17 @@ impl GameScene {
         !self.outgoing_commands.is_empty()
     }
 
-    /// How many effects of visible conditions are playing, and how many particles they show (for automated checks).
+    /// How many effects of visible conditions and of glowing weapons are playing, and how many particles they show (for
+    /// automated checks).
     pub fn affect_effect_summary(&self) -> String {
-        let particle_count: usize = self.playing_affect_effects.values().map(|playing| playing.instance.particle_count()).sum();
-        format!("{} durum efekti · {particle_count} parçacık", self.playing_affect_effects.len())
+        let particle_count: usize = self.playing_lasting_effects.values().map(|playing| playing.instance.particle_count()).sum();
+        let shine_count = self.playing_lasting_effects.keys().filter(|(_, reason)| matches!(reason, LastingEffectReason::WeaponShine { .. })).count();
+        format!("{} durum efekti · {shine_count} silah parıltısı · {particle_count} parçacık", self.playing_lasting_effects.len() - shine_count)
+    }
+
+    /// What flew since the character entered the world (for automated checks).
+    pub fn flying_object_summary(&self) -> String {
+        self.flying_objects.summary()
     }
 
     /// How often each passing effect began, and how many are playing now (for automated checks).
@@ -2241,6 +2614,18 @@ impl GameScene {
         let started: Vec<String> = self.passing_effects_started.iter().map(|(name, count)| format!("{name} x{count}")).collect();
         let started = if started.is_empty() { "yok".to_string() } else { started.join(", ") };
         format!("{started} · şu an {}", self.playing_passing_effects.len())
+    }
+
+    /// Who is appearing and who is fading away right now, by race and with how solid each is, and how many have faded
+    /// away so far (for automated checks).
+    pub fn fade_summary(&self) -> String {
+        let listed = |actors: &mut dyn Iterator<Item = (u32, f32)>| {
+            let names: Vec<String> = actors.map(|(race, opacity)| format!("{race} (%{:.0})", opacity * 100.0)).collect();
+            if names.is_empty() { "yok".to_string() } else { names.join(", ") }
+        };
+        let appearing = listed(&mut self.actor_visuals.iter().filter_map(|(vid, visual)| Some((self.state.actor(*vid)?.race, visual.as_ref()?.fade.opacity()))).filter(|(_, opacity)| *opacity < 1.0));
+        let leaving = listed(&mut self.leaving_actors.iter().map(|leaving| (leaving.actor.race, leaving.visual.fade.opacity())));
+        format!("beliren {appearing} · kaybolan {leaving} · şimdiye dek kaybolan {}", self.faded_actor_count)
     }
 
     /// Where the played character looks and where the camera looks from, in degrees (for automated checks): the
@@ -2272,6 +2657,12 @@ impl GameScene {
     pub fn player_direction(&self) -> Option<Vec2> {
         self.movement.as_ref().map(|movement| direction_of_facing(movement.facing_degrees))
     }
+}
+
+/// The table row of the item `vnum`. One row can stand for a range of vnums (the strengths of a dragon stone) and then
+/// carries the first of them; what is told about the item is read from its own.
+fn entry_of_item(row: &ItemEntry, vnum: u32) -> Cow<'_, ItemEntry> {
+    if row.vnum == vnum { Cow::Borrowed(row) } else { Cow::Owned(ItemEntry { vnum, ..row.clone() }) }
 }
 
 /// How far along a ray (from `origin` along `direction`) it enters the axis aligned box between `minimum` and

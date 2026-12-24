@@ -1,0 +1,16 @@
+// Wiki, modern tema. ELLE YAZILMIŞ. Zorunlu: `shortcut-list` ve içindeki `shortcut` satır şablonu (`keys`, `action-text` yazıları).
+window#wiki.window {
+    image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
+    image.crest
+    panel#header.header {
+        text#title.window-title "Wiki"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel.divider { panel.line-left  text.section-title "Kısayol Tuşları"  panel.line-right }
+    panel#shortcut-page.well {
+        list#shortcut-list {
+            panel.shortcut { text.keys  text.action-text }
+        }
+        panel#shortcut-scroll-bar.scroll-bar { panel#shortcut-scroll-bar-handle.scroll-handle }
+    }
+}

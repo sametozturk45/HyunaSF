@@ -502,3 +502,20 @@ fn lying_particles_are_born_turned_like_the_origin() {
     assert_eq!(rotation_under(Mat4::IDENTITY), 0.0);
     assert!((rotation_under(Mat4::from_rotation_z(30f32.to_radians())) - -30.0).abs() < 1e-3);
 }
+
+#[test]
+fn meshes_keep_an_effect_alive_until_they_are_over_or_it_is_stopped() {
+    let effect = || Arc::new(EffectData::parse(b"BoundingSphereRadius 1.0\nBoundingSpherePosition 0.0 0.0 0.0\n", "").unwrap());
+    let mut instance = EffectInstance::new(effect(), 1).with_meshes_until(0.5);
+    instance.advance(0.3, Mat4::IDENTITY);
+    assert!(!instance.is_over() && instance.shows_meshes());
+    instance.advance(0.3, Mat4::IDENTITY);
+    assert!(instance.is_over());
+    assert!((instance.age_seconds() - 0.6).abs() < 1e-5);
+    // An endless one ends when it is stopped, and its meshes are gone at once.
+    let mut endless = EffectInstance::new(effect(), 1).with_meshes_until(f32::INFINITY);
+    endless.advance(1000.0, Mat4::IDENTITY);
+    assert!(!endless.is_over());
+    endless.set_emitting(false);
+    assert!(endless.is_over() && !endless.shows_meshes());
+}

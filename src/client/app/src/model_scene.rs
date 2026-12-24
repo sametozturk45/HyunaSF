@@ -7,7 +7,7 @@
 use anyhow::{Context, Result};
 use glam::{Mat4, Vec3};
 use hyunasf_assets::client_pack::PackCollection;
-use hyunasf_render::{AlphaMode, Camera, DirectionalLight, DrawList, FrameOutcome, FrameView, GpuContext, OrbitCameraController, PerspectiveProjection, Renderer, TextDraw};
+use hyunasf_render::{AlphaMode, Camera, CameraAxes, DirectionalLight, DrawList, FrameOutcome, FrameView, GpuContext, OrbitCameraController, PerspectiveProjection, Renderer, TextDraw};
 
 use crate::animated_model::{AnimatedModel, AnimationPlayback, PlaybackMode};
 use crate::effect_loading::LoadedEffect;
@@ -304,7 +304,7 @@ impl ModelScene {
             model.draw(&mut draw_list, Mat4::IDENTITY);
         }
         if let Some(effect) = &self.effect {
-            effect.loaded.draw(&effect.instance, &mut draw_list);
+            effect.loaded.draw(&effect.instance, &CameraAxes::of(&self.orbit.pose()), &mut draw_list);
         }
         for (line_index, (text, color)) in lines.into_iter().enumerate() {
             draw_list.draw_text(TextDraw::new(text, [margin, margin + line_index as f32 * line_height], font_size).with_color(color));

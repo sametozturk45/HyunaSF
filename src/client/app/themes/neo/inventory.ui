@@ -7,6 +7,7 @@ window#inventory.window {
         }
         panel#header-buttons {
             button#sort-button { tooltip "@ORGANIZE_ITEMS_BUTTON" }
+            button#wiki-button { tooltip "Wiki" }
             button#close.close-button { tooltip "@UI_CLOSE" }
         }
     }

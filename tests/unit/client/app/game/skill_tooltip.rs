@@ -17,7 +17,7 @@ fn texts() -> InterfaceTexts {
 
 /// A skill the tables say nothing about by level.
 fn plain_skill() -> SkillEntry {
-    SkillEntry { vnum: 61, kind: SkillKind::Active, grade_names: ["Finger strike".into(), "Finger blow".into(), "Finger storm".into()], description: "Strikes with one finger held out.".into(), conditions: vec!["Melee".into()], grade_icon_paths: None, maximum_level: 20, cannot_level_up: false, attributes: Default::default(), weapons: Default::default(), motion_index: Some(1), motion_grade_count: 4, cost_formula: String::new(), cooldown_formula: String::new(), duration_formula: String::new(), continuation_cost_formula: String::new(), effect_lines: Vec::new(), table_target_range: 0 }
+    SkillEntry { vnum: 61, kind: SkillKind::Active, grade_names: ["Finger strike".into(), "Finger blow".into(), "Finger storm".into()], description: "Strikes with one finger held out.".into(), conditions: vec!["Melee".into()], grade_icon_paths: None, maximum_level: 20, cannot_level_up: false, attributes: Default::default(), weapons: Default::default(), motion_index: Some(1), motion_grade_count: 4, motion_pass_count_formula: String::new(), cost_formula: String::new(), cooldown_formula: String::new(), duration_formula: String::new(), continuation_cost_formula: String::new(), effect_lines: Vec::new(), table_target_range: 0 }
 }
 
 fn effect_line(text: &str, minimum_formula: &str, maximum_formula: &str) -> SkillEffectLine {

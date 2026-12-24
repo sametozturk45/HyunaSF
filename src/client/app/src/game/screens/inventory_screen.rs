@@ -41,6 +41,10 @@ const BAG_ID: &str = "bag";
 /// storage button (`ClickMallButton`); here it has a button of its own (the user's choice, 2026-12-18), and the mall
 /// button (`mall-button`) is left to the item mall's storage, which this client does not have yet: it does nothing.
 const SPECIAL_INVENTORY_BUTTON_ID: &str = "special-inventory-button";
+/// Opens and closes the window of the dragon stones. A theme may leave it out.
+const DRAGON_SOUL_BUTTON_ID: &str = "dragon-soul-button";
+/// Opens and closes the wiki window (`ClickWiki`). A theme may leave it out.
+const WIKI_BUTTON_ID: &str = "wiki-button";
 /// Cells of one page of the bag, and how many carried cells the bag's pages have together; the ones behind them
 /// are the special inventory's.
 const BAG_PAGE_CELL_COUNT: u16 = INVENTORY_PAGE_SIZE as u16;
@@ -162,6 +166,12 @@ impl InventoryScreen {
         let id = host.desktop.view((*screen == self.handle).then_some(self.handle)?).and_then(|view| view.id_of(*button)).map(str::to_owned)?;
         if id == SPECIAL_INVENTORY_BUTTON_ID {
             return Some(InventoryRequest::ToggleSpecialInventory);
+        }
+        if id == DRAGON_SOUL_BUTTON_ID {
+            return Some(InventoryRequest::ToggleDragonSoul);
+        }
+        if id == WIKI_BUTTON_ID {
+            return Some(InventoryRequest::ToggleWiki);
         }
         if let Some(page) = BAG_PAGE_BUTTON_IDS.iter().position(|button_id| *button_id == id) {
             self.bag_page = page;

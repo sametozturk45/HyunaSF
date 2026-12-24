@@ -103,11 +103,24 @@ Tarama: `cd src && cargo run --release -p hyunasf-tools --example granny_scan [-
 
 ### Karar / varsayım
 
-- **Ara değer hesabı:** Granny derece 1–3 eğrileri, düğümleri saklanan knot dizisi olan B-spline olarak hesaplar; tam
-  algoritma (uç düğümlerin işlenmesi) elimizde yok. Bu okuyucu, LSLib'in dışa aktarıcıları gibi her kontrol noktasını kendi
-  düğümündeki değer sayar: derece 0 basamak, derece ≥ 1 komşu düğümler arası doğrusal; quaternion'lar kısa yay üzerinde
-  normalize doğrusal karışım (nlerp). Oyundaki eğriler sık örneklenmiş (çoğu 1/60 sn adımlı) olduğundan fark küçük.
-  Görsel fark görülürse gerçek B-spline değerlendirmesi eklenecek.
+- **Ara değer hesabı (B-spline, 2026-12-24):** derece 0 basamak, derece 1 komşu kontroller arası doğrusal, derece 2 ve 3
+  saklanan düğümler üzerinde B-spline (`Curve::spline_weights`, de Boor). Eğri kontrol noktasından geçmez, yakınından geçer.
+  Önceki okuyucu her kontrolü kendi düğümündeki değer sayıyordu; baştaki tekrarlı düğümler yüzünden binekler bekleme
+  başlarken zıplıyordu. Kurallar: `i` = zamandan sonraki ilk düğüm (en çok sonuncusu), değere `i-d..=i` kontrolleri katılır;
+  tek sefer oynayan harekette uçların dışındaki düğüm ve kontroller uçtakini tekrarlar; son düğümden sonra son aralık sürer. Konum, yönelim ve
+  ölçek / kesme aynı hesabı kullanır.
+  - **Özgünle karşılaştırma:** özgün `granny2.dll` (2.11.8) penceresiz Wine'da çalıştırıldı (`GrannyEvaluateCurveAtT`;
+    araç `build/tmp/granny-oracle/`, depoda değil). 122 hareket dosyası, bütün biçimler: derece 2 / 3'te fark yalnız kayan nokta
+    hassasiyetinde. 12 hareketin tek sefer oynatılan bütün pozları (`GrannySampleModelAnimations`) da aynı.
+  - **Quaternion işareti:** derece 2 / 3'te komşu kontroller aynı işarete çevrilmez, sonuç normalize edilir; özgün böyle yapıyor
+    (bakılan dosyalarda komşuları ters işaretli 30 eğri var, çevirince sonuç özgünden ayrılıyor). Derece 1 eskisi gibi kısa
+    yayı kullanır; özgünden ayrıldığı 3 örnek görüldü (`clown_boss/attack.gr2`).
+  - **Döngü dikişi (2026-12-24, karar: kullanıcı):** başa saran harekette (`PlaybackMode::Looping`: bekleme, yürüme, koşma, silahın
+    kendi hareketi; özgünde tekrar sayısı 0) son düğüm bir sonraki turun ilk düğümüdür: eğri `n - 1` düğümlük turlarla sürer
+    (`düğüm(i) = düğüm(i mod (n-1)) + tur x süre`), iki uç birbirini biçimlendirir (`Animation::sample_looping_skeleton`). Quaternion eğrisi
+    başladığının negatifiyle bitiyorsa her turda işaret değişir. Tek sefer oynayan hareket (saldırı, beceri, ölüm) kendi uçlarında
+    durur. Özgün oynatıcıda tekrar sayısı 0 ile iki tur oynatılan 12 hareketin 145.888 kemik pozu aynı çıktı. Başı sonuna uymayan bir eğri döngüde son
+    aralıkta başa döner; özgün de böyle yapar. Derece 0 değişmedi.
 - **DaKeyframes32f:** düğüm saklanmaz; değerler animasyon süresine eşit aralıkla yayılır (süre / (değer sayısı − 1)).
   Gerçek veride değer sayısı = süre / `TimeStep` + 1 olduğu doğrulandı.
 - **NaN içeren eğriler:** 4 iz (ör. `monster2/redthief_general/back_damage.gr2` / `Bip01 L Finger2`) dosyada NaN değer
@@ -122,7 +135,6 @@ Tarama: `cd src && cargo run --release -p hyunasf-tools --example granny_scan [-
 
 ### Bilinen eksikler
 
-- Gerçek Granny B-spline değerlendirmesi (yukarıdaki varsayım).
 - Skinning verisi (R4, 2026-11-30) artık okunuyor: `ModelMesh::{bone_bindings, bone_indices, bone_weights}`,
   `Bone::inverse_bind_world`, `Skeleton::initial_placement`, saf palet hesabı `granny/skinning.rs`. Ayrıntı:
   `docs/client/render.md` "İskelet animasyonu".
@@ -232,6 +244,18 @@ Gerçek veri testleri: `src/shared/assets/src/formats/terrain/real_data_tests.rs
 - Arazi normal haritası client'taki gibi köşe başına hesaplanıyor (`HeightMap::normal`); yama (patch) / LOD üretimi
   çizim tarafının işi.
 - Arazi gölgesi `shadowmap.dds`'tir (256×256 DXT1; başlığında zorunlu DDS bayrakları eksik, `DecodedImage::decode` tamamlar); çizim tarafı bunu (gölge × ışık) olarak zemine çarpar. Minimap yalnızca resim.
+
+## Aynı dosya birden çok pakette (2026-12-23)
+
+Paketlerde aynı yolu taşıyan çok sayıda dosya var; hangisinin okunduğu görünümü belirler. Özgün client
+(`CEterPackManager`) `Index`'teki sırayı izlemez: kayıtları bir Boost `unordered_multimap`'e koyar ve ilk bulduğunu okur. Kapta aynı
+anahtarın kayıtları tablo büyüdükçe ters döndüğü için kazanan her zaman ilk ya da son paket değildir. `client_pack/hash_table_order.rs` bu sırayı
+(Boost 1.83, 32 bit) hesaplar, `PackCollection` onu kullanır; `root` paketi özgündeki gibi sona bir kez daha eklenir.
+Doğrulama: çalışan özgün client'ın sırasıyla 122 461 / 122 461 dosya aynı.
+
+- Property dosyaları yalnız `property` paketinden okunur; aynı CRC'yi taşıyanlardan, özgünün gezme sırasında sonuncusu geçerlidir
+  (özgünün belleğindekiyle 9 904 / 9 904 aynı).
+- **Tuzak:** `Index`'e paket eklemek ya da pakete dosya eklemek, ilgisiz yinelenen dosyalarda da kazananı değiştirebilir.
 
 ## Ortak metin katmanı (R1b)
 
@@ -543,6 +567,7 @@ Modül: `src/shared/assets/src/formats/effect/`. Kaynak: `EffectLib/EffectData.c
 | Dosya | Okuyucu | Ne okunuyor |
 |---|---|---|
 | `*.mse` | `effect_data::EffectData` | sınır küresi + öğeler: parçacık (`EmitterProperty` + `ParticleProperty`), mesh (`.mde` + alt mesh stilleri), ışık; her öğenin başlangıç zamanı ve yolu |
+| `*.mde` | `effect_mesh::EffectMeshFile` | efekt mesh'i: alt mesh başına resim (`.ifl` ise resim listesi) ve kare kare üçgenler; client'ın kendi biçimi (`EffectData`, `MDEData002`) |
 | `*.msf` | `fly_data::FlyData` | uçan nesne: hız, koni, yerçekimi, ivme, güdüm, delme, patlama efekti, ekli efekt + iz (kuyruk) |
 | (tablolar) | `time_event` | `List TimeEventXxx { zaman değer ... }` tabloları (doğrusal örnekleme), `TimeEventPosition` (doğrudan / Bézier) |
 | (client koduna gömülü) | `client_effect_table` | sabit dizinli 255 efekt (`EFFECT_HIT`, `EFFECT_REFINED + n`, ...), 13 emoticon, 17 uçan nesne |
@@ -573,6 +598,7 @@ for usage in index.usages("d:/ymir work/effect/hit/blow_1/blow_1_low.mse") { /* 
 
 - `.mse`: **3 120 / 3 120**, okunamayan öğe 0. Parçacık dokularının ve efekt mesh'lerinin ≥ %90'ı paketlerde (testte).
 - `.msf`: **182 / 182**.
+- `.mde`: **982 / 985**; `effect/background/` içindeki `pattern1`, `pattern1_glow1`, `statue1_glow1_1` bozuk (başlıklarını özgün client da tanımaz).
 - Kullanım dizini (hareketler + uçan nesneler + client tabloları): 1 719 efekt / uçan dosya; 34'ü paketlerde yok
   (hepsi `d:/metin2data/season1/effect/...` gibi paket dışı yollar).
 
@@ -593,7 +619,7 @@ Tarama: `cd src && cargo test --release -p hyunasf-assets every_effect_file_in_t
 
 ### Bilinen eksikler
 
-- Efekt oynatma (parçacık simülasyonu, mesh animasyonu) çizim tarafında; `.mde` Granny dosyasıdır.
+- Efekt oynatma (parçacık simülasyonu, mesh animasyonu) çizim tarafında.
 - `EFFECT_*` adlarının sayısal değerleri ve sunucu paketleriyle eşlemesi tabloda yok.
 
 ## Harita kalanları
@@ -629,6 +655,7 @@ Kaynak: `UserInterface/InstanceBase.cpp` (`SetArmor`, `SetHair`, `SetWeapon`, `S
 |---|---|---|
 | `item_list.txt` (kök; `ENABLE_LOAD_ITEM_LIST_FROM_ROOT`, `locale/<dil>/` kopyaları kullanılmaz) | `vnum  TÜR  simge  [model]` (sekmeli) | `character::item_list::ItemAssetTable` |
 | `item_scale.txt` (kök) | `vnum  JOB_X  M/F  x  y  z  [parçacık]`, yüzde; satır `vnum..=vnum+4` için geçerli | `character::item_scale::ItemScaleTable` |
+| `shining.txt` (kök, `hyunasf_costumes` paketi; özgün client'ta yok) | `vnum  "efekt.mse"`; silah kostümünün parıltısı | `character::weapon_shine::WeaponShineTable` |
 | `locale/<dil>/item_proto` | ikili tablo; 156 baytlık kayıtta tip @58, alt tip @59, anti bayrak @62, 6 değer @111, parlaklık @154 | `client_proto::ClientItemTable` (`details()`) |
 | `locale/<dil>/mob_proto` | ikili tablo; numara + adlar | `client_proto::ClientMobTable` |
 | üçünün birleşimi (`CItemManager`) | numara → tip, değerler, simge, model, ölçek | `character::item_catalog::ItemCatalog` |
@@ -690,7 +717,7 @@ Gerçek veri taraması (9 ırk, her ırkın giyebildiği tablo eşyaları; anti 
 Toplam 17 916 / 18 153. Ayrıca birkaç doku değişiminin hedefi pakette yok (parça yine çizilir, o değişim atlanır) ve
 bazı kuşakların `item_scale.txt` satırı eksik (`scale: None`; orijinal client bunları sıfır ölçekle çizer).
 
-Kapsam dışı: dönüşüm (`IsPoly`: temel model + genel hareketler), LOD modelleri (`<model>_lod_01.gr2` ..), yükseltme /
+Kapsam dışı: dönüşüm (`IsPoly`: temel model + genel hareketler), LOD modelleri (neden: `game.md` "Uzaktaki nesneler"), yükseltme /
 parıltı efektleri (`__GetRefinedEffect`, shining), ok kılıfı (`SetArrow`), saç ve zırh parlaklığının çizimi
 (`specular_power` yalnız değer olarak döner), `_gf` eşya tablosunun (199 bayt) adlardan sonraki alanları.
 

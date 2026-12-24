@@ -7,11 +7,16 @@
 //! * [`skill_use`] (pure): whether a skill can be used now, on whom, and how long it rests after.
 //! * [`player_skill`] (pure): the skill in use: walking up to a far target, the motion, the moments it hits.
 //! * [`actor_animation`]: which motion an actor plays (stand, move, attack, flinch, die) and the blended pose.
+//! * [`actor_fade`] (pure): how an actor grows solid when it appears and fades away when it leaves.
+//! * [`archery`] (pure): how near an archer has to be and what keeps an arrow on the string.
 //! * [`area_map`] (pure): the large picture of the whole map: where its marks lie, whom the pointer names.
 //! * [`atlas`] (pure): which map a game world position is on.
 //! * [`actor_catalog`]: race number -> model file.
 //! * [`character_status`] (pure): the fighting numbers the client works out itself (attack, evasion).
 //! * [`ground_item_pose`] (pure): how an item falls to the ground and lies there.
+//! * [`flying_object`] (pure): how an arrow flies to its target; [`flying_objects`]: the ones in the air and their looks.
+//! * [`sent_flight`] (pure): what the server sends flying from one actor to another, and where it starts.
+//! * [`effect_mesh_animation`] (pure): which frame of an effect's meshes shows at a moment.
 //! * [`particle_effect`] (pure): playing `.mse` effects: particle systems step by step and what they show.
 //! * [`frame_rate_counter`] (pure): frames per second for the counter on screen.
 //! * [`game_scene`]: the map around the played character, the actors on it and the camera behind the character.
@@ -27,13 +32,20 @@
 
 pub mod actor_animation;
 pub mod actor_catalog;
+pub mod actor_fade;
 pub mod actor_sight;
+pub mod archery;
 pub mod area_map;
 pub mod atlas;
 pub mod character_status;
 pub mod chat_history;
 pub mod chat_window;
+pub mod dragon_soul;
+pub mod dragon_soul_refinement;
+pub mod effect_mesh_animation;
 pub mod emotions;
+pub mod flying_object;
+pub mod flying_objects;
 pub mod frame_rate_counter;
 pub mod game_client;
 pub mod game_options;
@@ -54,6 +66,8 @@ pub mod quest_dialogue;
 pub mod quest_log;
 pub mod quick_slots;
 pub mod screens;
+pub mod sent_flight;
+pub mod shortcuts;
 pub mod skill_book;
 pub mod skill_tooltip;
 pub mod skill_use;

@@ -41,6 +41,7 @@ pub use hyunasf_game_service::gm::GmLevel;
 pub use std::time::Instant;
 pub use hyunasf_game_service::inventory::Inventory;
 pub use hyunasf_game_service::inventory::ItemChange;
+use hyunasf_game_service::equipment::{WEAR_ARROW, WEAR_WEAPON};
 pub use hyunasf_protocol::generated::client_to_game::ItemMove;
 pub use hyunasf_protocol::generated::tables::ItemPos;
 pub use hyunasf_protocol::generated::game_to_client::ItemSet;
@@ -145,6 +146,24 @@ pub async fn connect_full(
     connect_recording(role, accounts, None, None).await
 }
 
+/// Characters of the fake db service that shoot: `archer` is of the skill group of the bow and knows the arrow skills,
+/// `cutthroat` of the dagger group.
+const ARCHER_ID: u32 = 902;
+const CUTTHROAT_ID: u32 = 903;
+/// What both wear; a test that needs them publishes their item tables.
+pub const BOW_VNUM: u32 = 2000;
+pub const ARROW_VNUM: u32 = 8000;
+
+fn assassin_of_group(skill_group: u8, mut table: PlayerTable) -> PlayerTable {
+    (table.job, table.skill_group) = (1, skill_group);
+    if skill_group == 2 {
+        for skill in 46..=51 {
+            table.skills[skill].level = 20;
+        }
+    }
+    table
+}
+
 /// Like [`connect_full`]; every `GD_PLAYER_SAVE` the connection sends is also handed to `saves`.
 pub async fn connect_recording(
     role: ServiceRole,
@@ -155,6 +174,10 @@ pub async fn connect_recording(
     let (db, mut outbound) = hyunasf_game_service::db_client::DbClient::new();
     let (requests_sender, requests) = tokio::sync::mpsc::unbounded_channel();
     let responder = db.clone();
+    // The effects that were stored, by character: they come back with the next load.
+    let mut stored_affects: std::collections::HashMap<u32, Vec<hyunasf_protocol::generated::common_packets::AffectElement>> = std::collections::HashMap::new();
+    // Where items lay and the sockets they had when they were saved, by item id: they come back with the next load too.
+    let mut stored_items: std::collections::HashMap<u32, (u8, u16, [i32; 6])> = std::collections::HashMap::new();
     tokio::spawn(async move {
         while let Some(frame) = outbound.recv().await {
             match frame.header {
@@ -167,7 +190,13 @@ pub async fn connect_recording(
                     // `newbie` has neither characters nor an empire yet.
                     let newbie = ask.login.to_text_lossy() == "newbie";
                     let mut account = AccountTable { id: 5, login: ask.login, status: FixedCString::from_text("OK"), empire: if newbie { 0 } else { 2 }, ..AccountTable::default() };
-                    account.players[0].id = if newbie { 0 } else { 900 };
+                    // `archer` and `cutthroat` play assassins with a bow; everybody else the warrior.
+                    account.players[0].id = match ask.login.to_text_lossy().as_str() {
+                        "newbie" => 0,
+                        "archer" => ARCHER_ID,
+                        "cutthroat" => CUTTHROAT_ID,
+                        _ => 900,
+                    };
                     account.players[0].name = FixedCString::from_text("hero");
                     // `faraway` stands where no map is.
                     let (x, y) = if ask.login.to_text_lossy() == "faraway" { (9000, 9000) } else { (1000, 1000) };
@@ -200,19 +229,43 @@ pub async fn connect_recording(
                     }
                 }
                 game_to_db::ITEM_SAVE => {
+                    let item = PlayerItem::decode(&mut &frame.payload[..]).unwrap();
+                    stored_items.insert(item.id, (item.window, item.pos, item.sockets));
                     if let Some(item_saves) = &item_saves {
-                        item_saves.send(PlayerItem::decode(&mut &frame.payload[..]).unwrap()).unwrap();
+                        item_saves.send(item).unwrap();
                     }
                 }
                 game_to_db::PLAYER_LOAD => {
                     let request = PlayerLoadPacket::decode(&mut &frame.payload[..]).unwrap();
                     let table = PlayerTable { id: request.player_id, name: FixedCString::from_text("hero"), level: 1, st: 6, ht: 4, dx: 3, iq: 3, hp: 760, sp: 260, x: 1000, y: 1000, ..PlayerTable::default() };
+                    let shoots = matches!(request.player_id, ARCHER_ID | CUTTHROAT_ID);
+                    let table = if shoots { assassin_of_group(if request.player_id == ARCHER_ID { 2 } else { 1 }, table) } else { table };
                     responder.route(DbFrame { header: db_to_game::PLAYER_LOAD_SUCCESS, handle: frame.handle, payload: Bytes::from(table.to_wire_bytes()) });
-                    // One carried item follows, like the real db service sends it.
+                    // The items follow, like the real db service sends them: one carried item, or bow and arrows.
+                    let carried = PlayerItem { id: 77, window: 1, pos: 6, vnum: 11, count: 3, ..PlayerItem::default() };
+                    let worn = |id, cell: u8, vnum, count| PlayerItem { id, window: 2, pos: u16::from(cell), vnum, count, ..PlayerItem::default() };
+                    let mut owned = if shoots { vec![worn(78, WEAR_WEAPON, BOW_VNUM, 1), worn(79, WEAR_ARROW, ARROW_VNUM, 200)] } else { vec![carried] };
+                    owned.iter_mut().for_each(|item| (item.window, item.pos, item.sockets) = stored_items.get(&item.id).copied().unwrap_or((item.window, item.pos, item.sockets)));
                     let mut items = bytes::BytesMut::new();
-                    bytes::BufMut::put_u32_le(&mut items, 1);
-                    PlayerItem { id: 77, window: 1, pos: 6, vnum: 11, count: 3, ..PlayerItem::default() }.encode(&mut items);
+                    bytes::BufMut::put_u32_le(&mut items, owned.len() as u32);
+                    owned.iter().for_each(|item| item.encode(&mut items));
                     responder.route(DbFrame { header: db_to_game::ITEM_LOAD, handle: frame.handle, payload: items.freeze() });
+                    // No quest flags: nothing was started yet.
+                    responder.route(DbFrame { header: db_to_game::QUEST_LOAD, handle: frame.handle, payload: Bytes::copy_from_slice(&0u32.to_le_bytes()) });
+                    let affects = stored_affects.entry(request.player_id).or_default();
+                    let mut payload = bytes::BytesMut::new();
+                    bytes::BufMut::put_u32_le(&mut payload, request.player_id);
+                    bytes::BufMut::put_u32_le(&mut payload, affects.len() as u32);
+                    affects.iter().for_each(|affect| affect.encode(&mut payload));
+                    responder.route(DbFrame { header: db_to_game::AFFECT_LOAD, handle: frame.handle, payload: payload.freeze() });
+                }
+                game_to_db::ADD_AFFECT => {
+                    let request = hyunasf_protocol::generated::game_to_db::AddAffect::decode(&mut &frame.payload[..]).unwrap();
+                    stored_affects.entry(request.pid).or_default().push(request.elem);
+                }
+                game_to_db::REMOVE_AFFECT => {
+                    let request = hyunasf_protocol::generated::game_to_db::RemoveAffect::decode(&mut &frame.payload[..]).unwrap();
+                    stored_affects.entry(request.pid).or_default().retain(|affect| affect.kind != request.kind);
                 }
                 game_to_db::PLAYER_DELETE => {
                     let request = PlayerDeletePacket::decode(&mut &frame.payload[..]).unwrap();
@@ -474,9 +527,14 @@ pub fn attach_core_client(context: &Arc<ServiceContext>) -> hyunasf_client::tran
 /// Brings a Rust client core all the way into the game as the fake account's character; returns the connection and
 /// the character it plays. The loading-phase packets are consumed by [`hyunasf_client::transport::ServerConnection::enter_game`].
 pub async fn enter_game_as_core(context: &Arc<ServiceContext>) -> (hyunasf_client::transport::ServerConnection<DuplexStream>, hyunasf_client::session::PlayedCharacter) {
+    enter_game_as_core_with(context, "hero").await
+}
+
+/// [`enter_game_as_core`] with another account of the fake db service.
+pub async fn enter_game_as_core_with(context: &Arc<ServiceContext>, login: &str) -> (hyunasf_client::transport::ServerConnection<DuplexStream>, hyunasf_client::session::PlayedCharacter) {
     let mut connection = attach_core_client(context);
     connection.handshake().await.unwrap();
-    connection.login_with_key("hero", 111).await.unwrap();
+    connection.login_with_key(login, 111).await.unwrap();
     let character = connection.select_character(0).await.unwrap();
     connection.enter_game().await.unwrap();
     (connection, character)

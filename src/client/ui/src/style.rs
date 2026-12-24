@@ -56,7 +56,7 @@ pub const KNOWN_PROPERTIES: &[&str] = &[
     // Where the part is and how its children are arranged (`layout.rs`).
     "display", "position", "left", "top", "right", "bottom", "width", "height", "min-width", "min-height", "max-width", "max-height", "margin", "padding", "direction", "wrap", "gap", "align", "justify", "align-self", "grow", "shrink", "basis", "columns", "rows", "cell-size",
     // What the part looks like (`paint.rs`).
-    "image", "image-fit", "frame", "frame-corners", "frame-edges", "frame-fill", "color", "background", "border-color", "border-width", "radius", "shadow", "opacity", "font-size", "text-color", "text-align", "line-height", "cell-background", "cell-border-color", "cell-border-width", "cell-radius", "cell-highlight", "item-mark", "item-dim", "item-rest", "item-filter", "item-fit", "fill-axis", "content", "caret-color",
+    "image", "image-fit", "frame", "frame-corners", "frame-edges", "frame-fill", "color", "background", "border-color", "border-width", "radius", "shadow", "opacity", "font-size", "text-color", "text-align", "line-height", "cell-background", "cell-border-color", "cell-border-width", "cell-radius", "cell-highlight", "item-mark", "item-dim", "item-rest", "item-filter", "item-fit", "cell-lock", "fill-axis", "content", "caret-color",
     // How the part answers the pointer (`desktop.rs`).
     "pointer", "drag",
 ];

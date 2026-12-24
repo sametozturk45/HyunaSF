@@ -17,6 +17,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::combat::DefenderProfile;
 use crate::job::CharacterJob;
+use crate::mob_ai::{self, WalkPath};
 use crate::vitals::Vitals;
 
 /// Players closer than this on both axes (world units) see each other.
@@ -32,6 +33,8 @@ pub enum PlayerEvent {
     /// The player did the most damage to a monster that was killed: its drops are the player's (original
     /// `Reward` for the attacker `DistributeExp` returns).
     Loot { kill: Box<crate::population::KillReport> },
+    /// The player fell and its pet goes (original `CPetActor::Update`).
+    PetLeaves,
     /// A game master wants this player turned back into a new character (`/resetalldata <name>`).
     ResetAllData,
     /// Another player cast a support skill on this one: what it does (computed with the caster's numbers).
@@ -46,6 +49,8 @@ struct Entry {
     map_index: i32,
     x: i32,
     y: i32,
+    /// The walk of a player that ends at `x`, `y`; `None` when it stands (and for everything that is not a player).
+    walk: Option<WalkPath>,
     /// Where the world pushes packets for this entry; `None` for monsters and NPCs, which have no client.
     outbox: Option<Outbox>,
     /// The packets that make this entry appear on a client (add, additional info, update).
@@ -112,10 +117,38 @@ pub struct SeenPlayer {
 pub struct PlayerSnapshot {
     pub vid: u32,
     pub map_index: i32,
+    /// The place the player's client reported last: the end of its `walk`, when it is on one.
     pub x: i32,
     pub y: i32,
+    pub walk: Option<WalkPath>,
     pub vitals: Arc<Vitals>,
     pub defender: DefenderProfile,
+}
+
+/// Which way somebody walks (a vector of length 1) and how fast, in world units per second.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Heading {
+    pub direction: (f32, f32),
+    pub speed: f32,
+}
+
+/// A player counts as walking this much longer than its last step takes: the original notices the end of a walk with the next
+/// beat of the player's state (4 pulses). It also covers the moment until the next step of a longer walk is reported.
+const WALK_END_NOTICED_MS: u32 = 160;
+
+impl PlayerSnapshot {
+    /// Where the player is right now (original `GetX`, `GetY`).
+    pub fn current_position(&self, now_ms: u32) -> (i32, i32) {
+        self.walk.map_or((self.x, self.y), |walk| walk.position((self.x, self.y), now_ms))
+    }
+
+    /// Where the player is heading; `None` when it stands (original `IsState(m_stateMove)`, `GetRotation`, `GetMoveSpeed`). The
+    /// speed is the one of its last step, which other clients see too.
+    pub fn heading(&self, now_ms: u32) -> Option<Heading> {
+        let walk = self.walk.filter(|walk| walk.duration_ms > 0 && now_ms.wrapping_sub(walk.started_ms) < walk.duration_ms.saturating_add(WALK_END_NOTICED_MS))?;
+        let distance = mob_ai::distance(walk.from, (self.x, self.y));
+        (distance > 0.0).then(|| Heading { direction: ((self.x - walk.from.0) as f32 / distance, (self.y - walk.from.1) as f32 / distance), speed: distance * 1000.0 / walk.duration_ms as f32 })
+    }
 }
 
 impl Entry {
@@ -238,7 +271,7 @@ impl World {
     /// Puts a character into the world. Everybody within sight appears on its client and it appears on theirs.
     pub fn join(self: &Arc<Self>, vid: u32, name: &str, map_index: i32, x: i32, y: i32, appearance: Vec<u8>) -> (WorldMember, UnboundedReceiver<Vec<u8>>) {
         let (outbox, inbox) = unbounded_channel();
-        let entry = Entry { name: name.to_string(), map_index, x, y, outbox: Some(outbox), appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal: None, race: None, is_riding: false, progress: None };
+        let entry = Entry { name: name.to_string(), map_index, x, y, walk: None, outbox: Some(outbox), appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal: None, race: None, is_riding: false, progress: None };
         let mut space = self.lock();
         for other_vid in space.near(map_index, x, y, false) {
             let other = &space.entries[&other_vid];
@@ -261,7 +294,7 @@ impl World {
     }
 
     fn spawn_entry(&self, vid: u32, map_index: i32, x: i32, y: i32, appearance: Vec<u8>, removal: Option<Vec<u8>>) {
-        let entry = Entry { name: String::new(), map_index, x, y, outbox: None, appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal, race: None, is_riding: false, progress: None };
+        let entry = Entry { name: String::new(), map_index, x, y, walk: None, outbox: None, appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal, race: None, is_riding: false, progress: None };
         let mut space = self.lock();
         for other_vid in space.near(map_index, x, y, true) {
             space.entries[&other_vid].deliver(entry.appearance.clone());
@@ -361,7 +394,7 @@ impl World {
     pub fn player_snapshots(&self) -> Vec<PlayerSnapshot> {
         let space = self.lock();
         let players = space.player_cells.values().flatten();
-        players.filter_map(|vid| space.entries.get(vid).map(|entry| (*vid, entry))).filter_map(|(vid, entry)| Some(PlayerSnapshot { vid, map_index: entry.map_index, x: entry.x, y: entry.y, vitals: Arc::clone(entry.vitals.as_ref()?), defender: entry.defense })).collect()
+        players.filter_map(|vid| space.entries.get(vid).map(|entry| (*vid, entry))).filter_map(|(vid, entry)| Some(PlayerSnapshot { vid, map_index: entry.map_index, x: entry.x, y: entry.y, walk: entry.walk, vitals: Arc::clone(entry.vitals.as_ref()?), defender: entry.defense })).collect()
     }
 
     /// Sends something to one entry only (a point change for the player who was hit, ...).
@@ -496,14 +529,24 @@ pub struct WorldMember {
 }
 
 impl WorldMember {
-    /// The character walked to a new place. `movement` is the packet that tells the others about the step; players
+    /// The character is at a new place and stands there. `movement` is the packet that tells the others about the step; players
     /// that stay in sight get it, players that come into sight get the character's appearance (and it theirs),
     /// players that fall out of sight get a removal (and the character gets theirs). `appearance` is the look
     /// with the new place in it: whoever comes into sight from now on (a player that enters the game next to a
     /// character standing still, too) must see the character where it stands, not where it once appeared.
     pub fn moved(&self, map_index: i32, x: i32, y: i32, movement: &[u8], appearance: Vec<u8>) {
+        self.change_place(map_index, x, y, movement, appearance, None);
+    }
+
+    /// The same for a character that is on its way to the new place.
+    pub fn walked(&self, map_index: i32, x: i32, y: i32, movement: &[u8], appearance: Vec<u8>, walk: WalkPath) {
+        self.change_place(map_index, x, y, movement, appearance, Some(walk));
+    }
+
+    fn change_place(&self, map_index: i32, x: i32, y: i32, movement: &[u8], appearance: Vec<u8>, walk: Option<WalkPath>) {
         let mut space = self.world.lock();
         let Some(entry) = space.entries.get_mut(&self.vid) else { return };
+        entry.walk = walk;
         // The new look first: whoever comes into sight with this step gets it, not the old position.
         entry.appearance = appearance;
         relocate(&mut space, self.vid, map_index, x, y, movement);

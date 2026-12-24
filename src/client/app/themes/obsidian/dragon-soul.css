@@ -1,0 +1,39 @@
+/* Ejderha taşı (obsidian): özel envanterin solunda, görev çubuğunun üstünde. Türler çantanın solunda iki sütundur. */
+#dragon-soul { right: 484; bottom: 96; width: 408; gap: 8; padding: 12 12 13 12; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 22; }
+#altar { height: 184; }
+#altar-crystal { position: absolute; left: 108; top: 8; width: 168; height: 168; image: "theme:obsidian/assets/alchemy-crystal.png"; pointer: none; }
+#altar slot, #altar button { position: absolute; }
+#altar slot { width: 32; height: 32; background: #0b0f17; }
+#stone-1 { left: 176; top: 8; }
+#stone-2 { left: 117; top: 42; }
+#stone-3 { left: 117; top: 110; }
+#stone-4 { left: 176; top: 144; }
+#stone-5 { left: 235; top: 110; }
+#stone-6 { left: 235; top: 42; }
+#deck-1, #deck-2 { width: 88; height: 32; top: 76; }
+#deck-1 { left: 12; }
+#deck-2 { right: 12; }
+#activate-button { left: 149; top: 77; width: 86; min-width: 0; height: 30; padding: 4 4; }
+/* Deste çalışırken kristalin ortası ışıldar. */
+#activate-button:selected { image: "theme:obsidian/assets/btn-primary-hover.png"; shadow: #6fb2f2b0 18 0 0; }
+#activate-button:selected text { text-color: #fff6dc; }
+#kind-title { font-size: 12; text-color: $gold; }
+#grade-tabs { direction: row; gap: 4; }
+#grade-tabs .tab text { font-size: 10; }
+#stone-row { direction: row; justify: between; align: stretch; }
+#kind-tabs { display: grid; columns: 2; rows: 3; gap: 5; width: 91; }
+.kind { width: 43; height: 46; justify: center; align: center; image: "theme:obsidian/assets/tab-default.png"; frame: 8 8 8 8; }
+.kind:hover { image: "theme:obsidian/assets/tab-hover.png"; }
+.kind:pressed, .kind:selected { image: "theme:obsidian/assets/tab-selected.png"; }
+.kind-icon { width: 32; height: 32; pointer: none; }
+#kind-1 .kind-icon { image: "icon/item/110000.tga"; }
+#kind-2 .kind-icon { image: "icon/item/120000.tga"; }
+#kind-3 .kind-icon { image: "icon/item/130000.tga"; }
+#kind-4 .kind-icon { image: "icon/item/140000.tga"; }
+#kind-5 .kind-icon { image: "icon/item/150000.tga"; }
+#kind-6 .kind-icon { image: "icon/item/160000.tga"; }
+#bag-well { width: 286; height: 148; align: center; justify: center; }
+/* 34'lük karo hücreyi 1 piksel içeriden çizer: 32'lik simgeler büyütülmeden oturur. */
+#bag { columns: 8; rows: 4; cell-size: 32; gap: 2; padding: 1; image: "theme:obsidian/assets/slot-tile-34.png"; image-fit: tile; }
+.item-tooltip { position: absolute; }

@@ -224,3 +224,23 @@ fn the_special_inventory_has_a_button_of_its_own_and_the_mall_button_does_not_op
         assert!(structure.find("mall-button").is_some(), "{theme_name}: the mall button stays");
     }
 }
+
+#[test]
+fn the_wiki_button_asks_for_the_wiki_window() {
+    for theme_name in ["classic", "modern"] {
+        let mut host = InterfaceHost::new(ThemeLibrary::discover().unwrap().theme_directory(theme_name), InterfaceTexts::default());
+        let mut inventory = InventoryScreen::open(&mut host).unwrap();
+        let button = host.desktop.view(inventory.handle).unwrap().structure().find(WIKI_BUTTON_ID).unwrap();
+        assert_eq!(inventory.handle_event(&mut host, &InterfaceEvent::ButtonClicked { screen: inventory.handle, button }), Some(InventoryRequest::ToggleWiki), "{theme_name}");
+    }
+}
+
+#[test]
+fn the_dragon_stones_have_a_button_in_the_inventory() {
+    for theme_name in ["classic", "modern"] {
+        let mut host = InterfaceHost::new(ThemeLibrary::discover().unwrap().theme_directory(theme_name), InterfaceTexts::default());
+        let mut inventory = InventoryScreen::open(&mut host).unwrap();
+        let button = host.desktop.view(inventory.handle).unwrap().structure().find(DRAGON_SOUL_BUTTON_ID).unwrap();
+        assert_eq!(inventory.handle_event(&mut host, &InterfaceEvent::ButtonClicked { screen: inventory.handle, button }), Some(InventoryRequest::ToggleDragonSoul), "{theme_name}");
+    }
+}

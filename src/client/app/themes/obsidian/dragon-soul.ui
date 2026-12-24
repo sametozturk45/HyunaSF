@@ -1,0 +1,37 @@
+// Ejderha taşı penceresi, obsidian tema: kristalin köşelerinde takılı taşlar, ortasında etkinleştirme, iki yanında desteler.
+// Zorunlu: `kind-1..6`, `grade-1..6`, `bag` (8 x 4), `stone-1..6`, `deck-1..2`, `activate-button`. İsteğe bağlı: `kind-title`, `close`, `item-tooltip`.
+window#dragon-soul.window {
+    panel#header {
+        text#title.window-title "@DRAGONSOUL_TITLE"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel.header-divider
+    panel#altar.well {
+        image#altar-crystal
+        slot#stone-1 slot#stone-2 slot#stone-3 slot#stone-4 slot#stone-5 slot#stone-6
+        button#deck-1.tab { text "@TOOLTIP_DRAGON_SOUL_DECK1" }
+        button#deck-2.tab { text "@TOOLTIP_DRAGON_SOUL_DECK2" }
+        button#activate-button.chip-primary { text "@DRAGONSOUL_ACTIVATE" tooltip "Ctrl + O" }
+    }
+    text#kind-title.section-label "@DRAGONSOUL_TAP_TITLE_1"
+    panel#grade-tabs {
+        button#grade-1.tab { text "@DRAGONSOUL_PAGE_BUTTON_1" }
+        button#grade-2.tab { text "@DRAGONSOUL_PAGE_BUTTON_2" }
+        button#grade-3.tab { text "@DRAGONSOUL_PAGE_BUTTON_3" }
+        button#grade-4.tab { text "@DRAGONSOUL_PAGE_BUTTON_4" }
+        button#grade-5.tab { text "@DRAGONSOUL_PAGE_BUTTON_5" }
+        button#grade-6.tab { text "@DRAGONSOUL_PAGE_BUTTON_6" }
+    }
+    panel#stone-row {
+        panel#kind-tabs {
+            button#kind-1.kind { image.kind-icon tooltip "@DRAGONSOUL_TAP_TITLE_1" }
+            button#kind-2.kind { image.kind-icon tooltip "@DRAGONSOUL_TAP_TITLE_2" }
+            button#kind-3.kind { image.kind-icon tooltip "@DRAGONSOUL_TAP_TITLE_3" }
+            button#kind-4.kind { image.kind-icon tooltip "@DRAGONSOUL_TAP_TITLE_4" }
+            button#kind-5.kind { image.kind-icon tooltip "@DRAGONSOUL_TAP_TITLE_5" }
+            button#kind-6.kind { image.kind-icon tooltip "@DRAGONSOUL_TAP_TITLE_6" }
+        }
+        panel#bag-well.well { slots#bag }
+    }
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
+}

@@ -90,8 +90,9 @@ fn a_sample_of_item_and_monster_models_is_read() {
 #[test]
 fn bitknit_and_64_bit_models_are_read() {
     let Some(assets) = assets() else { return };
-    // Granny 2.11 exporter, BitKnit 2 sections and compressed fix-up tables.
-    for path in ["d:/ymir work/npc/blacksmith/blacksmith.gr2", "d:/ymir work/item/weapon/07000.gr2"] {
+    // Granny 2.11 exporter, BitKnit 2 sections and compressed fix-up tables. The weapon is in one pack only, so the
+    // order in which the client resolves duplicate paths cannot swap it for a copy with another compression.
+    for path in ["d:/ymir work/npc/blacksmith/blacksmith.gr2", "d:/ymir work/item/weapon/wicked snake/sword.gr2"] {
         let file = GrannyFile::parse(&assets.packs().read(path).unwrap()).unwrap();
         assert!(file.sections.iter().any(|section| section.compression == SectionCompression::BitKnit2), "{path}");
         assert_sane(&StaticModel::from_file(&file).unwrap(), path);

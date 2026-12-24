@@ -72,7 +72,7 @@ yerdeki bir eşyanın ekrandaki yerine tıklamanın onu bulup bulmadığını ya
 | `world_state` (saf) | Çevredeki varlıklar (konum, yürüyüş enterpolasyonu, ad, parçalar), yerdeki eşyalar (konum, sahip), oynanan karakterin puanları, sohbet satırları. |
 | `ground_item_pose` (saf) | Yerdeki eşyanın düşüşü ve duruşu: 1 m yukarıdan 0,3 sn'de takla atarak iner, en ince yüzü yere gelecek şekilde yatar, rastgele döner, eğime uyar. Rastgelelik eşyanın vid'inden türetilir. |
 | `player_combat` (saf) | Karakterin dövüşü: gönderildiği rakibe yürüme (gövde kenarına 150 cm), kombo adımları (`NextComboTime`'dan sonra sıradaki adım, son adımdan sonra baştan), saldırı hızıyla tempo, vuruş anı (hareket betiğinin ilk vuruş penceresi). |
-| `actor_animation` | Bir varlığın hangi hareketi oynadığı: bekleme / yürüme döngüsü, üstüne bir kez oynayan saldırı, hasar ve ölüm; her geçiş 0,1 sn'de önceki pozdan karıştırılır. Klibi çağıran verir, bu yüzden paketsiz test edilir. |
+| `actor_animation` | Bir varlığın hangi hareketi oynadığı: bekleme / yürüme döngüsü, üstüne bir kez oynayan saldırı, hasar ve ölüm; geçişler ve bekleme varyantları: "Hareket geçişleri". Klibi çağıran verir, bu yüzden paketsiz test edilir. |
 | `player_movement` (saf) | Karakterin yürümesi: tuş yönü ya da tıklanan hedef, engelli zeminde kayma/durma, sunucuya 0,2 sn'de bir konum bildirimi (`FUNC_MOVE`), durunca `FUNC_WAIT`. Hız = 450 cm/sn × hız puanı / 100 (`run.msa`). |
 | `atlas` (saf) | `atlasinfo.txt`: oyun dünyası konumu → harita adı + harita içi konum. |
 | `actor_catalog` | Irk numarası → model dosyası + bekleme / yürüme / koşma hareketleri (oyuncular kökteki `.msm` + client'ın hareket tablosu, diğerleri `npclist.txt` + ırk klasöründeki `.msm` ve `motlist.txt`). |
@@ -116,6 +116,60 @@ başkasının gövdesi adımı durdurur (`GameScene::carry_player_forward`, orij
 Adım için ayrı konum bildirimi gitmez; sunucu yeni konumu bir sonraki savurmanın ya da yürüyüşün paketinden öğrenir.
 Başka oyuncuların ve canavarların savurmaları henüz onları taşımaz.
 
+### Yay ve ok (2026-12-23)
+
+Eldeki silah yaysa düz saldırı (tıklama, basılı tutma, `Boşluk`) ok atar. Kurallar saf modüldedir (`game/archery.rs`);
+savurmanın kendisi `player_combat.rs` içindedir (`CombatSituation::archer`).
+
+| An | Paket / görünüm |
+|---|---|
+| Atış hareketi başlar | `CG_FLY_TARGETING` (kime), `CG_MOVE` `FUNC_COMBO` |
+| Hareketin `Fly` anı (dişi ninjada 0,85, erkekte 0,56 sn; saldırı hızıyla kısalır) | `CG_SHOOT` tür 0; ok yaydan çıkar. `CG_ATTACK` gitmez |
+
+- **Menzil:** 2400 cm + yay menzili puanı (nokta 34) + hedefin gövde yarıçapı; sunucunun kabul ettiği mesafeyi (2500 + puan x 100)
+  aşmaz. Hedef uzaktaysa karakter menzile kadar yürür, durur, döner, atar; mesaj yoktur. Saldırı tuşu yürütmez.
+- **Atılamıyorsa** karakter yürümez ve savurmaz, neden sohbette yazar (aynısı 3 sn içinde yinelenmez): ok / sadak yok "Bir oka ihtiyacım var.",
+  saldırı tuşunda hedef yok "Hedef kim?", karakter ya da hedef güvenli bölgede (haritanın `BANPK` özniteliği).
+- **Beceriler:** hareketinde yalnız `Fly` olayı olanlar (46, 47, 48, 50) `CG_SHOOT`, vuruş penceresi olan 51 `CG_ATTACK` ile bildirilir;
+  gerçek paket verisiyle testi `actor_catalog`'da. Hedef, hareket başlarken de bildirilir: çevredekilerin oku çizebilmesi buna bağlı.
+- **Art arda ok (46):** hareketin orta bölümü (`.msa` `LoopData`) tekrarlanır, her turda bir ok çıkar. Tur sayısı `skilldesc.txt`
+  17. sütundaki formüldür, yalnız 46'da dolu: `2 + floor(6 * SkillPoint)` (seviye 1'de 2, seviye 20'de 5 ok). `CG_MOVE` `arg`'ının alt
+  4 bitiyle gider, izleyenler aynı sayıda ok görür. Formülü olmayan beceride hareketin kendi sayısı geçerlidir (sura heukma 2, şaman
+  buhwal 5, inma 4, sohwan 3). Oklar görüntüdür: sunucu özgünde de Rust'ta da **bir** hasar verir (`iMaxHit` 1), ok sayısı hasar formülünün
+  içindedir. Kod: `app/src/motion_loop.rs` (saf), `skill_use::motion_pass_count`.
+- **Beceri menziline yay menzili puanı eklenmez (bilinçli fark):** özgün client ekler ama özgün sunucu da Rust sunucusu da
+  (`connection.rs` `hit_with_skill`) puanı saymadan `menzil + 50` cm'den uzağa vurmaz; eklense SP ve bekleme gider, hasar olmaz. Önce
+  sunucunun değişmesi gerekir (karar kullanıcının).
+
+Bilinçli farklar: özgün mesajı karakterin üstünde yazar, burada beceri retleri gibi sohbettedir; güvenli bölge atış mesajı özgünde
+Python tarafında işleyicisi olmadığı için hiç görünmez, burada görünür. SP yetmeyince (hançer grubu, ok başına 5 SP) sunucu atışı
+sessizce düşürür, client özgündeki gibi bunu önceden denetlemez.
+
+### Uçan nesneler: oklar (2026-12-23)
+
+Bir hareketin `Fly` olayı, aktör birini hedef aldıysa `.msf` nesnesini uçurur; kendi okumuz da çevredeki oyuncularınki de aynı yoldan
+çizilir. Nesne yalnız görüntüdür, hasarı sunucu `CG_SHOOT` ile verir.
+
+| Katman | Yer |
+|---|---|
+| Hedef: `GC_FLY_TARGETING` yenisiyle değiştirir, `GC_ADD_FLY_TARGETING` sıraya ekler | `ServerEvent::FlightAimed`, `Actor::flight_targets` |
+| Hareketin `Fly` anı, kemik ve kayma | `MotionClip::launches`, `ActorAnimator::attack_progress` |
+| Uçuş (saf): güdüm, ivme, menzil, delme, patlama, kuyruk | `game/flying_object.rs` (`CFlyingInstance`, `CFlyTrace`) |
+| Yükleme, havadakiler, çizim | `game/flying_objects.rs` |
+| Okun gövdesi (`.mde`) | `effect/effect_mesh.rs` okur, `effect_mesh_animation.rs` (saf) kareyi seçer, `LoadedEffect::draw_meshes` çizer |
+
+Ok hedefin gövde merkezine gider (hedef yoksa yerin 60 cm üstüne) ve 20 cm yaklaşınca patlama efektini bırakır. Hedef yolda kaybolursa
+son yerine uçar. Sadak takılıyken düz atış (binekte her atış) `FLY_QUIVER_ATTACK_NORMAL` kullanır; başkasının sadağı pakette olmadığı
+için onlarda hareketin kendi oku görünür. Başsız koşuda `uçan nesne:` satırı ne uçtuğunu, kaçının isabet ettiğini yazar.
+
+Özgünden fark: başlangıç noktası karakterin baktığı yöne göre döndürülür (özgün kemiğin yerini döndürmeden ekler). Eksik: yolda başka
+canavara ya da binaya çarpma (`HitOnAnotherMonster`, bina için `HitOnBackground`; oklarda ikisi de kapalı).
+
+**Sunucunun uçurduğu ışıklar (`GC_CREATE_FLY`):** can / mana çalma, vuruşta geri kazanım ve öldürünce kazanımda canavardan oyuncuya
+uçar. Paket `ServerEvent::FlightSent` olur; `kind` bir `FLY_*` numarasıdır, `.msf` dosyası onun tablosundan gelir. Yeri ve başlangıcı
+`game/sent_flight.rs` (saf) söyler, sonrası oklarla ortaktır. İki karakterden biri görünürde değilse hiçbir şey çizilmez
+(`CFlyingManager::CreateIndexedFly`).
+
 Bilinçli sadeleştirmeler (orijinalden farklı):
 
 - **Vuruş alanı:** orijinal, silahın savrulma yolunu rakiplerin çarpışma küreleriyle keser. Burada karakterin
@@ -137,6 +191,9 @@ numarası, yayayken 0). Kaynak: `CInstanceBase::SHORSE`, `CActorInstance::__Atta
   hayvanda da başlar; hayvanda yoksa süren hareketi devam eder. Ölünce binici eyerden iner.
 * **Kostümlü binici** (düzeltme, 2026-12-22): dururken eyerin 93 cm üstünde kalıyordu; animasyonun "konum 0" diyen
   eğrisi yerine gövdenin duruş pozu alınıyordu (`formats.md` "Kimlik eğrisi"). Kalça artık eyerdedir.
+* **Bekleme** (düzeltme, 2026-12-24): bekleme başlarken 29 bineğin bir kemiği 1 cm'den fazla sıçrıyordu; neden eğri okuyucusuydu
+  (`formats.md` "Ara değer hesabı"). 20601'in `wait1` hareketi düzgün okununca da gövdeyi 16 cm indirir, özgünde de öyledir; bu
+  yüzden `motlist.txt`'inden çıkarıldı (karar: kullanıcı, 2026-12-24) ve hep `wait` oynar. Dosya `hyunasf_costumes` paketindedir.
 * **Hız:** binicinin hızı hayvanın koşusudur: koşu `.gr2`'sindeki `LoopTranslation` / süre
   (`Animation::carrying_speed`), hareket hızı puanıyla çarpılır (71124: 884 cm/sn; yaya 450).
 * **Dövüş:** binek kombosu üç adımdır ve son adımdan sonra ikinciden sürer (1, 2, 3, 2, 3 …). Silahsız binici
@@ -152,6 +209,8 @@ numarası, yayayken 0). Kaynak: `CInstanceBase::SHORSE`, `CActorInstance::__Atta
   binekte isim binicinin bacağına düşerdi. Eyer yüksekliği bekleme hareketinin ilk karesinden ölçülür.
 * **Yaya koşu hızı (karar: kullanıcı, 2026-12-22):** bütün ırklarda 450 cm/sn kalır; `.gr2` verisindeki farklar
   (kadın savaşçı 485, kadın sura 468) bilerek kullanılmaz.
+* **Geçiş** (2026-12-24): binince yanda yürüyen hayvan olduğu yerde solar, binici ile altındaki hayvan birlikte belirir;
+  inince binici ile yandaki hayvan birlikte belirir. Kural bütün varlıklarındır: "Belirme ve kaybolma".
 * **Sunucunun retleri** sohbet satırıdır.
 * **Çıktı:** `karakter:` satırı `yaya` ya da `binek N, eyer … cm yukarıda, koşusu … cm/sn` yazar.
 
@@ -162,7 +221,7 @@ yanlıştı: ırkın temel modeli yok ama ilk şeklinin modeli var ve özgün cl
 (`CActorInstance::SetShape`); `actor_catalog::model_file_of` artık aynısını yapar.
 20296'nın koşu betiği bozuk (`formats.md` "Okunamayan dosyalar"): koşu hareketi yok, yaya hızıyla gider.
 
-**Bilinen / taşınmayan:** toz efekti, belirirken saydamlaşma, hayvanın bekleme
+**Bilinen / taşınmayan:** toz efekti, hayvanın bekleme
 çeşitleri ve at komutları (`Ctrl` + `J` / `H` / `B` / `F`) yok.
 
 **Doğrulama:** birim testleri; test sunucusunda başsız: `Ctrl+G` ile binme, bekleme, koşu, canavara vurma, inme, yeniden
@@ -170,6 +229,36 @@ girişte binekli, beceri ve duygu reddi, dört ayrı binek; 2026-12-22 akşamı 
 (isim binicinin başının üstünde). **Doğrulanmadı:** gerçek pencere, başka
 bir oyuncunun bineği, binekte ölüm, binekten bineğe sağ tıkla geçiş, `[LS;501]`, `[LS;1130]`, `[LS;4257]`, `[LS;883]`
 ve `[LS;1044]` retlerinin canlısı (metinleri client tablosunda var).
+
+## Belirme ve kaybolma (2026-12-24)
+
+Bütün varlıklar (oyuncu, canavar, NPC, taş, hayvan) saydamdan opaklaşarak belirir ve saydamlaşarak kaybolur. Saf kural
+`game/actor_fade.rs`; kaynak `CInstanceBase::Create`, `CActorInstance::__BlendAlpha_Update`, `NetworkActorManager.cpp`,
+`CInstanceBase::DeleteBlendOut` / `UpdateDeleting`.
+
+| Olay | Özgündeki gibi |
+|---|---|
+| Görüş alanına girme | 0'dan 1'e 0,5 saniyede, doğrusal |
+| Sunucunun silmesi (`CHARACTER_DEL`) | 1'den 0'a saniyede 1,5 (yaklaşık 0,67 sn); isim hemen kalkar, süren hareket ve yürüyüş devam eder |
+| Oynanan karakterin silinmesi | geçişsiz |
+| Binme, inme, binek değiştirme | eski görünüm bir anda gider, binici ve hayvan birlikte 0'dan belirir |
+| Zırh, silah, saç, kuşak değişmesi | geçiş yok (`ChangeArmor`); süren bir geçiş kaldığı yerden sürer |
+| Gelinlik / damatlık giyenin belirmesi | geçişsiz (`IsWearingDress`) |
+| Gölge | opaklık 0,5'in altındayken düşmez (`RenderToShadowMap`) |
+| Silah parıltısı, GM işareti, süren efektler | solmaz; varlık bitince kesilir |
+
+* **Solan varlık dünyada değildir:** silinen varlık `WorldState`'ten hemen çıkar, gövdesi ve efektleri
+  `GameScene::leaving_actors` listesine geçer. Bu yüzden seçilemez, tıklanamaz, vurulamaz ve sayılmaz; aynı `vid` ile yeniden
+  gelen varlık kendi gövdesiyle belirir, eskisi yanında solmayı bitirir.
+* **Çizim:** `docs/client/render.md` "Saydamlaşan gövdeler".
+* **Özgünden korunan davranış:** belirmesi bitmeden silinen varlık önce tam opak olur, sonra solar (`DeleteBlendOut` alfayı 1 yapar).
+  Karar (kullanıcı, 2026-12-24): şimdilik böyle kalsın; gerçek pencerede göze batarsa solma o anki opaklıktan başlatılır
+  (`ActorFade::leaving`).
+* **Çıktı:** `geçiş:` satırı o an beliren ve kaybolan ırkları opaklıklarıyla, şimdiye dek kaç varlığın solduğunu yazar.
+
+**Doğrulama:** birim testleri, ekran dışı çizim testi; canlıda başsız (`--seconds 1 --zoom 4 --input "wait:1;press:control;key:g"`):
+binerken binici ve binek %42 opakken yandaki hayvan %69, inerken ikisi birlikte %42 ve %80; karelere bakıldı.
+**Doğrulanmadı:** gerçek pencerede akıcılık, başka oyuncunun binmesi, aynı `vid` ile yeniden belirme, gelinlik.
 
 ## Fare düğmeleri (2026-12-22)
 
@@ -230,7 +319,7 @@ sabitler `EnvironmentView` içinde, `app/src/map_loading.rs`):
 | Ağaç gövdesi / dalı | doku x (0,7 + malzeme x ışık x 0,4 x (n' · güneş))², gölge çarpanı ışığın içinde (`TreeShadowMap.hlsl`; shader ışığı dokuyla iki kez çarpar) |
 | Ağaç yaprağı / frond | doku x sınırla₀₁(karakter ışığı x ağaç malzemesi x (n · güneş) + karakter ortam ışığı x ağaç malzemesi ortamı); köşe başına, gölge almaz (`SpeedTreeLib/VertexShaders.h`) |
 | Parlama (karakter) | dokunun alfası 0 ile 1 arasındaysa (parlaklık maskesi), ışıkla çarpılmadan önce eklenir: cilalı ekipmanda küre haritası x (n'·bakış)^0,1 x (güç − 0,33) x 2 x alfa; gölgede değilse ayrıca güneş parıltısı (n'·yarı vektör)^100 x 6 x harita malzemesi x (1, 0,82, 0,55) x alfa (`ShadowMap.hlsl`) |
-| n' | normal x (0,5, 0,5, 1), yeniden birim uzunluk (shader'ın dokudan türettiği "normal haritası" düz dokuda bu değerdir) |
+| n' | normal x (kabartma x 0,5 + 0,5), yeniden birim uzunluk (`frame.wgsl` `shaded_normal`). Kabartma, shader'ın renk dokusunun kırmızı / yeşilindeki komşu farklarından türettiği "normal haritası"dır: bina 1/512 adım ve 6 örnek (düzlük 2,28), karakter 1/2048 ve 4 örnek (0,35), ağaç kabuğu 1/1024 ve 4 örnek (0,008). 2026-12-23'e kadar düz kabul ediliyordu (sabit 0,5, 0,5, 1); karakter ve binaların özgünden donuk durmasının bir nedeni buydu |
 | Sis | ortam dosyasının yakın / uzak mesafesi ve rengi, doğrusal |
 
 ### Gölge haritaları
@@ -265,8 +354,31 @@ taşıyan yüzeyler cilalanır ve zırh küre haritasını (`d:/ymir work/specia
 (`CActorInstance::SetShape`); silahın bütün yüzeyleri silah küre haritasını (`spheremap01.jpg`) yansıtır
 (`AttachWeapon`). Küre haritası zamanla kayar (saniyede yarım tekrar). Kod: `AnimatedModel::polish_armor` /
 `polish_weapon`, `SurfaceShine`, `Renderer::set_sphere_maps`, `shaders/skinned_mesh.wgsl` (`character_gloss`).
-Orijinalin "yüksek parlaklık" ayarı (küre haritası yerine ekranın küçültülmüş kopyasını yansıtır, güç x 1,7) ve saç /
-kuşak parlaması yok; yükseltme (+7..+9) efektleri ayrı bir konudur (efekt sistemi gerekiyor).
+Orijinalin "yüksek parlaklık" ayarı (küre haritası yerine ekranın küçültülmüş kopyasını yansıtır, güç x 1,7) ve saç
+parlaması yok; yükseltme (+7..+9) efektleri ayrı bir konudur (efekt sistemi gerekiyor).
+
+### Kuşak (2026-12-23)
+
+Kuşak `Bip01 Spine2` kemiğine takılır, `item_scale.txt`'teki ölçekle (iş + cinsiyet) kemiğin çevresinde boyutlanır; erkek
+savaşçıda merkez, özgündeki gibi kemiğin yanındaki sabit noktadır. Ölçek satırı olmayan kuşak özgündeki gibi çizilmez. Kendi
+hareketi olan 13 kanat o hareketi oynatır. Kod: `AnimatedModel::{attach_part, scale_part, play_own_motion}`,
+`AttachmentScale`; `ActorVisual::load_player`. **Yok:** kuşağın arka efekti (`EFFECT_ACCE_BACK`) ve modeli olmayan 86074,
+86076, 86077, 86078'in efektleri.
+
+## Uzaktaki nesneler (2026-12-23)
+
+Kullanıcı isteği: uzaklaştıkça çizim kalitesi düşsün.
+
+| Ne | Kural |
+|---|---|
+| Bina | Kameranın baktığı noktadan 5 m'den uzaktaysa en basit modeli çizilir (`<model>_lod_01..03.gr2`, boşluğa kadar sonuncusu; `map_objects.rs`). Özgün client da böyledir: kademeli bir seçimi vardır ama `IsFastTNL` hep yanlış döndüğü için "en düşük ayrıntı" kipinde kalır. `patch_halloween_2025`'in tam modelleri yeşil pencereli olduğundan kural görünümü de değiştirir; basit modeller normaldir |
+| Harita efekti | Görüşte değilse ya da kameradan 120 m'den uzaksa oynatılmaz (sapma: özgün hepsini oynatır) |
+| Varlıklar | Uzaktakine ve görünmeyene gövde yüklenmez / poz verilmez (önceki dilimler). Basit modelleri **kullanılmıyor**, aşağıya bak |
+
+**Karakter ve canavarların basit modelleri neden yok:** ölçüldü, kazancı çıkmadı. Aynı yerde (c1, 1920x1080) görüşteki 10 varlığın
+tamamını hiç çizmemek 932 -> 947 FPS; her birini on kez çizerek kurulan 100 kişilik kalabalıkta tam modellerle 418-491, basit
+modellerle 446-485 FPS. Kalabalığın yükü üçgen sayısında değil. Dosyalar da az kazandırıyor (canavar 3126 -> 2029 üçgen, oyuncu
+3976 -> 2496) ve her tür için ek model okuma ister (dosya başına 2-5 ms). Kabartmanın bütün maliyeti de %1'in altında.
 
 ## Gökyüzü kutusu
 
@@ -312,7 +424,8 @@ Haritaya yerleştirilmiş ağaçlar (`areadata.txt` → `.prt` → `.spt`) çizi
   düzey** (orijinal `SetLodLevel(1.0f)` çağırır; uzaklık düzeyi ve billboard kullanmaz).
 - Aynı türün bir bloktaki bütün ağaçları tek çizim çağrısıdır (konumlar örnek tamponunda).
 - Rüzgâr: dört dönme matrisi (X sonra Y çevresinde, en çok 12,5° x güç), köşe kendi ağırlığı kadar uyar
-  (`CSpeedTreeForest::SetupWindMatrices`). Güç 0,4 (ortam varsayılanı 0,2 x "rüzgâr 1" ayarının dal çarpanı 2).
+  (`CSpeedTreeForest::SetupWindMatrices`). Güç 1,4 (ortam varsayılanı 0,2 x dağıtılan `metin2.cfg`
+  içindeki `WIND_LEVEL 3` ayarının dal çarpanı 7; 2026-12-23'e kadar "rüzgâr 1" ile 0,4 idi).
 - Gölge haritalarına alfa testiyle çizilir (`Render2`); gövde gölge alır, yaprak / frond almaz.
 
 Bilinçli farklar: orijinal rüzgâr saatini kare başına ilerletir (kare hızına bağlı), burada 60 kare/sn'deki hızıyla
@@ -320,6 +433,38 @@ zamana bağlı. Orijinalde yaprak / frond ışığına en son yüklenen ağaç t
 çizilirken yazılır); burada her ağacın kendi dal malzemesi. Yaprak sallanması (rocking), gövde parlaması, ortam
 dosyasından rüzgâr gücü ve rüzgâr ayarı yok. Paketlerde bulunmayan `.spt` dosyaları (c1'de `shye/grass/*`,
 `plants/grass_desert*`) çizilmez; orijinal client da yükleyemez.
+
+## Çimen (2026-12-23)
+
+Özgün client'ın ayrı çimen katmanı (`CMapOutdoor::RenderGrass`, `Grass.hlsl`): karakterin 80 m çevresinde, çimen işaretli zeminde
+(`attr.atr` bit 3) çapraz iki resimden oluşan 160 cm'lik demetler. Rüzgârda sallanır, karakterin ayağının dibinde ezilir, gölge alır
+ama düşürmez. Kod: `render/src/grass.rs` + `shaders/grass.wgsl` (çizim), `app/src/grass_field.rs` (yerleşim, saf),
+`app/src/map_grass.rs` (karakterin çevresindeki hücreler).
+
+- Yalnız özgündeki beş haritada: `metin2_map_a1`, `b1`, `c1`, `wasteland`, `map_n_threeway`. Ayarlar dağıtılan `metin2.cfg`
+  değerlerinde sabittir: `GRASS_TYPE 1`, `WIND_LEVEL 3`.
+- **Köylerde bugünkü veriyle çimen görünmez:** paketlerdeki `attr.atr` dosyalarında çimen işaretli karo sayısı a1'de 0, b1'de 0, c1'de
+  2 925 (hepsi haritanın bir köşesinde), `wasteland`'de 314 378, `map_n_threeway`'de 1 607 712. Özgün client'ın `screenshot/`
+  klasöründeki 2025 görüntülerinde köyde çimen var; bugünkü harita paketi (Mayıs 2026) o işaretleri taşımıyor.
+- Bilinçli farklar: özgün, demetleri rastgele serper ve yürüdükçe ekler (yoğunluk yolda azalır, geri dönünce yer değişir); burada alan
+  sabittir (32 m'lik hücreler, hücre başına tohum) ve her yerde ilk serpişin yoğunluğundadır (~3 demet/m²). Özgün, ışık sabitlerini
+  kendi yazmaz, önceki çizimden kalanı kullanır (su görünürken ton değişir); burada hep karakter çiziminin değerleri geçerlidir.
+- Ölçüm (`map_n_threeway`, 1920x1080, ekran dışı, 80 135 demet): çimensiz 1002-1066, çimenli 738 FPS. Girişte alanın kurulması 13 ms,
+  yürürken en uzun kare eki 0,3 ms.
+
+## Hareket geçişleri (2026-12-23)
+
+`actor_animation.rs`, özgünü `ActorInstanceMotion.cpp`:
+
+- **Bekleme varyantları:** duran varlık her bekleme turunda yüzdelerine göre yeniden seçilen bir varyant oynar (`MotionVariants::pick`,
+  `GetRandomMotionKey`); yeni tur, eskisi bitmeden 0,5 sn önce karışarak başlar. Hasar, ölüm ve yürüme varyantları da böyle seçilir.
+- **Harman:** giden hareket geçiş boyunca oynamayı sürdürür, eğri yumuşak başlayıp yumuşak biter (`3t² - 2t³`). Süreler: yola çıkma ve
+  durma 0,15 sn, saldırı / hasar / ölüm ve onlardan dönüş 0,1 sn. Yarıda kesilen bir geçiş o anki pozdan sürer.
+- Yürürken vurulan varlık irkilmez, yoluna devam eder; oyuncunun kendi karakteri irkilir.
+- **Yürüme modu (`GC_WALK_MODE`):** varlık, sunucu aksini söyleyene kadar koşar (`Actor::walks`). Yoldayken gelen değişiklik yürüyüşle
+  koşuyu 0,15 sn'de birbirine karıştırır (`SetWalkMode`, `SetRunMode`). Yürüyüşü olmayan ırk koşusunu, koşusu olmayan yürüyüşünü oynar.
+- **Eksik:** arkadan vurulma (`DAMAGE_BACK`) ve yere düşüp kalkma (`GC_DAMAGE_INFO` vuranı söylemiyor, vuruşun türü de gelmiyor),
+  vuruşta 0,1 sn'lik gövde titremesi. Binek kendi varyantını seçer; özgünde binicinin varyant numarasını izler.
 
 ## Efektler ve GM işareti (2026-12-06)
 
@@ -330,9 +475,9 @@ dosyasından rüzgâr gücü ve rüzgâr ayarı yok. Paketlerde bulunmayan `.spt
 |---|---|
 | Biçim (`.mse`) | `hyunasf_assets::formats::effect::effect_data` |
 | Saf simülasyon (`EffectLib` portu) | `app/src/game/particle_effect.rs` (`EffectInstance`) |
-| Dokular + çizim listesine çevirme | `app/src/effect_loading.rs` (`LoadedEffect`) |
+| Dokular + çizim listesine çevirme | `app/src/effect_loading.rs` (`LoadedEffect`; yüklenenleri `EffectLibrary` tutar) |
 | Çizim geçişi (sudan sonra, arayüzden önce) | `render/src/particle.rs`, `shaders/particle.wgsl` |
-| Karakterlere bağlama | `game_scene.rs`: `AFFECT_EFFECTS`, `advance_affect_effects` |
+| Karakterlere bağlama | `game_scene.rs`: `AFFECT_EFFECTS`, `advance_lasting_effects` |
 
 **Görünen durumlar** (`dwAffectFlag`): sunucunun karakter ekleme / güncelleme paketlerindeki bayraklar
 `Actor::affect_flags` içinde tutulur (`world_state::affect_bit`, `Actor::has_affect`). `AFFECT_EFFECTS` tablosu
@@ -347,6 +492,17 @@ düz ve kameraya dönük; çıktıdaki `efekt:` satırı "1 durum efekti · 1 pa
 başka bir oyuncunun üstünde, sis altında. **Bilinen:** amblem adın yazıldığı yükseklikten başlayıp yükseldiği için
 ad ile üst üste gelebiliyor; mesh ve ışık öğeli efektler çizilmiyor.
 
+### Silah kostümü parıltısı (2026-12-23)
+
+`shining.txt` hangi silah kostümünün hangi efektle parladığını söyler (18 satır, üç kış seti). Efekt, silahı tutan her elin
+kemiğinde durum efektleri gibi sürekli oynar: hançerde iki elde, yayda sol elde. Silah değişince, kıyafet silahı gizleyince ya
+da karakter gidince biter; karakter görüş alanında değilken çizilmez. Kod: `weapon_shine.rs` (tablo), `actor_catalog.rs`
+(`WeaponShine`), `GameScene::advance_lasting_effects`. Başsız koşuda `efekt:` satırı parlayan silah (el) sayısını yazar.
+
+**Özgünden fark:** kaynağı elimizde olan client bu dosyayı okumaz. Onun parıltısı ayrı bir eşyadır (`ITEM_TYPE_SHINING`; paketlerin
+`adwShining` alanı, `CInstanceBase::AttachShiningEffect`) ve silahın kendisine bağlı değildir; ondan yalnız hangi ele takılacağı
+alındı. O parıltı eşyaları hâlâ çizilmiyor.
+
 ### Bir kez oynayan efektler: kritik, delici, iksir (2026-12-22)
 
 | Paket | Ne görünür | Nerede |
@@ -354,6 +510,7 @@ ad ile üst üste gelebiliyor; mesh ve ışık öğeli efektler çizilmiyor.
 | `GC_DAMAGE_INFO`, kritik bayrağı (`1 << 5`) | "CRITICAL!" yazısı (`EFFECT_DAMAGE_CRITICAL`); hasar sayısı ayrıca çıkar | vurulanın başının hizasında, başladığı yerde kalır |
 | `GC_SPECIAL_EFFECT` `SE_CRITICAL` / `SE_PENETRATE` | vuruş ışınları (`EFFECT_CRITICAL`, `EFFECT_PENETRATE`) | paketteki karakterin (vurulanın) kemiğinde |
 | `GC_SPECIAL_EFFECT` iksirler (`SE_HPUP_RED`, `SE_SPUP_BLUE`, `SE_SPEEDUP_GREEN`, `SE_DXUP_PURPLE`, `SE_AUTO_HPUP`, `SE_AUTO_SPUP`) | iksir parçacıkları | içende |
+| `GC_SPECIFIC_EFFECT` (2026-12-23) | paketin adını verdiği `.mse` dosyası; sunucu hayvan belirirken yollar | paketteki varlığın ayak hizasında |
 
 Özgünde `CInstanceBase::ProcessDamage` ve `CPythonNetworkStream::RecvSpecialEffect`. Hangi olayın hangi efekti
 gösterdiği saf modüldedir (`app/src/game/passing_effects.rs`, `EffectRequest`); `GameScene::advance_passing_effects`
@@ -366,21 +523,29 @@ Doğrulama: birim testleri; canlıda iksir efekti gerçek sunucu paketiyle; krit
 sayan geçici bir kopyayla. Sunucu F4.22'den beri (2026-12-22) ikisini de yolluyor; efektler o dilimin canlı denemesinde
 görüldü. Hasar bayrakları iki tarafta ortaktır: `hyunasf_protocol::battle_codes`. **Doğrulanmadı:** gerçek pencere.
 
+### Haritadaki efektler (2026-12-23)
+
+Haritaya yerleştirilmiş efektler (fener ışığı, dökülen yaprak, şelale, kömür; c1'de çevredeki 9 blokta 177 tane) oynar. Özgünde
+`CArea::__SetObjectInstance_SetEffect`. Efekt dosyası bir kez okunur ve bütün yerleri paylaşır (`ResourceManager::loaded_effect`),
+yerleri bloğun nesneleriyle gelir (`BlockObjects::effects`), çalan hâlleri `app/src/map_effects.rs` (`MapEffects`) tutar: efekt
+ilk göründüğünde başlar, görüş dışında durur, bloğu bırakılınca unutulur. Dosyası hiçbir pakette olmayan efekt, bina ve ağaçlar
+(c1'de `licurici`, `ridack_*`, ...) özgünde de görünmez; hata sayılmaz, `map_viewer` "dosyası olmayan" diye sayar.
+
+Efektlerin mesh (`.mde`) öğeleri de çizilir: c1'de su çarkının suyu, ışınlanma kapısının girdabı, fenerin alevi. Harita, karakter, geçici
+ve uçan efektler aynı yolu kullanır (`LoadedEffect::draw`: önce parçacıklar, sonra mesh'ler). Kameraya dönen türler
+(`effect_mesh_animation::mesh_turn`): 1 kameraya, 2 yalnız dikey eksende, 3 hareket yönüne. Ölçüm (c1, 1920x1080, görünmez gamescope,
+`map_viewer`, mesh'li / mesh'siz): fener 1013 / 1013, su çarkı 1068 / 1072, kapı 1204 / 1204 FPS; doku belleği ~5 MB artar.
+
+**Eksik:** efektlerin ışık öğeleri (`CLightInstance`): fener çevresini aydınlatmaz.
+
 ## Eksikler (bu aşamada)
 
 - Arayüz düz metin: giriş/karakter ekranı ve HUD. Gerçek pencereler R7'de.
 - Karakter oluşturma / silme ekranı yok; karaktersiz hesap girişte geri çevrilir.
-- Ekipman: zırh (gövde modeli + doku değişimleri), saç ve silah çiziliyor, duruş ve koşu silahın hareket kümesinden gelir (`actor_catalog::player_look` → `hyunasf_assets::formats::character::appearance`). Kuşak (ölçek gerekiyor), dönüşüm, parıltı/yükseltme efektleri yok.
+- Ekipman: zırh (gövde modeli + doku değişimleri), saç, silah ve kuşak çiziliyor, duruş ve koşu silahın hareket kümesinden gelir (`actor_catalog::player_look` → `hyunasf_assets::formats::character::appearance`). Dönüşüm, parıltı/yükseltme efektleri yok.
 - Beceriler kullanılıyor (karakter penceresinin beceri sayfasında ikona sağ tık; ayrıntı `docs/client/ui.md`
-  "Beceriyi kullanma (U8c-1)"); uçan nesneler ve beceri efektleri çizilmiyor.
-- `GC_CREATE_FLY` çizilmiyor (önceliği kullanıcının kararı): sunucu F4.22'den beri can / mana çalma, vuruşta geri kazanım
-  ve öldürünce kazanımda canavardan oyuncuya uçan ışık için yolluyor (`kind`: `battle_codes::FLY_HP_SMALL` 15,
-  `FLY_SP_SMALL` 4; `start_vid`, `end_vid`). Paket çerçeveleme tablosunda (10 bayt) ve `ServerEvent::Other` olarak
-  atlanıyor, akış bozulmuyor (testi `tests/unit/client/core/packet_framer.rs`). Özgünde
-  `CPythonNetworkStream::RecvCreateFlyPacket` → `CFlyingManager::CreateIndexedFly`; iki karakterden biri görünürde
-  değilse hiçbir şey çizilmez. Hazır olan: tür → `.msf` tablosu (`CLIENT_FLY_EFFECTS`) ve okuyucusu (`FlyData`). Eksik
-  olan: tipli olay, uçuşun hareketi (hız, güdüm, ivme), ekli efekt ve kuyruk çizimi.
-- Dövüşte eksikler: yay / ok, itilme / yere düşme / sersemleme, vuruş ve silah izi
+  "Beceriyi kullanma (U8c-1)"); becerilerin uçan nesneleri çiziliyor ("Uçan nesneler"), öbür beceri efektleri çizilmiyor.
+- Dövüşte eksikler: itilme / yere düşme / sersemleme, vuruş ve silah izi
   efektleri, sesler, oyuncuya saldırı (düello, savaş), ölüm penceresi (şimdilik `R` / `T` tuşları).
 - Envanter yok: yerden alınan eşya sunucuda envantere girer ama client göstermez (yang HUD'da artar). Eşya
   kullanma / giyme / atma, NPC ile konuşma yok.

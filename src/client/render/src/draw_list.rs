@@ -9,6 +9,7 @@ use glam::{Mat4, Vec3};
 use crate::shadow::ShadowView;
 use crate::camera::Camera;
 use crate::gpu_context::SurfaceSize;
+use crate::grass::{GrassDraw, GrassView};
 use crate::interface_pass::InterfaceImage;
 use crate::mesh::GpuMesh;
 use crate::particle::ParticleDraw;
@@ -101,6 +102,8 @@ pub struct FrameView {
     pub fog: Option<Fog>,
     /// The wind and the light of trees.
     pub trees: TreeView,
+    /// The wind, the light and the trodden place of the grass.
+    pub grass: GrassView,
     /// Color of the sun's glint on the glossy parts (texture alpha between 0 and 1) of characters; black for none.
     pub character_highlight_color: [f32; 3],
     /// Time since the scene began; moves what slides with time (the sphere maps of shiny equipment).
@@ -110,7 +113,7 @@ pub struct FrameView {
 impl FrameView {
     /// A view without fog: `clear_color` is the background; characters are lit like everything else.
     pub fn new(camera: Camera, light: DirectionalLight, clear_color: [f32; 4]) -> Self {
-        Self { camera, light, character_light: light, terrain_light: TerrainLight::default(), shadows: None, clear_color, fog: None, trees: TreeView::default(), character_highlight_color: [0.0; 3], elapsed_seconds: 0.0 }
+        Self { camera, light, character_light: light, terrain_light: TerrainLight::default(), shadows: None, clear_color, fog: None, trees: TreeView::default(), grass: GrassView::default(), character_highlight_color: [0.0; 3], elapsed_seconds: 0.0 }
     }
 }
 
@@ -122,7 +125,8 @@ pub struct MeshDraw<'resources> {
     pub material: &'resources MeshMaterial,
     /// Model space to world space.
     pub model_matrix: Mat4,
-    /// Multiplied with the texture color (RGBA); white leaves it unchanged.
+    /// Multiplied with the texture color; white leaves it unchanged. The alpha is one: only
+    /// [`DrawList::draw_fading`] makes something see-through.
     pub tint: [f32; 4],
 }
 
@@ -148,7 +152,7 @@ pub struct SkinnedMeshDraw<'resources> {
     pub bone_matrices: &'resources [BoneMatrix],
     /// Posed model space to world space.
     pub model_matrix: Mat4,
-    /// Multiplied with the texture color (RGBA); white leaves it unchanged.
+    /// Multiplied with the texture color, as [`MeshDraw::tint`]; white leaves it unchanged.
     pub tint: [f32; 4],
     /// Set for polished equipment: its glossy parts mirror a sphere map.
     pub shine: Option<SurfaceShine>,
@@ -170,6 +174,28 @@ impl<'resources> SkinnedMeshDraw<'resources> {
     pub fn whole(mesh: &'resources GpuSkinnedMesh, material: &'resources MeshMaterial, bone_matrices: &'resources [BoneMatrix], model_matrix: Mat4) -> Self {
         Self { mesh, index_range: 0..mesh.index_count(), material, bone_matrices, model_matrix, tint: MeshDraw::UNTINTED, shine: None }
     }
+}
+
+/// A body less solid than this casts no shadow (`CActorInstance::RenderToShadowMap`).
+const SHADOW_OPACITY: f32 = 0.5;
+
+/// Whether a draw with this tint covers what is behind it; the others belong to a [`FadingBody`].
+pub(crate) fn is_solid(tint: &[f32; 4]) -> bool {
+    tint[3] >= 1.0
+}
+
+/// Whether a draw with this tint casts a shadow.
+pub(crate) fn casts_shadow(tint: &[f32; 4]) -> bool {
+    tint[3] >= SHADOW_OPACITY
+}
+
+/// Something see-through as a whole ([`DrawList::draw_fading`]): which draws of the frame it is made of.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct FadingBody {
+    pub(crate) meshes: Range<usize>,
+    pub(crate) skinned_meshes: Range<usize>,
+    /// Where it stands in the world; the farther ones are drawn first.
+    place: Vec3,
 }
 
 /// Draw a terrain patch with all its texture layers.
@@ -323,7 +349,8 @@ pub struct InterfaceDraw<'resources> {
 }
 
 /// Everything to draw in one frame, in submission order within each kind. Kinds are drawn in this order: sky box,
-/// terrain, meshes, trees, skinned meshes, water (see-through, so after everything solid), the particles of effects
+/// terrain, meshes, trees, skinned meshes, water (see-through, so after everything solid),
+/// grass (where the old client has it), what is fading in or out, the particles of effects
 /// (blended over the finished world), then the overlay: texts, and the interface on top of them.
 #[derive(Default)]
 pub struct DrawList<'resources> {
@@ -333,7 +360,10 @@ pub struct DrawList<'resources> {
     pub meshes: Vec<MeshDraw<'resources>>,
     pub trees: Vec<TreeDraw<'resources>>,
     pub skinned_meshes: Vec<SkinnedMeshDraw<'resources>>,
+    /// The meshes and skinned meshes that are see-through, body by body.
+    fading_bodies: Vec<FadingBody>,
     pub waters: Vec<WaterDraw<'resources>>,
+    pub grass: Vec<GrassDraw<'resources>>,
     pub particles: Vec<ParticleDraw<'resources>>,
     pub texts: Vec<TextDraw>,
     pub interface: Vec<InterfaceDraw<'resources>>,
@@ -350,6 +380,7 @@ impl<'resources> DrawList<'resources> {
     }
 
     pub fn draw_mesh(&mut self, draw: MeshDraw<'resources>) {
+        debug_assert!(is_solid(&draw.tint), "see-through meshes are drawn with `draw_fading`");
         self.meshes.push(draw);
     }
 
@@ -358,7 +389,32 @@ impl<'resources> DrawList<'resources> {
     }
 
     pub fn draw_skinned_mesh(&mut self, draw: SkinnedMeshDraw<'resources>) {
+        debug_assert!(is_solid(&draw.tint), "see-through meshes are drawn with `draw_fading`");
         self.skinned_meshes.push(draw);
+    }
+
+    /// Draws the meshes and skinned meshes `draw` submits as one body that covers what is behind it by `opacity`
+    /// (0: not there, 1: solid). The world shows through the body, the body's own inside and far side do not.
+    /// `place` is where it stands in the world, for its order among other fading bodies.
+    pub fn draw_fading(&mut self, opacity: f32, place: Vec3, draw: impl FnOnce(&mut Self)) {
+        if opacity <= 0.0 {
+            return;
+        }
+        let (first_mesh, first_skinned_mesh) = (self.meshes.len(), self.skinned_meshes.len());
+        draw(self);
+        if opacity >= 1.0 {
+            return;
+        }
+        self.meshes[first_mesh..].iter_mut().for_each(|mesh| mesh.tint[3] = opacity);
+        self.skinned_meshes[first_skinned_mesh..].iter_mut().for_each(|mesh| mesh.tint[3] = opacity);
+        self.fading_bodies.push(FadingBody { meshes: first_mesh..self.meshes.len(), skinned_meshes: first_skinned_mesh..self.skinned_meshes.len(), place });
+    }
+
+    /// The fading bodies in the order they have to be drawn in: the farthest from `eye` first.
+    pub(crate) fn fading_bodies_from_behind(&self, eye: Vec3) -> Vec<&FadingBody> {
+        let mut bodies: Vec<&FadingBody> = self.fading_bodies.iter().collect();
+        bodies.sort_by(|first, second| second.place.distance_squared(eye).total_cmp(&first.place.distance_squared(eye)));
+        bodies
     }
 
     pub fn draw_terrain_patch(&mut self, patch: &'resources GpuTerrainPatch) {
@@ -367,6 +423,10 @@ impl<'resources> DrawList<'resources> {
 
     pub fn draw_water(&mut self, draw: WaterDraw<'resources>) {
         self.waters.push(draw);
+    }
+
+    pub fn draw_grass(&mut self, draw: GrassDraw<'resources>) {
+        self.grass.push(draw);
     }
 
     /// Draws the particles of one texture over the world, after the draws submitted before it.

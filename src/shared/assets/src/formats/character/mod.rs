@@ -4,6 +4,7 @@
 //! ```text
 //! item_list.txt                  vnum -> icon, model                         -> item_list
 //! item_scale.txt                 sash vnum + job + sex -> scale              -> item_scale
+//! shining.txt                    weapon costume vnum -> glow effect         -> weapon_shine
 //! locale/<language>/item_proto   vnum -> type, sub type, values              -> crate::formats::client_proto
 //! the three merged (CItemManager)                                            -> item_catalog
 //! race .msm + parts -> body / hair / weapon / sash models, bones, motion mode -> appearance
@@ -16,6 +17,7 @@ pub mod appearance;
 pub mod item_catalog;
 pub mod item_list;
 pub mod item_scale;
+pub mod weapon_shine;
 
 #[cfg(test)]
 #[path = "../../../../../../tests/unit/shared/assets/formats/character/real_data_tests.rs"]

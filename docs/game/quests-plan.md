@@ -182,3 +182,7 @@ Quest scripts: the existing compiled `object/` tree is used now; a Rust port of 
   * Live (test account, throwaway bot): the soldier offers the quest, it starts, finds nobody and ends with the failure
     page. **Not verified live:** a real senior (needs two accounts), the bonus, `skill_group` (the level 5 character of the
     test account has a group already), the shop prices.
+
+* **`ds.*` done** (2026-12-23, F4.24; `api/dragon_soul.rs`): `ds.open_refine_window`, `ds.give_qualification` and
+  `ds.is_qualified`, which says 1 to everybody (original build: `ENABLE_NO_DSS_QUALIFICATION`). The alchemist's quest
+  `dragon_soul_refine` runs end to end (`tests/in-game/dragon_soul.rs`).

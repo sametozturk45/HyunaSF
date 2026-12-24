@@ -2,9 +2,9 @@
 //!
 //! Each function drives one connection that already finished the handshake ([`crate::handshake`]).
 
-use hyunasf_protocol::generated::client_to_game::{Attack as ClientAttack, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, UseSkill as ClientUseSkill, Chat as ClientChat, Empire as ClientEmpire, EnterGame, ItemDestroy, ItemDrop2, ItemMove, ItemPickup, ItemUse, ItemUseToItem, Login2, Login3, Move as ClientMove, OnClick, PlayerCreate, PlayerSelect, QuestInputString, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, Target as ClientTarget};
+use hyunasf_protocol::generated::client_to_game::{Attack as ClientAttack, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, UseSkill as ClientUseSkill, Chat as ClientChat, DragonSoulRefine, Empire as ClientEmpire, EnterGame, ItemDestroy, ItemDrop2, ItemMove, ItemPickup, ItemUse, ItemUseToItem, Login2, Login3, Move as ClientMove, OnClick, PlayerCreate, PlayerSelect, QuestInputString, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, Target as ClientTarget};
 use hyunasf_protocol::generated::headers::game_to_client as server_header;
-use hyunasf_protocol::generated::constants::{PHASE_AUTH, PHASE_GAME, PHASE_LOADING, PHASE_LOGIN};
+use hyunasf_protocol::generated::constants::{DRAGON_SOUL_REFINE_GRID_SIZE, DS_SUB_HEADER_CLOSE, DS_SUB_HEADER_DO_REFINE_GRADE, DS_SUB_HEADER_DO_REFINE_STEP, DS_SUB_HEADER_DO_REFINE_STRENGTH, INVENTORY, PHASE_AUTH, PHASE_GAME, PHASE_LOADING, PHASE_LOGIN};
 use hyunasf_protocol::generated::headers::client_to_game as header;
 use hyunasf_protocol::wire::{FixedCString, WireCodec};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -23,6 +23,38 @@ const DEFAULT_STARTING_PET: u32 = 53_348;
 const DEFAULT_STARTING_COSTUME_ARMOR: u32 = 49_007;
 const DEFAULT_STARTING_COSTUME_HAIR: u32 = 49_008;
 const DEFAULT_STARTING_COSTUME_WEAPON: u32 = 40_192;
+
+/// How many items the refining of dragon stones takes at most.
+pub const DRAGON_SOUL_REFINE_CELL_COUNT: usize = DRAGON_SOUL_REFINE_GRID_SIZE as usize;
+/// An empty cell of the refining window as the old client sends it (the default `TItemPos`): no cell of any window.
+const EMPTY_REFINE_CELL: ItemPlace = ItemPlace { window: INVENTORY as u8, cell: u16::MAX };
+
+/// The request `sub_type` of the refining window with what lies in its cells.
+fn dragon_soul_refine_packet(sub_type: u8, cells: [Option<ItemPlace>; DRAGON_SOUL_REFINE_CELL_COUNT]) -> Vec<u8> {
+    let item_grid = cells.map(|place| place.unwrap_or(EMPTY_REFINE_CELL).to_wire());
+    DragonSoulRefine { header: header::DRAGON_SOUL_REFINE, sub_type, item_grid }.to_wire_bytes()
+}
+
+/// What of dragon stones is refined.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DragonSoulRefinement {
+    /// Several stones of a grade become one of the next.
+    Grade,
+    /// Several stones of a grade and a step (purity) become one of the next step.
+    Step,
+    /// A refining material raises the strength of one stone.
+    Strength,
+}
+
+impl DragonSoulRefinement {
+    fn sub_type(self) -> u8 {
+        (match self {
+            Self::Grade => DS_SUB_HEADER_DO_REFINE_GRADE,
+            Self::Step => DS_SUB_HEADER_DO_REFINE_STEP,
+            Self::Strength => DS_SUB_HEADER_DO_REFINE_STRENGTH,
+        }) as u8
+    }
+}
 
 /// The answer to a page of a quest's talk that means "go on" instead of an entry of a choice (the old client's
 /// script sends 254; the server takes everything above 250 for it).
@@ -235,6 +267,17 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ServerConnection<S> {
         self.send(&ItemUseToItem { header: header::ITEM_USE_TO_ITEM, cell: place.to_wire(), target_cell: target.to_wire() }.to_wire_bytes()).await
     }
 
+    /// Game phase: refines the dragon stones (and the material) that lie in the cells of the refining window; `None`
+    /// is an empty cell (`SendDragonSoulRefinePacket`). The server answers with what came out.
+    pub async fn send_dragon_soul_refine(&mut self, refinement: DragonSoulRefinement, cells: [Option<ItemPlace>; DRAGON_SOUL_REFINE_CELL_COUNT]) -> ClientResult<()> {
+        self.send(&dragon_soul_refine_packet(refinement.sub_type(), cells)).await
+    }
+
+    /// Game phase: the player closed the refining window (the server keeps other item actions back while it is open).
+    pub async fn send_dragon_soul_refine_close(&mut self) -> ClientResult<()> {
+        self.send(&dragon_soul_refine_packet(DS_SUB_HEADER_CLOSE as u8, [None; DRAGON_SOUL_REFINE_CELL_COUNT])).await
+    }
+
     /// Game phase: throws `count` of the item at `place` onto the ground at the character's feet, where anybody
     /// may take it; a count of zero throws the whole stack (`SendItemDropPacketNew`). The server refuses what
     /// cannot be dropped, with a chat line or silently.
@@ -287,3 +330,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ServerConnection<S> {
         self.send(&QuestInputString { header: header::QUEST_INPUT_STRING, msg: FixedCString::from_text(text) }.to_wire_bytes()).await
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../tests/unit/client/core/session.rs"]
+mod tests;

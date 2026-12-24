@@ -1,0 +1,41 @@
+/* dragon-soul-refine, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: locale/common/ui/dragonsoulrefinewindow.py (hyunasf-tools classic-theme).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* --- Bu ekranda birden çok düğmenin paylaştığı görünümler --- */
+.button-selectable { image: "d:/ymir work/ui/dragonsoul/button_01.tga"; }
+.button-selectable:hover { image: "d:/ymir work/ui/dragonsoul/button_02.tga"; }
+.button-selectable:pressed, .button-selectable:selected { image: "d:/ymir work/ui/dragonsoul/button_03.tga"; }
+
+/* Basılıp sürüklenince pencereyi taşıyan parçalar (orijinalde `movable` + `attach`). */
+#dragon-soul-refine, #board, #title-bar { drag: window; }
+
+/* --- dragon-soul-refine --- */
+
+#dragon-soul-refine { right: 473; bottom: 310; width: 287; height: 232; }
+#board { left: 0; top: 0; width: 287; height: 232; }
+#dragon-soul-refine-window-base-image { left: 0; top: 0; image: "d:/ymir work/ui/dragonsoul/dragon_soul_refine_bg.tga"; }
+#title-bar { left: 5; top: 7; width: 275; }
+#title { left: 140; top: 5; width: 0; text-align: center; }
+#materials { left: 15; top: 39; columns: 5; rows: 3; cell-size: 32; image: "d:/ymir work/ui/dragonsoul/cap.tga"; image-fit: tile; }
+#result { left: 207; top: 39; columns: 2; rows: 3; cell-size: 32; }
+#grade-mode { left: 36; top: 148; }
+#grade-slot-title { left: 0; top: 0; width: 100%; height: 100%; text-color: #f1e6c0; text-align: center center; }
+#step-mode { left: 118; top: 148; }
+#step-slot-title { left: 0; top: 0; width: 100%; height: 100%; text-color: #f1e6c0; text-align: center center; }
+#strength-mode { left: 198; top: 148; }
+#refine-slot-title { left: 0; top: 0; width: 100%; height: 100%; text-color: #f1e6c0; text-align: center center; }
+#fee { left: 252; top: 180; width: 0; text-align: end; }
+#refine-button { left: 188; top: 200; image: "d:/ymir work/ui/dragonsoul/l_button01.tga"; }
+#refine-button:hover { image: "d:/ymir work/ui/dragonsoul/l_button02.tga"; }
+#refine-button:pressed { image: "d:/ymir work/ui/dragonsoul/l_button03.tga"; }
+#do-refine-button-title { left: 0; top: 0; width: 100%; height: 100%; text-align: center center; }
+
+/* Ekran mantığının parçalara verdiği sınıflar (orijinalde Python başka resim yükler ya da parçayı taşır). */
+#materials { image: none; cell-lock: "d:/ymir work/ui/dragonsoul/cap.tga"; item-dim: #00000080; }
+#result { columns: 1; rows: 1; }
+#automatic-button { left: 18; top: 205; width: 160; height: 14; }
+#automatic-button .check-box { left: 0; top: 0; image: "d:/ymir work/ui/game/refine/checkbox.tga"; pointer: none; }
+#automatic-button .check-mark { left: 0; top: -4; pointer: none; }
+#automatic-button:selected .check-mark { image: "d:/ymir work/ui/game/refine/checked.tga"; }
+#automatic-button text { left: 20; top: -2; }

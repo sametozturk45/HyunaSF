@@ -1,0 +1,18 @@
+// NEO wiki penceresi: kısayol tuşları, solda tuş kapağı, sağda ne yaptığı.
+// Zorunlu: `shortcut-list` ve içindeki `shortcut` satır şablonu (`keys`, `action-text` yazıları). İsteğe bağlı: `close`, `shortcut-scroll-bar`.
+window#wiki.window {
+    panel#header {
+        text#title.window-title "Wiki"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel#page-heading { panel.heading-line  text#page-title "Kısayol Tuşları"  panel.heading-line }
+    panel#shortcut-page.gold-frame {
+        list#shortcut-list {
+            panel.shortcut {
+                panel.key-column { text.keys }
+                text.action-text
+            }
+        }
+        panel#shortcut-scroll-bar { panel#shortcut-scroll-bar-handle }
+    }
+}

@@ -7,6 +7,7 @@ window#inventory.window {
         button#special-inventory-button.icon-button { tooltip "Özel Envanter" }
         button#sort-button.icon-button { tooltip "@ORGANIZE_ITEMS_BUTTON" }
         text#title.window-title "@INVENTORY_TITLE"
+        button#wiki-button.icon-button { tooltip "Wiki" }
         button#close.close-button { tooltip "@UI_CLOSE" }
     }
     panel.divider { panel.line-left  image.gem  panel.line-right }

@@ -64,6 +64,11 @@ her seferinde kontrol edilmelidir (bkz. `GD_SETUP`'taki `ENABLE_MOVE_CHANNEL` da
 | `[LS;398]` (değiştirme bekleme süresi) metni "dakika" diyor, koda saniye veriliyor | Yanlış süre gösterilir | Bekleme süresi taşınmadı (config'de kapalı, F4.20c) |
 | `USE_CHANGE_ATTRIBUTE_PLUS` (71189) için `UseItemEx`'te dal yok | Eşya hiçbir şey yapmaz | Aynı (taşınacak bir davranış yok) |
 | 71097 (ejderha taşı efsun değiştirme) yanlış eşyada client'a düz İspanyolca metin yolluyor | Okunmaz / yerelleştirilmemiş metin | `[LS;396]` kullanıldı (varsayım, F4.20c) |
+| `DoRefineGrade` / `DoRefineStep` / `DoRefineStrength`: pencere kapalıyken, takılı eşyada ve boş seviye isteğinde yanıt paketi yok | Client bekler | Her istek yanıt alır (F4.24) |
+| `DoRefineStep`: takılı taş denetimi ilk taşa uygulanmıyor | Takılı taş arındırmaya girebilir | Denetim hepsine (F4.24) |
+| `Gamble`: zar tam 0 gelirse ağırlığı 0 olan ilk seçenek seçilebiliyor | Olmaması gereken sonuç | Ağırlıksız seçenek çekilmez (F4.24) |
+| `PullOut`: taş çıkarma şansı tablodan okunup zar atılıyor, sonuç kullanılmıyor | Taş her zaman sağlam çıkar | Orijinal korundu (F4.24) |
+| `ChangeAttributes` (71097): ek efsunları tablodaki ağırlıklara bakmadan çekiyor | Yeni taştan farklı dağılım | Orijinal korundu (F4.24) |
 | Başlangıç efsun parşömenleri (71151, 76023, 71152, 76024) 40 üstü / yanlış eşyada bozuk Korece `LC_TEXT` yolluyor | Okunmaz metin | `[LS;396]` kullanıldı (varsayım, F4.20c) |
 | `AccessorySocketDegrade`: `TEST_SERVER` açıkken düşüşten sonraki aşınma süresi 60'a bölünüyor, ilk takılan mücevherinki bölünmüyor | Test sunucusunda ilk mücevher 24 saat, sonrakiler dakikalar içinde düşer | Süre her zaman tam; test sunucusu kipi yok (kullanıcı, 2026-12-20; F4.20d-2) |
 | `ModifyPoints`: mücevher artışı `MAX(grade, value * pct / 100)` eksi değerli bonusu da yukarı çekiyor | Eksi bonus mücevherle küçülür | Orijinal korundu (F4.20d) |
@@ -121,5 +126,13 @@ Port **amaçlanan kuralı** uygular (hiçbir peer'in çalışma/yedek aralığı
 
 - `POINT_ITEM_DROP_BONUS` hiçbir yerde okunmaz: "eşya düşürme şansı" efsunu yalnız gösterilir. Rust'ta da etkisiz bırakıldı.
 - Beceri hasarında savunma sonuçtan düşülür ve alt sınır yoktur: savunması yüksek kurban eksi hasarla iyileşebilirdi. Rust'ta alt sınır 0.
+- `CalcArrowDamage` kurbanın savunmasını saldıranın `POINT_DEF_BONUS` yüzdesiyle büyütür (yakın dövüş kurbanınkini kullanır): savunma
+  efsunu takan okçu daha az vurur. Rust'ta düzeltildi: kurbanınki sayılır (kullanıcı kararı, 2026-12-23).
+- `UseArrow` ok sayacını düşürmez (satırlar yorumda): ok bitmez. Rust'ta korundu.
+- Düz ok atışında menzil denetimi yoktu; Rust'ta 25 metre + `BOW_DISTANCE`.
+- `APPLY_MAX_HP(_PCT)` / `APPLY_MAX_SP(_PCT)` takılınca o anki can / SP azamiyle aynı oranda büyür, çıkınca küçülür (`ApplyPoint`). Rust'ta
+  taşındı (F4.17e).
+- `LoadAffect` sonunda can ve SP tamamen doldurulur (`@fixme118`): her giriş karakteri iyileştirir. Rust'ta taşınmadı, kayıtlı değer
+  gelir; karar kullanıcının.
 - `CalcAttackRating` kurbanın kaçınmasını saldıranın seviyesiyle hesaplar; Rust'ta korundu.
 - Savaş türü `SPECIAL` olan canavarların düz vuruşu yoktur (113 canavar / taş); Rust'ta yakın dövüş vururlar.

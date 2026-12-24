@@ -1,0 +1,40 @@
+/* Ejderha taşı: özel envanterin solunda, hedef tahtasının altından başlar. Takılı taşlar tunç çarkın çemberinde durur. */
+#dragon-soul { right: 586; top: 98; width: 376; gap: 8; padding: 9 9 12 9; }
+window#dragon-soul.window { background: #00000000; frame-fill: "theme:neo/assets/board-content-seamless.png"; shadow: none; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 30; padding: 1 3 5 3; border-color: #56412d; border-width: 0 0 1 0; }
+#title { font-size: 14; text-color: #f0d7ac; }
+#worn-row { direction: row; gap: 8; height: 184; }
+#altar { width: 238; height: 184; }
+#altar-wheel { position: absolute; left: 35; top: 8; width: 168; height: 168; image: "theme:neo/assets/alchemy-wheel.png"; pointer: none; }
+#altar slot { position: absolute; }
+#stone-1 { left: 103; top: 8; }
+#stone-2 { left: 44; top: 42; }
+#stone-3 { left: 44; top: 110; }
+#stone-4 { left: 103; top: 144; }
+#stone-5 { left: 162; top: 110; }
+#stone-6 { left: 162; top: 42; }
+#deck-column { direction: column; grow: 1; basis: 0; gap: 6; }
+#deck-column .tab { grow: 0; basis: auto; height: 32; }
+#deck-column .tab text { font-size: 12; }
+#deck-space { grow: 1; }
+#activate-button { height: 40; padding: 4 6; }
+/* Deste çalışırken düğme kor gibi yanar. */
+#activate-button:selected { background: #8a3a22; border-color: #f0bd6c; shadow: #e08a3c90 14 0 0; }
+#activate-button:selected text { text-color: #fff0d2; }
+#kind-heading { direction: row; align: center; gap: 10; height: 16; pointer: none; }
+#kind-title { font-size: 12; text-color: #e1c491; }
+#kind-tabs { direction: row; justify: between; padding: 3; background: $surface-inset; radius: 3; border-color: $stroke; }
+.kind { width: 52; height: 38; justify: center; align: center; radius: 3; border-color: #00000000; }
+.kind:hover { background: $surface-raised; border-color: $stroke; }
+.kind:pressed { background: #4c3028; }
+.kind:selected { background: #632a25; border-color: #d2a258; }
+.kind-icon { width: 32; height: 32; pointer: none; }
+#kind-1 .kind-icon { image: "icon/item/110000.tga"; }
+#kind-2 .kind-icon { image: "icon/item/120000.tga"; }
+#kind-3 .kind-icon { image: "icon/item/130000.tga"; }
+#kind-4 .kind-icon { image: "icon/item/140000.tga"; }
+#kind-5 .kind-icon { image: "icon/item/150000.tga"; }
+#kind-6 .kind-icon { image: "icon/item/160000.tga"; }
+#grade-tabs { direction: row; gap: 2; }
+#bag { columns: 8; rows: 4; cell-size: 32; gap: 4; align-self: center; }
+.item-tooltip { position: absolute; }

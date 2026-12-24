@@ -2,6 +2,7 @@
 #inventory { right: 16; bottom: 56; width: 234; }
 #special-inventory-button { position: absolute; left: -2; top: 1; image: "theme:modern/assets/icon-pouch.png"; }
 #sort-button { position: absolute; left: 24; top: 1; image: "theme:modern/assets/icon-sort.png"; }
+#wiki-button { position: absolute; right: 24; top: 1; image: "theme:modern/assets/icon-wiki.png"; }
 #equipment-tabs { direction: row; gap: 2; }
 #equipment-page-4 { display: none; }
 

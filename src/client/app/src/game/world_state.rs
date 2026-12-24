@@ -11,6 +11,7 @@ use hyunasf_protocol::generated::constants::{CHAR_TYPE_MONSTER, CHAR_TYPE_NPC, C
 use hyunasf_assets::formats::motion::motion_names::{MotionName, motion_name};
 use hyunasf_assets::formats::motion::player_motion_table::PlayerRace;
 
+use super::dragon_soul::deck_of_affect;
 use super::emotions::{MEETING_DELAY_SECONDS, MEETING_DISTANCE, MeetingForEmotion, ShownEmotion, meeting_place, motions_for_two, shown_emotion};
 use super::player_movement::run_speed;
 use super::quest_log::QuestLog;
@@ -48,6 +49,8 @@ pub mod point_type {
     pub const CASTING_SPEED: u8 = 21;
     pub const MAGIC_ATTACK_GRADE: u8 = 22;
     pub const MAGIC_DEFENCE_GRADE: u8 = 23;
+    /// What the worn items add to the reach of a bow (`POINT_BOW_DISTANCE`).
+    pub const BOW_DISTANCE: u8 = 34;
     /// Stat points not spent yet (`POINT_STAT`).
     pub const STAT_POINTS: u8 = 26;
     /// Skill points not spent yet: for support skills (`POINT_SUB_SKILL`), for the job's skills (`POINT_SKILL`)
@@ -146,12 +149,19 @@ pub enum AttackMotion {
     Skill(u16),
 }
 
+/// The bits of a skill motion's argument that say how often its repeated part is gone through, and the bit of a skill
+/// during which the character walks on (`CActorInstance::__OnUseSkill`).
+pub const SKILL_PASS_COUNT_MASK: u8 = 0x0f;
+pub const SKILL_MOVING_FLAG: u8 = 1 << 4;
+
 /// The latest attack an actor started. `sequence` grows with every attack, so whoever animates the actor can
 /// tell a new swing from the one it already plays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AttackCue {
     pub motion: AttackMotion,
     pub sequence: u32,
+    /// How often the actor goes through the repeated part of the motion; 0 leaves it to the motion.
+    pub pass_count: u8,
 }
 
 /// The latest emotion an actor started to show. `sequence` grows with every emotion, so whoever animates
@@ -180,6 +190,8 @@ pub struct Actor {
     pub position: Vec2,
     pub facing_degrees: f32,
     pub movement: Option<ActorMovement>,
+    /// It walks when it moves; everybody runs until the server says otherwise (`m_isWalking`).
+    pub walks: bool,
     /// 100 is the normal pace.
     pub moving_speed: u8,
     /// 100 is the normal pace.
@@ -192,13 +204,33 @@ pub struct Actor {
     /// The lasting conditions everybody can see on the actor, one bit each (`dwAffectFlag`; bit numbers in
     /// [`affect_bit`]).
     pub affect_flags: [u32; AFFECT_FLAG_WORD_COUNT],
+    /// Whom the actor aims at, in the order its shots go to them.
+    pub flight_targets: VecDeque<FlightTarget>,
 }
 
+/// What an actor's motion sends its flying objects to.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FlightTarget {
+    /// 0 for a shot at a place.
+    pub vid: u32,
+    /// Where the target was when it was named (game world, centimetres).
+    pub position: Vec2,
+}
+
+/// The most targets kept for one actor; a flying skill names a handful.
+const FLIGHT_TARGET_LIMIT: usize = 16;
+
 impl Actor {
-    /// Notes that the actor starts swinging `motion`.
-    fn begin_attack(&mut self, motion: AttackMotion) {
+    /// The target of the next object the actor sends flying. The last one stays for the shots after it, as in the
+    /// old client (`m_kFlyTarget`, `m_kQue_kFlyTarget`).
+    fn take_flight_target(&mut self) -> Option<FlightTarget> {
+        if self.flight_targets.len() > 1 { self.flight_targets.pop_front() } else { self.flight_targets.front().copied() }
+    }
+
+    /// Notes that the actor starts swinging `motion`; `pass_count` as in [`AttackCue`].
+    fn begin_attack(&mut self, motion: AttackMotion, pass_count: u8) {
         let sequence = self.attack_cue.map_or(1, |cue| cue.sequence.wrapping_add(1));
-        self.attack_cue = Some(AttackCue { motion, sequence });
+        self.attack_cue = Some(AttackCue { motion, sequence, pass_count });
     }
 
     /// Notes that the actor starts showing the emotion with the motion `motion_name`.
@@ -209,6 +241,17 @@ impl Actor {
 
     pub fn is_moving(&self) -> bool {
         self.movement.is_some()
+    }
+
+    /// Walks on to where the actor is at `now`.
+    pub fn advance_walk(&mut self, now: f64) {
+        if let Some(movement) = self.movement {
+            let (position, arrived) = movement.position_at(now);
+            self.position = position;
+            if arrived {
+                self.movement = None;
+            }
+        }
     }
 
     pub fn is_riding(&self) -> bool {
@@ -249,6 +292,8 @@ pub struct PlayerStatus {
     pub magic_defence_grade: i64,
     pub party_attack_grade: i64,
     pub attack_grade_bonus: i64,
+    /// What the worn items add to the reach of a bow.
+    pub bow_distance: i64,
     /// Skill points not spent yet, by what they can be spent on.
     pub skill_points: i64,
     pub support_skill_points: i64,
@@ -280,6 +325,7 @@ impl PlayerStatus {
             point_type::MAGIC_DEFENCE_GRADE => &mut self.magic_defence_grade,
             point_type::PARTY_ATTACK_GRADE => &mut self.party_attack_grade,
             point_type::ATTACK_GRADE_BONUS => &mut self.attack_grade_bonus,
+            point_type::BOW_DISTANCE => &mut self.bow_distance,
             point_type::SKILL_POINTS => &mut self.skill_points,
             point_type::SUPPORT_SKILL_POINTS => &mut self.support_skill_points,
             point_type::HORSE_SKILL_POINTS => &mut self.horse_skill_points,
@@ -399,6 +445,8 @@ pub struct WorldState {
     quick_slots: QuickSlotTable,
     /// The quests of the played character's quest list.
     quests: QuestLog,
+    /// The deck of dragon stones that is at work, counted from 0 (see [`Self::active_stone_deck`]).
+    active_stone_deck: Option<usize>,
     /// The emotions for two that were announced and are not shown yet (see [`Self::advance_meetings`]).
     meetings_for_emotion: Vec<MeetingForEmotion>,
 }
@@ -464,6 +512,11 @@ impl WorldState {
     /// The items the played character carries and wears, in no particular order.
     pub fn owned_items(&self) -> impl Iterator<Item = &OwnedItem> {
         self.owned_items.values()
+    }
+
+    /// The deck of dragon stones that is at work: the server says so with an effect on the character.
+    pub fn active_stone_deck(&self) -> Option<usize> {
+        self.active_stone_deck
     }
 
     /// The quests of the played character's quest list.
@@ -541,10 +594,11 @@ impl WorldState {
         self.damage_numbers.iter()
     }
 
-    /// The played character starts swinging `motion` (its attacks are decided by the client, like its steps).
-    pub fn begin_player_attack(&mut self, motion: AttackMotion) {
+    /// The played character starts swinging `motion` (its attacks are decided by the client, like its steps);
+    /// `pass_count` as in [`AttackCue`].
+    pub fn begin_player_attack(&mut self, motion: AttackMotion, pass_count: u8) {
         if let Some(actor) = self.player.as_ref().and_then(|player| self.actors.get_mut(&player.vid)) {
-            actor.begin_attack(motion);
+            actor.begin_attack(motion, pass_count);
         }
     }
 
@@ -558,6 +612,22 @@ impl WorldState {
         actor.facing_degrees = facing_degrees;
         // A zero length walk marks the actor as moving for whoever animates it.
         actor.movement = is_moving.then_some(ActorMovement { from: position, to: position, started_at: 0.0, duration_seconds: f64::INFINITY });
+    }
+
+    /// The actor `shooter_vid` aims at `target`, or at it too (`is_further`) after the ones it aims at already.
+    pub fn aim_flight(&mut self, shooter_vid: u32, target: FlightTarget, is_further: bool) {
+        let Some(shooter) = self.actors.get_mut(&shooter_vid) else { return };
+        if !is_further {
+            shooter.flight_targets.clear();
+        }
+        if shooter.flight_targets.len() < FLIGHT_TARGET_LIMIT {
+            shooter.flight_targets.push_back(target);
+        }
+    }
+
+    /// Whom the object goes to that the actor `shooter_vid` sends flying now; `None` when it aims at nobody.
+    pub fn take_flight_target(&mut self, shooter_vid: u32) -> Option<FlightTarget> {
+        self.actors.get_mut(&shooter_vid)?.take_flight_target()
     }
 
     /// Takes one server event in at time `now` (seconds on any steady clock).
@@ -587,6 +657,7 @@ impl WorldState {
                     position: Vec2::new(added.x as f32, added.y as f32),
                     facing_degrees: added.angle.rem_euclid(360.0),
                     movement: None,
+                    walks: false,
                     moving_speed: added.moving_speed,
                     attack_speed: added.attack_speed,
                     is_dead: false,
@@ -594,6 +665,7 @@ impl WorldState {
                     emotion_cue: None,
                     hit_sequence: 0,
                     affect_flags: added.affect_flag,
+                    flight_targets: VecDeque::new(),
                 };
                 self.actors.insert(added.vid, actor);
             }
@@ -612,6 +684,11 @@ impl WorldState {
                     actor.moving_speed = update.moving_speed;
                     actor.attack_speed = update.attack_speed;
                     actor.affect_flags = update.affect_flag;
+                }
+            }
+            ServerEvent::WalkModeChanged { vid, walks } => {
+                if let Some(actor) = self.actors.get_mut(&vid) {
+                    actor.walks = walks;
                 }
             }
             ServerEvent::CharacterRemoved { vid } => {
@@ -639,10 +716,11 @@ impl WorldState {
                         actor.movement = None;
                         // An attack is a move packet too: the actor stands at the place and swings.
                         match function {
-                            FUNC_COMBO => actor.begin_attack(AttackMotion::Combo(u16::from(movement.arg))),
-                            FUNC_ATTACK | FUNC_MOB_SKILL => actor.begin_attack(AttackMotion::Normal),
-                            // A player's skill: the function carries the skill's motion in its low bits.
-                            function if function & FUNC_SKILL != 0 => actor.begin_attack(AttackMotion::Skill(motion_name::SKILL + (function & !FUNC_SKILL) as u16)),
+                            FUNC_COMBO => actor.begin_attack(AttackMotion::Combo(u16::from(movement.arg)), 0),
+                            FUNC_ATTACK | FUNC_MOB_SKILL => actor.begin_attack(AttackMotion::Normal, 0),
+                            // A player's skill: the function carries the skill's motion in its low bits, the argument how often
+                            // its repeated part is gone through.
+                            function if function & FUNC_SKILL != 0 => actor.begin_attack(AttackMotion::Skill(motion_name::SKILL + (function & !FUNC_SKILL) as u16), movement.arg & SKILL_PASS_COUNT_MASK),
                             _ => {}
                         }
                     }
@@ -667,6 +745,7 @@ impl WorldState {
                     self.damage_numbers.push_back(DamageNumber { victim_vid: vid, amount: damage, flag, position: actor.position, shown_at: now });
                 }
             }
+            ServerEvent::FlightAimed { shooter_vid, target_vid, x, y, is_further } => self.aim_flight(shooter_vid, FlightTarget { vid: target_vid, position: Vec2::new(x as f32, y as f32) }, is_further),
             ServerEvent::TargetUpdated { vid, hit_points_percent, hit_points, maximum_hit_points } => {
                 if let Some(target) = self.target.as_mut().filter(|target| target.vid == vid) {
                     target.health = Some(TargetHealth { percent: hit_points_percent, hit_points, maximum_hit_points });
@@ -713,6 +792,13 @@ impl WorldState {
             ServerEvent::GroundItemOwned { vid, owner_name } => {
                 if let Some(item) = self.ground_items.get_mut(&vid) {
                     item.owner_name = owner_name;
+                }
+            }
+            ServerEvent::AffectAdded { kind, .. } => self.active_stone_deck = deck_of_affect(kind).or(self.active_stone_deck),
+            ServerEvent::AffectRemoved { kind, .. } => {
+                // The deck that begins to work may be told before the one that stops.
+                if deck_of_affect(kind).is_some_and(|deck| self.active_stone_deck == Some(deck)) {
+                    self.active_stone_deck = None;
                 }
             }
             ServerEvent::QuestChanged(notice) => self.quests.apply(notice, now),
@@ -830,15 +916,7 @@ impl WorldState {
             self.damage_numbers.pop_front();
         }
         let player_vid = self.player_vid();
-        for actor in self.actors.values_mut().filter(|actor| Some(actor.vid) != player_vid) {
-            if let Some(movement) = actor.movement {
-                let (position, arrived) = movement.position_at(now);
-                actor.position = position;
-                if arrived {
-                    actor.movement = None;
-                }
-            }
-        }
+        self.actors.values_mut().filter(|actor| Some(actor.vid) != player_vid).for_each(|actor| actor.advance_walk(now));
     }
 }
 

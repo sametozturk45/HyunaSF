@@ -1,10 +1,15 @@
 //! Unit tests of `src/game/src/population.rs`; compiled into that module as its `tests` child.
 
 use super::*;
+use crate::ailments::Ailment;
+use crate::mob_ai::WalkPath;
 use crate::mob_test_support::mob;
 use crate::spawn_rules::parse_spawn_file;
 use crate::vitals::Vitals;
+use hyunasf_protocol::generated::constants::WALKMODE_WALK;
+use hyunasf_protocol::generated::game_to_client::WalkMode;
 use hyunasf_protocol::generated::headers::game_to_client;
+use hyunasf_protocol::wire::WireCodec;
 use tokio::sync::mpsc::UnboundedReceiver;
 
 fn headers(inbox: &mut UnboundedReceiver<Vec<u8>>) -> Vec<u8> {
@@ -374,7 +379,7 @@ fn a_stunned_monster_does_nothing_for_four_seconds() {
     let mut arena = Arena::new([(101, wolf())].into(), &[spawn_at(101, 1_000, 1_000, true, 0, None)]);
     headers(&mut arena.inbox);
     let wolf = arena.mobs[0];
-    arena.hit_with(wolf, &HitOutcome { stuns: true, ..HitOutcome::plain(1) }, 1_000).unwrap();
+    arena.hit_with(wolf, &HitOutcome { ailments: vec![Ailment::Stun { seconds: 4 }], ..HitOutcome::plain(1) }, 1_000).unwrap();
     assert!(arena.population.defender_profile(wolf).unwrap().is_stunned);
     headers(&mut arena.inbox);
     arena.tick(4_999);
@@ -405,4 +410,404 @@ fn a_blow_that_is_blocked_shows_and_changes_nothing_else() {
     let seen = headers(&mut arena.inbox);
     assert!(seen.contains(&game_to_client::DAMAGE_INFO) && !seen.contains(&game_to_client::CHARACTER_POINT_CHANGE), "{seen:?}");
     assert_eq!(arena.hero.vitals.snapshot().hit_points, 1_000);
+}
+
+fn catching(ailment: Ailment) -> HitOutcome {
+    HitOutcome { ailments: vec![ailment], ..HitOutcome::plain(1) }
+}
+
+/// A big wolf that stands still, seen by the hero from nearby.
+fn arena_with_a_patient() -> (Arena, u32) {
+    let patient = MobTable { max_hp: 1_000, moving_speed: 0, ..wolf() };
+    let mut arena = Arena::new([(101, patient)].into(), &[spawn_at(101, 4_000, 1_000, false, 0, None)]);
+    headers(&mut arena.inbox);
+    let vid = arena.mobs[0];
+    (arena, vid)
+}
+
+#[test]
+fn poison_hurts_the_monster_in_the_name_of_the_attacker_and_leaves_it_one_hit_point() {
+    let (mut arena, wolf) = arena_with_a_patient();
+    arena.population.select(1, wolf).expect("it lives");
+    arena.hit_with(wolf, &catching(Ailment::Poison), 1_000).unwrap();
+    assert_eq!(headers(&mut arena.inbox), [game_to_client::CHARACTER_UPDATE, game_to_client::DAMAGE_INFO], "the green cloud, then the number of the hit");
+    arena.tick(1_100);
+    let seen: Vec<Vec<u8>> = std::iter::from_fn(|| arena.inbox.try_recv().ok()).collect();
+    assert_eq!(seen[0], combat::flagged_damage_info_packet(wolf, 80, hyunasf_protocol::battle_codes::DAMAGE_FLAG_POISON), "80 thousandths of 1000");
+    assert_eq!(seen[1][0], game_to_client::TARGET, "the health bar follows");
+    assert_eq!(arena.population.hit_points_of(wolf), 919);
+    arena.hit(wolf, 869, 1_200);
+    for now_ms in (1_300..40_000).step_by(100) {
+        arena.tick(now_ms);
+    }
+    assert_eq!(arena.population.hit_points_of(wolf), 1, "50 were left; poison does not kill");
+}
+
+#[test]
+fn bleeding_and_fire_kill_and_the_attacker_gets_the_credit() {
+    for ailment in [Ailment::Bleeding, Ailment::Fire { damage: 500 }] {
+        let (mut arena, wolf) = arena_with_a_patient();
+        let (events, mut told) = tokio::sync::mpsc::unbounded_channel();
+        arena.world.attach_events(1, events);
+        arena.hit(wolf, 940, 900);
+        arena.hit_with(wolf, &catching(ailment), 1_000).unwrap();
+        arena.tick(1_100);
+        assert_eq!(arena.population.attackable_position(wolf), None, "{ailment:?} killed it");
+        assert!(headers(&mut arena.inbox).contains(&game_to_client::DEAD));
+        assert!(matches!(told.try_recv(), Ok(PlayerEvent::KillCredit { .. })));
+    }
+}
+
+#[test]
+fn the_poison_of_a_player_who_left_works_on_without_a_number() {
+    let (mut arena, wolf) = arena_with_a_patient();
+    arena.population.hit(&arena.world, wolf, 77, &catching(Ailment::Poison), 1_000, || 0).unwrap();
+    headers(&mut arena.inbox);
+    arena.tick(1_100);
+    assert_eq!(headers(&mut arena.inbox), []);
+    assert_eq!(arena.population.hit_points_of(wolf), 919);
+}
+
+#[test]
+fn the_hit_that_kills_gives_no_ailment() {
+    let (mut arena, wolf) = arena_with_a_patient();
+    arena.hit_with(wolf, &HitOutcome { ailments: vec![Ailment::Poison], ..HitOutcome::plain(5_000) }, 1_000).unwrap();
+    assert_eq!(headers(&mut arena.inbox), [game_to_client::DAMAGE_INFO, game_to_client::DEAD]);
+}
+
+// --- pets ----------------------------------------------------------------------------------------------
+
+impl Arena {
+    /// The hero's pet, called at time 0; the packets of its arrival are read.
+    fn call_pet(&mut self) -> u32 {
+        let owner = CompanionOwner { vid: 1, name: "hero".into(), empire: 2, map_index: 1, x: self.hero.x, y: self.hero.y, facing_degrees: 270 };
+        let vid = self.vid();
+        // The table calls it a monster on purpose: a pet is nobody's enemy whatever its table says.
+        self.population.summon_companion(&self.world, &owner, CompanionKind::Pet, &mob(34_437, 0, 100), 0, vid);
+        assert_eq!(headers(&mut self.inbox), [game_to_client::CHARACTER_ADD], "the owner sees it (its name is in the same bytes)");
+        vid
+    }
+
+    fn hero_walks_to(&mut self, x: i32, y: i32) {
+        (self.hero.x, self.hero.y) = (x, y);
+    }
+
+    /// The hero gets seven metres ahead of its pet, which walks after it; the packets of that are read.
+    fn pet_walks_after_the_hero(&mut self) {
+        self.hero_walks_to(1_700, 1_000);
+        self.tick(600);
+        assert_eq!(headers(&mut self.inbox), [game_to_client::WALK_MODE]);
+    }
+
+    fn pet_position(&self, vid: u32, now_ms: u32) -> (i32, i32) {
+        self.population.mobs[&vid].current_position(now_ms)
+    }
+}
+
+#[test]
+fn a_pet_appears_beside_its_owner_and_nobody_can_hit_it() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let pet = arena.call_pet();
+    let (x, y) = arena.pet_position(pet, 0);
+    assert!((x - arena.hero.x).abs() <= APPEAR_SPREAD_UNITS && (y - arena.hero.y).abs() <= APPEAR_SPREAD_UNITS);
+    assert_eq!(arena.population.attackable_position(pet), None);
+}
+
+#[test]
+fn a_pet_waits_while_its_owner_is_near_and_walks_or_runs_after_it() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let pet = arena.call_pet();
+    arena.tick(600);
+    assert_eq!(headers(&mut arena.inbox), [], "the owner is right there");
+
+    arena.hero_walks_to(1_700, 1_000);
+    arena.tick(1_200);
+    assert_eq!(headers(&mut arena.inbox), [game_to_client::WALK_MODE], "it turns to walking and sets out (the step is in the same bytes)");
+    arena.tick(1_800);
+    assert_eq!(headers(&mut arena.inbox), [], "it is on its way to the same place already");
+    let arrived = arena.pet_position(pet, 20_000);
+    assert!((150.0..=260.0).contains(&crate::mob_ai::distance(arrived, (1_700, 1_000))), "it stops short of the owner: {arrived:?}");
+
+    arena.hero_walks_to(4_000, 1_000);
+    arena.tick(20_000);
+    assert_eq!(headers(&mut arena.inbox), [game_to_client::WALK_MODE], "far behind it runs");
+}
+
+#[test]
+fn a_pet_left_far_behind_reappears_beside_its_owner() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let pet = arena.call_pet();
+    arena.hero_walks_to(1_100, 9_000);
+    arena.tick(600);
+    let position = arena.pet_position(pet, 600);
+    assert!(crate::mob_ai::distance(position, (1_100, 9_000)) <= 210.0, "{position:?}");
+}
+
+/// What a client is told about the way the pet moves when the pet appears.
+fn walking_mode_packet(pet: u32) -> Vec<u8> {
+    WalkMode { header: game_to_client::WALK_MODE, vid: pet, mode: WALKMODE_WALK as u8 }.to_wire_bytes()
+}
+
+#[test]
+fn who_sees_a_walking_pet_later_is_told_that_it_walks() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let pet = arena.call_pet();
+    let (_early, mut early_inbox) = arena.world.join(2, "early", 1, 1_100, 1_000, b"early".to_vec());
+    let look = |inbox: &mut UnboundedReceiver<Vec<u8>>| std::iter::from_fn(|| inbox.try_recv().ok()).find(|bytes| bytes[0] == game_to_client::CHARACTER_ADD).expect("the pet is in sight");
+    let running_look = look(&mut early_inbox);
+    assert!(!running_look.ends_with(&walking_mode_packet(pet)), "it has not walked yet: clients take it for running anyway");
+    headers(&mut arena.inbox);
+
+    arena.pet_walks_after_the_hero();
+    let (_late, mut late_inbox) = arena.world.join(3, "late", 1, 1_100, 1_000, b"late".to_vec());
+    let walking_look = look(&mut late_inbox);
+    assert_eq!(walking_look.len(), running_look.len() + walking_mode_packet(pet).len(), "the mode follows the pet and its name");
+    assert!(walking_look.ends_with(&walking_mode_packet(pet)));
+}
+
+#[test]
+fn a_walking_pet_that_reappears_still_walks_for_those_who_see_it() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let pet = arena.call_pet();
+    arena.pet_walks_after_the_hero();
+
+    arena.hero_walks_to(1_700, 9_000);
+    arena.tick(1_200);
+    let shown: Vec<Vec<u8>> = std::iter::from_fn(|| arena.inbox.try_recv().ok()).collect();
+    assert_eq!(shown.iter().map(|bytes| bytes[0]).collect::<Vec<_>>(), [game_to_client::CHARACTER_DEL, game_to_client::CHARACTER_ADD]);
+    assert!(shown[1].ends_with(&walking_mode_packet(pet)), "the client forgot the mode with the removal");
+
+    // Both sides think it walks: the next walk needs no word about the mode, the next run does.
+    arena.hero_walks_to(1_700, 9_600);
+    arena.tick(1_800);
+    assert_eq!(headers(&mut arena.inbox), [game_to_client::MOVE]);
+    arena.hero_walks_to(1_700, 12_000);
+    arena.tick(2_400);
+    assert_eq!(headers(&mut arena.inbox), [game_to_client::WALK_MODE]);
+}
+
+#[test]
+fn a_fallen_owner_is_told_that_the_pet_leaves() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let (sender, mut events) = tokio::sync::mpsc::unbounded_channel();
+    arena.world.attach_events(1, sender);
+    let pet = arena.call_pet();
+    arena.hero.vitals.take_damage(100_000);
+    arena.tick(600);
+    assert!(matches!(events.try_recv(), Ok(PlayerEvent::PetLeaves)));
+    arena.population.dismiss_companion(&arena.world, pet);
+    assert_eq!(headers(&mut arena.inbox), [game_to_client::CHARACTER_DEL]);
+    assert_eq!(arena.population.len(), 0);
+}
+
+// --- mounts --------------------------------------------------------------------------------------------
+
+impl Arena {
+    /// The mount the hero got off a while ago: at time 0 its next stroll is due.
+    fn let_mount_walk(&mut self) -> u32 {
+        let vid = self.get_off_the_mount();
+        self.population.mobs.get_mut(&vid).unwrap().companion.as_mut().unwrap().next_stroll_at_ms = 0;
+        vid
+    }
+
+    /// The hero gets off its mount at time 0; the packets of its arrival are read.
+    fn get_off_the_mount(&mut self) -> u32 {
+        let owner = CompanionOwner { vid: 1, name: "hero".into(), empire: 2, map_index: 1, x: self.hero.x, y: self.hero.y, facing_degrees: 270 };
+        let vid = self.vid();
+        self.population.summon_companion(&self.world, &owner, CompanionKind::Mount, &mob(20_201, 1, 100), 0, vid);
+        headers(&mut self.inbox);
+        vid
+    }
+}
+
+#[test]
+fn a_mount_looks_where_its_rider_looked_and_a_pet_looks_at_its_owner() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    for _ in 0..20 {
+        let (mount, pet) = (arena.let_mount_walk(), arena.call_pet());
+        assert_eq!(arena.population.mobs[&mount].facing_degrees, 270);
+        assert_eq!(arena.population.mobs[&pet].facing_degrees, crate::mob_ai::facing_degrees(arena.pet_position(pet, 0), (arena.hero.x, arena.hero.y)));
+    }
+}
+
+#[test]
+fn a_mount_stands_as_its_rider_left_it_for_five_seconds() {
+    for _ in 0..20 {
+        let mut arena = Arena::new(HashMap::new(), &[]);
+        let mount = arena.get_off_the_mount();
+        let place = arena.pet_position(mount, 0);
+        for now_ms in (100..5_000).step_by(100) {
+            arena.tick(now_ms);
+        }
+        assert_eq!((arena.pet_position(mount, 5_000), arena.population.mobs[&mount].facing_degrees), (place, 270));
+    }
+}
+
+#[test]
+fn a_mount_wanders_about_its_owner_and_never_gets_far() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let mount = arena.let_mount_walk();
+    let mut steps = 0;
+    for now_ms in (600..120_000).step_by(100) {
+        arena.tick(now_ms);
+        steps += headers(&mut arena.inbox).len();
+        let away = crate::mob_ai::distance(arena.pet_position(mount, now_ms), (arena.hero.x, arena.hero.y));
+        assert!(away <= 900.0, "{away} at {now_ms}");
+    }
+    assert!((10..=60).contains(&steps), "a stroll every 5 to 12 seconds and some ways back: {steps}");
+}
+
+/// The packets the hero's client gets, by the time of the beat they came with.
+fn packets_by_beat(arena: &mut Arena, beats: std::ops::Range<u32>) -> Vec<(u32, u8)> {
+    let mut packets = Vec::new();
+    for now_ms in beats.step_by(100) {
+        arena.tick(now_ms);
+        packets.extend(headers(&mut arena.inbox).into_iter().map(|header| (now_ms, header)));
+    }
+    packets
+}
+
+impl Arena {
+    /// A mount that stands still at (1000, 1000) from time 0 on and does not stroll for a while; the hero is at the same place.
+    fn let_mount_stand(&mut self) -> u32 {
+        self.hero_walks_to(1_000, 1_000);
+        let mount = self.let_mount_walk();
+        let animal = self.population.mobs.get_mut(&mount).unwrap();
+        animal.put_at(1, (1_000, 1_000));
+        // One stroll at the very start, taken back: the next one is at least five seconds away.
+        animal.look_after_owner(0, (1_000, 1_000), None, &mut fastrand::Rng::with_seed(1)).expect("it strolls first of all");
+        animal.put_at(1, (1_000, 1_000));
+        animal.companion.as_mut().unwrap().next_look_at_ms = 100;
+        mount
+    }
+
+    fn mount_walks(&self, mount: u32) -> bool {
+        self.population.mobs[&mount].appearance_packets().ends_with(&walking_mode_packet(mount))
+    }
+}
+
+// The original horse looks at its owner in its idle state only: once it is on its way it goes there, whatever its owner does.
+#[test]
+fn a_mount_finishes_its_stroll_and_rests_before_it_runs_after_its_owner() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let mount = arena.let_mount_walk();
+    arena.tick(600);
+    assert_eq!(headers(&mut arena.inbox), [game_to_client::WALK_MODE], "it strolls away from under its owner's feet");
+    let arrival_ms = (600..5_000).step_by(100).find(|now_ms| arena.pet_position(mount, *now_ms) == arena.pet_position(mount, 60_000)).unwrap();
+
+    arena.hero_walks_to(3_000, 1_000);
+    let packets = packets_by_beat(&mut arena, 700..arrival_ms + 3_500);
+    let &[(departure_ms, game_to_client::WALK_MODE)] = &packets[..] else { panic!("it turns to running, once: {packets:?}") };
+    assert!((arrival_ms + 900..=arrival_ms + 3_300).contains(&departure_ms), "one to three seconds after {arrival_ms}: {departure_ms}");
+    let arrived = crate::mob_ai::distance(arena.pet_position(mount, 60_000), (3_000, 1_000));
+    assert!((140.0..=310.0).contains(&arrived), "{arrived}");
+}
+
+#[test]
+fn a_running_mount_does_not_change_its_course() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let mount = arena.let_mount_stand();
+    arena.hero_walks_to(4_000, 1_000);
+    arena.tick(100);
+    assert_eq!(headers(&mut arena.inbox).len(), 1);
+    let destination = arena.pet_position(mount, 60_000);
+    arena.hero_walks_to(1_000, 4_000);
+    // 741 units per second: about four seconds.
+    assert_eq!(packets_by_beat(&mut arena, 200..4_500), []);
+    assert_eq!(arena.pet_position(mount, 60_000), destination);
+}
+
+#[test]
+fn a_mount_runs_only_from_more_than_seven_metres_and_goes_on_as_it_is_below() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let mount = arena.let_mount_stand();
+    assert!(arena.mount_walks(mount), "the stroll made it walk");
+    let look = |arena: &mut Arena, x: i32| {
+        arena.hero_walks_to(x, 1_000);
+        let animal = arena.population.mobs.get_mut(&mount).unwrap();
+        animal.put_at(1, (1_000, 1_000));
+        animal.companion.as_mut().unwrap().next_look_at_ms = 100;
+        arena.tick(100);
+        headers(&mut arena.inbox)
+    };
+    assert_eq!(look(&mut arena, 1_399), []);
+    assert_eq!(look(&mut arena, 1_400), [game_to_client::MOVE], "it follows at a walk");
+    assert_eq!(look(&mut arena, 1_700), [game_to_client::MOVE], "seven metres are not enough to run");
+    assert!(arena.mount_walks(mount));
+    assert_eq!(look(&mut arena, 1_701), [game_to_client::WALK_MODE]);
+    assert!(!arena.mount_walks(mount));
+    assert_eq!(look(&mut arena, 1_500), [game_to_client::MOVE], "it runs on, also from near by");
+    assert!(!arena.mount_walks(mount));
+}
+
+#[test]
+fn a_mount_stops_at_another_side_every_time_but_not_twice_within_a_second() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let mount = arena.let_mount_stand();
+    let owner = (3_000, 1_000);
+    let mut random = fastrand::Rng::with_seed(9);
+    let animal = arena.population.mobs.get_mut(&mount).unwrap();
+    let mut stops_at = |now_ms: u32| {
+        animal.put_at(1, (1_000, 1_000));
+        animal.look_after_owner(now_ms, owner, None, &mut random).expect("it sets out");
+        (animal.x, animal.y)
+    };
+    let comes_straight = |place: (i32, i32)| place.1 == owner.1 && place.0 < owner.0;
+    let sides: Vec<(i32, i32)> = (1..=20).map(|turn| stops_at(turn * 5_000)).collect();
+    assert!(sides.iter().filter(|side| comes_straight(**side)).count() <= 2, "{sides:?}");
+    assert!(sides.iter().any(|side| side.0 > owner.0) && sides.iter().any(|side| side.1 > owner.1) && sides.iter().any(|side| side.1 < owner.1), "all around it: {sides:?}");
+    assert!(comes_straight(stops_at(100_900)), "it changed its side 900 ms ago");
+}
+
+#[test]
+fn a_mount_runs_ahead_to_an_owner_who_walks_across_its_way() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let mount = arena.let_mount_stand();
+    // The hero is at (1000, 3000) in the middle of a step along the x axis, 450 units per second.
+    (arena.hero.x, arena.hero.y) = (1_045, 3_000);
+    arena.hero.walk = Some(WalkPath { from: (955, 3_000), started_ms: 0, duration_ms: 200 });
+    arena.tick(100);
+    let (x, y) = arena.pet_position(mount, 60_000);
+    // Two thousand units at 741 take 2.7 seconds, in which the hero gets 1215 ahead; the way is cut to 2000 units.
+    let meeting = (1_000 + 1_038, 1_000 + 1_709);
+    let away = crate::mob_ai::distance((x, y), meeting);
+    assert!((145.0..=305.0).contains(&away), "{x} {y}");
+}
+
+#[test]
+fn an_owner_who_comes_to_its_mount_makes_it_run_on_the_spot() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let mount = arena.let_mount_stand();
+    // Twice as fast as the mount and straight at it from eight metres: they meet within three metres of the mount.
+    (arena.hero.x, arena.hero.y) = (1_800, 1_000);
+    arena.hero.walk = Some(WalkPath { from: (4_800, 1_000), started_ms: 0, duration_ms: 101 });
+    let animal = arena.population.mobs.get_mut(&mount).unwrap();
+    let shown = animal.look_after_owner(100, (1_800, 1_000), arena.hero.heading(100), &mut fastrand::Rng::with_seed(1)).expect("its gait changes");
+    assert_eq!(shown.len(), walking_mode_packet(mount).len(), "it does not set out");
+    assert_eq!(arena.pet_position(mount, 60_000), (1_000, 1_000));
+}
+
+#[test]
+fn a_mount_left_behind_in_the_middle_of_its_way_reappears_beside_its_owner() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let mount = arena.let_mount_stand();
+    arena.hero_walks_to(4_000, 1_000);
+    arena.tick(100);
+    headers(&mut arena.inbox);
+    arena.hero_walks_to(4_000, 9_000);
+    arena.tick(200);
+    assert_eq!(headers(&mut arena.inbox), [game_to_client::CHARACTER_DEL, game_to_client::CHARACTER_ADD]);
+    let position = arena.pet_position(mount, 200);
+    assert!(crate::mob_ai::distance(position, (4_000, 9_000)) <= 310.0, "{position:?}");
+}
+
+#[test]
+fn a_mount_waits_beside_its_fallen_owner() {
+    let mut arena = Arena::new(HashMap::new(), &[]);
+    let (sender, mut events) = tokio::sync::mpsc::unbounded_channel();
+    arena.world.attach_events(1, sender);
+    arena.let_mount_walk();
+    arena.hero.vitals.take_damage(100_000);
+    arena.tick(600);
+    assert!(events.try_recv().is_err(), "nobody is told to send it away");
 }

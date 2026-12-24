@@ -5,6 +5,11 @@
 // shader does so). Fronds and leaves go through the SpeedTree vertex program (`SpeedTreeLib/VertexShaders.h`):
 // one light value per vertex, limited to 0..1 like a vertex color, no shadows.
 
+// The bark shader's distance to the neighbouring texture places, whatever the texture's size, and how flat it takes the
+// texture to be: hardly at all, every crack of the bark catches the light.
+const BARK_RELIEF_STEP: f32 = 1.0 / 1024.0;
+const BARK_FLATNESS: f32 = 0.008;
+
 struct TreeVertexOutput {
     @builtin(position) clip_position: vec4<f32>,
     @location(0) world_normal: vec3<f32>,
@@ -50,7 +55,8 @@ fn fragment_main(input: TreeVertexOutput) -> @location(0) vec4<f32> {
     }
     var lit: vec3<f32>;
     if (tree_draw.parameters.y == 0.0) {
-        let sun = clamp(dot(shaded_normal(normalize(input.world_normal)), frame.direction_to_light.xyz), 0.0, 1.0);
+        let relief = cross_relief(tree_texture, tree_sampler, input.texture_coordinates, BARK_RELIEF_STEP);
+        let sun = clamp(dot(shaded_normal(input.world_normal, relief, BARK_FLATNESS), frame.direction_to_light.xyz), 0.0, 1.0);
         let light = (tree_frame.bark_ambient_color.rgb + tree_frame.bark_light_color.rgb * sun) * (1.0 - bark_shadow(input.world_position));
         lit = texel.rgb * light * light;
     } else {

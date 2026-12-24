@@ -12,6 +12,8 @@ use std::collections::HashMap;
 use hyunasf_assets::formats::skill_catalog::{SkillAttributes, SkillEntry};
 use hyunasf_poly::Poly;
 
+use super::world_state::SKILL_PASS_COUNT_MASK;
+
 /// How strong a skill of each level is, in percent (`LocaleService_GetSkillPower`, the international table). The
 /// formulas of the skill tables take it as `k` (or `SkillPoint`), as a fraction.
 const SKILL_POWER_PERCENT_BY_LEVEL: [u8; 42] = [0, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 50, 52, 54, 56, 58, 60, 63, 66, 69, 72, 82, 85, 88, 91, 94, 98, 102, 106, 110, 115, 125, 125];
@@ -103,6 +105,12 @@ pub fn evaluate_formula_for(formula: &str, power: f64, values: Option<&SkillForm
         poly.set_var(name, power);
     }
     poly.eval()
+}
+
+/// How often the repeated part of `skill`'s motion is gone through by one who has trained it to `level`
+/// (`SSkillData::GetMotionLoopCount`); 0 leaves it to the motion. The number travels in four bits.
+pub fn motion_pass_count(skill: &SkillEntry, level: u8) -> u8 {
+    evaluate_formula(&skill.motion_pass_count_formula, skill_power(level)).clamp(0.0, f64::from(SKILL_PASS_COUNT_MASK)) as u8
 }
 
 /// A cool down of `seconds` as the character's casting speed stretches or shrinks it (`__RunCoolTime`; 100 leaves

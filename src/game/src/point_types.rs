@@ -44,6 +44,8 @@ pub const POINT_BOW_DISTANCE: usize = 34;
 pub const POINT_POISON_PCT: usize = 37;
 /// Chance (percent) that a plain hit stuns.
 pub const POINT_STUN_PCT: usize = 38;
+/// Chance (percent) that a plain hit slows.
+pub const POINT_SLOW_PCT: usize = 39;
 pub const POINT_CRITICAL_PCT: usize = 40;
 /// Chance (percent) that a hit ignores the victim's defense.
 pub const POINT_PENETRATE_PCT: usize = 41;
@@ -76,11 +78,14 @@ pub const POINT_RESIST_ELEC: usize = 76;
 pub const POINT_RESIST_MAGIC: usize = 77;
 pub const POINT_RESIST_WIND: usize = 78;
 pub const POINT_REFLECT_MELEE: usize = 79;
+/// Taken off what poison takes from the character (thousandths of its maximum hit points).
+pub const POINT_POISON_REDUCE: usize = 81;
 pub const POINT_KILL_SP_RECOVER: usize = 82;
 /// Kept and shown only: the original adds it up and never asks for it when a monster drops its items.
 pub const POINT_ITEM_DROP_BONUS: usize = 85;
 pub const POINT_KILL_HP_RECOVERY: usize = 87;
 pub const POINT_IMMUNE_STUN: usize = 88;
+pub const POINT_IMMUNE_SLOW: usize = 89;
 pub const POINT_ATT_BONUS: usize = 93;
 pub const POINT_DEF_BONUS: usize = 94;
 pub const POINT_ATT_GRADE_BONUS: usize = 95;
@@ -112,6 +117,8 @@ pub const POINT_RESIST_DARK: usize = 135;
 /// Taken off the critical / penetrating chance of an attacker.
 pub const POINT_RESIST_CRITICAL: usize = 136;
 pub const POINT_RESIST_PENETRATE: usize = 137;
+/// The same as [`POINT_POISON_REDUCE`] for bleeding.
+pub const POINT_BLEEDING_REDUCE: usize = 138;
 pub const POINT_BLEEDING_PCT: usize = 139;
 pub const POINT_RESIST_CLAW: usize = 142;
 /// Taken off a victim's resistance against magic.
@@ -202,7 +209,7 @@ pub const BONUS_ONLY_POINTS: [usize; 15] = [
 
 /// Points of the fight only worn items add to (the attack bonuses and what stands against hits). They are used
 /// by the damage formulas and shown by the client as they are.
-pub const ITEM_FIGHT_POINTS: [usize; 45] = [
+pub const ITEM_FIGHT_POINTS: [usize; 47] = [
     POINT_PENETRATE_PCT,
     POINT_ATTBONUS_HUMAN,
     POINT_ATTBONUS_ANIMAL,
@@ -219,6 +226,8 @@ pub const ITEM_FIGHT_POINTS: [usize; 45] = [
     POINT_NORMAL_HIT_DEFEND_BONUS,
     POINT_ATTBONUS_STONE,
     POINT_STUN_PCT,
+    POINT_SLOW_PCT,
+    POINT_BLEEDING_PCT,
     POINT_STEAL_HP,
     POINT_STEAL_SP,
     POINT_RESIST_SWORD,
@@ -252,8 +261,11 @@ pub const ITEM_FIGHT_POINTS: [usize; 45] = [
 
 /// Points only worn items add to and that do nothing on the server: the SungMa will and the precision wait for the
 /// Yohara maps that ask for them (AR6 of `docs/plans/apply-random.md`), burning mana for fights between players
-/// (monsters have none), and the drop bonus does nothing in the original either. Kept and shown as they are.
-pub const ITEM_HELD_POINTS: [usize; 7] = [POINT_MANA_BURN_PCT, POINT_ITEM_DROP_BONUS, POINT_SUNGMA_STR, POINT_SUNGMA_HP, POINT_SUNGMA_MOVE, POINT_SUNGMA_IMMUNE, POINT_HIT_PCT];
+/// (monsters have none), what helps against poison, bleeding and slowness for something that gives them to a player, and the drop bonus does nothing in the original either. Kept and shown as they are.
+pub const ITEM_HELD_POINTS: [usize; 10] = [POINT_POISON_REDUCE, POINT_BLEEDING_REDUCE, POINT_IMMUNE_SLOW, POINT_MANA_BURN_PCT, POINT_ITEM_DROP_BONUS, POINT_SUNGMA_STR, POINT_SUNGMA_HP, POINT_SUNGMA_MOVE, POINT_SUNGMA_IMMUNE, POINT_HIT_PCT];
+
+/// The percent bonuses to the maxima. Shown as they are; what they are worth is part of `POINT_MAX_HP` / `POINT_MAX_SP`.
+pub const MAXIMUM_PERCENT_POINTS: [usize; 2] = [POINT_MAX_HP_PCT, POINT_MAX_SP_PCT];
 
 /// Points of the mounts: which one is ridden and the experience many of them add. Shown as they are.
 pub const MOUNT_POINTS: [usize; 2] = [POINT_MOUNT, POINT_MALL_EXPBONUS];

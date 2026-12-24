@@ -14,6 +14,7 @@ use hyunasf_protocol::generated::tables::{AdminInfo, BanwordTable, ItemAttrTable
 use hyunasf_protocol::wire::{WireCodec, WireError};
 use thiserror::Error;
 
+use crate::dragon_soul_table::DragonSoulTable;
 use crate::item_apply_random::{ItemApplyRandomError, ItemApplyRandomTable};
 use crate::item_attributes::AttributeTable;
 
@@ -62,6 +63,8 @@ pub struct BootTables {
     /// The groups the random base bonuses roll from (`item_apply_random.txt`; not part of the boot packet: this core
     /// reads the file at start and joins it to every delivery, see [`BootTableStore::complete`]).
     pub item_apply_random: Arc<ItemApplyRandomTable>,
+    /// The numbers of the dragon soul stones (`dragon_soul_table.txt`; read at start and joined like the one above).
+    pub dragon_soul: Arc<DragonSoulTable>,
 }
 
 impl BootTables {
@@ -141,7 +144,7 @@ impl BootTables {
         }
         let shops = shops.into_iter().map(|shop| (shop.vnum, shop)).collect();
         let item_attributes = AttributeTable::new(item_attributes);
-        Ok(Self { items, item_ranges, refines, refined_from, shops, shop_by_npc, skills, mobs, mob_names, banned_words, admins, item_id_range: Some(item_id_range), item_attributes, item_apply_random: Arc::default() })
+        Ok(Self { items, item_ranges, refines, refined_from, shops, shop_by_npc, skills, mobs, mob_names, banned_words, admins, item_id_range: Some(item_id_range), item_attributes, item_apply_random: Arc::default(), dragon_soul: Arc::default() })
     }
 }
 
@@ -184,6 +187,8 @@ pub struct BootTableStore {
     published: tokio::sync::Notify,
     /// The random bonus table this core read at start (empty until [`Self::set_item_apply_random`]).
     item_apply_random: RwLock<Arc<ItemApplyRandomTable>>,
+    /// The dragon soul table this core read at start (empty until [`Self::set_dragon_soul`]).
+    dragon_soul: RwLock<Arc<DragonSoulTable>>,
 }
 
 impl BootTableStore {
@@ -192,13 +197,19 @@ impl BootTableStore {
         *self.item_apply_random.write().expect("boot tables poisoned") = Arc::new(table);
     }
 
-    /// Joins a delivery of the db service to the random bonus table and checks that every item rolling from a group
+    /// The dragon soul table of this core; every later delivery of the db service is joined to it.
+    pub fn set_dragon_soul(&self, table: DragonSoulTable) {
+        *self.dragon_soul.write().expect("boot tables poisoned") = Arc::new(table);
+    }
+
+    /// Joins a delivery of the db service to the tables this core read itself and checks that every item rolling from a group
     /// finds it there. An item table the random table does not cover is refused: the core must not run with items
     /// that silently roll nothing (`docs/plans/apply-random.md`).
     pub fn complete(&self, mut tables: BootTables) -> Result<BootTables, ItemApplyRandomError> {
         let random = Arc::clone(&self.item_apply_random.read().expect("boot tables poisoned"));
         random.check_items(tables.items.values())?;
         tables.item_apply_random = random;
+        tables.dragon_soul = Arc::clone(&self.dragon_soul.read().expect("boot tables poisoned"));
         Ok(tables)
     }
 

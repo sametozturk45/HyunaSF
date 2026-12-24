@@ -9,6 +9,9 @@ window#inventory.window { background: #00000000; frame-fill: "theme:neo/assets/b
 #sort-button { image: "d:/ymir work/ui/game/inventory/refresh_small_button_01.sub"; }
 #sort-button:hover { image: "d:/ymir work/ui/game/inventory/refresh_small_button_02.sub"; }
 #sort-button:pressed { image: "d:/ymir work/ui/game/inventory/refresh_small_button_03.sub"; }
+#wiki-button { image: "d:/ymir work/ui/game/inventory/inv_wiki_00.png"; }
+#wiki-button:hover { image: "d:/ymir work/ui/game/inventory/inv_wiki_01.png"; }
+#wiki-button:pressed { image: "d:/ymir work/ui/game/inventory/inv_wiki_02.png"; }
 #equipment-tabs, #bag-tabs { direction: row; gap: 5; }
 #equipment-tabs { padding: 2 0; }
 #equipment-page-4 { display: none; }

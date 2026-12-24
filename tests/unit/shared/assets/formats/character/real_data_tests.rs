@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use super::appearance::{AppearancePart, AppearanceSource, CharacterParts, PartResolution, UnresolvedReason, WeaponHand, WeaponType, resolve_appearance, resolve_body, resolve_hair, resolve_sash, resolve_weapon};
 use super::item_catalog::{ItemCatalog, ItemEntry, armor_sub_type, costume_sub_type, item_type};
 use super::item_scale::PlayerSex;
+use super::weapon_shine::{WEAPON_SHINE_PATH, WeaponShineTable};
 use crate::client_pack::PackCollection;
+use crate::formats::effect::effect_data::EffectData;
 use crate::formats::motion::motion_names::MotionMode;
 use crate::formats::motion::player_motion_table::{PlayerJob, PlayerRace};
 use crate::formats::motion::race_data::RaceData;
@@ -209,4 +211,30 @@ fn items_have_names_and_drop_models() {
     missing_models.dedup();
     println!("{} items · {unnamed} without a name · {} drop models missing from the packs {:?}", table_items.len(), missing_models.len(), &missing_models[..missing_models.len().min(EXAMPLE_LIMIT)]);
     assert!(unnamed * 100 < table_items.len(), "{unnamed} items without a name");
+}
+
+#[test]
+fn every_glowing_weapon_is_a_weapon_costume_with_a_readable_effect_on_each_race_that_may_wear_it() {
+    let Some(packs) = packs() else { return };
+    // The table came with the winter costume sets, whose packs are not part of the repository.
+    if !packs.contains(WEAPON_SHINE_PATH) {
+        return;
+    }
+    let items = ItemCatalog::from_packs(&packs, LANGUAGE).unwrap();
+    let table = WeaponShineTable::parse(&packs.read(WEAPON_SHINE_PATH).unwrap());
+    assert_eq!((table.len(), table.rejected_lines.len()), (18, 0));
+    for (vnum, effect_file) in table.iter() {
+        let item = items.get(vnum).unwrap_or_else(|| panic!("{vnum} is in the item table"));
+        assert!(item.is_costume(costume_sub_type::WEAPON), "{vnum} is a weapon costume");
+        let effect = EffectData::parse(&packs.read(effect_file).unwrap(), effect_file).unwrap();
+        assert!(effect.unreadable_elements.is_empty() && effect.meshes.iter().all(|mesh| packs.read(&mesh.mesh_file).is_ok()), "{effect_file}");
+        let holders: Vec<PlayerRace> = PlayerRace::ALL.into_iter().filter(|race| wearable_by(item, *race)).collect();
+        assert!(!holders.is_empty(), "{vnum} is worn by somebody");
+        for race in holders {
+            let race_data = race_data(&packs, race);
+            let weapon = resolve_weapon(&AppearanceSource { race, race_data: &race_data, items: &items, assets: &packs }, vnum, 0, false).value.unwrap();
+            let expected_hands = if weapon.weapon_type == Some(WeaponType::Dagger) { 2 } else { 1 };
+            assert_eq!(weapon.shine_bones().count(), expected_hands, "{vnum} on {race:?}");
+        }
+    }
 }

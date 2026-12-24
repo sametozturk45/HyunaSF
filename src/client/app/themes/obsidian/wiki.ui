@@ -1,0 +1,19 @@
+// Wiki penceresi, obsidian tema: kısayol tuşları, solda çelik tuş kapağı, sağda ne yaptığı.
+// Zorunlu: `shortcut-list` ve içindeki `shortcut` satır şablonu (`keys`, `action-text` yazıları). İsteğe bağlı: `close`, `shortcut-scroll-bar`.
+window#wiki.window {
+    panel#header {
+        text#title.window-title "Wiki"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel.header-divider
+    text#page-title.section-label "Kısayol Tuşları"
+    panel#shortcut-page.well {
+        list#shortcut-list {
+            panel.shortcut {
+                panel.key-column { text.keys }
+                text.action-text
+            }
+        }
+        panel#shortcut-scroll-bar { panel#shortcut-scroll-bar-handle }
+    }
+}

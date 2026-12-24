@@ -25,6 +25,24 @@ pub struct VitalsHit {
     pub killed: bool,
 }
 
+/// How much an item moved a maximum: from `before` to `after` (original `fRatio` of `ApplyPoint`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MaximumRatio {
+    pub before: i64,
+    pub after: i64,
+}
+
+impl MaximumRatio {
+    /// `value` in the same proportion. The *change* is rounded towards zero as in the original, so somebody alive
+    /// never ends at zero. Counted in whole numbers: a full bar stays exactly full (the original used `float`).
+    pub fn of(self, value: i64) -> i64 {
+        if self.before <= 0 {
+            return value;
+        }
+        value + value * (self.after - self.before) / self.before
+    }
+}
+
 #[derive(Debug)]
 pub struct Vitals {
     state: Mutex<VitalsSnapshot>,
@@ -53,6 +71,15 @@ impl Vitals {
         let mut state = self.state.lock().expect("vitals poisoned");
         state.max_hit_points = max_hit_points;
         state.hit_points = state.hit_points.min(max_hit_points);
+    }
+
+    /// The maximum changed through what an item gives: the current value moves with it, `ratio` is what the item made
+    /// of the maximum. The dead stay at zero.
+    pub fn set_maximum_in_proportion(&self, max_hit_points: i64, ratio: MaximumRatio) {
+        let mut state = self.state.lock().expect("vitals poisoned");
+        state.max_hit_points = max_hit_points;
+        let hit_points = if state.dead { state.hit_points } else { ratio.of(state.hit_points) };
+        state.hit_points = hit_points.min(max_hit_points);
     }
 
     /// How long ago the character died; `None` while it lives.

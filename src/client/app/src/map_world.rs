@@ -6,10 +6,12 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use hyunasf_render::{AlphaMode, Camera, DrawList, FrameView, GpuContext, GpuHandle, GpuSkyBox, GpuTerrainGrid, MeshMaterial, Renderer, ShadowView, TreeView, WaterDraw, WorldResourceFactory, wind_matrices};
+use hyunasf_render::{AlphaMode, Camera, CameraAxes, CameraPose, DrawList, FrameView, GpuContext, GpuHandle, GpuSkyBox, GpuTerrainGrid, GrassView, MeshMaterial, Renderer, ShadowView, TreeView, WaterDraw, WorldResourceFactory, wind_matrices};
 
 use crate::background_loader::BackgroundLoader;
 use crate::map_coordinates::{BLOCK_SIDE_LENGTH, BlockCoordinates, MapPosition, blocks_around};
+use crate::map_effects::MapEffects;
+use crate::map_grass::MapGrass;
 use crate::map_loading::{EnvironmentView, LoadedTerrainBlock, MapDescription, TerrainBlockContext};
 use crate::map_objects::UndrawnObjectCounts;
 use crate::resource_manager::ResourceManager;
@@ -25,9 +27,14 @@ const MISSING_WATER_COLOR: [u8; 4] = [60, 110, 150, 255];
 const BLOCK_RADIUS_WITHOUT_FOG: u16 = 2;
 const MAXIMUM_AUTOMATIC_BLOCK_RADIUS: u16 = 3;
 /// How strongly the wind moves the trees: the old client's environment default (`fWindStrength` 0.2, which no
-/// environment file changes) times the branch factor of its lowest "wind on" setting (`WIND_1`: 2). The largest
-/// lean of a branch is 12.5 degrees per unit.
-const TREE_WIND_STRENGTH: f32 = 0.2 * 2.0;
+/// environment file changes) times the branch factor of the wind setting its settings file comes with (`WIND_LEVEL 3`
+/// of `metin2.cfg`: 7). The largest lean of a branch is 12.5 degrees per unit.
+const TREE_WIND_STRENGTH: f32 = 0.2 * 7.0;
+/// How far the same wind setting moves the grass, in centimetres (`CMapOutdoor::RenderGrass`).
+const GRASS_WIND_STRENGTH: f32 = 45.0;
+/// The light the grass gets whatever the sun does: the ambient constant the characters drawn before it leave behind
+/// (`CActorInstance::OnRender`, pixel shader constant 3; `RenderGrass` sets none of its own).
+const GRASS_AMBIENT: f32 = 0.4;
 
 fn water_texture_path(frame: usize) -> String {
     format!("d:/ymir work/special/water/{:02}.dds", frame + 1)
@@ -46,6 +53,12 @@ pub struct MapWorldStatistics {
     pub water_block_count: usize,
     pub model_count: usize,
     pub tree_count: usize,
+    pub effect_count: usize,
+    /// Tufts of grass near enough to be seen.
+    pub grass_tuft_count: usize,
+    /// Effects playing in view, and the particles they show.
+    pub seen_effect_count: usize,
+    pub seen_particle_count: usize,
     pub undrawn: UndrawnObjectCounts,
 }
 
@@ -67,6 +80,11 @@ pub struct MapWorld {
     block_loader: Option<BlockLoader>,
     /// Blocks the loader could not bring; they are not asked for again.
     unavailable_blocks: HashSet<BlockCoordinates>,
+    /// What the effects of the visible blocks are doing.
+    effects: MapEffects,
+    grass: MapGrass,
+    /// Where the character was last, in the middle of the grass.
+    focus: MapPosition,
     /// One material per water animation frame, made on first use.
     water_materials: Vec<Option<MeshMaterial>>,
     /// The water material of the frame being drawn, set by [`Self::prepare_frame`].
@@ -74,6 +92,15 @@ pub struct MapWorld {
     opened_at: Instant,
     /// Time the last change of the visible blocks took (reading, decoding, uploading).
     last_block_load_duration: Duration,
+}
+
+/// [`MapWorld::ground_height`] with `blocks` as the loaded ones of `map`.
+fn ground_height_on(blocks: &[Arc<LoadedTerrainBlock>], map: &MapDescription, position: MapPosition) -> Option<f32> {
+    let (coordinates, local) = position.locate_block(map.block_count())?;
+    let terrain_height = blocks.iter().find(|block| block.coordinates == coordinates)?.height_at(local, map.setting.height_scale)?;
+    let world_point = position.to_world(terrain_height).truncate();
+    let surface_height = blocks.iter().filter_map(|block| block.objects.surface_height_at(world_point)).reduce(f32::max);
+    Some(surface_height.map_or(terrain_height, |surface_height| surface_height.max(terrain_height)))
 }
 
 impl MapWorld {
@@ -88,6 +115,7 @@ impl MapWorld {
             None => (None, Vec::new()),
         };
         let block_radius = block_radius.unwrap_or_else(|| environment.fog.map_or(BLOCK_RADIUS_WITHOUT_FOG, |fog| block_radius_for_view_distance(fog.far_distance)));
+        let grass = MapGrass::of_map(context, renderer, resources, &map.name);
         Ok(Self {
             grid: Arc::new(GpuTerrainGrid::new(&context.device, BLOCK_VERTICES_PER_SIDE)),
             map: Arc::new(map),
@@ -98,6 +126,9 @@ impl MapWorld {
             visible_blocks: Vec::new(),
             block_loader: None,
             unavailable_blocks: HashSet::new(),
+            effects: MapEffects::default(),
+            grass,
+            focus: MapPosition::new(0.0, 0.0),
             water_materials: vec![None; WATER_FRAME_COUNT],
             current_water_material: None,
             opened_at: Instant::now(),
@@ -123,7 +154,7 @@ impl MapWorld {
 
     /// Everything that could not be read: the map's own files first, then those of the visible blocks.
     pub fn problems(&self) -> impl Iterator<Item = &String> {
-        self.map.problems.iter().chain(&self.sky_box_problems).chain(self.visible_blocks.iter().flat_map(|block| &block.problems))
+        self.map.problems.iter().chain(&self.sky_box_problems).chain(&self.grass.problems).chain(self.visible_blocks.iter().flat_map(|block| &block.problems))
     }
 
     pub fn statistics(&self) -> MapWorldStatistics {
@@ -133,10 +164,14 @@ impl MapWorld {
             statistics.water_block_count += usize::from(block.water.is_some());
             statistics.model_count += block.objects.models.len();
             statistics.tree_count += block.objects.tree_count();
+            statistics.effect_count += block.objects.effects.len();
             statistics.undrawn.trees += block.objects.undrawn.trees;
             statistics.undrawn.effects += block.objects.undrawn.effects;
             statistics.undrawn.unknown += block.objects.undrawn.unknown;
+            statistics.undrawn.missing += block.objects.undrawn.missing;
         }
+        (statistics.seen_effect_count, statistics.seen_particle_count) = self.effects.seen_counts();
+        statistics.grass_tuft_count = self.grass.tuft_count();
         statistics
     }
 
@@ -151,6 +186,7 @@ impl MapWorld {
     /// ones are read and uploaded here, which stops the frame: for entering a map. Blocks the map does not have are
     /// simply absent.
     pub fn focus_on(&mut self, context: &GpuContext, renderer: &Renderer, resources: &ResourceManager, position: MapPosition) {
+        self.focus = position;
         let wanted = blocks_around(self.block_at(position), self.block_radius, self.map.block_count());
         if wanted.iter().eq(self.visible_blocks.iter().map(|block| &block.coordinates)) {
             return;
@@ -170,6 +206,7 @@ impl MapWorld {
     /// of the view, where the fog is complete. Only a jump onto a block that is not there yet waits for the whole
     /// ring, as entering the map does: a character needs ground to stand on.
     pub fn follow(&mut self, context: &GpuContext, renderer: &Renderer, resources: &Arc<ResourceManager>, position: MapPosition) {
+        self.focus = position;
         for (coordinates, block) in self.block_loader.as_mut().map(BlockLoader::take_finished).unwrap_or_default() {
             match block {
                 // One that the ring has left meanwhile goes below; the cache of the resources still has it.
@@ -212,11 +249,7 @@ impl MapWorld {
     /// (`CMapOutdoor::GetHeight`). An object may reach over the edge of its block, so every visible block's
     /// objects are asked.
     pub fn ground_height(&self, position: MapPosition) -> Option<f32> {
-        let (coordinates, local) = position.locate_block(self.map.block_count())?;
-        let terrain_height = self.visible_blocks.iter().find(|block| block.coordinates == coordinates)?.height_at(local, self.map.setting.height_scale)?;
-        let world_point = position.to_world(terrain_height).truncate();
-        let surface_height = self.visible_blocks.iter().filter_map(|block| block.objects.surface_height_at(world_point)).reduce(f32::max);
-        Some(surface_height.map_or(terrain_height, |surface_height| surface_height.max(terrain_height)))
+        ground_height_on(&self.visible_blocks, &self.map, position)
     }
 
     /// Whether a character may stand at a map position: not outside the map and not on blocked ground. Ground of
@@ -228,7 +261,17 @@ impl MapWorld {
         self.visible_blocks.iter().find(|block| block.coordinates == coordinates).is_none_or(|block| !block.is_blocked_at(local))
     }
 
-    /// Call once per frame before [`Self::draw`]: picks the water animation frame of this moment.
+    /// Whether nobody may fight at a map position (`CInstanceBase::IsInSafe`). Ground of a block that is not loaded
+    /// does not count as such.
+    pub fn is_safe_zone(&self, position: MapPosition) -> bool {
+        let Some((coordinates, local)) = position.locate_block(self.map.block_count()) else {
+            return false;
+        };
+        self.visible_blocks.iter().find(|block| block.coordinates == coordinates).is_some_and(|block| block.is_safe_zone_at(local))
+    }
+
+    /// Call once per frame before [`Self::draw`]: picks the water animation frame of this moment and
+    /// grows the grass around the character.
     pub fn prepare_frame(&mut self, context: &GpuContext, renderer: &Renderer, resources: &ResourceManager) -> Result<()> {
         let frame = (self.opened_at.elapsed().as_millis() / WATER_FRAME_DURATION.as_millis()) as usize % WATER_FRAME_COUNT;
         if self.water_materials[frame].is_none() {
@@ -239,18 +282,33 @@ impl MapWorld {
             self.water_materials[frame] = Some(renderer.create_material(context, &texture, AlphaMode::Opaque));
         }
         self.current_water_material = self.water_materials[frame].clone();
+        let (blocks, map) = (&self.visible_blocks, &self.map);
+        let block_at = |place: MapPosition| {
+            let (coordinates, local) = place.locate_block(map.block_count())?;
+            Some((blocks.iter().find(|block| block.coordinates == coordinates)?, local))
+        };
+        let grass_height = |place: MapPosition| block_at(place).filter(|(block, local)| block.has_grass_at(*local)).and_then(|_| ground_height_on(blocks, map, place));
+        self.grass.follow(context, self.focus, map.block_count(), |place| block_at(place).is_some(), grass_height);
         Ok(())
     }
 
-    /// Adds the sky box and the ground, the buildings, the trees and the water of the visible blocks to
-    /// `draw_list`.
-    pub fn draw<'world>(&'world self, draw_list: &mut DrawList<'world>) {
+    /// Plays the effects standing on the map that `camera` sees `elapsed_seconds` further; once per frame.
+    pub fn advance_effects(&mut self, camera: &Camera, elapsed_seconds: f32) {
+        self.effects.advance(self.visible_blocks.iter().map(|block| (block.coordinates, block.objects.effects.as_slice())), camera, elapsed_seconds);
+    }
+
+    /// Adds the sky box and the ground, the buildings, the trees, the effects, the water and the grass of the visible blocks to
+    /// `draw_list`, as `camera` sees them: detail is kept around what it looks at.
+    pub fn draw<'world>(&'world self, draw_list: &mut DrawList<'world>, camera: &CameraPose) {
+        self.grass.draw(draw_list);
+        let (focus, axes) = (camera.target, CameraAxes::of(camera));
         if let Some(sky_box) = &self.sky_box {
             draw_list.draw_sky_box(sky_box);
         }
         for block in &self.visible_blocks {
             draw_list.draw_terrain_patch(&block.patch);
-            block.objects.draw(draw_list);
+            block.objects.draw(draw_list, focus);
+            self.effects.draw(block.coordinates, &block.objects.effects, &axes, draw_list);
             if let (Some(water), Some(material)) = (&block.water, &self.current_water_material) {
                 draw_list.draw_water(WaterDraw { mesh: water, origin: block.coordinates.world_origin(), material, texture_scale: WATER_TEXTURE_SCALE });
             }
@@ -260,6 +318,7 @@ impl MapWorld {
     /// The frame settings of this map (light, fog) seen through `camera`.
     pub fn frame_view(&self, camera: Camera) -> FrameView {
         let elapsed_seconds = self.opened_at.elapsed().as_secs_f32();
+        let character_position = self.focus.to_world(self.ground_height(self.focus).unwrap_or(camera.pose.target.z));
         FrameView {
             camera,
             light: self.environment.light,
@@ -271,6 +330,7 @@ impl MapWorld {
             fog: self.environment.fog,
             character_highlight_color: self.environment.character_highlight_color,
             elapsed_seconds,
+            grass: GrassView { character_position, wind_strength: GRASS_WIND_STRENGTH, light_color: self.environment.foliage_light.color, ambient_color: [GRASS_AMBIENT; 3] },
             trees: TreeView {
                 wind_matrices: wind_matrices(TREE_WIND_STRENGTH, elapsed_seconds),
                 bark_light_color: self.environment.bark_light.color,

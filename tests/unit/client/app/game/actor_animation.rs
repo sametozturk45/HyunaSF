@@ -23,22 +23,29 @@ fn skeleton() -> Skeleton {
     Skeleton { name: "test".into(), bones: vec![Bone::new("Root", None, BoneTransform::IDENTITY)], ..Skeleton::default() }.with_inverse_bind_from_rest()
 }
 
+/// `clip` from its beginning to its end.
+fn playing(clip: Arc<AnimationClip>) -> RequestedMotion {
+    RequestedMotion { clip, motion_loop: MotionLoop::NONE }
+}
+
 /// Every motion at its own height, so a pose tells which motion it came from.
-fn every_clip(request: MotionRequest) -> Option<Arc<AnimationClip>> {
-    Some(match request {
+fn every_clip(request: MotionRequest, _variant_roll: u8) -> Option<RequestedMotion> {
+    let clip = match request {
         MotionRequest::Wait => clip_at_height("wait", 0.0),
         MotionRequest::Moving => clip_at_height("run", 10.0),
+        MotionRequest::Walking => clip_at_height("walk", 5.0),
         MotionRequest::Attack { .. } => clip_at_height("attack", 20.0),
         MotionRequest::Damage => clip_at_height("damage", 30.0),
         MotionRequest::Dead => clip_at_height("dead", 40.0),
         MotionRequest::Emotion { .. } => clip_at_height("emotion", 50.0),
-    })
+    };
+    Some(playing(clip))
 }
 
-const STANDING: ActorSignals = ActorSignals { is_moving: false, moving_pace: 1.0, is_dead: false, attack: None, attack_pace: 1.0, hit_sequence: 0, emotion: None };
+const STANDING: ActorSignals = ActorSignals { is_moving: false, walks: false, moving_pace: 1.0, is_dead: false, attack: None, attack_pace: 1.0, hit_sequence: 0, flinches_while_moving: false, variant_seed: 0, emotion: None };
 
 fn swing(sequence: u32) -> Option<AttackCue> {
-    Some(AttackCue { motion: AttackMotion::Normal, sequence })
+    Some(AttackCue { motion: AttackMotion::Normal, sequence, pass_count: 0 })
 }
 
 #[test]
@@ -50,10 +57,10 @@ fn a_body_stands_moves_and_blends_between_the_two() {
     // Starting to move: half way through the blend the pose is half way between the two motions.
     let moving = ActorSignals { is_moving: true, ..STANDING };
     animator.update(&moving, 0.016, every_clip);
-    animator.update(&moving, MOTION_BLEND_SECONDS / 2.0, every_clip);
+    animator.update(&moving, MOVEMENT_BLEND_SECONDS / 2.0, every_clip);
     assert_eq!(animator.kind(), Some(MotionKind::Moving));
     assert!((animator.local_transforms(&skeleton).unwrap()[0].position[2] - 5.0).abs() < 1e-3);
-    animator.update(&moving, MOTION_BLEND_SECONDS, every_clip);
+    animator.update(&moving, MOVEMENT_BLEND_SECONDS, every_clip);
     assert_eq!(animator.local_transforms(&skeleton).unwrap()[0].position[2], 10.0);
 }
 
@@ -112,9 +119,9 @@ fn what_happened_before_the_body_was_built_is_not_replayed() {
 #[test]
 fn missing_one_shot_motions_are_skipped_and_missing_loops_asked_for_once() {
     let mut requests = Vec::new();
-    let mut only_wait = |request: MotionRequest| {
+    let mut only_wait = |request: MotionRequest, _: u8| {
         requests.push(request);
-        (request == MotionRequest::Wait).then(|| clip_at_height("wait", 0.0))
+        (request == MotionRequest::Wait).then(|| playing(clip_at_height("wait", 0.0)))
     };
     let mut animator = ActorAnimator::new(&STANDING);
     animator.update(&STANDING, 0.016, &mut only_wait);
@@ -124,14 +131,14 @@ fn missing_one_shot_motions_are_skipped_and_missing_loops_asked_for_once() {
     animator.update(&dead, 0.016, &mut only_wait);
     animator.update(&dead, 0.016, &mut only_wait);
     assert_eq!(animator.kind(), Some(MotionKind::Dead));
-    assert_eq!(requests, [MotionRequest::Wait, MotionRequest::Attack { motion: AttackMotion::Normal, variant: 1 }, MotionRequest::Dead]);
+    assert_eq!(requests, [MotionRequest::Wait, MotionRequest::Attack { motion: AttackMotion::Normal, variant: 1, pass_count: 0 }, MotionRequest::Dead]);
 }
 
 #[test]
 fn a_skill_plays_at_its_own_pace_whatever_the_attack_speed() {
     let mut animator = ActorAnimator::new(&STANDING);
     animator.update(&STANDING, 0.016, every_clip);
-    let casting = ActorSignals { attack: Some(AttackCue { motion: AttackMotion::Skill(51), sequence: 1 }), attack_pace: 2.0, ..STANDING };
+    let casting = ActorSignals { attack: Some(AttackCue { motion: AttackMotion::Skill(51), sequence: 1, pass_count: 0 }), attack_pace: 2.0, ..STANDING };
     animator.update(&casting, 0.016, every_clip);
     // A swing at this attack speed would be over after half a second; the one second skill motion is not.
     animator.update(&casting, 0.6, every_clip);
@@ -208,7 +215,151 @@ fn an_emotion_seen_before_the_body_was_built_is_not_replayed_and_one_without_a_m
     let mut animator = ActorAnimator::new(&seen);
     animator.update(&seen, 0.016, every_clip);
     assert_eq!(animator.kind(), Some(MotionKind::Wait));
-    let mut without_emotions = |request: MotionRequest| (request == MotionRequest::Wait).then(|| clip_at_height("wait", 0.0));
+    let mut without_emotions = |request: MotionRequest, _: u8| (request == MotionRequest::Wait).then(|| playing(clip_at_height("wait", 0.0)));
     animator.update(&ActorSignals { emotion: emotion(8), ..STANDING }, 0.016, &mut without_emotions);
     assert_eq!(animator.kind(), Some(MotionKind::Wait));
+}
+
+#[test]
+fn every_moment_of_an_attack_is_passed_exactly_once() {
+    let mut animator = ActorAnimator::new(&STANDING);
+    let signals = ActorSignals { attack: swing(1), ..STANDING };
+    let moments = [0.0, 0.1, 0.25];
+    let mut passes = [0; 3];
+    for _ in 0..30 {
+        animator.update(&signals, 0.05, every_clip);
+        if let Some(progress) = animator.attack_progress() {
+            moments.iter().zip(&mut passes).for_each(|(moment, count)| *count += progress.times_passed(*moment));
+        }
+    }
+    assert_eq!(passes, [1; 3]);
+    assert_eq!(animator.attack_progress(), None, "the attack is over");
+}
+
+#[test]
+fn a_motion_goes_through_its_repeated_part_and_lets_go_every_time() {
+    // The archer's repeated shot: from 0.4 to 0.6 seconds five times, an arrow leaves at 0.5.
+    let motion_loop = MotionLoop::new(0.4, 0.6, 5);
+    let mut asked_pass_counts = Vec::new();
+    let mut animator = ActorAnimator::new(&STANDING);
+    let signals = ActorSignals { attack: Some(AttackCue { motion: AttackMotion::Skill(46), sequence: 1, pass_count: 5 }), ..STANDING };
+    let mut clip_for = |request: MotionRequest, _: u8| {
+        if let MotionRequest::Attack { pass_count, .. } = request {
+            asked_pass_counts.push(pass_count);
+            return Some(RequestedMotion { motion_loop, ..every_clip(request, 0)? });
+        }
+        every_clip(request, 0)
+    };
+    let (mut arrows, mut attacking_frames) = (0, 0);
+    for _ in 0..40 {
+        animator.update(&signals, 0.05, &mut clip_for);
+        arrows += animator.attack_progress().map_or(0, |progress| progress.times_passed(0.5));
+        attacking_frames += usize::from(animator.kind() == Some(MotionKind::Attack));
+    }
+    assert_eq!((arrows, asked_pass_counts), (5, vec![5]));
+    // One second and four more passes of a fifth of a second.
+    assert!((36..=38).contains(&attacking_frames), "{attacking_frames} frames");
+    // A frame longer than a pass loses no arrow.
+    let mut animator = ActorAnimator::new(&STANDING);
+    animator.update(&signals, 0.05, |request, _| Some(RequestedMotion { motion_loop, ..every_clip(request, 0)? }));
+    animator.update(&signals, 0.75, |request, _| Some(RequestedMotion { motion_loop, ..every_clip(request, 0)? }));
+    assert_eq!(animator.attack_progress().unwrap().times_passed(0.5), 2);
+}
+
+/// A one second clip in which the bone "Root" rises towards `end` at `end - start` a second and is back at `start` for the
+/// next round, as every motion that loops is.
+fn rising_clip(name: &str, start: f32, end: f32) -> Arc<AnimationClip> {
+    let mut clip = Arc::into_inner(clip_at_height(name, start)).unwrap();
+    let position = &mut clip.animation.track_groups[0].transform_tracks[0].position;
+    position.knots = vec![0.0, 0.5, 1.0];
+    position.controls = vec![0.0, 0.0, start, 0.0, 0.0, (start + end) / 2.0, 0.0, 0.0, start];
+    Arc::new(clip)
+}
+
+#[test]
+fn the_motion_before_goes_on_while_the_new_one_comes_in_slowly_and_settles_slowly() {
+    let (skeleton, mut animator) = (skeleton(), ActorAnimator::new(&STANDING));
+    let clip_for = |request: MotionRequest, _: u8| Some(playing(if request == MotionRequest::Wait { rising_clip("wait", 0.0, 100.0) } else { clip_at_height("run", 0.0) }));
+    animator.update(&STANDING, 0.016, clip_for);
+    animator.update(&STANDING, 0.2, clip_for);
+    let moving = ActorSignals { is_moving: true, ..STANDING };
+    animator.update(&moving, 0.016, clip_for);
+    // A quarter of the way: the standing motion has risen on, and still holds 1 - (3/16 - 2/64) of the body.
+    let quarter = MOVEMENT_BLEND_SECONDS * 0.25;
+    animator.update(&moving, quarter, clip_for);
+    let expected = (0.2 + quarter) * 100.0 * (1.0 - 0.15625);
+    let height = animator.local_transforms(&skeleton).unwrap()[0].position[2];
+    assert!((height - expected).abs() < 0.01, "{height}, not {expected}");
+}
+
+#[test]
+fn an_interrupted_blend_goes_on_from_the_pose_it_had() {
+    let (skeleton, mut animator) = (skeleton(), ActorAnimator::new(&STANDING));
+    animator.update(&STANDING, 0.016, every_clip);
+    let moving = ActorSignals { is_moving: true, ..STANDING };
+    animator.update(&moving, 0.016, every_clip);
+    animator.update(&moving, MOVEMENT_BLEND_SECONDS / 2.0, every_clip);
+    let before = animator.local_transforms(&skeleton).unwrap()[0].position[2];
+    animator.update(&STANDING, 0.0, every_clip);
+    let after = animator.local_transforms(&skeleton).unwrap()[0].position[2];
+    assert!((before - 5.0).abs() < 1e-3 && (after - before).abs() < 1e-3, "{before} became {after}");
+}
+
+#[test]
+fn a_standing_body_begins_another_turn_before_the_last_one_ends() {
+    let mut turns = Vec::new();
+    let mut animator = ActorAnimator::new(&STANDING);
+    for frame in 0..40 {
+        animator.update(&STANDING, 0.1, |request, variant_roll| {
+            turns.push((frame, variant_roll));
+            every_clip(request, variant_roll)
+        });
+    }
+    // One second clips, each with half a second for the next to come in.
+    let starts: Vec<i32> = turns.iter().map(|(frame, _)| *frame).collect();
+    assert!((6..=8).contains(&starts.len()) && starts.windows(2).all(|pair| (5..=6).contains(&(pair[1] - pair[0]))), "{starts:?}");
+    assert!(turns.iter().any(|(_, roll)| *roll != turns[0].1) && turns.iter().all(|(_, roll)| *roll < 100), "{turns:?}");
+}
+
+#[test]
+fn somebody_else_hit_on_its_way_runs_on_and_the_played_character_flinches() {
+    let moving = ActorSignals { is_moving: true, ..STANDING };
+    for (flinches_while_moving, expected) in [(false, MotionKind::Moving), (true, MotionKind::Damage)] {
+        let mut animator = ActorAnimator::new(&moving);
+        animator.update(&moving, 0.016, every_clip);
+        animator.update(&ActorSignals { hit_sequence: 1, flinches_while_moving, ..moving }, 0.016, every_clip);
+        assert_eq!(animator.kind(), Some(expected));
+    }
+}
+
+#[test]
+fn a_body_on_its_way_changes_between_its_walk_and_its_run() {
+    let (skeleton, mut animator) = (skeleton(), ActorAnimator::new(&STANDING));
+    let running = ActorSignals { is_moving: true, ..STANDING };
+    let walking = ActorSignals { walks: true, ..running };
+    let mut settle = |signals: &ActorSignals| {
+        animator.update(signals, 0.016, every_clip);
+        animator.update(signals, MOVEMENT_BLEND_SECONDS * 2.0, every_clip);
+        animator.local_transforms(&skeleton).unwrap()[0].position[2]
+    };
+    assert_eq!(settle(&running), 10.0);
+    assert_eq!(settle(&walking), 5.0, "it walks although it was running");
+    assert_eq!(settle(&running), 10.0);
+    // Who stands goes on standing, whichever way it would move.
+    assert_eq!(settle(&ActorSignals { walks: true, ..STANDING }), 0.0);
+    assert_eq!(settle(&walking), 5.0);
+}
+
+#[test]
+fn a_walk_goes_on_through_a_hit_the_body_has_no_motion_for() {
+    let mut animator = ActorAnimator::new(&STANDING);
+    let walking = ActorSignals { is_moving: true, walks: true, flinches_while_moving: true, ..STANDING };
+    let mut requests = Vec::new();
+    for hit_sequence in [0, 0, 1, 1] {
+        animator.update(&ActorSignals { hit_sequence, ..walking }, 0.016, |request, variant_roll| {
+            requests.push(request);
+            every_clip(request, variant_roll).filter(|_| request != MotionRequest::Damage)
+        });
+    }
+    assert_eq!(requests, [MotionRequest::Walking, MotionRequest::Damage]);
 }

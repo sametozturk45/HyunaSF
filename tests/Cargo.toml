@@ -89,6 +89,10 @@ name = "gamemaster_commands"
 path = "gamemaster/commands.rs"
 
 [[test]]
+name = "in_game_archery"
+path = "in-game/archery.rs"
+
+[[test]]
 name = "in_game_client_handshake"
 path = "in-game/client_handshake.rs"
 
@@ -103,6 +107,10 @@ path = "in-game/client_world.rs"
 [[test]]
 name = "in_game_combat"
 path = "in-game/combat.rs"
+
+[[test]]
+name = "in_game_dragon_soul"
+path = "in-game/dragon_soul.rs"
 
 [[test]]
 name = "in_game_handshake"
@@ -187,6 +195,10 @@ path = "player/mounts.rs"
 [[test]]
 name = "player_persistence"
 path = "player/persistence.rs"
+
+[[test]]
+name = "player_pets"
+path = "player/pets.rs"
 
 [[test]]
 name = "quest_boot"

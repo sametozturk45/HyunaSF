@@ -13,8 +13,8 @@
 //!   the duration and the cool down and the target range are taken from it. Its formula of the skill's effect
 //!   takes the place of the first effect line's formulas, so that the tooltip shows what the server does.
 //!
-//! What the tables say beyond that (the target count, the loop count of a channelled motion, the level a
-//! character needs) is not read yet.
+//! What the tables say beyond that (the target count, the level a character
+//! needs) is not read yet.
 
 use std::collections::HashMap;
 
@@ -36,6 +36,7 @@ const DESCRIPTION_WEAPON_COLUMN: usize = 11;
 const DESCRIPTION_ICON_NAME_COLUMN: usize = 12;
 const DESCRIPTION_MOTION_INDEX_COLUMN: usize = 13;
 const DESCRIPTION_MOTION_GRADE_COUNT_COLUMN: usize = 14;
+const DESCRIPTION_MOTION_PASS_COUNT_COLUMN: usize = 16;
 /// The effect lines: for each one its text, then the formulas of the first and the second number in the text
 /// (`DESC_TOKEN_TYPE_AFFECT_DESCRIPTION_1` and on, with the fourth line: `ENABLE_4TH_AFF_SKILL_DESC`).
 const DESCRIPTION_FIRST_EFFECT_COLUMN: usize = 17;
@@ -280,6 +281,9 @@ pub struct SkillEntry {
     pub motion_index: Option<u16>,
     /// How many grades have a motion of their own (the others play the first grade's).
     pub motion_grade_count: u8,
+    /// Formula of how often the repeated part of the motion is gone through (`strMotionLoopCountFormula`), over the
+    /// skill's power `SkillPoint`; empty: as the motion itself says.
+    pub motion_pass_count_formula: String,
     /// Formula of what one use costs (spell points, or hit points) over the skill's power `k`; empty: nothing.
     pub cost_formula: String,
     /// Formula of the seconds until the skill can be used again, over `k`; empty: at once.
@@ -368,6 +372,7 @@ impl SkillCatalog {
             weapons: SkillWeapons::of_words(column(DESCRIPTION_WEAPON_COLUMN)),
             motion_index,
             motion_grade_count,
+            motion_pass_count_formula: column(DESCRIPTION_MOTION_PASS_COUNT_COLUMN).trim().to_owned(),
             cost_formula: String::new(),
             cooldown_formula: String::new(),
             duration_formula: String::new(),

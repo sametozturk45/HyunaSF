@@ -14,7 +14,7 @@ fn area(min: i32, max: i32) -> SpawnArea {
 }
 
 fn player(vid: u32, x: i32, y: i32) -> PlayerSnapshot {
-    PlayerSnapshot { vid, map_index: 1, x, y, vitals: Arc::new(Vitals::new(1_000, 1_000)), defender: crate::combat::DefenderProfile::new(0, 0) }
+    PlayerSnapshot { vid, map_index: 1, x, y, walk: None, vitals: Arc::new(Vitals::new(1_000, 1_000)), defender: crate::combat::DefenderProfile::new(0, 0) }
 }
 
 fn wolf_table() -> MobTable {
@@ -202,4 +202,28 @@ fn a_monster_defends_itself_with_the_resistances_of_its_table() {
     assert_eq!([crate::combat::ELEMENT_ELECTRICITY, crate::combat::ELEMENT_FIRE, crate::combat::ELEMENT_WIND].map(|element| defender.element_resists.0[element]), [8, 7, 10]);
     assert!(defender.is_stun_immune && monster(0).attacker_profile().resists_reflection);
     assert_eq!([0, BATTLE_TYPE_RANGE, BATTLE_TYPE_MAGIC].map(|kind| monster(kind).strike_kind()), [StrikeKind::Melee, StrikeKind::Range, StrikeKind::Magic]);
+}
+
+#[test]
+fn a_slowed_monster_walks_slower_until_it_is_over() {
+    let mut random = fastrand::Rng::with_seed(6);
+    let mut monster = NonPlayer::new(1, 1, &planned(101, 0, 0, area(0, 10_000), false), &wolf_table(), MobMotion::default(), 0, &mut random);
+    assert!(monster.catch_ailment(Ailment::Slow { seconds: 20 }, 9, 1_000).is_some());
+    assert!(monster.catch_ailment(Ailment::Slow { seconds: 20 }, 9, 1_000).is_none(), "it is slow already");
+    assert!(monster.defender_profile().is_slowed);
+    assert_eq!(monster.begin_walk(1_000, (300, 0)).duration_ms, 1_300, "speed 70 instead of 100");
+    assert_eq!(CharacterUpdate::decode(&mut &monster.update_packet()[..]).unwrap().moving_speed, 70);
+    assert!(monster.take_ended_ailments(21_000));
+    assert_eq!(monster.begin_walk(21_000, (0, 0)).duration_ms, 1_000);
+}
+
+#[test]
+fn the_table_says_which_ailments_a_monster_resists() {
+    let mut table = wolf_table();
+    (table.max_hp, table.immune_flag, table.resists[MOB_RESIST_POISON as usize]) = (1_000, IMMUNE_SLOW, 50);
+    let mut monster = NonPlayer::new(1, 1, &planned(101, 0, 0, area(0, 10_000), false), &table, MobMotion::default(), 0, &mut fastrand::Rng::with_seed(6));
+    assert!(monster.defender_profile().is_slow_immune && !monster.defender_profile().had_venom);
+    monster.catch_ailment(Ailment::Bleeding, 9, 0).unwrap();
+    assert_eq!(monster.take_throbs(0)[0].damage, 30, "(80 - 50) thousandths");
+    assert!(monster.defender_profile().had_venom);
 }

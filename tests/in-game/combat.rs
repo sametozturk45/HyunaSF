@@ -8,9 +8,9 @@ use std::collections::HashMap;
 
 use hyunasf_client::events::{ServerEvent, SpecialEffectKind};
 use hyunasf_game_service::boot_tables::BootTables;
-use hyunasf_protocol::battle_codes::{DAMAGE_FLAG_CRITICAL, DAMAGE_FLAG_NORMAL, DAMAGE_FLAG_PENETRATE};
+use hyunasf_protocol::battle_codes::{DAMAGE_FLAG_CRITICAL, DAMAGE_FLAG_NORMAL, DAMAGE_FLAG_PENETRATE, DAMAGE_FLAG_POISON, FLY_HP_SMALL};
 use hyunasf_protocol::generated::client_to_game::Attack;
-use hyunasf_protocol::generated::constants::{APPLY_CRITICAL_PCT, APPLY_PENETRATE_PCT, ITEM_WEAPON, WEARABLE_WEAPON};
+use hyunasf_protocol::generated::constants::{APPLY_CRITICAL_PCT, APPLY_PENETRATE_PCT, APPLY_POISON_PCT, APPLY_STEAL_HP, ITEM_WEAPON, WEARABLE_WEAPON};
 use hyunasf_protocol::generated::tables::{ItemApply, ItemTable, MobTable};
 
 const DUMMY: u32 = 101;
@@ -70,4 +70,44 @@ async fn everybody_in_sight_sees_that_a_hit_was_critical_and_penetrating() {
     let (rays, damage, flag) = what_the_onlooker_sees(&[(APPLY_CRITICAL_PCT, 100), (APPLY_PENETRATE_PCT, 100)]).await;
     assert_eq!(rays, [SpecialEffectKind::CriticalHit, SpecialEffectKind::PenetratingHit]);
     assert_eq!((damage, flag), (29 * 2 + 20, DAMAGE_FLAG_NORMAL | DAMAGE_FLAG_CRITICAL | DAMAGE_FLAG_PENETRATE));
+}
+
+/// The world does not beat on its own in this test: one beat by hand brings the first pain.
+#[tokio::test]
+async fn everybody_in_sight_sees_a_poisoned_monster_and_what_the_poison_takes() {
+    let (_unused, _task, _requests, context) = connect_full(ServiceRole::GameChannelCore, None).await;
+    let dummy = prepare(&context, &[(APPLY_POISON_PCT, 100)]);
+    let (mut fighter, _) = enter_game_as_core(&context).await;
+    let (mut onlooker, _) = enter_game_as_core(&context).await;
+    fighter.send(&ItemUse { header: client_to_game::ITEM_USE, cell: ItemPos { window_type: 1, cell: WEAPON_CELL } }.to_wire_bytes()).await.unwrap();
+    fighter.send(&Attack { header: client_to_game::ATTACK, vid: dummy, ..Attack::default() }.to_wire_bytes()).await.unwrap();
+    let flags = wait_for_event(&mut onlooker, |event| match event {
+        ServerEvent::CharacterUpdated(update) if update.vid == dummy => Some(update.affect_flag),
+        _ => None,
+    })
+    .await;
+    assert_eq!(flags, [1 << 3, 0], "the poison bit");
+    let players = context.world.player_snapshots();
+    context.population.lock().unwrap().tick(&context.world, hyunasf_game_service::connection::now_ms(), || 0, &players);
+    let throb = wait_for_event(&mut onlooker, |event| match event {
+        ServerEvent::Damaged { vid, flag: DAMAGE_FLAG_POISON, damage } if vid == dummy => Some(damage),
+        _ => None,
+    })
+    .await;
+    assert_eq!(throb, 80_000, "80 thousandths of a million");
+}
+
+/// One hit in ten steals; enough of them bring the light that flies from the victim to the fighter.
+#[tokio::test]
+async fn everybody_in_sight_sees_the_stolen_life_fly_to_the_fighter() {
+    let (_unused, _task, _requests, context) = connect_full(ServiceRole::GameChannelCore, None).await;
+    let dummy = prepare(&context, &[(APPLY_STEAL_HP, 100)]);
+    let (mut fighter, fighter_character) = enter_game_as_core(&context).await;
+    let (mut onlooker, _) = enter_game_as_core(&context).await;
+    fighter.send(&ItemUse { header: client_to_game::ITEM_USE, cell: ItemPos { window_type: 1, cell: WEAPON_CELL } }.to_wire_bytes()).await.unwrap();
+    for _ in 0..200 {
+        fighter.send(&Attack { header: client_to_game::ATTACK, vid: dummy, ..Attack::default() }.to_wire_bytes()).await.unwrap();
+    }
+    let flight = wait_for_event(&mut onlooker, |event| if let ServerEvent::FlightSent { kind, start_vid, end_vid } = event { Some((kind, start_vid, end_vid)) } else { None }).await;
+    assert_eq!(flight, (FLY_HP_SMALL, dummy, fighter_character.vid));
 }

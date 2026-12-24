@@ -1,0 +1,8 @@
+/* Wiki: ekranın ortasında; solda tuşlar, sağda ne yaptıkları. */
+#wiki { left: 50%; top: 50%; width: 560; margin: -230 0 0 -280; }
+#shortcut-page { direction: row; gap: 6; height: 392; padding: 8; }
+#shortcut-list { grow: 1; basis: 0; height: 100%; }
+.shortcut { direction: row; align: center; height: 25; padding: 0 8; border-color: #00000000 #00000000 #2a221d #00000000; pointer: none; }
+.shortcut .keys { width: 270; text-color: $bronze-bright; }
+.shortcut .action-text { grow: 1; basis: 0; }
+#shortcut-scroll-bar { height: 100%; }

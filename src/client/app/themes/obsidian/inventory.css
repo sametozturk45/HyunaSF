@@ -6,6 +6,9 @@
 #sort-button { width: 22; height: 22; image: "theme:obsidian/assets/icon-sort-normal.png"; }
 #sort-button:hover { image: "theme:obsidian/assets/icon-sort-hover.png"; }
 #sort-button:pressed { image: "theme:obsidian/assets/icon-sort-pressed.png"; }
+#wiki-button { width: 22; height: 22; image: "theme:obsidian/assets/icon-wiki-normal.png"; }
+#wiki-button:hover { image: "theme:obsidian/assets/icon-wiki-hover.png"; }
+#wiki-button:pressed { image: "theme:obsidian/assets/icon-wiki-pressed.png"; }
 
 #equipment-tabs { direction: row; gap: 4; }
 #equipment-page-4 { display: none; }

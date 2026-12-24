@@ -35,6 +35,7 @@ cargo run -p hyunasf-app --bin model_viewer -- "d:/ymir work/zone/b/obj/general_
 | `text` | `FontFace` (fontdue), `GlyphAtlas` (1024² R8, satır satır paketleme, saf), `text_layout` (`layout_text`, `measure_text`, saf), `text_pass` (GPU). |
 | `draw_list` | Kare içeriği: `FrameView` (kamera, ışık, temizleme rengi), `DrawList` → `MeshDraw`, `TextDraw`. |
 | `skinned_mesh` | `SkinnedMeshVertex`, `GpuSkinnedMesh`; pozu çizim komutu (`SkinnedMeshDraw::bone_matrices`) taşır. Bkz. "İskelet animasyonu". |
+| `grass` | Çimen demetleri: `GpuGrassInstances` (yer listesi), `GrassDraw`, `GrassView` (rüzgâr, karakterin yeri, ışık). Köşe tamponu yok, demet köşe shader'ında kurulur. Bkz. `game.md` "Çimen". |
 | `renderer` | `Renderer::new` (yazı tipsiz; metin komutları yok sayılır) / `Renderer::with_font`. `Renderer::render(context, view, draw_list)`: tek render pass; her iç pass önce `prepare` (uniform/köşe/atlas yükleme), sonra `draw`. Sıra: dünya mesh'leri, üstüne metin. |
 
 Oyun kodu yalnızca `DrawList` doldurur; pipeline ve render pass'e dokunmaz. Yeni içerik türleri (arazi yaması, iskeletli karakter, UI dörtgeni)
@@ -200,7 +201,7 @@ warrior.apply_local_transforms(&blended);
 
 ### Bilinen eksikler
 
-- Eğriler doğrusal örnekleniyor (bkz. `formats.md` "Karar / varsayım"); oyundaki görüntüyle kare kare karşılaştırılmadı.
+- Eğriler 2026-12-24'ten beri özgün gibi B-spline'dır, döngünün dikişi dahil (`formats.md` "Ara değer hesabı").
 - Kök hareketi: animasyonun kök izi olduğu gibi uygulanır; client'ın `GrannyUpdateModelMatrix` ile ayırdığı birikimli hareket
   (`.msa` `Accumulation`) yok. `run.gr2` yerinde koşuyor; öne atılan saldırılarda model kendi matrisinden uzaklaşabilir.
 - Animasyon karışımı hazır bir geçiş denetleyicisi olarak yok (yapı taşı `blended_local_transforms` var). LOD modelleri, iki yüzlü ("2x")
@@ -211,6 +212,22 @@ warrior.apply_local_transforms(&blended);
 - `Animation::sample_skeleton` her kemik için izi ada göre arar (kemik × iz karşılaştırma); çok karakterli sahnede iz → kemik eşlemesi
   bir kez çözülüp saklanmalı.
 - Birden çok iskeletli dosyalarda (6 dosya) yalnızca ilk bağlı mesh'in iskeleti pozlanır.
+
+## Saydamlaşan gövdeler
+
+Beliren ve kaybolan varlıklar (`docs/client/game.md` "Belirme ve kaybolma") `DrawList::draw_fading(opaklık, yer, |liste| ...)` ile çizilir: kapanışın içinde
+eklenen katı ve iskeletli mesh'lerin hepsi tek gövde sayılır (binici + hayvan + silah). Opaklık 1 ise sıradan çizimdir, 0 ise hiçbir şey
+eklenmez. `tint`'in alfasını yalnız bu fonksiyon değiştirir.
+
+* **İki adım** (`mesh_pass::MeshStage`): gövde önce yalnız derinliğe yazılır, sonra en yakın yüzeyi karışımla çizilir. Arkadaki dünya
+  görünür, gövdenin kendi içi ve arka yüzü görünmez. **Özgünden fark (bilerek):** özgün client derinliğe yazarak tek adımda karıştırır; iç
+  yüzeylerin görünmesi üçgenlerin sırasına kalır.
+* **Sıra:** su ve çimenden sonra, efektlerden önce; uzaktaki gövde önce. **Özgünden fark (bilerek):** özgünde varlıklar sudan önce çizilir;
+  derinliğe yazan saydam gövde arkasındaki suyu ve çimeni silerdi. Karşılığı: suyun içinde duran gövdenin su altındaki kısmı geçiş
+  boyunca suyun üstündeymiş gibi görünür.
+* **Gölge:** opaklığı 0,5'in altındaki çizimler gölge haritasına girmez.
+
+Testler: `offscreen_rendering.rs::a_fading_body_lets_the_world_through_but_not_its_own_far_side`, `tests/unit/client/render/draw_list.rs`.
 
 ## Kararlar ve varsayımlar
 

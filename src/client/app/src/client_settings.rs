@@ -1,11 +1,12 @@
-//! What the player chose and the client remembers between runs: the interface theme, the interface scale
-//! and what the mouse buttons do.
+//! What the player chose and the client remembers between runs: the interface theme, the interface scale,
+//! what the mouse buttons do and how many frames a second are drawn at most.
 //!
 //! The settings live in a small text file of `key = value` lines (`#` starts a comment), by default
 //! `$XDG_CONFIG_HOME/hyunasf/client.conf` (`~/.config/hyunasf/client.conf`). Reading is forgiving: a key this
 //! version does not know and a value it cannot read are skipped, so that a hand edited or older file never keeps
 //! the game from starting. A setting the player never chose is not written at all.
 
+use std::num::NonZeroU32;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
@@ -24,6 +25,7 @@ const THEME_NAME_KEY: &str = "theme";
 const INTERFACE_SCALE_KEY: &str = "interface-scale";
 const LEFT_MOUSE_BUTTON_KEY: &str = "left-mouse-button";
 const RIGHT_MOUSE_BUTTON_KEY: &str = "right-mouse-button";
+const FRAME_RATE_LIMIT_KEY: &str = "frame-rate-limit";
 const COMMENT_MARK: char = '#';
 const KEY_VALUE_SEPARATOR: char = '=';
 
@@ -36,6 +38,8 @@ pub struct ClientSettings {
     pub interface_scale: Option<f32>,
     /// What the left and the right mouse button do in the world (the old client's `mouse.cfg`).
     pub mouse_actions: MouseActions,
+    /// Frames drawn per second at most; `None` draws as many as the machine manages.
+    pub frame_rate_limit: Option<NonZeroU32>,
 }
 
 impl ClientSettings {
@@ -48,6 +52,7 @@ impl ClientSettings {
             match key {
                 THEME_NAME_KEY if !value.is_empty() => settings.theme_name = Some(value.to_owned()),
                 INTERFACE_SCALE_KEY => settings.interface_scale = value.parse::<f32>().ok().filter(|scale| scale.is_finite() && *scale > 0.0).or(settings.interface_scale),
+                FRAME_RATE_LIMIT_KEY => settings.frame_rate_limit = value.parse().ok().or(settings.frame_rate_limit),
                 LEFT_MOUSE_BUTTON_KEY | RIGHT_MOUSE_BUTTON_KEY => {
                     if let Some(action) = MouseAction::from_name(value) {
                         settings.mouse_actions.choose(if key == LEFT_MOUSE_BUTTON_KEY { WorldButton::Left } else { WorldButton::Right }, action);
@@ -67,6 +72,9 @@ impl ClientSettings {
         }
         if let Some(interface_scale) = self.interface_scale {
             text.push_str(&format!("{INTERFACE_SCALE_KEY} {KEY_VALUE_SEPARATOR} {interface_scale}\n"));
+        }
+        if let Some(frame_rate_limit) = self.frame_rate_limit {
+            text.push_str(&format!("{FRAME_RATE_LIMIT_KEY} {KEY_VALUE_SEPARATOR} {frame_rate_limit}\n"));
         }
         if self.mouse_actions != MouseActions::default() {
             for (key, action) in [(LEFT_MOUSE_BUTTON_KEY, self.mouse_actions.left), (RIGHT_MOUSE_BUTTON_KEY, self.mouse_actions.right)] {

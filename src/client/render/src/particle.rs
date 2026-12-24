@@ -82,6 +82,8 @@ impl ParticleBlend {
     pub const ALPHA: Self = Self { source: ParticleBlendFactor::SourceAlpha, destination: ParticleBlendFactor::InverseSourceAlpha };
     /// Light added to the picture, weighted by alpha: the default of particle scripts.
     pub const ADDITIVE_ALPHA: Self = Self { source: ParticleBlendFactor::SourceAlpha, destination: ParticleBlendFactor::One };
+    /// Not blended at all: what is drawn covers what was there.
+    pub const OPAQUE: Self = Self { source: ParticleBlendFactor::One, destination: ParticleBlendFactor::Zero };
     /// Light added to the picture as it is.
     pub const ADDITIVE: Self = Self { source: ParticleBlendFactor::One, destination: ParticleBlendFactor::One };
 
@@ -206,6 +208,22 @@ pub struct ParticleQuad {
     pub movement: Vec3,
 }
 
+/// One corner of a triangle that is drawn like the particles are (an effect mesh, the trail of an arrow), in world space.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EffectCorner {
+    pub position: Vec3,
+    pub texture_coordinates: [f32; 2],
+}
+
+/// Triangles of an effect that share one color and one opacity.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EffectTriangles {
+    /// Three corners per triangle.
+    pub corners: Vec<EffectCorner>,
+    /// Multiplied with the texture (RGBA), see [`ParticleColorOperation`].
+    pub color: [f32; 4],
+}
+
 /// Draw the particles of one texture: one particle system showing one animation frame.
 pub struct ParticleDraw<'resources> {
     pub material: &'resources MeshMaterial,
@@ -215,6 +233,8 @@ pub struct ParticleDraw<'resources> {
     /// The quads point along their movement instead of following [`Self::facing`] (`StretchEnable`).
     pub stretched: bool,
     pub quads: Vec<ParticleQuad>,
+    /// Drawn with the same texture and blend after the quads, as they are: they do not turn to the camera.
+    pub triangles: EffectTriangles,
 }
 
 /// The camera's directions as the old client keeps them (`CCamera::SetViewParams`): `cross` is "up x view", which
@@ -309,9 +329,14 @@ impl ParticleVertex {
     const ATTRIBUTES: [wgpu::VertexAttribute; 4] = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2, 2 => Float32x4, 3 => Uint32];
 }
 
+/// What the shader has to know about a draw beside its colors ([`ParticleVertex::mode`]).
+fn vertex_mode(blend: ParticleBlend, color_operation: ParticleColorOperation) -> u32 {
+    color_operation as u32 | if blend.fog_fades_color() { MODE_FOG_FADES_COLOR } else { 0 }
+}
+
 /// Appends the triangles of every quad of a draw to `vertices`.
 pub(crate) fn append_draw_vertices(vertices: &mut Vec<ParticleVertex>, camera: &CameraAxes, blend: ParticleBlend, color_operation: ParticleColorOperation, facing: ParticleFacing, stretched: bool, quads: &[ParticleQuad]) {
-    let mode = color_operation as u32 | if blend.fog_fades_color() { MODE_FOG_FADES_COLOR } else { 0 };
+    let mode = vertex_mode(blend, color_operation);
     let face_turns = facing.face_turns_degrees();
     vertices.reserve(quads.len() * face_turns.len() * QUAD_TRIANGLE_CORNERS.len());
     for quad in quads {
@@ -321,6 +346,12 @@ pub(crate) fn append_draw_vertices(vertices: &mut Vec<ParticleVertex>, camera: &
             vertices.extend(QUAD_TRIANGLE_CORNERS.iter().map(|&corner| ParticleVertex { position: corners[corner].to_array(), texture_coordinates: QUAD_TEXTURE_COORDINATES[corner], color: quad.color, mode }));
         }
     }
+}
+
+/// Appends the triangles of an effect as they are.
+pub(crate) fn append_effect_triangles(vertices: &mut Vec<ParticleVertex>, blend: ParticleBlend, color_operation: ParticleColorOperation, triangles: &EffectTriangles) {
+    let mode = vertex_mode(blend, color_operation);
+    vertices.extend(triangles.corners.iter().map(|corner| ParticleVertex { position: corner.position.to_array(), texture_coordinates: corner.texture_coordinates, color: triangles.color, mode }));
 }
 
 /// Consecutive draws that share a texture and a blend: one GPU draw.
@@ -390,6 +421,7 @@ impl ParticlePass {
         for (draw_index, draw) in draws.iter().enumerate() {
             let first_vertex = vertices.len() as u32;
             append_draw_vertices(&mut vertices, &camera, draw.blend, draw.color_operation, draw.facing, draw.stretched, &draw.quads);
+            append_effect_triangles(&mut vertices, draw.blend, draw.color_operation, &draw.triangles);
             let end_vertex = vertices.len() as u32;
             if end_vertex == first_vertex {
                 continue;

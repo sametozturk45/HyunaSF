@@ -41,7 +41,7 @@ fn write_dumps(folder: &Path, windows: &[(&str, Vec<Value>)]) -> BTreeMap<String
                           "window": {"name": "TestWindow", "x": 0, "y": 0, "width": 200, "height": 100, "children": children}});
         std::fs::write(folder.join(format!("{screen_name}.json")), dump.to_string()).unwrap();
     }
-    collect_dump_files(folder, &[])
+    collect_dump_files(folder, &NameTable::default(), &[]).unwrap()
 }
 
 fn sorted_file_names(folder: &Path) -> Vec<String> {
@@ -70,6 +70,24 @@ fn include_limits_the_written_screens_but_not_the_common_file() {
     assert_eq!(report.renamed_screens, vec![("second".to_string(), "renamed".to_string())]);
     let _ = std::fs::remove_dir_all(dump_folder);
     let _ = std::fs::remove_dir_all(output_folder);
+}
+
+#[test]
+fn the_names_table_chooses_between_two_scripts_of_one_name() {
+    let dump_folder = scratch_folder("source-dump");
+    let common_folder = dump_folder.join("locale/common/ui");
+    std::fs::create_dir_all(&common_folder).unwrap();
+    for file in [dump_folder.join("both.json"), common_folder.join("both.json"), common_folder.join("common-only.json")] {
+        std::fs::write(file, "{}").unwrap();
+    }
+    let table = |screen_name: &str, source: &str| NameTable::from_data(&json!({"screens": {screen_name: {"source": source}}})).unwrap();
+    let chosen = |name_table: &NameTable| collect_dump_files(&dump_folder, name_table, &[]).unwrap()["both"].clone();
+    assert_eq!(chosen(&NameTable::default()), common_folder.join("both.json"));
+    assert_eq!(chosen(&table("both", "locale/common/ui")), common_folder.join("both.json"));
+    assert_eq!(chosen(&table("both", "uiscript")), dump_folder.join("both.json"));
+    let error = collect_dump_files(&dump_folder, &table("common-only", "uiscript"), &[]).unwrap_err();
+    assert!(error.to_string().contains("common-only: `source` klasöründe dökümü yok: uiscript"), "{error}");
+    let _ = std::fs::remove_dir_all(dump_folder);
 }
 
 #[test]
@@ -122,18 +140,20 @@ fn real_dump_reproduces_the_generated_theme_files_of_the_client() {
         keep_sources: None,
     };
     run_dump(&script_source, &dump_options).unwrap();
-    let dump_files = collect_dump_files(&dump_folder, &[]);
+    let name_table = NameTable::load(&root.join("tools/client-ui/classic-theme-names.json")).unwrap();
+    let dump_files = collect_dump_files(&dump_folder, &name_table, &[]).unwrap();
     if !dump_files.contains_key("inventorywindowex") {
         return;
     }
     assert!(dump_files["inventorywindow"].ends_with("locale/common/ui/inventorywindow.json"));
-    let name_table = NameTable::load(&root.join("tools/client-ui/classic-theme-names.json")).unwrap();
+    // The client opens `UIScript/dragonsoulwindow.py` (six grades), not the one of `locale/common/ui/` (five).
+    assert_eq!(dump_files["dragonsoulwindow"], dump_folder.join("dragonsoulwindow.json"));
     let output_folder = scratch_folder("real");
     let input = GenerationInput { output_folder: &output_folder, name_table: &name_table, include_patterns: &[], picture_source: Some(&packs as &dyn PictureSource) };
     let mut report = GenerationReport::default();
     let screens = generate(&dump_files, &mut PictureCatalogue::default(), &input, &mut report).unwrap();
     assert!(report.failed_screens.is_empty(), "{:?}", report.failed_screens);
-    for screen in ["area-map", "character", "inventory", "item-count", "item-question", "mini-map", "popup", "question", "special-inventory", "task-bar"] {
+    for screen in ["area-map", "character", "dragon-soul", "dragon-soul-refine", "inventory", "item-count", "item-question", "mini-map", "popup", "question", "special-inventory", "task-bar"] {
         assert!(screens.iter().any(|name| name == screen), "{screen} not written");
     }
 
@@ -153,6 +173,10 @@ fn real_dump_reproduces_the_generated_theme_files_of_the_client() {
     // The thin board of the system dialog is filled by its frame: no helper part.
     assert!(common.contains(".thin-board { frame-fill: #00000082; }"));
     assert!(!std::fs::read_to_string(output_folder.join("systemdialog.ui")).unwrap().contains("thin-board-fill"));
+
+    let stones = std::fs::read_to_string(output_folder.join("dragon-soul.css")).unwrap();
+    assert!(stones.contains("#dragon-soul { right: 175; bottom: 77; width: 287; height: 525; }"));
+    assert!(stones.contains("#grade-6 {") && stones.contains("#stone-6 {") && stones.contains("#kind-6 {"));
 
     // Every generated file the client keeps must be what the generator writes today.
     let theme_folder = root.join("src/client/app/themes/classic");

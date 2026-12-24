@@ -2,7 +2,7 @@
 //! without any usable GPU (or software rasterizer) skip them.
 
 use glam::{Mat4, Vec3};
-use hyunasf_render::{AlphaMode, BlockCompression, BoneMatrix, Camera, CameraPose, CapturedImage, DirectionalLight, DrawList, FrameOutcome, FrameView, GpuContext, GpuMesh, GpuSkinnedMesh, GpuTerrainGrid, GpuTexture, InterfaceDrawContent, InterfacePicture, InterfaceQuad, MeshDraw, MeshVertex, MipMapping, PerspectiveProjection, PixelRectangle, Renderer, SkinnedMeshDraw, SkinnedMeshVertex, SkyBoxDescription, SurfaceShine, SurfaceSize, TerrainLayerDescription, TerrainLight, TerrainPatchDescription, TerrainVertex, TextureError, TREE_ALPHA_REFERENCE, TreeDraw, TreeSurface, TreeVertex, TreeView, GpuTreeInstances, GpuTreeMesh, WORLD_UP};
+use hyunasf_render::{AlphaMode, BlockCompression, BoneMatrix, Camera, CameraPose, CapturedImage, DirectionalLight, DrawList, FrameOutcome, FrameView, GpuContext, GpuMesh, GpuSkinnedMesh, GpuTerrainGrid, GpuTexture, InterfaceDrawContent, InterfacePicture, InterfaceQuad, MeshDraw, MeshVertex, MipMapping, PerspectiveProjection, PixelRectangle, Renderer, SkinnedMeshDraw, SkinnedMeshVertex, SkyBoxDescription, SurfaceShine, SurfaceSize, TerrainLayerDescription, TerrainLight, TerrainPatchDescription, TerrainVertex, TextureError, TREE_ALPHA_REFERENCE, TreeDraw, TreeSurface, TreeVertex, TreeView, GpuTreeInstances, GpuTreeMesh, GRASS_SIGHT_DISTANCE, GpuGrassInstances, GrassDraw, GrassView, WORLD_UP};
 
 const TARGET_SIZE: SurfaceSize = SurfaceSize { width: 64, height: 64 };
 const CLEAR_COLOR: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
@@ -33,6 +33,7 @@ fn front_view() -> FrameView {
         clear_color: CLEAR_COLOR,
         fog: None,
         trees: TreeView::default(),
+        grass: GrassView::default(),
         character_highlight_color: [0.0; 3],
         elapsed_seconds: 0.0,
     }
@@ -264,6 +265,50 @@ fn a_skinned_square_follows_its_bones() {
 }
 
 #[test]
+fn a_fading_body_lets_the_world_through_but_not_its_own_far_side() {
+    let Some(mut context) = offscreen_context() else { return };
+    let mut renderer = Renderer::new(&context);
+    let white = GpuTexture::solid_color(&context.device, &context.queue, "white", [255, 255, 255, 255]);
+    let material = renderer.create_material(&context, &white, AlphaMode::Opaque);
+    let (square, rigid_square) = (skinned_facing_square(&context, 1.0), facing_square(&context, 1.0));
+    let (red, green) = ([1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0]);
+    let at_depth = |y: f32| Mat4::from_translation(Vec3::Y * y);
+    let skinned = |y: f32, tint| SkinnedMeshDraw { tint, ..SkinnedMeshDraw::whole(&square, &material, &[], at_depth(y)) };
+    let rigid = |y: f32, tint| MeshDraw { tint, ..MeshDraw::whole(&rigid_square, &material, at_depth(y)) };
+    // Half of a near character's red, half of the blue behind it.
+    const HALF_RED_OVER_CLEAR: [u8; 4] = [109, 0, 128, 255];
+
+    // Unseen, half seen, solid.
+    for (opacity, expected) in [(0.0, CLEAR_PIXEL), (0.5, HALF_RED_OVER_CLEAR), (1.0, NEAR_CHARACTER_RED)] {
+        let mut draw_list = DrawList::new();
+        draw_list.draw_fading(opacity, Vec3::ZERO, |draw_list| draw_list.draw_skinned_mesh(skinned(0.0, red)));
+        assert_pixel_near(&render(&mut context, &mut renderer, &draw_list), 32, 32, expected);
+    }
+
+    // The far part of the same body stays hidden behind the near one, whichever is submitted first.
+    for depths in [[(-1.0, red), (1.0, green)], [(1.0, green), (-1.0, red)]] {
+        let mut draw_list = DrawList::new();
+        draw_list.draw_fading(0.5, Vec3::ZERO, |draw_list| depths.iter().for_each(|(y, tint)| draw_list.draw_skinned_mesh(skinned(*y, *tint))));
+        assert_pixel_near(&render(&mut context, &mut renderer, &draw_list), 32, 32, HALF_RED_OVER_CLEAR);
+    }
+
+    // Another body shows through, even when the near one is submitted first: half green over blue, then half red.
+    let mut draw_list = DrawList::new();
+    for (y, tint) in [(-1.0, red), (1.0, green)] {
+        draw_list.draw_fading(0.5, Vec3::Y * y, |draw_list| draw_list.draw_skinned_mesh(skinned(y, tint)));
+    }
+    assert_pixel_near(&render(&mut context, &mut renderer, &draw_list), 32, 32, [109, 54, 64, 255]);
+
+    // Solid things in front hide it, solid things behind show through; a body without bones fades just the same.
+    for (solid_depth, expected) in [(-1.0, [0, 255, 0, 255]), (1.0, [128, 128, 0, 255])] {
+        let mut draw_list = DrawList::new();
+        draw_list.draw_fading(0.5, Vec3::ZERO, |draw_list| draw_list.draw_mesh(rigid(0.0, red)));
+        draw_list.draw_mesh(rigid(solid_depth, green));
+        assert_pixel_near(&render(&mut context, &mut renderer, &draw_list), 32, 32, expected);
+    }
+}
+
+#[test]
 fn leaf_cards_face_the_camera_at_every_place_and_are_cut_out_by_their_texture() {
     let Some(mut context) = offscreen_context() else { return };
     let mut renderer = Renderer::new(&context);
@@ -430,4 +475,37 @@ fn a_ground_texture_shows_where_its_mask_says_and_an_unused_one_does_not_disturb
         assert!(east_red == 0 && east_green == 0 && east_blue > 0, "doğu: {:?}", image.pixel(38, y));
     }
     assert_eq!(image.pixel(2, 2), CLEAR_PIXEL);
+}
+
+#[test]
+fn grass_stands_where_its_tufts_are_as_far_as_it_is_seen_and_is_cut_out_by_its_picture() {
+    let Some(mut context) = offscreen_context() else { return };
+    let mut renderer = Renderer::new(&context);
+    // The lower half solid green, the upper half see-through.
+    let texels: Vec<u8> = (0..16usize).flat_map(|texel| if texel / 4 >= 2 { [0, 255, 0, 255] } else { [0, 255, 0, 0] }).collect();
+    let texture = GpuTexture::from_rgba8(&context.device, &context.queue, "grass", 4, 4, &texels, MipMapping::Disabled).unwrap();
+    let material = renderer.create_material(&context, &texture, AlphaMode::Opaque);
+    // A tuft is 160 wide and high; the picture is about 1150 wide where it stands.
+    let place = Vec3::ZERO;
+    let tufts = GpuGrassInstances::new(&context.device, "tufts", &[place, Vec3::new(400.0, 0.0, 0.0)]);
+    let eye = Vec3::new(0.0, -1_000.0, 40.0);
+    let view = |character_position: Vec3| FrameView {
+        camera: Camera { pose: CameraPose { eye, target: Vec3::new(0.0, 0.0, 40.0), up: WORLD_UP }, projection: PerspectiveProjection { vertical_field_of_view_radians: 60f32.to_radians(), aspect_ratio: 1.0, near_plane: 1.0, far_plane: 5_000.0 } },
+        grass: GrassView { character_position, ..GrassView::default() },
+        ..front_view()
+    };
+    let mut draw_list = DrawList::new();
+    // Only the first of the two tufts is asked for.
+    draw_list.draw_grass(GrassDraw { instances: &tufts, instance_range: 0..1, material: &material });
+    let mut picture = |character_position: Vec3| {
+        assert_eq!(renderer.render(&mut context, &view(character_position), &draw_list), FrameOutcome::Presented);
+        context.capture_image().unwrap()
+    };
+    let near = picture(Vec3::new(500.0, 0.0, 0.0));
+    let [red, green, blue, _] = near.pixel(32, 32);
+    assert!(red == 0 && blue == 0 && (100..200).contains(&green), "{:?}", near.pixel(32, 32));
+    assert_pixel_near(&near, 32, 26, CLEAR_PIXEL);
+    assert_pixel_near(&near, 54, 32, CLEAR_PIXEL);
+    // Seen by a character too far away there is none.
+    assert_pixel_near(&picture(Vec3::new(GRASS_SIGHT_DISTANCE + 1.0, 0.0, 0.0)), 32, 32, CLEAR_PIXEL);
 }

@@ -52,3 +52,15 @@ fn earlier_packs_override_later_ones_and_missing_packs_are_skipped() {
     assert_eq!(collection.archive("BASE").unwrap().entries().len(), 2);
     std::fs::remove_dir_all(&directory).unwrap();
 }
+
+/// The shipped packs, when they are there: the packs were read from the dictionary of the running original client.
+#[test]
+fn shipped_duplicates_come_from_the_pack_the_original_client_uses() {
+    let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../data/client/pack");
+    let Ok(packs) = PackCollection::open(&directory) else { return };
+    let pack_of = |path: &str| packs.find(path).map(|located| located.archive.name().to_string());
+    // A later pack wins over an earlier one here ...
+    assert_eq!(pack_of("d:/ymir work/environment/skybox/smhtower_l.dds").as_deref(), Some("yw_etc"));
+    // ... and the pack at the top of the list there.
+    assert_eq!(pack_of("d:/ymir work/zone/c/building/c1-031-tower.gr2").as_deref(), Some("patch_halloween_2025"));
+}

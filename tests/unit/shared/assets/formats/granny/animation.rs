@@ -151,3 +151,113 @@ fn an_animation_carries_its_model_as_fast_as_its_longest_way() {
     assert_eq!(Animation { duration: 0.0, ..run.clone() }.carrying_speed(), 0.0);
     assert_eq!(Animation { track_groups: Vec::new(), ..run }.carrying_speed(), 0.0);
 }
+
+/// A curve of `degree` through one component, over the given knots and controls.
+fn spline(degree: u8, knots: &[f32], controls: &[f32]) -> Curve {
+    Curve { format: CurveFormat::DaK32fC32f, degree, dimension: 1, knots: knots.to_vec(), controls: controls.to_vec() }
+}
+
+fn assert_near(actual: &[f32], expected: &[f32], context: &str) {
+    assert!(actual.len() == expected.len() && actual.iter().zip(expected).all(|(actual, expected)| (actual - expected).abs() < 1e-5), "{context}: {actual:?} instead of {expected:?}");
+}
+
+/// The textbook weights of uniform B-splines: a control in the middle of its neighbours pulls the curve, which passes
+/// beside it.
+#[test]
+fn higher_degrees_are_b_splines() {
+    let knots: Vec<f32> = (0..8).map(|knot| knot as f32).collect();
+    let peak = [0.0, 0.0, 0.0, 0.0, 24.0, 0.0, 0.0, 0.0];
+    for (degree, time, expected) in [(2, 4.0, 12.0), (2, 4.5, 18.0), (2, 5.0, 12.0), (2, 5.5, 3.0), (3, 4.0, 4.0), (3, 5.0, 16.0), (3, 5.5, 11.5), (3, 6.0, 4.0)] {
+        assert_near(&spline(degree, &knots, &peak).sample(time, false).unwrap(), &[expected], &format!("degree {degree} at {time}"));
+    }
+    // Controls on a line stay on it at every degree, and the weights always add up to one.
+    for degree in 1..=3 {
+        assert_near(&spline(degree, &knots, &[7.0; 8]).sample(3.3, false).unwrap(), &[7.0], &format!("constant, degree {degree}"));
+    }
+    // A scale matrix is blended with the same weights as a position.
+    let matrices = Curve { dimension: 9, controls: peak.iter().flat_map(|value| [*value; 9]).collect(), ..spline(2, &knots, &[]) };
+    assert_near(&matrices.sample(4.5, false).unwrap(), &[18.0; 9], "matrix");
+}
+
+/// Height of `Bip01` in `ivan_ch2026_mount2/wait1.gr2`; the expected values are those of the original `granny2.dll`.
+/// Its first knot is stored three times. Read as values at their knots, the controls made the mount fall at once to the
+/// third one.
+#[test]
+fn repeated_end_knots_make_a_curve_start_at_its_first_control() {
+    let height = spline(3, &[0.0, 0.0, 0.0, 1.765_517_2, 3.503_448_2, 5.268_965_7, 6.979_310_5], &[0.310_199_32, 0.344_976_13, 0.226_735_03, 0.320_400_5, 0.306_489_8, 0.311_126_7, 0.310_199_32]);
+    let expected = [(0.0, 0.310_199_3), (0.035, 0.312_157_4), (0.28, 0.320_184_5), (1.12, 0.298_253_8), (1.96, 0.268_688_4), (3.36, 0.298_673_1), (5.04, 0.310_501_5), (6.72, 0.310_422_8), (7.0, 0.310_164_3)];
+    for (time, value) in expected {
+        assert_near(&height.sample(time, false).unwrap(), &[value], &format!("{time} s"));
+    }
+}
+
+/// `Bone001` of `plechi_ch2023_monster5/dead.gr2` has neighbouring quaternions on opposite sides. The expected value is
+/// that of the original `granny2.dll`, which blends them as they are stored.
+#[test]
+fn a_quaternion_spline_keeps_the_signs_of_the_file_and_is_normalized() {
+    let controls = vec![-0.026_176_333, -0.400_845_62, 0.214_179_93, 0.890_373_3, -0.079_867_005, -0.393_637_96, 0.332_092_23, 0.853_454_9, 0.038_088_44, -0.399_852_93, 0.069_422_364, 0.913_152_46, -0.373_180_24, 0.148_663_52, 0.780_742_7, -0.478_619_4, 0.078_183_77, -0.393_983_22, -0.022_939_384, 0.915_499];
+    let curve = Curve { format: CurveFormat::DaK32fC32f, degree: 2, dimension: 4, knots: vec![1.732_473_7, 1.757_213_7, 1.781_905_3, 1.806_645_3, 1.831_385_3], controls };
+    assert_near(&curve.sample(1.789_855_1, true).unwrap(), &[-0.011_212_5, -0.401_505_4, 0.180_841_4, 0.897_755], "stored signs");
+    // Degree 1 still takes the shorter arc.
+    let straight = Curve { degree: 1, knots: vec![0.0, 1.0], controls: vec![0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, -1.0], ..curve };
+    assert_near(&straight.sample(0.5, true).unwrap(), &[0.0, 0.0, 0.0, 1.0], "degree 1");
+}
+
+fn sample_looping(curve: &Curve, time: f32, duration: f32) -> Vec<f32> {
+    curve.sample_looping(time, duration, true).unwrap()
+}
+
+/// The last knot of a looping motion is the first one of its next round: both ends shape each other, and the body goes
+/// over the seam as if there were none.
+#[test]
+fn a_looping_curve_runs_over_its_seam() {
+    let peak_at_the_seam = spline(2, &[0.0, 1.0, 2.0, 3.0, 4.0], &[24.0, 0.0, 0.0, 0.0, 24.0]);
+    for (time, expected) in [(0.0, 12.0), (0.5, 18.0), (1.0, 12.0), (1.5, 3.0), (2.5, 0.0), (3.5, 3.0)] {
+        assert_near(&sample_looping(&peak_at_the_seam, time, 4.0), &[expected], &format!("{time} s"));
+    }
+    assert!((sample_looping(&peak_at_the_seam, 3.999_9, 4.0)[0] - 12.0).abs() < 0.01);
+    // Played once, the curve starts at its first control.
+    assert_eq!(peak_at_the_seam.sample(0.0, false).unwrap(), [24.0]);
+    // Lines close the round too, steps do not change.
+    let ends_apart = |degree| spline(degree, &[0.0, 1.0, 2.0], &[10.0, 20.0, 0.0]);
+    assert_near(&sample_looping(&ends_apart(1), 1.5, 2.0), &[15.0], "a line back to the start");
+    assert_near(&sample_looping(&ends_apart(0), 1.5, 2.0), &[20.0], "a step");
+    // Two knots are one round of a single value.
+    assert_near(&sample_looping(&spline(2, &[0.0, 1.0], &[5.0, 5.0]), 0.7, 1.0), &[5.0], "one knot a round");
+}
+
+/// Height of `Bip01` in `ivan_ch2026_mount2/run.gr2`, looping; the expected values are those of the original `granny2.dll`.
+#[test]
+fn the_seam_of_a_run_is_that_of_the_original() {
+    let duration = 0.666_666_7;
+    let height = spline(3, &[0.0, 0.002_617_801, 0.005_235_602, 0.667_539_24], &[0.317_640_96, 0.237_178_46, 0.380_660_53, 0.317_640_96]);
+    for (time, expected) in [(0.0, 0.318_380_1), (0.632_302_4, 0.326_406_7), (0.652_920_96, 0.321_967_3), (0.659_793_8, 0.320_238_4)] {
+        assert_near(&sample_looping(&height, time, duration), &[expected], &format!("{time} s"));
+    }
+}
+
+/// A turn can end on the negative of the quaternion it began with, the same rotation: the round after it continues with
+/// that sign instead of blending two opposite quaternions into nothing.
+#[test]
+fn a_looping_quaternion_that_changed_its_sign_goes_on_turning() {
+    let half_turns: Vec<f32> = (0..=4).flat_map(|step| { let half_angle = std::f32::consts::PI * step as f32 / 4.0; [0.0, 0.0, half_angle.sin(), half_angle.cos()] }).collect();
+    let spin = Curve { format: CurveFormat::DaK32fC32f, degree: 2, dimension: 4, knots: vec![0.0, 1.0, 2.0, 3.0, 4.0], controls: half_turns };
+    let first = sample_looping(&spin, 0.0, 4.0);
+    let last = sample_looping(&spin, 3.999_99, 4.0);
+    let agreement: f32 = first.iter().zip(&last).map(|(first, last)| first * last).sum();
+    assert!(agreement.abs() > 0.9999, "{first:?} {last:?}");
+    // Half a control before the first one: an eighth of a turn back.
+    let expected = [0.0, 0.0, -(std::f32::consts::PI / 8.0).sin(), (std::f32::consts::PI / 8.0).cos()];
+    let agreement: f32 = first.iter().zip(expected).map(|(first, expected)| first * expected).sum();
+    assert!(agreement.abs() > 0.9999, "{first:?}");
+}
+
+#[test]
+fn a_looping_skeleton_wraps_its_time() {
+    let track = TransformTrack { name: "Bip01".into(), position: Curve { dimension: 3, controls: [24.0, 0.0, 0.0, 0.0, 24.0].iter().flat_map(|value| [*value; 3]).collect(), ..spline(2, &[0.0, 1.0, 2.0, 3.0, 4.0], &[]) }, orientation: Curve::identity(CurveFormat::DaIdentity, 4), scale_shear: Curve::identity(CurveFormat::DaIdentity, 9) };
+    let skeleton = Skeleton { name: "test".into(), bones: vec![Bone::new("Bip01", None, BoneTransform::IDENTITY)], ..Skeleton::default() };
+    let animation = Animation { duration: 4.0, track_groups: vec![TrackGroup { transform_tracks: vec![track], ..TrackGroup::default() }], ..Animation::default() };
+    let height_at = |time: f32| animation.sample_looping_skeleton(&skeleton, time)[0].position[2];
+    assert_eq!((height_at(0.0), height_at(8.5), height_at(-0.5)), (12.0, 18.0, 3.0));
+    assert_eq!(Animation { duration: 0.0, ..animation.clone() }.sample_looping_skeleton(&skeleton, 0.0)[0].position[2], 24.0);
+}

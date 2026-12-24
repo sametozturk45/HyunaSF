@@ -52,14 +52,14 @@ fn nonsensical_dynamic_lengths_are_refused() {
 }
 
 #[test]
-fn a_flying_light_the_client_does_not_draw_yet_leaves_the_stream_intact() {
+fn a_flying_light_leaves_the_stream_intact() {
     let fly = CreateFly { header: header::CREATE_FLY, kind: FLY_HP_SMALL, start_vid: 7, end_vid: 1 }.to_wire_bytes();
     let mut buffer = BytesMut::from(&fly[..]);
     buffer.extend_from_slice(&fly);
     buffer.extend_from_slice(&[253, 3]);
     for _ in 0..2 {
         let packet = take_packet(&mut buffer).unwrap().unwrap();
-        assert_eq!(decode_server_packet(packet).unwrap(), ServerEvent::Other { header: header::CREATE_FLY, bytes: Bytes::from(fly.clone()) });
+        assert_eq!(decode_server_packet(packet).unwrap(), ServerEvent::FlightSent { kind: FLY_HP_SMALL, start_vid: 7, end_vid: 1 });
     }
     assert_eq!(decode_server_packet(take_packet(&mut buffer).unwrap().unwrap()).unwrap(), ServerEvent::PhaseChanged(3));
     assert!(buffer.is_empty());

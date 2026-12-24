@@ -163,6 +163,10 @@ fn every_grade_with_a_motion_of_its_own_plays_it() {
     assert_eq!([0, 1, 3].map(|grade| catalog.get(61).unwrap().motion_index_at(grade)), [Some(1), Some(26), Some(76)]);
     // Grades beyond the ones with a motion fall back to the first grade's.
     assert_eq!([1, 2].map(|grade| catalog.get(62).unwrap().motion_index_at(grade)), [Some(27), Some(2)]);
+    // Only the skills whose motion repeats a part say how often.
+    let repeated = usable_skill_line("46", "", "", "16", "4").split('\t').enumerate().map(|(column, text)| if column == 16 { "2 + floor(6 * SkillPoint)" } else { text }).collect::<Vec<_>>().join("\t");
+    let repeating = SkillCatalog::parse(repeated.as_bytes(), CodePage::Windows1254);
+    assert_eq!((repeating.get(46).unwrap().motion_pass_count_formula.as_str(), catalog.get(61).unwrap().motion_pass_count_formula.as_str()), ("2 + floor(6 * SkillPoint)", ""));
     // An empty motion column is a skill without a motion.
     assert_eq!(catalog.get(63).unwrap().motion_index_at(0), None);
 }

@@ -77,6 +77,10 @@ pub enum InventoryRequest {
     RefuseWornDrop,
     /// The special inventory is to be shown when it is hidden and hidden when it is shown.
     ToggleSpecialInventory,
+    /// The window of the dragon stones is to be shown when it is hidden and hidden when it is shown.
+    ToggleDragonSoul,
+    /// The wiki window is to be shown when it is hidden and hidden when it is shown.
+    ToggleWiki,
 }
 
 /// A part of a window that holds items, and the cell of the inventory window its first cell is.
@@ -146,6 +150,11 @@ impl ShownItems {
 
     /// Writes the items that lie in `part` into it, and which of its cells it shows.
     pub fn write_part(&self, view: &mut ScreenView, part: ItemPart) {
+        self.write_part_dimming(view, part, |_| false);
+    }
+
+    /// [`Self::write_part`], with the items of the cells `is_held_back` names shown as held back (dimmed).
+    pub fn write_part_dimming(&self, view: &mut ScreenView, part: ItemPart, is_held_back: impl Fn(u16) -> bool) {
         view.set_first_shown_cell(part.id, usize::from(part.first_shown_cell - part.first_cell));
         let slot_items = self.items.iter().filter(|item| part.holds(item.cell)).map(|item| SlotItem {
             height_cells: item.height_cells,
@@ -153,6 +162,7 @@ impl ShownItems {
             count_text: (item.count > 1).then(|| item.count.to_string()),
             tooltip: item.tooltip.clone(),
             is_marked: item.is_switched_on || self.new_item_cells.contains(&item.cell),
+            is_dimmed: is_held_back(item.cell),
             ..SlotItem::new(usize::from(item.cell - part.first_cell), item.icon_path.clone())
         });
         view.set_slot_items(part.id, slot_items.collect());

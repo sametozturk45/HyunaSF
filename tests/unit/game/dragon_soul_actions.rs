@@ -147,7 +147,7 @@ fn the_stored_deck_runs_again_after_login() {
     let stored = [AffectElement { kind: DECK_AFFECTS[0], ..AffectElement::default() }, AffectElement { kind: dragon_soul::AFFECT_QUALIFIED, ..AffectElement::default() }];
     again.resume_alchemy(&stored, &tables);
     assert!(works(&again, FIRST_DECK_WHITE));
-    assert_eq!(again.alchemy_affect_kinds(), [dragon_soul::AFFECT_QUALIFIED, DECK_AFFECTS[0]]);
+    assert!(again.has_affect(dragon_soul::AFFECT_QUALIFIED) && again.has_affect(DECK_AFFECTS[0]) && !again.has_affect(DECK_AFFECTS[1]));
     assert!(again.remove_affects_by_client_key(DECK_AFFECTS[0]).is_empty(), "a click on the effect does not end it");
 }
 

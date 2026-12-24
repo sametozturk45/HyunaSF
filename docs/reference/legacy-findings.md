@@ -134,5 +134,7 @@ Port **amaçlanan kuralı** uygular (hiçbir peer'in çalışma/yedek aralığı
   taşındı (F4.17e).
 - `LoadAffect` sonunda can ve SP tamamen doldurulur (`@fixme118`): her giriş karakteri iyileştirir. Rust'ta taşınmadı, kayıtlı değer
   gelir; karar kullanıcının.
+- `ProcessAffect` SP bedelini yalnız bedeli taşıyan etkiden alır: 63 gibi iki bonuslu becerinin ikinci bonusu SP bitince kapanmaz. Rust'ta
+  korundu (F4.26).
 - `CalcAttackRating` kurbanın kaçınmasını saldıranın seviyesiyle hesaplar; Rust'ta korundu.
 - Savaş türü `SPECIAL` olan canavarların düz vuruşu yoktur (113 canavar / taş); Rust'ta yakın dövüş vururlar.

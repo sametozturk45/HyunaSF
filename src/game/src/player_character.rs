@@ -4,6 +4,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use hyunasf_protocol::generated::common_packets::AffectElement;
 use hyunasf_protocol::generated::game_to_client::{SpecialEffect, ChangeSkillGroup, CharacterAdd, CharacterAdditionalInfo, CharacterUpdate, MainCharacter, PointChange, Points, SkillLevel};
 use hyunasf_protocol::generated::headers::game_to_client;
 use hyunasf_protocol::generated::tables::{ItemPos, PlayerItem, PlayerSkill, PlayerTable};
@@ -18,7 +19,7 @@ use crate::vitals::{MaximumRatio, Vitals};
 use crate::equipment::{self, Wearer};
 use crate::generated::experience_table::EXPERIENCE_TABLE;
 use crate::gm::GmLevel;
-use crate::affects::{Affect, AffectList};
+use crate::affects::{Affect, AffectChange, AffectList};
 use crate::auto_recovery::{self, AutoRecoveryItem, AutoRecoveryKind};
 use crate::quest::player_quests::PlayerQuests;
 use crate::inventory::{self, Inventory, ItemChange, Slot, WINDOW_DRAGON_SOUL, WINDOW_EQUIPMENT, WINDOW_INVENTORY};
@@ -724,10 +725,9 @@ impl PlayerCharacter {
     pub fn recovery_tick(&mut self) -> Vec<Vec<u8>> {
         let mut packets = Vec::new();
         let pools_before = (self.hit_point_recovery, self.spell_point_recovery);
-        for ended in self.affects.tick() {
-            packets.push(ended.remove_packet());
-            packets.extend(self.point_bonus_packets(ended.apply_on));
-        }
+        let effects = self.affects.tick(self.table.sp);
+        packets.extend(self.spend_spell_points(effects.spent_spell_points).filter(|_| effects.spent_spell_points > 0));
+        packets.extend(self.ended_affect_packets(&effects.ended));
         if self.hit_point_recovery > 0 {
             let snapshot = self.vitals.snapshot();
             if snapshot.hit_points >= snapshot.max_hit_points {
@@ -1582,22 +1582,69 @@ impl PlayerCharacter {
         if crate::dragon_soul_actions::is_alchemy_affect(key) {
             return Vec::new();
         }
-        let mut packets = Vec::new();
-        for removed in self.affects.remove_by_client_key(key) {
-            packets.push(removed.remove_packet());
-            packets.extend(self.point_bonus_packets(removed.apply_on));
-        }
-        packets
+        let removed = self.affects.remove_by_client_key(key);
+        self.ended_affect_packets(&removed)
     }
 
     /// Ends every effect of a skill (original `RemoveAffect(skill)`): the packets for the owner.
     pub fn remove_affects_of(&mut self, kind: u32) -> Vec<Vec<u8>> {
+        let removed = self.affects.remove_kind(kind);
+        self.ended_affect_packets(&removed)
+    }
+
+    /// The buffs of a character that died are over (original `Dead`: `ClearAffect(true)`); potions and elixirs go on.
+    /// Returns the packets for the owner, none while the character lives.
+    pub fn end_affects_of_the_dead(&mut self) -> Vec<Vec<u8>> {
+        if !self.vitals.is_dead() {
+            return Vec::new();
+        }
+        let ended = self.affects.end_by_death();
+        self.ended_affect_packets(&ended)
+    }
+
+    /// The client forgets the effects that ended and learns the points without them.
+    fn ended_affect_packets(&self, ended: &[Affect]) -> Vec<Vec<u8>> {
+        ended.iter().flat_map(|affect| std::iter::once(affect.remove_packet()).chain(self.point_bonus_packets(affect.apply_on))).collect()
+    }
+
+    /// The effects the character left the game with run again for the time they had left (original `LoadAffect`).
+    /// The ones of the alchemy start with their stones (`resume_alchemy`). Returns the packets for the owner.
+    pub fn resume_affects(&mut self, stored: &[AffectElement], tables: Option<&BootTables>) -> Vec<Vec<u8>> {
         let mut packets = Vec::new();
-        for removed in self.affects.remove_kind(kind) {
-            packets.push(removed.remove_packet());
-            packets.extend(self.point_bonus_packets(removed.apply_on));
+        for affect in stored.iter().filter(|element| !crate::dragon_soul_actions::is_alchemy_affect(element.kind)).map(Affect::from_element) {
+            // One that was started again before the stored ones arrived is the newer one.
+            if self.affects.contains(affect.kind, affect.apply_on) {
+                continue;
+            }
+            // An elixir runs only as long as its item is there.
+            let has_lost_item = affect.item_id != 0 && self.inventory.slot_of_id(affect.item_id).is_none();
+            if has_lost_item || !affect.comes_back() {
+                self.affects.forget_stored(&affect);
+                continue;
+            }
+            let apply_on = affect.apply_on;
+            packets.push(affect.add_packet());
+            self.affects.restore(affect);
+            packets.extend(self.point_bonus_packets(apply_on));
+        }
+        // The health was saved with the effects on, like the one with the gear on.
+        let before = self.vitals.snapshot().hit_points;
+        self.gear_resumed(tables);
+        let after = self.vitals.snapshot().hit_points;
+        if after > before {
+            packets.push(self.hit_points_change_packet(after - before, after));
         }
         packets
+    }
+
+    /// The effects that started and ended since the last time, for the db service.
+    pub fn take_affect_changes(&mut self) -> Vec<AffectChange> {
+        self.affects.take_changes()
+    }
+
+    /// The running effects with the time they have left, for the db service.
+    pub fn stored_affects(&self) -> Vec<AffectElement> {
+        self.affects.stored_elements()
     }
 
     /// Applies what a support skill does to this character (original `ComputeSkill` on the victim): timed bonuses
@@ -1616,10 +1663,7 @@ impl PlayerCharacter {
                         Vec::new()
                     };
                     // The client first forgets the effects that were replaced, then lists the new one.
-                    for removed in replaced {
-                        packets.push(removed.remove_packet());
-                        packets.extend(self.point_bonus_packets(removed.apply_on));
-                    }
+                    packets.extend(self.ended_affect_packets(&replaced));
                     packets.push(add_packet);
                     packets.extend(self.point_bonus_packets(apply_on));
                 }

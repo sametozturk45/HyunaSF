@@ -302,8 +302,7 @@ Buff / destek (`skill_casting::support_effects` → `PlayerCharacter::apply_skil
   yansıtma...) listeye girer; savaş formüllerine F4.17a ve F4.22 ile bağlandı.
 
 Yavaşlatma / sersemletme / zehir / yanma / kanama F4.23a ile (canavarlara), oklar F4.23b ile geldi. Henüz yok:
-parti buff'ları, `MUYEONG`/charge becerileri, `AMSEOP` arkadan vuruş çarpanı, zincir şimşek, buff'ların DB'ye kaydedilmesi (oturum kapanınca
-buff'lar kaybolur), süre başına SP maliyetinin (`sp_cost`) düşülmesi.
+parti buff'ları, `MUYEONG`/charge becerileri, `AMSEOP` arkadan vuruş çarpanı, zincir şimşek. Buff'ların kaydı ve süre başına SP bedeli F4.26 ile geldi.
 
 ### F4.12b-3 — buff etkileri (2026-11-29)
 * Karakter penceresi: `ComputeBattlePoints` portu — saldırı/savunma/büyü saldırısı/büyü savunması/silah hasarı (`point_value`) ve
@@ -326,8 +325,7 @@ buff'lar kaybolur), süre başına SP maliyetinin (`sp_cost`) düşülmesi.
 * **Güneş / Ay özütleri** (`auto_recovery.rs`): 72723–72726 / 72727–72730 (özgün), 76004/76005/76021/76022, 79012/79013 ve bu tablodaki eski
   39037–39042. Kullanınca açılır/kapanır (yığından bir tane ayrılır), açıkken her saniye eksik HP (güneş) / SP (ay) kadarını kendi
   deposundan iyileşme havuzuna aktarır; depo bitince eşya yok olur ve etki listeden düşer. "E" özütleri açıkken maksimumu %4 artırır.
-  Etki listesi simgesi `NEW_AFFECT_AUTO_HP/SP_RECOVERY` (534/535). Henüz yok: oturum kapanınca etkinin DB'ye kaydı (özüt eşyası "açık"
-  kalır, bir kez daha kullanınca yeniden çalışır).
+  Etki listesi simgesi `NEW_AFFECT_AUTO_HP/SP_RECOVERY` (534/535). Çalışan özüt girişte kaldığı yerden sürer (F4.26).
 
 ## F4.16 — kostümler (2026-12-06)
 
@@ -1013,8 +1011,8 @@ hedef uygun değilse kutuda ilk boş yer bulunur, yer yoksa `[LS;1130]`.
 
 **Desteler.** `/dragon_soul activate <0|1>` ve `deactivate`. Yalnız çalışan destedeki, süresi olan taşların efsunları sayılır. Süre yalnız
 çalışırken düşer, dakikada bir ve bitince yazılır; biten taş kaybolmaz, durur. Çalışan taş kalmazsa deste kapanır. Çalışan deste
-(etki 541 / 542) ve ehliyet (540) `GD_ADD_AFFECT` / `GD_REMOVE_AFFECT` ile saklanır, girişte yeniden başlar. **Öbür etkiler hâlâ
-saklanmıyor** (kart #22); veritabanındaki satırlarına dokunulmaz.
+(etki 541 / 542) ve ehliyet (540) `GD_ADD_AFFECT` / `GD_REMOVE_AFFECT` ile saklanır, girişte yeniden başlar. Öbür etkiler
+F4.26'dan beri aynı yoldan saklanır.
 
 **Arındırma.** Sınıf ve saflık: iki eş taş, sonuç tablodaki ağırlıklarla; çıkan taş yenidir (efsun ve süre baştan). Seviye: bir taş + bir
 malzeme; başarısızlıkta bir seviye düşer, +0 yok olur; efsun türleri kalır, değerleri tablodan yeniden hesaplanır. Süre her durumda tama
@@ -1051,6 +1049,33 @@ kalp çıkarma, bir dakikada 60 saniye düşme, çıkarma. db servisi yeniden ba
 SQL'den geri geldi. Başsız Rust client'ta taş penceresi takılı taşı ve etkin desteyi gösterdi.
 **Doğrulanmadı:** canlıda süre doldurma, çıkarıcı ve 71097 (birim testinde), süresi biten taş, simyacı dükkânı, client penceresinden
 fareyle arındırma, özgün (Wine) client.
+
+## F4.26 — etkilerin kaydı, SP bedeli ve ölüm (2026-12-24)
+
+Kaynak: `char_affect.cpp` (`ProcessAffect`, `SaveAffect`, `LoadAffect`, `ClearAffect`). Kod: `affects.rs` (kurallar), `player_character.rs`
+(`resume_affects`, `end_affects_of_the_dead`), `connection.rs` (`store_affects`, `store_running_affects`). Testler:
+`tests/unit/game/affects.rs`, `tests/unit/game/player_character.rs`, `tests/player/effects.rs`.
+
+- **Kayıt:** başlayan etki `GD_ADD_AFFECT`, biten `GD_REMOVE_AFFECT` ile o an db'ye gider (`AffectList` ne başladığını ve bittiğini sırasıyla
+  yazar, bağlantı yollar). Oyundan çıkarken, ışınlanırken ve karakter seçimine dönerken çalışanlar kalan süreleriyle yeniden yazılır.
+  Karakter oyunda değilken süre işlemez.
+- **Girişte:** etkiler kalan süreleriyle döner, client listesi ve görünüm güncellenir. Can kaydedilen değerdir, buff'ın azami canı geri
+  gelince kırpılmaz. Eşyası kalmamış özüt ve 78 (Muyeong) dönmez, satırı silinir (özgün satırı bırakır).
+- **Işınlanma:** client eski bağlantı bitmeden dönmüş olabilir; eski bağlantı etkileri ışınlanırken bir kez yazar, sonra yazmaz.
+- **Saklanmayanlar** (`IS_NO_SAVE_AFFECT`): 215, 222, 335, 336, 500-509, 533, 704, 812.
+- **SP bedeli:** `szDurationSPCostPoly` > 0 olan beceriler (63, 79, 174) saniyede bir SP alır; yetmezse etki biter, eksik kalan alınmaz. Sıra
+  listenin sırasıdır.
+- **Ölüm:** buff'lar ve quest bonusları biter; 500-599 (iksir, özüt, deste), 223, 314-333, 705, 708 ve 814 sürer. Özgün ölüm anında siler, biz en
+  geç bir saniye sonra (etki vuruşunda).
+
+**Korunan tuhaflık:** iki bonuslu becerinin (63) SP bedeli yalnız ilk etkisindedir; SP bitince ikinci bonus süresi dolana kadar sürer.
+
+**Taşınmayanlar:** sohbet engelinin (223) kendisi, lonca becerilerinin savaş şartı, saç etkisi (514), premium süreleri.
+
+**Doğrulama:** clippy sıfır uyarı; `cargo test --workspace` 2310 geçti / 0 kaldı / 61 atlandı (yalnız `hyunasf-tools` belge testi derlenmedi: Tool
+Developer'ın o sırada yarım olan `management` modülleri). Dokuz kural bilerek bozuldu, dokuzu da yakalandı. Canlıda (test hesabı, sura, geçici bot): 63 saniyede 13 SP aldı,
+SP bitince kapandı; 63 ve hız iksiri yeniden girişte kalan süreyle döndü, elle kaldırılınca dönmedi. **Doğrulanmadı:** canlıda
+ölüm, özüt ve ışınlanma (testte var); gerçek pencere; özgün (Wine) client.
 
 ## F4.25 — evcil hayvan ve kış kostüm setleri (2026-12-23, commit'lenmedi)
 

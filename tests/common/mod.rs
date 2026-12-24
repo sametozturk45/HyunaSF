@@ -261,11 +261,14 @@ pub async fn connect_recording(
                 }
                 game_to_db::ADD_AFFECT => {
                     let request = hyunasf_protocol::generated::game_to_db::AddAffect::decode(&mut &frame.payload[..]).unwrap();
-                    stored_affects.entry(request.pid).or_default().push(request.elem);
+                    // The key of the table: a second value for the same effect and point is a row of its own.
+                    let stored = stored_affects.entry(request.pid).or_default();
+                    stored.retain(|affect| (affect.kind, affect.apply_on, affect.apply_value) != (request.elem.kind, request.elem.apply_on, request.elem.apply_value));
+                    stored.push(request.elem);
                 }
                 game_to_db::REMOVE_AFFECT => {
                     let request = hyunasf_protocol::generated::game_to_db::RemoveAffect::decode(&mut &frame.payload[..]).unwrap();
-                    stored_affects.entry(request.pid).or_default().retain(|affect| affect.kind != request.kind);
+                    stored_affects.entry(request.pid).or_default().retain(|affect| (affect.kind, affect.apply_on) != (request.kind, request.apply_on));
                 }
                 game_to_db::PLAYER_DELETE => {
                     let request = PlayerDeletePacket::decode(&mut &frame.payload[..]).unwrap();

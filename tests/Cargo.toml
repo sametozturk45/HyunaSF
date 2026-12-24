@@ -189,6 +189,10 @@ name = "player_chat"
 path = "player/chat.rs"
 
 [[test]]
+name = "player_effects"
+path = "player/effects.rs"
+
+[[test]]
 name = "player_mounts"
 path = "player/mounts.rs"
 

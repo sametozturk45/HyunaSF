@@ -30,7 +30,8 @@ fn alchemy_affect(kind: u32) -> Affect {
     Affect::plain(kind, POINT_NONE as u8, 0, INFINITE_AFFECT_DURATION)
 }
 
-/// Whether an effect is one of the alchemy's (they are the ones that are stored, and the player cannot click them away).
+/// Whether an effect is one of the alchemy's: the player cannot click them away, and after a login they start with their
+/// stones ([`PlayerCharacter::resume_alchemy`]).
 pub fn is_alchemy_affect(kind: u32) -> bool {
     kind == dragon_soul::AFFECT_QUALIFIED || DECK_AFFECTS.contains(&kind)
 }
@@ -39,11 +40,6 @@ impl PlayerCharacter {
     /// The deck that runs (original `DragonSoul_GetActiveDeck`).
     pub fn active_deck(&self) -> Option<usize> {
         DECK_AFFECTS.iter().position(|kind| self.has_affect(*kind))
-    }
-
-    /// The effects of the alchemy that run now, for the db service.
-    pub fn alchemy_affect_kinds(&self) -> Vec<u32> {
-        std::iter::once(dragon_soul::AFFECT_QUALIFIED).chain(DECK_AFFECTS).filter(|kind| self.has_affect(*kind)).collect()
     }
 
     /// Original `DragonSoul_GiveQualification`: the packets for the client (none when the character has it already).

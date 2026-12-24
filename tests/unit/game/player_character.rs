@@ -1451,3 +1451,79 @@ fn plain_shots_belong_to_the_assassin_and_cost_only_the_dagger_group() {
     assert_eq!(cost(5, 1), Some(5), "the assassin of the other sex");
     assert_eq!([0, 2, 3].map(|job| cost(job, 0)), [None, None, None]);
 }
+
+// --- effects that are stored, cost SP or end with a death ----------------------------------------------
+
+/// A buff of the skill `kind` as the caster gets it.
+fn timed(apply_on: usize, amount: i32, sp_cost: i32) -> SkillEffect {
+    SkillEffect::Timed { apply_on: apply_on as u8, amount, flag: 21, duration_seconds: 60, sp_cost, replaces: true }
+}
+
+#[test]
+fn a_toggle_skill_takes_spell_points_every_second_and_ends_when_they_are_gone() {
+    let mut character = warrior(); // 260 SP
+    character.apply_skill_effects(63, &[timed(POINT_ATT_GRADE_BONUS, 30, 100)]);
+    let packets = character.recovery_tick();
+    assert_eq!((character.points_packet().points[POINT_SP], packets.len()), (160, 1), "one change of the SP");
+    character.recovery_tick();
+    assert!(character.has_affect(63));
+    let last = character.recovery_tick();
+    assert!(!character.has_affect(63));
+    assert_eq!(character.points_packet().points[POINT_SP], 60, "what is not enough is not taken");
+    assert_eq!(last[0][0], game_to_client::AFFECT_REMOVE);
+}
+
+#[test]
+fn a_buff_without_upkeep_leaves_the_spell_points_alone() {
+    let mut character = warrior();
+    character.apply_skill_effects(4, &[timed(POINT_ATT_GRADE_BONUS, 30, 0)]);
+    assert!(character.recovery_tick().is_empty());
+    assert_eq!(character.points_packet().points[POINT_SP], 260);
+}
+
+#[test]
+fn stored_effects_run_again_with_the_time_they_had_left() {
+    let mut character = warrior();
+    let maximum = character.max_hit_points();
+    character.apply_skill_effects(4, &[timed(POINT_MAX_HP, 500, 0)]);
+    character.vitals.recover(500);
+    character.recovery_tick();
+    let (stored, table) = (character.stored_affects(), character.save_table(1, ""));
+    assert_eq!((stored.len(), stored[0].duration, i64::from(table.hp)), (1, 59, maximum + 500));
+
+    let mut again = PlayerCharacter::new(1, table, 1);
+    assert_eq!(again.vitals.snapshot().hit_points, maximum, "without the buff the maximum cuts the health");
+    let packets = again.resume_affects(&stored, None);
+    assert_eq!(packets[0][0], game_to_client::AFFECT_ADD);
+    assert_eq!((again.max_hit_points(), again.vitals.snapshot().hit_points), (maximum + 500, maximum + 500));
+    assert_eq!(again.affect_flags()[0], 1 << 20, "the aura is back");
+    assert!(again.take_affect_changes().is_empty(), "the database knows it already");
+    // The same effect is not started twice.
+    assert!(again.resume_affects(&stored, None).is_empty());
+}
+
+#[test]
+fn an_elixir_without_its_item_and_the_storm_of_flames_do_not_come_back() {
+    let mut character = warrior();
+    let elixir = |kind, item_id| AffectElement { kind, apply_value: 4, flag: item_id, duration: 1000, ..AffectElement::default() };
+    character.inventory.put(PlayerItem { id: 900, window: WINDOW_INVENTORY, pos: 3, vnum: 72723, count: 1, ..PlayerItem::default() });
+    let stored = [elixir(auto_recovery::AFFECT_AUTO_HP_RECOVERY, 900), elixir(auto_recovery::AFFECT_AUTO_SP_RECOVERY, 901), AffectElement { kind: 78, duration: 44, ..AffectElement::default() }];
+    character.resume_affects(&stored, None);
+    assert!(character.has_affect(auto_recovery::AFFECT_AUTO_HP_RECOVERY));
+    assert!(!character.has_affect(auto_recovery::AFFECT_AUTO_SP_RECOVERY) && !character.has_affect(78));
+    assert_eq!(character.affect_flags()[0], 0, "the item id is no look effect");
+    let forgotten = |kind| AffectChange::Ended { kind, apply_on: 0 };
+    assert_eq!(character.take_affect_changes(), [forgotten(auto_recovery::AFFECT_AUTO_SP_RECOVERY), forgotten(78)]);
+}
+
+#[test]
+fn the_buffs_of_a_character_end_only_when_it_dies() {
+    let mut character = warrior();
+    character.apply_skill_effects(4, &[timed(POINT_ATT_SPEED, 20, 0)]);
+    assert!(character.end_affects_of_the_dead().is_empty());
+    character.vitals.take_damage(10_000_000);
+    let packets = character.end_affects_of_the_dead();
+    assert_eq!(packets[0][0], game_to_client::AFFECT_REMOVE);
+    assert_eq!(character.update_packet().attack_speed, 100);
+    assert!(character.end_affects_of_the_dead().is_empty(), "only once");
+}

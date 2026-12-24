@@ -28,6 +28,7 @@ use hyunasf_protocol::wire::{FixedCString, WireCodec};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tracing::{debug, info, warn};
 
+use crate::affects::AffectChange;
 use crate::item_attributes::NewItemBonuses;
 use crate::auth_sessions::LoginTicket;
 use crate::character_creation::build_new_character;
@@ -165,8 +166,8 @@ pub struct ClientConnection<S> {
     soul_refine_open: bool,
     /// The stored effects of the character that wait until it is in the game (original `LoadAffect`).
     pending_affects: Option<Vec<AffectElement>>,
-    /// The effects of the alchemy the db service has stored; the others are not stored yet.
-    stored_affects: Vec<u32>,
+    /// The effects were handed to the connection the client comes back with after a warp: this one stores them no more.
+    affects_handed_over: bool,
     /// Client time of the last step (the pace of a walk comes from the time between steps).
     last_move_time: Option<u32>,
     /// The pet that follows the character.
@@ -218,7 +219,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             open_refine: None,
             soul_refine_open: false,
             pending_affects: None,
-            stored_affects: Vec::new(),
+            affects_handed_over: false,
             quest_link: None,
             quest_tasks: None,
             last_move_time: None,
@@ -295,6 +296,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     fn release_account(&mut self) {
         // Leaving the game, however it happens, stores the character (original `CHARACTER::Disconnect`).
         self.save_character();
+        self.store_running_affects();
         if let (Some(quests), Some(link)) = (&self.context.quests, self.quest_link.take()) {
             quests.send(QuestCommand::Disconnect { player_id: link.player_id() });
         }
@@ -826,13 +828,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             return Ok(());
         }
         let affects: Result<Vec<AffectElement>, _> = (0..count).map(|_| AffectElement::decode(&mut input)).collect();
-        let Ok(mut affects) = affects else {
+        let Ok(affects) = affects else {
             warn!("malformed DG_AFFECT_LOAD");
             return Ok(());
         };
-        // Only the effects of the alchemy are stored by this server so far; the others stay in the database untouched.
-        affects.retain(|affect| crate::dragon_soul_actions::is_alchemy_affect(affect.kind));
-        self.stored_affects = affects.iter().map(|affect| affect.kind).collect();
         self.pending_affects = Some(affects);
         if self.phase == ConnectionPhase::Game { self.resume_stored_affects().await } else { Ok(()) }
     }
@@ -841,27 +840,41 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     async fn resume_stored_affects(&mut self) -> Result<(), StreamError> {
         let (Some(character), Some(tables)) = (&mut self.character, self.context.tables.current()) else { return Ok(()) };
         let Some(affects) = self.pending_affects.take() else { return Ok(()) };
+        let look_before = character.effect_look();
+        let packets = character.resume_affects(&affects, Some(&tables));
         let change = character.resume_alchemy(&affects, &tables);
-        self.apply_item_change(change).await
+        let is_look_changed = character.effect_look() != look_before;
+        for packet in &packets {
+            self.stream.send(packet).await?;
+        }
+        self.apply_item_change(change).await?;
+        if is_look_changed { self.after_affects_changed().await } else { Ok(()) }
     }
 
-    /// Tells the db service which effects of the alchemy started or ended since the last time (original `AddAffect` /
-    /// `RemoveAffect`, which send it at once).
+    /// Tells the db service which effects started or ended since the last time (original `AddAffect` / `RemoveAffect`,
+    /// which send it at once).
     fn store_affects(&mut self) {
-        let Some(character) = &self.character else { return };
-        // What was stored has not started yet: it only looks as if it had ended.
-        if self.pending_affects.is_some() {
+        let Some(character) = &mut self.character else { return };
+        let (pid, changes) = (character.player_id(), character.take_affect_changes());
+        if self.affects_handed_over {
             return;
         }
-        let (pid, running) = (character.player_id(), character.alchemy_affect_kinds());
-        for kind in self.stored_affects.iter().filter(|kind| !running.contains(kind)) {
-            self.db.send(game_to_db::REMOVE_AFFECT, Bytes::from(RemoveAffect { pid, kind: *kind, apply_on: 0 }.to_wire_bytes()));
+        for change in changes {
+            match change {
+                AffectChange::Started(elem) => self.db.send(game_to_db::ADD_AFFECT, Bytes::from(AddAffect { pid, elem }.to_wire_bytes())),
+                AffectChange::Ended { kind, apply_on } => self.db.send(game_to_db::REMOVE_AFFECT, Bytes::from(RemoveAffect { pid, kind, apply_on }.to_wire_bytes())),
+            }
         }
-        for kind in running.iter().filter(|kind| !self.stored_affects.contains(kind)) {
-            let elem = AffectElement { kind: *kind, duration: crate::auto_recovery::INFINITE_AFFECT_DURATION, ..AffectElement::default() };
-            self.db.send(game_to_db::ADD_AFFECT, Bytes::from(AddAffect { pid, elem }.to_wire_bytes()));
+    }
+
+    /// The character leaves the game: its effects are stored with the time they have left (original `SaveAffect`).
+    /// They do not run on while it is away.
+    fn store_running_affects(&mut self) {
+        self.store_affects();
+        let Some(character) = self.character.as_ref().filter(|_| !self.affects_handed_over) else { return };
+        for elem in character.stored_affects() {
+            self.db.send(game_to_db::ADD_AFFECT, Bytes::from(AddAffect { pid: character.player_id(), elem }.to_wire_bytes()));
         }
-        self.stored_affects = running;
     }
 
     /// Original `CInputMain::ItemMove`: an item is dragged to another cell.
@@ -1043,7 +1056,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         self.character = Some(character);
         self.soul_refine_open = false;
         self.pending_affects = None;
-        self.stored_affects.clear();
+        self.affects_handed_over = false;
         Ok(())
     }
 
@@ -1506,6 +1519,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// What follows a change of the effects: monsters see the new defense, everybody in sight the new look (the
     /// aura of a buff, the speed).
     async fn after_affects_changed(&mut self) -> Result<(), StreamError> {
+        self.store_affects();
         if let Some(character) = &self.character {
             let tables = self.context.tables.current();
             self.context.world.update_defense(character.vid(), character.defender_profile(tables.as_deref()));
@@ -1723,6 +1737,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         }
         // An effect that ends may take a look effect or a speed with it: everybody in sight is told.
         let look_before = character.effect_look();
+        for packet in character.end_affects_of_the_dead() {
+            self.stream.send(&packet).await?;
+        }
         for packet in character.recovery_tick() {
             self.stream.send(&packet).await?;
         }
@@ -2074,6 +2091,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         character.warp_to(x, y, z);
         info!(name = %character.name(), x, y, map_index, "warping");
         self.save_character();
+        // The client may be back in the game before this connection has ended: what it stored then would be old.
+        self.store_running_affects();
+        self.affects_handed_over = true;
         // The character vanishes for the others; the client lets go of this connection and comes back.
         (self.world_member, self.world_inbox, self.player_events, self.pet, self.walking_mount) = (None, None, None, None, None);
         // Clients are sent to the public address of the stack when one is configured, like in the character list.
@@ -2135,6 +2155,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             }
             ExitCommand::PhaseSelect => {
                 self.save_character();
+                self.store_running_affects();
                 self.save_timer = None;
                 self.recovery_timer = None;
                 self.potion_timer = None;

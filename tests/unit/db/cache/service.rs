@@ -13,6 +13,8 @@ struct RecordingPersistence {
     log: StdMutex<Vec<String>>,
     /// The database refuses everything while this is set.
     is_down: std::sync::atomic::AtomicBool,
+    /// How long saving an item takes.
+    item_delay: StdMutex<Duration>,
 }
 
 impl RecordingPersistence {
@@ -31,8 +33,13 @@ impl CachePersistence for RecordingPersistence {
         Box::pin(async { self.result() })
     }
     fn save_item<'a>(&'a self, item: &'a PlayerItem) -> BoxFuture<'a, Result<(), PersistenceError>> {
-        self.log.lock().unwrap().push(format!("item {}", item.id));
-        Box::pin(async { self.result() })
+        Box::pin(async {
+            let delay = *self.item_delay.lock().unwrap();
+            tokio::time::sleep(delay).await;
+            // Recorded when it reaches the table, not when it is sent.
+            self.log.lock().unwrap().push(format!("item {}", item.id));
+            self.result()
+        })
     }
     fn delete_item(&self, item_id: u32) -> BoxFuture<'_, Result<(), PersistenceError>> {
         self.log.lock().unwrap().push(format!("delete {item_id}"));
@@ -225,4 +232,67 @@ async fn an_item_is_not_deleted_while_a_character_is_written() {
     drop(held);
     deleting.await.unwrap();
     assert_eq!(persistence.entries(), ["delete 5"]);
+}
+
+/// The flusher is busy with item 5, item 6 waits for its turn. Returns what reached the database in the end.
+async fn while_the_flusher_writes(meanwhile: impl AsyncFnOnce(&CacheService)) -> Vec<String> {
+    let (persistence, cache) = service();
+    let cache = Arc::new(cache);
+    cache.open_owner_set(1);
+    cache.put_item(item(5, 1)).await;
+    cache.put_item(item(6, 1)).await;
+    *persistence.item_delay.lock().unwrap() = Duration::from_secs(1);
+    tokio::time::advance(Duration::from_secs(301)).await;
+    let flushing = tokio::spawn({
+        let cache = Arc::clone(&cache);
+        async move { cache.tick().await }
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    meanwhile(&cache).await;
+    flushing.await.unwrap();
+    persistence.entries()
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_item_deleted_while_its_row_is_being_written_stays_deleted() {
+    assert_eq!(while_the_flusher_writes(async |cache| cache.destroy_item(5).await).await, ["item 5", "delete 5", "item 6"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_item_deleted_before_its_turn_is_not_written_any_more() {
+    assert_eq!(while_the_flusher_writes(async |cache| cache.destroy_item(6).await).await, ["item 5", "delete 6"]);
+}
+
+/// An item put into the storage: its old place in the inventory must not be written after the new one.
+#[tokio::test(start_paused = true)]
+async fn an_item_written_past_the_cache_is_not_overwritten_by_its_older_state() {
+    assert_eq!(while_the_flusher_writes(async |cache| cache.save_item_directly(item(6, 1)).await).await, ["item 5", "item 6"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_items_of_a_deleted_character_are_not_written_any_more() {
+    assert_eq!(while_the_flusher_writes(async |cache| cache.discard_character(1).await).await, ["item 5", "delete 5", "delete 6"]);
+}
+
+/// Its items left the cache with the logout and are on their way to the database when the character is deleted.
+#[tokio::test(start_paused = true)]
+async fn a_character_deleted_during_its_last_flush_leaves_no_item_behind() {
+    let persistence = Arc::new(RecordingPersistence::default());
+    // Without the ordinary flush everything waits for the logout.
+    let cache = Arc::new(CacheService::new(CacheSettings { flush_limit_per_second: 0, ..CacheSettings::default() }, persistence.clone()));
+    cache.open_owner_set(1);
+    cache.put_item(item(5, 1)).await;
+    cache.put_item(item(6, 1)).await;
+    cache.record_logout(1);
+    *persistence.item_delay.lock().unwrap() = Duration::from_secs(1);
+    tokio::time::advance(Duration::from_secs(601)).await;
+    let flushing = tokio::spawn({
+        let cache = Arc::clone(&cache);
+        async move { cache.tick().await }
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    cache.discard_character(1).await;
+    assert_eq!(persistence.entries(), ["item 5"], "written before the rows are deleted");
+    flushing.await.unwrap();
+    assert_eq!(persistence.entries(), ["item 5"], "the waiting one never is");
 }

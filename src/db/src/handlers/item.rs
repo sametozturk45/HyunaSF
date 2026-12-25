@@ -6,7 +6,7 @@ use futures::future::BoxFuture;
 use hyunasf_protocol::db_frame::DbFrame;
 use hyunasf_protocol::generated::tables::PlayerItem;
 use hyunasf_protocol::wire::WireCodec;
-use tracing::{debug, error};
+use tracing::debug;
 
 use crate::dispatch::{FrameHandler, HandlerContext, HandlerError};
 use crate::repository::item::is_directly_persisted_window;
@@ -20,12 +20,7 @@ impl FrameHandler for ItemSaveHandler {
             let item = PlayerItem::decode(&mut &frame.payload[..])?;
             let state = &context.state;
             if is_directly_persisted_window(item.window) {
-                let _writing = state.cache.use_stored_characters().await;
-                // A stale cached copy would later overwrite the direct write, so drop it first.
-                state.cache.evict_item(item.id);
-                if let Err(error) = state.items.save(&item).await {
-                    error!(item_id = item.id, %error, "direct item save failed");
-                }
+                state.cache.save_item_directly(item).await;
             } else {
                 debug!(item_id = item.id, owner = item.owner, vnum = item.vnum, "item save -> cache");
                 state.cache.put_item(item).await;

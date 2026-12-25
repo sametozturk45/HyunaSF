@@ -3,6 +3,7 @@
 //! Locking: the state lives behind one short-lived `std::sync::Mutex`. SQL writes are collected under the
 //! lock and executed after it was released, so the lock is never held across an `await`.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -25,6 +26,15 @@ struct CacheState {
     items: ItemCache,
     price_lists: PriceListCache,
     logouts: LogoutTracker,
+    /// Items the flusher took out to write and has not written yet, by id. Whoever deletes such an item or writes it
+    /// past the cache takes it back from here ([`CacheService::write_item_now`]).
+    outgoing_items: BTreeMap<u32, ItemWrite>,
+}
+
+impl CacheState {
+    fn queue_items(&mut self, writes: Vec<ItemWrite>) {
+        self.outgoing_items.extend(writes.into_iter().map(|write| (write.item_id(), write)));
+    }
 }
 
 pub struct CacheService {
@@ -36,6 +46,8 @@ pub struct CacheService {
     /// deletes items past the cache. Without it a row that was taken out to be written could land on top of the
     /// change, or bring a deleted item back.
     stored_characters: tokio::sync::RwLock<()>,
+    /// Held while one item row is written or deleted, so the writes of the same item keep their order.
+    item_row: tokio::sync::Mutex<()>,
 }
 
 impl CacheService {
@@ -46,10 +58,12 @@ impl CacheService {
                 items: ItemCache::new(settings.item_flush_seconds),
                 price_lists: PriceListCache::new(settings.price_list_flush_seconds),
                 logouts: LogoutTracker::new(settings.logout_linger_seconds),
+                outgoing_items: BTreeMap::new(),
             }),
             persistence,
             settings,
             stored_characters: tokio::sync::RwLock::default(),
+            item_row: tokio::sync::Mutex::default(),
         }
     }
 
@@ -158,8 +172,15 @@ impl CacheService {
         let _writing = self.use_stored_characters().await;
         let write = self.lock().items.put(item, Instant::now());
         if let Some(write) = write {
-            self.execute_item_write(write).await;
+            self.write_item_now(write).await;
         }
+    }
+
+    /// Writes an item of a window the cache does not keep (safebox, mall, ...); a cached copy would later overwrite it.
+    pub async fn save_item_directly(&self, item: PlayerItem) {
+        let _writing = self.use_stored_characters().await;
+        self.lock().items.evict(item.id);
+        self.write_item_now(ItemWrite::Save(item)).await;
     }
 
     /// Original `QUERY_ITEM_FLUSH`: writes one cached item now if it is dirty.
@@ -167,7 +188,7 @@ impl CacheService {
         let _writing = self.use_stored_characters().await;
         let write = self.lock().items.flush_item(item_id, Instant::now());
         if let Some(write) = write {
-            self.execute_item_write(write).await;
+            self.write_item_now(write).await;
         }
     }
 
@@ -175,7 +196,7 @@ impl CacheService {
     pub async fn destroy_item(&self, item_id: u32) {
         let _writing = self.use_stored_characters().await;
         let write = self.lock().items.destroy(item_id);
-        self.execute_item_write(write).await;
+        self.write_item_now(write).await;
     }
 
     /// Drops an item from the cache without writing (safebox/mall items are written directly by their handler).
@@ -190,11 +211,14 @@ impl CacheService {
             let mut state = self.lock();
             state.players.discard(player_id);
             state.logouts.forget(player_id);
+            state.outgoing_items.retain(|_, write| !matches!(write, ItemWrite::Save(item) if item.owner == player_id));
             state.items.discard_owner_set(player_id)
         };
         for write in writes {
-            self.execute_item_write(write).await;
+            self.write_item_now(write).await;
         }
+        // The flusher may be at an item of the character: the caller deletes the rows next, so that one has to land first.
+        drop(self.item_row.lock().await);
     }
 
     // ---- my shop price lists --------------------------------------------------------------------
@@ -236,7 +260,7 @@ impl CacheService {
     pub async fn tick(&self) {
         let _writing = self.use_stored_characters().await;
         let now = Instant::now();
-        let (player_writes, mut item_writes, expired_logouts, price_list_writes) = {
+        let (player_writes, expired_logouts, price_list_writes) = {
             let mut state = self.lock();
             let player_actions = state.players.collect_due(now);
             let mut player_writes = Vec::new();
@@ -250,15 +274,14 @@ impl CacheService {
             item_writes.extend(state.items.collect_due_writes(now, self.settings.flush_limit_per_second));
             let expired = state.logouts.take_expired(now);
             let price_lists = state.price_lists.collect_due(now);
-            (player_writes, item_writes, expired, price_lists)
+            state.queue_items(item_writes);
+            (player_writes, expired, price_lists)
         };
 
         for player in &player_writes {
             self.write_player(player).await;
         }
-        for write in item_writes.drain(..) {
-            self.execute_item_write(write).await;
-        }
+        self.write_outgoing_items().await;
         for player_id in expired_logouts {
             self.drop_logged_out_player(player_id).await;
         }
@@ -270,13 +293,13 @@ impl CacheService {
     /// Original `UpdateLogoutPlayer`: flush and evict the player's items and row.
     async fn drop_logged_out_player(&self, player_id: u32) {
         let now = Instant::now();
-        let (item_writes, player_write) = {
+        let player_write = {
             let mut state = self.lock();
-            (state.items.close_owner_set(player_id, now), state.players.evict(player_id, now))
+            let item_writes = state.items.close_owner_set(player_id, now);
+            state.queue_items(item_writes);
+            state.players.evict(player_id, now)
         };
-        for write in item_writes {
-            self.execute_item_write(write).await;
-        }
+        self.write_outgoing_items().await;
         if let Some(player) = player_write {
             self.write_player(&player).await;
         }
@@ -289,15 +312,16 @@ impl CacheService {
         let now = Instant::now();
         let (players, items, price_lists) = {
             let mut state = self.lock();
-            (state.players.collect_all(now), state.items.collect_all_writes(now), state.price_lists.collect_all(now))
+            let items = state.items.collect_all_writes(now);
+            let item_count = items.len();
+            state.queue_items(items);
+            (state.players.collect_all(now), item_count, state.price_lists.collect_all(now))
         };
-        info!(players = players.len(), items = items.len(), price_lists = price_lists.len(), "flushing caches");
+        info!(players = players.len(), items, price_lists = price_lists.len(), "flushing caches");
         for player in &players {
             self.write_player(player).await;
         }
-        for write in items {
-            self.execute_item_write(write).await;
-        }
+        self.write_outgoing_items().await;
         for table in &price_lists {
             self.write_price_list(table).await;
         }
@@ -328,6 +352,25 @@ impl CacheService {
             error!(player_id = player.id, %error, "player cache flush failed");
         }
         result.is_ok()
+    }
+
+    /// Writes the queued items one by one. An item is taken from the queue only when its turn comes: until then it can
+    /// be taken back.
+    async fn write_outgoing_items(&self) {
+        loop {
+            let _row = self.item_row.lock().await;
+            let next = self.lock().outgoing_items.pop_first();
+            let Some((_, write)) = next else { return };
+            self.execute_item_write(write).await;
+        }
+    }
+
+    /// Writes or deletes an item at once, after the flusher finished the row it is at. An older state of the item that
+    /// still waits in the queue is dropped: written later it would bring a deleted item back.
+    async fn write_item_now(&self, write: ItemWrite) {
+        self.lock().outgoing_items.remove(&write.item_id());
+        let _row = self.item_row.lock().await;
+        self.execute_item_write(write).await;
     }
 
     async fn write_price_list(&self, table: &ItemPriceListTable) {

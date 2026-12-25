@@ -205,6 +205,9 @@ kurulmaz, db'nin kendi `ITEM_ID_RANGE`'i değerse db başlamaz, çekirdek de bö
 çağırır. Kilidi tek başına alır: yolda olan eski bir satır yenisinin üstüne düşmez, silinen eşya geri gelmez. Yazılamayan satır
 "değişti" olarak kalır ve yeniden denenir (özgün önbellek böyle satırı bırakır; öbür yazımlar hâlâ öyledir).
 
+**Silinen eşya geri gelmez (2026-12-26):** olağan yazım eşyaları bir sıraya koyar (`outgoing_items`) ve her birini sırası gelince
+alır. Eşyayı silen ya da önbelleği atlayarak yazan (depo) önce sıradaki eski hâli çeker, sonra yazılmakta olan tek satırı bekler.
+
 ## Henüz portlanmayanlar
 
 S4: oyuncu/eşya/cache; S5–S7: bkz. [docs/database/phase3-db-service.md](phase3-db-service.md).

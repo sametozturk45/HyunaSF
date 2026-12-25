@@ -930,6 +930,14 @@ değişir. Kanaldan yapılan her değişiklik (eşya verme, silme, para dahil) y
 on bir kural bilerek bozuldu, hepsi yakalandı. **Doğrulanmadı:** gerçek client penceresi, aracın yeni
 isteklerle çalışması. Kalan: araçların yeni isteklere bağlanması (Tool Geliştirici).
 
+**2026-12-26 (önbellek yazım sırası ve canlı kurulum, Files Geliştirici):** **karar (kullanıcı, 12-26):** olağan yazım
+sürerken silinen eşya artık tabloya geri gelmiyor; depoya konan eşya ve silinen karakterin eşyaları da korunuyor
+(`docs/database/db-service.md`). Doğrulama: workspace (2502) ve gerçek MariaDB (74) testleri yeşil, clippy sıfır uyarı; dört kural bozuldu,
+hepsi yakalandı. **Yığın kullanıcı onayıyla yeniden kuruldu** (oyunda kimse yokken; geri dönüş imajı `hyunasf:before-item-edit`). Canlıda
+test hesabıyla, oyundayken ve çıkmışken: eşya verme, efsun ve taş değiştirme, silme, biyolog; her adımda tablo yanıt gelince güncel.
+**Doğrulanmadı:** yük altında yazma. Bulgu (karar kullanıcının; koddan, yaşandığı görülmedi): oyuncu çıkalı tam 10 dakika olup
+önbelleği boşaltılırken girerse, son satırları yazılmadan tabloyu okuyabilir (`CacheService::drop_logged_out_player` ile `load_player`).
+
 **Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~, ~~F4.21a binek kostümleri~~ (2026-12-22; ardından öneri F4.21b at) (2026-12-21; canlıya geçti, 2026-12-22; sırada AR7 ve `item_award` atışı kararı), ~~Q6 köy başlangıç görevleri~~ (Q6a 2026-12-20, Q6b 2026-12-22), F4.12b kalanları (~~durum etkileri~~ F4.23a, 2026-12-23; ~~ok becerileri ve ok hasarı~~ F4.23b, 2026-12-23; ~~buff kaydı ve SP düşümü~~ F4.26, 2026-12-24), araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
 kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2
 (at / buffi sayfaları; önce karar: binek ve yardımcı client'ta / sunucuda yokken bu sayfalar yalnız gösterim olur).

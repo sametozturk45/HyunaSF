@@ -39,6 +39,8 @@ pub enum PlayerEvent {
     ResetAllData,
     /// Another player cast a support skill on this one: what it does (computed with the caster's numbers).
     SkillEffects { skill_vnum: u32, effects: Vec<crate::skill_casting::SkillEffect> },
+    /// A management tool wants something done to this character.
+    Management { order: Box<hyunasf_protocol::management::CharacterOrder>, reply: crate::management::OrderReply },
 }
 
 /// Bytes that go to one client, already encoded (and not yet encrypted).
@@ -70,6 +72,8 @@ struct Entry {
     is_riding: bool,
     /// How far a player has come, once its connection told it (quests look for players by it); `None` for everything else.
     progress: Option<PlayerProgress>,
+    /// The number of a player's character in the database, once its connection told it; `None` for everything else.
+    player_id: Option<u32>,
 }
 
 /// The level and the skill group of a player.
@@ -271,7 +275,7 @@ impl World {
     /// Puts a character into the world. Everybody within sight appears on its client and it appears on theirs.
     pub fn join(self: &Arc<Self>, vid: u32, name: &str, map_index: i32, x: i32, y: i32, appearance: Vec<u8>) -> (WorldMember, UnboundedReceiver<Vec<u8>>) {
         let (outbox, inbox) = unbounded_channel();
-        let entry = Entry { name: name.to_string(), map_index, x, y, walk: None, outbox: Some(outbox), appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal: None, race: None, is_riding: false, progress: None };
+        let entry = Entry { name: name.to_string(), map_index, x, y, walk: None, outbox: Some(outbox), appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal: None, race: None, is_riding: false, progress: None, player_id: None };
         let mut space = self.lock();
         for other_vid in space.near(map_index, x, y, false) {
             let other = &space.entries[&other_vid];
@@ -294,7 +298,7 @@ impl World {
     }
 
     fn spawn_entry(&self, vid: u32, map_index: i32, x: i32, y: i32, appearance: Vec<u8>, removal: Option<Vec<u8>>) {
-        let entry = Entry { name: String::new(), map_index, x, y, walk: None, outbox: None, appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal, race: None, is_riding: false, progress: None };
+        let entry = Entry { name: String::new(), map_index, x, y, walk: None, outbox: None, appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal, race: None, is_riding: false, progress: None, player_id: None };
         let mut space = self.lock();
         for other_vid in space.near(map_index, x, y, true) {
             space.entries[&other_vid].deliver(entry.appearance.clone());
@@ -373,6 +377,27 @@ impl World {
             Some(events) => events.send(event).is_ok(),
             None => false,
         }
+    }
+
+    /// Tells the world which character of the database the player `vid` is.
+    pub fn attach_player_id(&self, vid: u32, player_id: u32) {
+        if let Some(entry) = self.lock().entries.get_mut(&vid) {
+            entry.player_id = Some(player_id);
+        }
+    }
+
+    /// Tells the character `player_id` something; `false` when it is not in the game here.
+    pub fn notify_player_id(&self, player_id: u32, event: PlayerEvent) -> bool {
+        let space = self.lock();
+        let target = space.player_cells.values().flatten().filter_map(|vid| space.entries.get(vid)).find(|entry| entry.player_id == Some(player_id));
+        target.and_then(|entry| entry.events.as_ref()).is_some_and(|events| events.send(event).is_ok())
+    }
+
+    /// Sends something to every player on this core; returns how many there are.
+    pub fn send_to_all(&self, bytes: &[u8]) -> usize {
+        let space = self.lock();
+        let players = space.player_cells.values().flatten().filter_map(|vid| space.entries.get(vid));
+        players.inspect(|entry| entry.deliver(bytes.to_vec())).count()
     }
 
     /// Sends something to everybody that sees the entry `vid` except the entry itself.
@@ -476,6 +501,14 @@ impl World {
     pub fn position_of(&self, name: &str, except_vid: u32) -> Option<(i32, i32)> {
         let space = self.lock();
         space.player_cells.values().flatten().filter(|vid| **vid != except_vid).filter_map(|vid| space.entries.get(vid)).find(|entry| entry.name.eq_ignore_ascii_case(name)).map(|entry| (entry.x, entry.y))
+    }
+
+    /// The character of the database behind the player of this name, and the name as it is written; leaves out the asking
+    /// character itself.
+    pub fn character_named(&self, name: &str, except_vid: u32) -> Option<(u32, String)> {
+        let space = self.lock();
+        let named = space.player_cells.values().flatten().filter(|vid| **vid != except_vid).filter_map(|vid| space.entries.get(vid)).find(|entry| entry.name.eq_ignore_ascii_case(name))?;
+        Some((named.player_id?, named.name.clone()))
     }
 
     /// Number of players in the world.

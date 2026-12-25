@@ -49,6 +49,22 @@ fn goto_needs_a_known_map_and_warp_needs_somebody_who_is_in_the_game() {
 }
 
 #[test]
+fn warp_and_reset_name_the_other_character_they_are_aimed_at() {
+    let (tables, ids, regions) = (tables(), ids(), MapRegions::default());
+    let world = std::sync::Arc::new(World::default());
+    let (_nova, _inbox) = world.join(77, "Nova", 1, 300, 400, Vec::new());
+    world.attach_player_id(77, 901);
+    let mut hyuna = character();
+    let mut context = CommandContext { character: &mut hyuna, tables: Some(&tables), item_ids: &ids, world: &world, regions: &regions, emotions: &EmotionStage::default(), random: &mut fastrand::Rng::with_seed(1) };
+    let mut target_of = |line: &str| CommandRegistry::standard().execute(line, GmLevel::IMPLEMENTOR, &mut context).unwrap().target;
+    let nova = Some(EventCounterpart { character_id: 901, name: "Nova".into() });
+    assert_eq!(target_of("warp nova"), nova);
+    assert_eq!(target_of("resetalldata nova"), nova);
+    assert_eq!(target_of("resetalldata"), None, "the own character is no counterpart");
+    assert_eq!(target_of("warp Nobody"), None);
+}
+
+#[test]
 fn the_item_command_creates_a_stack_on_a_free_cell() {
     let mut hyuna = character();
     let outcome = run("item 27001 50", GmLevel::GOD, &mut hyuna).unwrap();

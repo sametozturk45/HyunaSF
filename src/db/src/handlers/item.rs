@@ -20,6 +20,7 @@ impl FrameHandler for ItemSaveHandler {
             let item = PlayerItem::decode(&mut &frame.payload[..])?;
             let state = &context.state;
             if is_directly_persisted_window(item.window) {
+                let _writing = state.cache.use_stored_characters().await;
                 // A stale cached copy would later overwrite the direct write, so drop it first.
                 state.cache.evict_item(item.id);
                 if let Err(error) = state.items.save(&item).await {

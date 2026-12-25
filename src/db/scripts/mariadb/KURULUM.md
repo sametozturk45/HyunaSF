@@ -57,6 +57,11 @@ Başarılı bir kurulumun sonu şöyle görünür (çıktıda `Warning` / `HATA`
 ==> account/010_database.sql
 ==> account/020_account.sql
 ==> account/900_grants.sql
+==> log/010_database.sql
+==> log/020_game_event.sql
+==> log/030_chat_message.sql
+==> log/040_management_action.sql
+==> log/900_grants.sql
 ==> Kullanicilar
 +-----------+------+-----------------------+
 | User      | Host | plugin                |
@@ -67,24 +72,69 @@ Başarılı bir kurulumun sonu şöyle görünür (çıktıda `Warning` / `HATA`
 | hyn_super | %    | mysql_native_password |
 +-----------+------+-----------------------+
 ==> Tablolar
-+--------------+------------+--------+--------------------+
-| table_schema | table_name | engine | table_collation    |
-+--------------+------------+--------+--------------------+
-| hyn_account  | account    | InnoDB | utf8mb4_turkish_ci |
-+--------------+------------+--------+--------------------+
++--------------+-------------------+--------+--------------------+
+| table_schema | table_name        | engine | table_collation    |
++--------------+-------------------+--------+--------------------+
+| hyn_account  | account           | InnoDB | utf8mb4_turkish_ci |
+| hyn_log      | chat_message      | InnoDB | utf8mb4_turkish_ci |
+| hyn_log      | game_event        | InnoDB | utf8mb4_turkish_ci |
+| hyn_log      | management_action | InnoDB | utf8mb4_turkish_ci |
++--------------+-------------------+--------+--------------------+
 ==> Yetkiler
 GRANT USAGE ON *.* TO `hyn_read`@`%`
 GRANT SELECT ON `hyn_account`.* TO `hyn_read`@`%`
+GRANT SELECT ON `hyn_log`.* TO `hyn_read`@`%`
 GRANT USAGE ON *.* TO `hyn_auth`@`%`
 GRANT SELECT ON `hyn_account`.`account` TO `hyn_auth`@`%`
 GRANT USAGE ON *.* TO `hyn_super`@`%`
 GRANT ALL PRIVILEGES ON `hyn_account`.* TO `hyn_super`@`%`
+GRANT ALL PRIVILEGES ON `hyn_log`.* TO `hyn_super`@`%`
 GRANT USAGE ON *.* TO `hyn_game`@`%`
+GRANT INSERT ON `hyn_log`.`chat_message` TO `hyn_game`@`%`
+GRANT INSERT ON `hyn_log`.`game_event` TO `hyn_game`@`%`
+GRANT INSERT ON `hyn_log`.`management_action` TO `hyn_game`@`%`
 ==> Tamamlandi
 ```
 
 > `USAGE` "yalnızca bağlanabilir, hiçbir şeye erişemez" demektir. Her şemanın yetki scripti (`900_grants.sql`)
 > bu listeye kendi satırlarını ekler.
+
+### 3.1 `hyn_log`'u var olan bir sunucuya, silmeden kurma
+
+`hyn_log` başka şemaya bağlı olmadığı için var olan bir sunucuya da kurulabilir; betikler yalnız ekler, var olan
+şemalara dokunmaz.
+
+**Çalışan yığın** (`src/docker-compose.yml`, MariaDB 10.6, `srv1_*`): kurulum aşağıdaki komutla değil,
+`tools/docker/mariadb/init/40_hyn_log.sh` ile yapılır. Adımlar: `docs/setup/infrastructure.md`, "Log veritabanı
+`hyn_log`".
+
+- `log/0*.sql` betiklerini çalıştırır. `900_grants.sql` ve `hyn_*` kullanıcıları atlanır; yığının kendi hesabına
+  (`MARIADB_USER`) `hyn_log` üzerinde yalnız `SELECT, INSERT` verilir.
+- `log/` klasörüne eklenen, adı `0` ile başlayan her betik bu yolla da çalışır. Yetki betikleri bu yüzden `9xx`
+  numarasında kalır: `hyn_*` kullanıcıları o sunucuda yoktur, `GRANT` hata verir.
+
+> Çalışan oyunun sunucusuna **sahibinin onayı olmadan uygulanmaz**.
+
+**Başka bir sunucu:** aşağıdaki komut uygulama kullanıcılarını (`hyn_*`) ve yetkilerini de kurar; parolaları bu
+klasörün `.env` dosyasındakiyle aynı olur. Geçici bir 10.6 sunucusunda denendi. `container` değerine sunucunun
+konteyner adını yazın.
+
+```bash
+cd src/db/scripts/mariadb
+bash -c '
+set -euo pipefail
+container=KONTEYNER_ADI
+set -a; source .env; set +a
+{
+    for name in HYN_READ_PASSWORD HYN_AUTH_PASSWORD HYN_SUPER_PASSWORD HYN_GAME_PASSWORD; do
+        printf "SET @%s = \"%s\";\n" "${name,,}" "${!name}"
+    done
+    cat _init/010_users.sql log/*.sql
+} | docker exec -i "$container" sh -c "MYSQL_PWD=\"\$MARIADB_ROOT_PASSWORD\" mariadb -uroot --batch --show-warnings"
+'
+```
+
+İlk çalıştırmada çıktı boştur. İkinci çalıştırmada yalnız "already exists" / "database exists" notları görünür.
 
 ## 4. Kurulumu doğrulama
 
@@ -117,8 +167,8 @@ docker run --rm --network host -e MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb:12.
 |---|---|---|
 | `hyn_read` | Araçlar, analiz, raporlama | Sadece okuma |
 | `hyn_auth` | Auth servisi (giriş) | Account üzerinde okuma + kısıtlı yazma |
-| `hyn_super` | Yönetim | **Yalnızca uygulama şemalarında** tam yetki; `mysql` şeması ve sunucu yönetimi root'ta kalır |
-| `hyn_game` | Oyun servisleri | Oyunun ihtiyacına göre tablo bazlı |
+| `hyn_super` | Yönetim (yönetim aracının yazma işleri) | **Yalnızca uygulama şemalarında** tam yetki; `mysql` şeması ve sunucu yönetimi root'ta kalır |
+| `hyn_game` | Oyun servisleri | Oyunun ihtiyacına göre tablo bazlı; `hyn_log`'da **yalnız ekleme** |
 | `root` | Kurulum (`rebuild.sh`) | Her şey; **yalnızca container içinden** bağlanabilir |
 
 - Parolalar `.env` dosyasındadır, scriptlerde yazılı değildir.
@@ -137,10 +187,16 @@ src/db/scripts/mariadb/
 ├── rebuild.sh            sil + başlat + tüm scriptleri çalıştır + doğrula
 ├── _init/                sunucu seviyesi hazırlık (şemalardan önce çalışır)
 │   └── 010_users.sql     uygulama kullanıcıları
-└── account/              hyn_account şeması
-    ├── 010_database.sql  şemanın kendisi
-    ├── 020_account.sql   hyn_account.account (oyuncu hesapları)
-    └── 900_grants.sql    şemanın yetkileri
+├── account/              hyn_account şeması
+│   ├── 010_database.sql  şemanın kendisi
+│   ├── 020_account.sql   hyn_account.account (oyuncu hesapları)
+│   └── 900_grants.sql    şemanın yetkileri
+└── log/                  hyn_log şeması
+    ├── 010_database.sql           şemanın kendisi
+    ├── 020_game_event.sql         hyn_log.game_event (oyun olayları)
+    ├── 030_chat_message.sql       hyn_log.chat_message (sohbet ve bağırma)
+    ├── 040_management_action.sql  hyn_log.management_action (yönetim aracının işlemleri)
+    └── 900_grants.sql             şemanın yetkileri
 ```
 
 ## 6.1 Şemalar ve tablolar
@@ -167,6 +223,122 @@ src/db/scripts/mariadb/
   (düz metin yazılamaz), `is_active` yalnızca 0/1.
 - `username`'e FK ile bağlanan kolon birebir şu tipte olmalıdır:
   `VARCHAR(50) CHARACTER SET ascii COLLATE ascii_general_ci`.
+
+### `hyn_log`: olay kayıtları
+
+Ayrı bir log veritabanı kullanıcının kararıdır (2026-12-24); adı ve tablo bölünmesi tasarım varsayımıdır. Eski
+`srv1_log`'un satırları taşınmaz. Üç tabloda da geçerli kurallar:
+
+- `event_date` UTC'dir ve olayın **olduğu** andır; kayıtlar toplu yazılabildiği için sunucu değeri kendisi verir.
+- "Yok" her zaman `NULL`'dır; `0` ya da `''` yazılmaz (hesap / karakter numarasında `0` reddedilir).
+- Başka şemaya yabancı anahtar yoktur: hesap ya da karakter silinince kaydı kalır. Adlar olay anındaki hâliyle durur.
+- Tür kodlarının yalnız biçimi denetlenir (`A-Z`, `0-9`, `_`; harfle başlar). Yeni bir tür eklemek veritabanı
+  değişikliği istemez; aşağıdaki listeye satır eklenir.
+
+**`game_event`**: oyun olayları, olay başına bir satır
+
+| Kolon | Tip | Boş? | Varsayılan | Açıklama |
+|---|---|---|---|---|
+| `id` | `BIGINT UNSIGNED` | hayır | `AUTO_INCREMENT` | PK |
+| `event_date` | `DATETIME(3)` | hayır | `UTC_TIMESTAMP(3)` | Olayın anı (UTC) |
+| `event_type` | `VARCHAR(32)` ascii_bin | hayır | | Olay kodu (aşağıda) |
+| `operation_id` | `BIGINT UNSIGNED` | evet | `NULL` | Aynı işlemin satırlarını bağlar; tek satırlık olayda `NULL` |
+| `account_id` | `BIGINT UNSIGNED` | evet | `NULL` | Hesap no |
+| `character_id` | `BIGINT UNSIGNED` | evet | `NULL` | Karakter no |
+| `character_name` | `VARCHAR(24)` | evet | `NULL` | O anki karakter adı |
+| `character_level` | `SMALLINT UNSIGNED` | evet | `NULL` | O anki seviye |
+| `channel` | `TINYINT UNSIGNED` | evet | `NULL` | Kanal |
+| `core_name` | `VARCHAR(32)` ascii | evet | `NULL` | Çekirdek (`srv1-ch1-core1`) |
+| `ip_address` | `VARCHAR(45)` ascii | evet | `NULL` | IPv4 / IPv6, metin |
+| `map_index` | `INT` | evet | `NULL` | Harita |
+| `position_x`, `position_y` | `INT` | evet | `NULL` | Dünya koordinatı |
+| `item_id` | `BIGINT UNSIGNED` | evet | `NULL` | Eşya no |
+| `item_vnum` | `INT UNSIGNED` | evet | `NULL` | Eşya türü |
+| `item_count` | `INT UNSIGNED` | evet | `NULL` | Adet |
+| `gold_change` | `BIGINT` | evet | `NULL` | Karakterin Yang değişimi (kazanç artı, harcama eksi) |
+| `cheque_change` | `BIGINT` | evet | `NULL` | Karakterin Won değişimi (aynı kural) |
+| `counterpart_character_id` | `BIGINT UNSIGNED` | evet | `NULL` | Karşı taraf karakterse numarası |
+| `counterpart_name` | `VARCHAR(24)` | evet | `NULL` | Karşı taraf karakterse o anki adı |
+| `counterpart_vnum` | `INT UNSIGNED` | evet | `NULL` | Karşı taraf NPC / canavarsa türü |
+| `detail` | `VARCHAR(512)` | evet | `NULL` | Kısa ayrıntı |
+
+| `event_type` | Ne zaman | Olaya özgü kolonlar |
+|---|---|---|
+| `LOGIN`, `LOGOUT` | Karakter oyuna girdi / çıktı | `detail`: çıkışta oturum süresi |
+| `ITEM_PICKUP`, `ITEM_DROP` | Oyuncu yerden aldı / yere attı | eşya kolonları |
+| `ITEM_LOOT` | Canavar ya da taş öldürülünce eşya düştü | eşya; `counterpart_vnum` = düşüren |
+| `ITEM_USE` | Oyuncu eşyayı kullandı | eşya |
+| `ITEM_DELETE` | Oyuncu eşyayı sildi | eşya |
+| `ITEM_DESTROY` | Eşya oyuncu istemeden yok oldu (süresi doldu, yerde kaldı) | eşya; `detail` = neden |
+| `GOLD_CHANGE` | Başka bir olayın açıklamadığı para değişimi (yerden para, komut) | `gold_change`, `cheque_change`; `detail` = neden |
+| `TRADE_GIVE`, `TRADE_RECEIVE` | Ticaret tamamlandı: verilen / alınan her eşya ve para için bir satır | eşya ya da para; `counterpart_*`; `operation_id` |
+| `NPC_SHOP_BUY`, `NPC_SHOP_SELL` | NPC dükkânı | eşya, para; `counterpart_vnum` = NPC |
+| `PLAYER_SHOP_BUY`, `PLAYER_SHOP_SELL` | Oyuncu dükkânı: alıcıya ve satıcıya birer satır | eşya, para; `counterpart_*`; `operation_id` |
+| `REFINE_SUCCESS`, `REFINE_FAIL` | Yükseltme | `item_vnum` = denemeden önceki tür; `gold_change` = ücret; `detail` = sonuç |
+| `ATTRIBUTE_ADD_SUCCESS`, `ATTRIBUTE_ADD_FAIL`, `ATTRIBUTE_CHANGE` | Efsun ekleme / değiştirme | eşya; `detail` = efsunlar |
+| `LEVEL_UP` | Seviye atladı | `character_level` = yeni seviye |
+| `QUEST_REWARD` | Görev ödülü | eşya ya da para; `detail` = görevin adı |
+| `GM_COMMAND` | GM komutu (oyun içinden) | `detail` = komut metni; hedef varsa `counterpart_*` |
+
+- Para, onu doğuran olayın satırında durur: dükkân ya da ticaret için ayrıca `GOLD_CHANGE` yazılmaz (iki kez sayılır).
+- İki taraflı işlemde her tarafın kendi satırları vardır; hepsi aynı `operation_id` ve aynı `event_date`'i taşır.
+
+**`chat_message`**: sohbet ve bağırma. `game_event`'ten ayrıdır: kişisel yazışmadır, saklama süresi ayrı belirlenebilsin.
+
+| Kolon | Tip | Boş? | Varsayılan | Açıklama |
+|---|---|---|---|---|
+| `id` | `BIGINT UNSIGNED` | hayır | `AUTO_INCREMENT` | PK |
+| `event_date` | `DATETIME(3)` | hayır | `UTC_TIMESTAMP(3)` | Mesajın anı (UTC) |
+| `chat_type` | `VARCHAR(16)` ascii_bin | hayır | | `TALK`, `SHOUT`, `PARTY`, `GUILD`, `WHISPER` |
+| `account_id`, `character_id`, `character_name` | `game_event` ile aynı | evet | `NULL` | Yazan |
+| `channel`, `core_name`, `ip_address`, `map_index` | `game_event` ile aynı | evet | `NULL` | Nereden yazıldığı |
+| `receiver_character_id`, `receiver_name` | `BIGINT UNSIGNED`, `VARCHAR(24)` | evet | `NULL` | Yalnız `WHISPER`: alıcı |
+| `message` | `VARCHAR(512)` | hayır | | Mesajın metni |
+
+- `WHISPER` (özel mesaj) kaydedilsin mi kararı kullanıcınındır; karar gelene kadar sunucu bu türü yazmaz.
+
+**`management_action`**: yönetim aracından yapılan işlemler (kim, ne yaptı). Oyun içi GM komutları buraya değil
+`game_event`'e yazılır.
+
+| Kolon | Tip | Boş? | Varsayılan | Açıklama |
+|---|---|---|---|---|
+| `id` | `BIGINT UNSIGNED` | hayır | `AUTO_INCREMENT` | PK |
+| `event_date` | `DATETIME(3)` | hayır | `UTC_TIMESTAMP(3)` | İşlemin anı (UTC) |
+| `operator_name` | `VARCHAR(64)` | hayır | | İşlemi yapan kişi (aracın bildirdiği ad); boş olamaz |
+| `source` | `VARCHAR(32)` ascii_bin | hayır | | `TOOLKIT`, `TOOLS`, `SERVER` |
+| `action_type` | `VARCHAR(32)` ascii_bin | hayır | | `GIVE_ITEM`, `REMOVE_ITEM`, `SET_MONEY`, `ACCOUNT_STATUS`, `KICK`, `ANNOUNCE`, `LIST_CHARACTERS` |
+| `is_success` | `BOOLEAN` | hayır | `1` | Uygulandı (1) / reddedildi (0) |
+| `ip_address` | `VARCHAR(45)` ascii | evet | `NULL` | Aracın IP'si |
+| `target_account_id`, `target_character_id` | `BIGINT UNSIGNED` | evet | `NULL` | Etkilenen hesap / karakter |
+| `target_character_name` | `VARCHAR(24)` | evet | `NULL` | Karakterin o anki adı |
+| `item_id`, `item_vnum`, `item_count`, `gold_change`, `cheque_change` | `game_event` ile aynı | evet | `NULL` | Eşya / para |
+| `detail` | `VARCHAR(512)` | evet | `NULL` | Eski ve yeni değer, duyuru metni, ret nedeni |
+
+- `LIST_CHARACTERS`: araç oyundaki karakterlerin listesini istedi. Liste birkaç saniyede bir yenilenebildiği için
+  bağlantı başına yalnız ilk istek yazılır; hedef, eşya ve para kolonları `NULL`'dır.
+- Bir işlemi **tek taraf** yazar: aracın doğrudan veritabanında yaptığını araç, yönetim kanalından yapılanı sunucu.
+
+**Yetkiler.** `hyn_read` yalnız okur. `hyn_game` üç tabloya yalnız `INSERT` yapar; okuyamaz, değiştiremez, silemez.
+Yönetim aracı günlükleri `hyn_read` ile okur, kendi işlemini `hyn_super` ile ekler (gereken en az yetki:
+`INSERT ON hyn_log.management_action`). `hyn_auth`'un yetkisi yoktur.
+
+**Okuma.** En yeniler: `ORDER BY event_date DESC, id DESC LIMIT ...`. Karakter, tür ve zaman aralığı koşulları
+index kullanır. Metin araması `LIKE '%...%'` ile yapılır ve satırları tarar: her zaman bir zaman aralığı, karakter ya
+da türle birlikte ve `LIMIT` ile kullanılır.
+
+**Saklama süresi (kullanıcının kararı bekleniyor; silme işi kurulmadı).** Öneri: `game_event` 180 gün, `chat_message`
+30 gün, `management_action` süresiz. Silme, `event_date` index'iyle küçük parçalar hâlinde yapılabilir
+(`DELETE ... WHERE event_date < ... ORDER BY event_date LIMIT 5000`, satır kalmayana kadar). Tablolar bölümlenmedi:
+bölümleme her ay yeni bölüm açan bir iş ister ve zaman koşulu olmayan aramaları yavaşlatır.
+
+**Uygulamadan beklenenler**
+
+- Metinleri UTF-8'e çevirmek ve sınıra kırpmak (karakter olarak: ad 24, `detail` / `message` 512). Sunucu kipi sıkıdır:
+  uzun değer kırpılmaz, `INSERT` reddedilir.
+- Toplu `INSERT`'te tek bozuk satır bütün grubu düşürür; reddedilen grup satır satır yeniden denenmeli ve hata
+  loglanmalıdır.
+- Kayıt yazılamaması oyunu durdurmamalı ya da bekletmemelidir; kayıtlar oyun işleminden ayrı bir kuyruktan yazılır.
+- Parola ve güvenlik kodu hiçbir kayda yazılmaz (`detail` ve komut metni dahil).
 
 ## 6.2 Henüz betiği olmayan tablolar için kesinleşmiş kolonlar
 
@@ -217,7 +389,8 @@ CONSTRAINT ck_item_random_apply_0 CHECK (
 - Her script `SET SESSION lock_wait_timeout = ...;` ile başlar; kilit beklerken sonsuza kadar asılı kalmaz.
 - Parola gibi gizli bilgiler scripte yazılmaz; `rebuild.sh` bunları oturum değişkeni olarak verir.
 - Script başında ne yaptığını anlatan bir açıklama bloğu bulunur.
-- Her şema klasörü `010_database.sql` ile başlar ve `900_grants.sql` ile biter.
+- Her şema klasörü `010_database.sql` ile başlar ve `900_grants.sql` ile biter. Yetki betikleri `9xx`
+  numarasında kalır; `log/` için nedeni 3.1'dedir.
 - Constraint adları: `uq_<tablo>_<kolon>`, `fk_<tablo>_<hedef>`, `ck_<tablo>_<kolon>`, `ix_<tablo>_<kolon>`.
   Primary key'e isim verilmez (MariaDB'de adı her zaman `PRIMARY`'dir).
 

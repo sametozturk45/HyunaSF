@@ -11,3 +11,5 @@ tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 sqlx.workspace = true
+# The texts of the game are windows-1254 (the same crate `hyunasf-assets` reads the client files with).
+encoding_rs = "0.8"

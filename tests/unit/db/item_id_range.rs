@@ -28,3 +28,19 @@ fn empty_ranges_are_not_set() {
     assert!(!is_set(&ItemIDRangeTable::default()));
     assert!(!is_set(&ItemIDRangeTable { min: 1, max: 2, usable_item_id_min: 0 }));
 }
+
+#[test]
+fn no_range_of_a_core_holds_an_id_of_the_tools() {
+    let ranges: Vec<(u32, u32)> = core_ranges((100_000_000, 200_000_000)).collect();
+    assert_eq!((ranges.first(), ranges.last()), (Some(&(10_000_001, 20_000_000)), Some(&(4_270_000_001, 4_280_000_000))));
+    assert!(ranges.iter().all(|(min, max)| !touches_tool_ids(&range(*min, *max))));
+    assert!(!ranges.contains(&(100_000_001, 110_000_000)), "inside the range of the db service");
+    assert_eq!(ranges.len(), 427 - 10);
+}
+
+#[tokio::test]
+async fn the_db_service_does_not_take_ids_of_the_tools_for_itself() {
+    // The refusal comes before any query, so the pool never connects.
+    let allocator = ItemIdRangeAllocator::new(MySqlPool::connect_lazy("mysql://nobody@127.0.0.1:1/none").unwrap(), String::new());
+    assert!(!is_set(&allocator.build_own_range(4_200_000_000, 4_289_000_000).await.unwrap()));
+}

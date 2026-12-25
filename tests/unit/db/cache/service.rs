@@ -11,22 +11,28 @@ use crate::cache::persistence::PersistenceError;
 #[derive(Default)]
 struct RecordingPersistence {
     log: StdMutex<Vec<String>>,
+    /// The database refuses everything while this is set.
+    is_down: std::sync::atomic::AtomicBool,
 }
 
 impl RecordingPersistence {
     fn entries(&self) -> Vec<String> {
         self.log.lock().unwrap().clone()
     }
+
+    fn result(&self) -> Result<(), PersistenceError> {
+        if self.is_down.load(std::sync::atomic::Ordering::Relaxed) { Err(PersistenceError::Database(sqlx::Error::PoolClosed)) } else { Ok(()) }
+    }
 }
 
 impl CachePersistence for RecordingPersistence {
     fn save_player<'a>(&'a self, player: &'a PlayerTable) -> BoxFuture<'a, Result<(), PersistenceError>> {
         self.log.lock().unwrap().push(format!("player {}", player.id));
-        Box::pin(async { Ok(()) })
+        Box::pin(async { self.result() })
     }
     fn save_item<'a>(&'a self, item: &'a PlayerItem) -> BoxFuture<'a, Result<(), PersistenceError>> {
         self.log.lock().unwrap().push(format!("item {}", item.id));
-        Box::pin(async { Ok(()) })
+        Box::pin(async { self.result() })
     }
     fn delete_item(&self, item_id: u32) -> BoxFuture<'_, Result<(), PersistenceError>> {
         self.log.lock().unwrap().push(format!("delete {item_id}"));
@@ -156,4 +162,67 @@ async fn price_lists_flush_after_540_seconds_and_on_shutdown() {
     cache.update_price_list(5, &[entry(9)]);
     cache.flush_all().await;
     assert_eq!(persistence.entries(), vec!["prices 3", "prices 5"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn nothing_is_written_while_a_stored_character_is_changed() {
+    let (persistence, cache) = service();
+    cache.put_player(player(1));
+    let cache = Arc::new(cache);
+    let held = cache.edit_stored_characters().await;
+    let flushing = tokio::spawn({
+        let cache = Arc::clone(&cache);
+        async move { cache.flush_all().await }
+    });
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(persistence.entries().is_empty());
+    drop(held);
+    flushing.await.unwrap();
+    assert_eq!(persistence.entries(), ["player 1"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_changed_rows_of_one_character_are_written_at_once() {
+    let (persistence, cache) = service();
+    for id in [1, 2] {
+        cache.put_player(player(id));
+        cache.open_owner_set(id);
+        cache.put_item(item(id * 10, id)).await;
+        cache.insert_loaded_item(item(id * 10 + 1, id));
+    }
+    cache.write_character(1).await;
+    assert_eq!(persistence.entries(), ["player 1", "item 10"], "neither the other character nor the unchanged item");
+    cache.write_character(1).await;
+    assert_eq!(persistence.entries().len(), 2, "nothing is left to write");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_character_the_database_refused_is_written_later() {
+    let (persistence, cache) = service();
+    cache.put_player(player(1));
+    cache.open_owner_set(1);
+    cache.put_item(item(5, 1)).await;
+    persistence.is_down.store(true, std::sync::atomic::Ordering::Relaxed);
+    cache.write_character(1).await;
+    persistence.is_down.store(false, std::sync::atomic::Ordering::Relaxed);
+    cache.flush_all().await;
+    cache.flush_all().await;
+    assert_eq!(persistence.entries(), ["player 1", "item 5", "player 1", "item 5"]);
+}
+
+/// A row that is on its way to the database must not come back after its item was deleted.
+#[tokio::test(start_paused = true)]
+async fn an_item_is_not_deleted_while_a_character_is_written() {
+    let (persistence, cache) = service();
+    let cache = Arc::new(cache);
+    let held = cache.edit_stored_characters().await;
+    let deleting = tokio::spawn({
+        let cache = Arc::clone(&cache);
+        async move { cache.destroy_item(5).await }
+    });
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(persistence.entries().is_empty());
+    drop(held);
+    deleting.await.unwrap();
+    assert_eq!(persistence.entries(), ["delete 5"]);
 }

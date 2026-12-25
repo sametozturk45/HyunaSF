@@ -12,6 +12,10 @@ Game/auth çekirdekleri ile db servisi arasındaki TCP bağlantısı (`CPeer::Pe
 - `handle`: isteği yapan descriptor; yanıt aynı handle ile döner.
 - `DbFrameCodec` (`hyunasf-protocol::db_frame`): en fazla 16 MiB yük; bozuk/aşırı uzunluk `PayloadTooLarge` hatası verir.
 
+HyunaSF'nin kendi mesajları (2026-12-24) orijinal listede boş olan başlıkları kullanır: çekirdek→db 240 olay kaydı, 241 oyundaki
+karakterler, 242 emir yanıtı, 243 çekirdek adı; db→çekirdek 240 emir. Yükleri `message_codec::MessageCodec` ile yazılır (değişken
+uzunluklu metin, liste, seçenek); tipler `game_events.rs` ve `management.rs` içinde elle yazılıdır, client bunları görmez.
+
 Client ↔ game paketleri ayrı biçimdedir (başlık baytı + sabit/dinamik struct) ve Faz 4'te kullanılır.
 
 ## 2. `WireCodec`

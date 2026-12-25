@@ -5,6 +5,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use bytes::Bytes;
+use hyunasf_protocol::db_frame::DbFrame;
+use hyunasf_protocol::game_events::LogRecord;
+use hyunasf_protocol::game_events::headers::GAME_TO_DB_LOG;
+use hyunasf_protocol::message_codec::MessageCodec;
 use tracing::{info, warn};
 
 use crate::connection::now_ms;
@@ -12,6 +17,7 @@ use crate::motion_data::MotionCatalog;
 use crate::drop_tables::DropTables;
 use crate::population::SpawnCatalog;
 use crate::spawn_planner::plan_spawns;
+use crate::event_log;
 use crate::service_context::ServiceContext;
 use crate::spawn_rules::{MobGroups, SpawnRule, parse_spawn_file};
 
@@ -108,6 +114,11 @@ pub async fn run_population(context: Arc<ServiceContext>, map_dir: std::path::Pa
         ticker.tick().await;
         let players = context.world.player_snapshots();
         context.population.lock().expect("population poisoned").tick(&context.world, now_ms(), || context.next_vid(), &players);
-        context.ground_items.lock().expect("ground items poisoned").tick(&context.world, now_ms());
+        let vanished = context.ground_items.lock().expect("ground items poisoned").tick(&context.world, now_ms());
+        let now = event_log::unix_milliseconds();
+        let records: Vec<LogRecord> = vanished.iter().filter_map(|item| event_log::vanished_from_ground(item, now)).map(|event| LogRecord::Event { event }).collect();
+        if !records.is_empty() {
+            context.db.send_frame(DbFrame { header: GAME_TO_DB_LOG, handle: 0, payload: Bytes::from(records.to_message_bytes()) });
+        }
     }
 }

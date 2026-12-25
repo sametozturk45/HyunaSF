@@ -66,6 +66,11 @@ impl<V> CacheEntry<V> {
         self.dirty = true;
     }
 
+    /// The value handed out by [`Self::take_for_flush`] did not reach the database: the next flush tries again.
+    pub fn mark_unsaved(&mut self) {
+        self.dirty = true;
+    }
+
     /// Reads the value and refreshes the access time (original `Get(true)`).
     pub fn touch(&mut self, now: Instant) -> &V {
         self.last_access = now;

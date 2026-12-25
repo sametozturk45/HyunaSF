@@ -57,8 +57,16 @@ name = "database_item_shop_flow"
 path = "database/item_shop_flow.rs"
 
 [[test]]
+name = "database_log_flow"
+path = "database/log_flow.rs"
+
+[[test]]
 name = "database_login_flow"
 path = "database/login_flow.rs"
+
+[[test]]
+name = "database_management_flow"
+path = "database/management_flow.rs"
 
 [[test]]
 name = "database_marriage_flow"
@@ -89,6 +97,10 @@ name = "gamemaster_commands"
 path = "gamemaster/commands.rs"
 
 [[test]]
+name = "gamemaster_management"
+path = "gamemaster/management.rs"
+
+[[test]]
 name = "in_game_archery"
 path = "in-game/archery.rs"
 
@@ -111,6 +123,10 @@ path = "in-game/combat.rs"
 [[test]]
 name = "in_game_dragon_soul"
 path = "in-game/dragon_soul.rs"
+
+[[test]]
+name = "in_game_event_log"
+path = "in-game/event_log.rs"
 
 [[test]]
 name = "in_game_handshake"
@@ -222,6 +238,7 @@ hyunasf-client = { path = "../src/client/core" }
 hyunasf-common.workspace = true
 hyunasf-crypto.workspace = true
 hyunasf-lua.workspace = true
+hyunasf-management.workspace = true
 hyunasf-poly.workspace = true
 hyunasf-proto.workspace = true
 hyunasf-protocol.workspace = true

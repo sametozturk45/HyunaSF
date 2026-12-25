@@ -106,7 +106,7 @@ async fn boot_packet_carries_every_table() {
             data.lands.len() as u16, data.object_protos.len() as u16, data.objects.len() as u16,
         ]
     );
-    assert_eq!((boot.tables[0].1, boot.tables[1].1), (2_945, 11_627));
+    assert_eq!((boot.tables[0].1, boot.tables[1].1), (2_951, 11_660));
     assert_eq!(boot.trailing_sections.iter().map(|(_, count)| *count).collect::<Vec<_>>(), vec![1, 0, 10, 10, 5], "monarch, candidates, biolog x3");
 
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;

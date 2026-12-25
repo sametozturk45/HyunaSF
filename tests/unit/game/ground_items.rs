@@ -66,3 +66,19 @@ fn a_thrown_away_item_vanishes_after_five_seconds_and_taking_an_item_removes_it_
     ground.tick(&world, 61_000);
     assert!(ground.is_empty(), "the monster gold was there for 60 seconds");
 }
+
+#[test]
+fn what_nobody_took_is_returned_and_only_a_players_item_is_recorded() {
+    let world = Arc::new(World::default());
+    let mut ground = GroundItems::default();
+    let thrown = PlayerItem { id: 5, vnum: 19, count: 1, ..PlayerItem::default() };
+    ground.drop_item(&world, 60, GroundDrop { original: Some(thrown), ..GroundDrop::new(1, (700, 800), 19, 1, None, false) }, 0);
+    ground.drop_item(&world, 61, GroundDrop::new(1, (700, 800), 27001, 1, None, false), 0);
+    assert!(ground.tick(&world, 1_000).is_empty());
+    let vanished = ground.tick(&world, 61_000);
+    assert_eq!(vanished.len(), 2);
+    let events: Vec<_> = vanished.iter().filter_map(|item| crate::event_log::vanished_from_ground(item, 9)).collect();
+    assert_eq!(events.len(), 1, "what monsters drop is left out");
+    let item = events[0].item.unwrap();
+    assert_eq!((item.id, item.vnum, item.count, events[0].subject.map_index, events[0].subject.character_id), (Some(5), 19, 1, 1, 0));
+}

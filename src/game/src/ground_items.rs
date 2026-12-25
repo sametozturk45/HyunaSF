@@ -130,18 +130,17 @@ impl GroundItems {
         Some(item)
     }
 
-    /// Ownership ends and old items vanish.
-    pub fn tick(&mut self, world: &World, now_ms: u32) {
+    /// Ownership ends and old items vanish; returns those.
+    pub fn tick(&mut self, world: &World, now_ms: u32) -> Vec<GroundItem> {
         let expired: Vec<u32> = self.items.values().filter(|item| time_reached(now_ms, item.destroy_at_ms)).map(|item| item.vid).collect();
-        for vid in expired {
-            self.remove(world, vid);
-        }
+        let vanished = expired.into_iter().filter_map(|vid| self.remove(world, vid)).collect();
         for item in self.items.values_mut().filter(|item| item.owner.is_some() && time_reached(now_ms, item.ownership_ends_at_ms)) {
             item.owner = None;
             // Everybody in sight sees the owner's name disappear; newcomers get the plain item.
             let free = ItemOwnership { header: game_to_client::ITEM_OWNERSHIP, vid: item.vid, name: FixedCString::default() }.to_wire_bytes();
             world.replace_appearance(item.vid, free, appearance_packets(item));
         }
+        vanished
     }
 
     pub fn get(&self, vid: u32) -> Option<&GroundItem> {

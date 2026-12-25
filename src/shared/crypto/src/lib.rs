@@ -13,6 +13,7 @@ pub mod ciphers;
 pub mod ctr;
 pub mod dh2;
 pub mod error;
+pub mod sha256;
 
 pub use cipher::{Cipher, CipherError, CipherRole, HandshakeOffer};
 pub use error::CryptoError;

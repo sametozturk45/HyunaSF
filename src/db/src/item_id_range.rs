@@ -8,16 +8,18 @@
 //! DEVIATION: the original collision check returned `true` for "no collision" and the caller read it as
 //! "has collision", which discards nearly every range as soon as any peer exists. The intended rule
 //! is implemented: a range is handed out only if it overlaps no peer's working or spare range.
+//!
+//! The ids of the tools ([`hyunasf_protocol::item_id_space::TOOL_ITEM_IDS`]) are in no range, neither in one of the cores
+//! nor in the db's own one.
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
 use hyunasf_protocol::generated::tables::ItemIDRangeTable;
+use hyunasf_protocol::item_id_space::{MAX_ITEM_ID, touches_tool_ids};
 use sqlx::MySqlPool;
 use tracing::{error, info};
 
-/// Highest item id the protocol can carry (`cs_dwMaxItemID`).
-const MAX_ITEM_ID: u32 = 4_290_000_000;
 const RANGE_SIZE: u32 = 10_000_000;
 const MINIMUM_REMAINING_IDS: u32 = 10_000;
 
@@ -29,6 +31,17 @@ pub fn is_set(range: &ItemIDRangeTable) -> bool {
 /// Do two id ranges share any id? (Touching at an end point does not count.)
 pub fn overlaps(first: &ItemIDRangeTable, second: &ItemIDRangeTable) -> bool {
     first.min < second.max && first.max > second.min
+}
+
+/// The ranges the id space is cut into for the cores (`min`, `max`, both given out), oldest first. A range that reaches
+/// [`MAX_ITEM_ID`] or touches the ids of the tools is not one of them; ranges inside the db's own range are left out.
+fn core_ranges(own_range: (u32, u32)) -> impl Iterator<Item = (u32, u32)> {
+    (0..MAX_ITEM_ID / RANGE_SIZE)
+        .map(|index| (RANGE_SIZE * index + 1, RANGE_SIZE * (index + 1)))
+        // The first range is never offered, like in the original.
+        .skip(1)
+        .filter(|(min, max)| *max < MAX_ITEM_ID && !touches_tool_ids(&ItemIDRangeTable { min: *min, max: *max, usable_item_id_min: *min }))
+        .filter(move |(min, max)| !(own_range.0 <= *min && own_range.1 >= *max))
 }
 
 /// The range the db itself creates items from (original `m_itemRange`, `GainItemID`): used for items the db
@@ -72,17 +85,7 @@ impl ItemIdRangeAllocator {
     /// (Re)builds the range list from the `item` table, skipping ranges inside the db's own range.
     pub async fn build(&self, own_range: (u32, u32)) -> Result<(), sqlx::Error> {
         let mut ranges = VecDeque::new();
-        let mut index = 0u32;
-        loop {
-            let min = RANGE_SIZE * (index + 1) + 1;
-            let max = RANGE_SIZE * (index + 2);
-            if max == MAX_ITEM_ID {
-                break;
-            }
-            index += 1;
-            if own_range.0 <= min && own_range.1 >= max {
-                continue;
-            }
+        for (min, max) in core_ranges(own_range) {
             if let Some(range) = self.build_range(min, max).await? {
                 ranges.push_back(range);
             }
@@ -115,8 +118,13 @@ impl ItemIdRangeAllocator {
         Ok(Some(ItemIDRangeTable { min, max, usable_item_id_min: first_free }))
     }
 
-    /// The range the db itself creates items from (`ITEM_ID_RANGE`).
+    /// The range the db itself creates items from (`ITEM_ID_RANGE`). A configured range that reaches into the ids of
+    /// the tools is refused like one without room: an empty range, with which the service does not start.
     pub async fn build_own_range(&self, min: u32, max: u32) -> Result<ItemIDRangeTable, sqlx::Error> {
+        if touches_tool_ids(&ItemIDRangeTable { min, max, usable_item_id_min: min }) {
+            error!(min, max, "ITEM_ID_RANGE reaches into the item ids of the tools");
+            return Ok(ItemIDRangeTable::default());
+        }
         Ok(self.build_range(min, max).await?.unwrap_or_default())
     }
 

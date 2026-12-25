@@ -20,6 +20,13 @@ pub struct SlotCharacter {
     pub name: Vec<u8>,
 }
 
+/// Whose a character is and what it is called.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CharacterIdentity {
+    pub account_id: u32,
+    pub name: String,
+}
+
 #[derive(Clone)]
 pub struct CharacterRepository {
     pool: MySqlPool,
@@ -44,6 +51,11 @@ impl CharacterRepository {
     pub async fn find_id_by_name(&self, name: &[u8]) -> Result<Option<u32>, sqlx::Error> {
         let row = sqlx::query(&format!("SELECT CAST(id AS SIGNED) FROM {} WHERE name=?", self.table("player"))).bind(name.to_vec()).fetch_optional(&self.pool).await?;
         row.map(|row| signed(&row, 0).map(|id| id as u32)).transpose()
+    }
+
+    pub async fn identity(&self, player_id: u32) -> Result<Option<CharacterIdentity>, sqlx::Error> {
+        let row = sqlx::query(&format!("SELECT CAST(account_id AS SIGNED), name FROM {} WHERE id=?", self.table("player"))).bind(player_id).fetch_optional(&self.pool).await?;
+        row.map(|row| Ok(CharacterIdentity { account_id: signed(&row, 0)? as u32, name: hyunasf_common::game_text::decode(&text_bytes(&row, 1)?) })).transpose()
     }
 
     // ---- creation ------------------------------------------------------------------------------

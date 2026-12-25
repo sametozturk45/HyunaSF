@@ -82,6 +82,13 @@ impl PlayerCache {
         self.store.get_mut(player_id)?.take_for_flush(now).cloned()
     }
 
+    /// A flushed row could not be written: it is written with the next flush.
+    pub fn mark_unsaved(&mut self, player_id: u32) {
+        if let Some(entry) = self.store.get_mut(player_id) {
+            entry.mark_unsaved();
+        }
+    }
+
     /// Drops a player without writing it (the character was deleted).
     pub fn discard(&mut self, player_id: u32) {
         self.store.remove(player_id);

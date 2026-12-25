@@ -31,6 +31,11 @@ pub struct CacheService {
     state: Mutex<CacheState>,
     persistence: Arc<dyn CachePersistence>,
     settings: CacheSettings,
+    /// Held for writing while the management changes a character that is not in the game or writes the rows of one at
+    /// once ([`Self::write_character`]), for reading by whoever loads a character, writes cached rows or writes and
+    /// deletes items past the cache. Without it a row that was taken out to be written could land on top of the
+    /// change, or bring a deleted item back.
+    stored_characters: tokio::sync::RwLock<()>,
 }
 
 impl CacheService {
@@ -44,6 +49,7 @@ impl CacheService {
             }),
             persistence,
             settings,
+            stored_characters: tokio::sync::RwLock::default(),
         }
     }
 
@@ -54,6 +60,19 @@ impl CacheService {
 
     fn lock(&self) -> MutexGuard<'_, CacheState> {
         self.state.lock().expect("cache state poisoned")
+    }
+
+    // ---- changing stored characters ---------------------------------------------------------------
+
+    /// For whoever loads a character: nobody changes a stored one meanwhile.
+    pub async fn use_stored_characters(&self) -> tokio::sync::RwLockReadGuard<'_, ()> {
+        self.stored_characters.read().await
+    }
+
+    /// For whoever changes a character that is not in the game: until the guard is dropped nobody loads one and this
+    /// cache writes nothing on its own.
+    pub async fn edit_stored_characters(&self) -> tokio::sync::RwLockWriteGuard<'_, ()> {
+        self.stored_characters.write().await
     }
 
     // ---- players -------------------------------------------------------------------------------
@@ -86,9 +105,33 @@ impl CacheService {
 
     /// Original `QUERY_FLUSH_CACHE`: writes the player row now when dirty.
     pub async fn flush_player(&self, player_id: u32) {
+        let _writing = self.use_stored_characters().await;
         let write = self.lock().players.flush(player_id, Instant::now());
         if let Some(player) = write {
             self.write_player(&player).await;
+        }
+    }
+
+    /// Writes the changed row and the changed items of a character now, as the management promises. Alone: an older
+    /// state of a row that somebody else is writing cannot land on top of these. What the database refuses stays
+    /// marked as changed, so the ordinary flush tries again; the original gives up on such a row.
+    pub async fn write_character(&self, player_id: u32) {
+        let _alone = self.edit_stored_characters().await;
+        let (player, items) = {
+            let now = Instant::now();
+            let mut state = self.lock();
+            (state.players.flush(player_id, now), state.items.collect_owner_writes(player_id, now))
+        };
+        if let Some(player) = player
+            && !self.write_player(&player).await
+        {
+            self.lock().players.mark_unsaved(player_id);
+        }
+        for write in items {
+            let item_id = write.item_id();
+            if !self.execute_item_write(write).await {
+                self.lock().items.mark_unsaved(item_id);
+            }
         }
     }
 
@@ -112,6 +155,7 @@ impl CacheService {
 
     /// Original `PutItemCache`: caches the change, or writes it now when the owner has no cache set.
     pub async fn put_item(&self, item: PlayerItem) {
+        let _writing = self.use_stored_characters().await;
         let write = self.lock().items.put(item, Instant::now());
         if let Some(write) = write {
             self.execute_item_write(write).await;
@@ -120,6 +164,7 @@ impl CacheService {
 
     /// Original `QUERY_ITEM_FLUSH`: writes one cached item now if it is dirty.
     pub async fn flush_item(&self, item_id: u32) {
+        let _writing = self.use_stored_characters().await;
         let write = self.lock().items.flush_item(item_id, Instant::now());
         if let Some(write) = write {
             self.execute_item_write(write).await;
@@ -128,6 +173,7 @@ impl CacheService {
 
     /// Original `QUERY_ITEM_DESTROY`: deletes the row immediately.
     pub async fn destroy_item(&self, item_id: u32) {
+        let _writing = self.use_stored_characters().await;
         let write = self.lock().items.destroy(item_id);
         self.execute_item_write(write).await;
     }
@@ -139,6 +185,7 @@ impl CacheService {
 
     /// Character deletion: forget the player row (unwritten) and delete its cached items from SQL.
     pub async fn discard_character(&self, player_id: u32) {
+        let _writing = self.use_stored_characters().await;
         let writes = {
             let mut state = self.lock();
             state.players.discard(player_id);
@@ -187,6 +234,7 @@ impl CacheService {
 
     /// One flusher pass (original `Process` timers): players, then items, then expired logouts.
     pub async fn tick(&self) {
+        let _writing = self.use_stored_characters().await;
         let now = Instant::now();
         let (player_writes, mut item_writes, expired_logouts, price_list_writes) = {
             let mut state = self.lock();
@@ -237,6 +285,7 @@ impl CacheService {
 
     /// Writes every dirty record (clean shutdown, original `Destroy`).
     pub async fn flush_all(&self) {
+        let _writing = self.use_stored_characters().await;
         let now = Instant::now();
         let (players, items, price_lists) = {
             let mut state = self.lock();
@@ -270,12 +319,15 @@ impl CacheService {
         self.flush_all().await;
     }
 
-    // ---- SQL execution (errors are logged and dropped, like the original) -----------------------
+    // ---- SQL execution (errors are logged and, but for `write_character`, dropped like in the original) ----
 
-    async fn write_player(&self, player: &PlayerTable) {
-        if let Err(error) = self.persistence.save_player(player).await {
+    /// `false` when the database refused it.
+    async fn write_player(&self, player: &PlayerTable) -> bool {
+        let result = self.persistence.save_player(player).await;
+        if let Err(error) = &result {
             error!(player_id = player.id, %error, "player cache flush failed");
         }
+        result.is_ok()
     }
 
     async fn write_price_list(&self, table: &ItemPriceListTable) {
@@ -284,14 +336,16 @@ impl CacheService {
         }
     }
 
-    async fn execute_item_write(&self, write: ItemWrite) {
-        let (item_id, result) = match &write {
-            ItemWrite::Save(item) => (item.id, self.persistence.save_item(item).await),
-            ItemWrite::Delete(item_id) => (*item_id, self.persistence.delete_item(*item_id).await),
+    /// `false` when the database refused it.
+    async fn execute_item_write(&self, write: ItemWrite) -> bool {
+        let result = match &write {
+            ItemWrite::Save(item) => self.persistence.save_item(item).await,
+            ItemWrite::Delete(item_id) => self.persistence.delete_item(*item_id).await,
         };
-        if let Err(error) = result {
-            error!(item_id, %error, "item cache flush failed");
+        if let Err(error) = &result {
+            error!(item_id = write.item_id(), %error, "item cache flush failed");
         }
+        result.is_ok()
     }
 }
 

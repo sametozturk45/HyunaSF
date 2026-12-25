@@ -1,6 +1,39 @@
 //! Typed view of the legacy db `conf.txt`.
 
 use hyunasf_common::config::{ConfigError, LegacyConfig, SqlEndpoint};
+use hyunasf_management::session::{MINIMUM_KEY_LENGTH, ManagementKey};
+
+/// Where the management channel listens unless the configuration says otherwise.
+const MANAGEMENT_DEFAULT_PORT: u16 = 30090;
+const MANAGEMENT_DEFAULT_BIND: &str = "127.0.0.1";
+
+/// The management channel (`docs/architecture/management-channel.md`).
+#[derive(Debug, Clone)]
+pub struct ManagementConfig {
+    /// `MANAGEMENT_BIND`: the address the port is opened on. In a container this is every address of the container; the
+    /// compose file then publishes the port on the loopback address only.
+    pub bind_address: std::net::IpAddr,
+    /// `MANAGEMENT_PORT`.
+    pub port: u16,
+    /// `MANAGEMENT_KEY`.
+    pub key: ManagementKey,
+}
+
+impl ManagementConfig {
+    /// `None` when there is no key (or one too short to be safe): the channel stays closed.
+    fn from_legacy(config: &LegacyConfig) -> Result<Option<Self>, ConfigError> {
+        let text = config.get("MANAGEMENT_KEY").unwrap_or_default();
+        if text.trim().is_empty() {
+            return Ok(None);
+        }
+        // The key itself is never named in a message.
+        let Some(key) = ManagementKey::from_text(text) else {
+            tracing::error!("MANAGEMENT_KEY has less than {MINIMUM_KEY_LENGTH} characters; the management channel stays closed");
+            return Ok(None);
+        };
+        Ok(Some(Self { bind_address: config.get_or("MANAGEMENT_BIND", MANAGEMENT_DEFAULT_BIND.parse().expect("the default is an address"))?, port: config.get_or("MANAGEMENT_PORT", MANAGEMENT_DEFAULT_PORT)?, key }))
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct DbServiceConfig {
@@ -9,6 +42,9 @@ pub struct DbServiceConfig {
     pub common_database: SqlEndpoint,
     pub player_database: SqlEndpoint,
     pub log_database: SqlEndpoint,
+    /// `SQL_GAME_LOG`: the new log database (`hyn_log`); without it no events are recorded.
+    pub game_log_database: Option<SqlEndpoint>,
+    pub management: Option<ManagementConfig>,
     /// Suffix appended to table names of multi-server setups (usually empty).
     pub table_postfix: String,
     pub player_id_start: u32,
@@ -47,6 +83,8 @@ impl DbServiceConfig {
             common_database: endpoint("SQL_COMMON")?,
             player_database: endpoint("SQL_PLAYER")?,
             log_database: endpoint("SQL_LOG")?,
+            game_log_database: config.get("SQL_GAME_LOG").filter(|value| !value.trim().is_empty()).map(|value| SqlEndpoint::parse_db_order("SQL_GAME_LOG", value)).transpose()?,
+            management: ManagementConfig::from_legacy(config)?,
             table_postfix: config.get("TABLE_POSTFIX").unwrap_or_default().to_string(),
             player_id_start: config.get_or("PLAYER_ID_START", 100)?,
             player_delete_level_limit: config.get_or("PLAYER_DELETE_LEVEL_LIMIT", 70)?,
@@ -77,6 +115,8 @@ impl DbServiceConfig {
             common_database: endpoint("common"),
             player_database: endpoint("player"),
             log_database: endpoint("log"),
+            game_log_database: None,
+            management: None,
             table_postfix: String::new(),
             player_id_start: 100,
             player_delete_level_limit: 70,

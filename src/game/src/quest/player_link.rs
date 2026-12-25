@@ -43,6 +43,8 @@ pub struct PlayerAccess<'a> {
     pub packets: Vec<Vec<u8>>,
     /// What the task did to the items (packets, items to store, items gone); applied like any item action.
     pub item_change: ItemChange,
+    /// The quest that sent the task, when a quest did (what it gives and takes is recorded under its name).
+    pub quest: Option<String>,
     /// Things the connection does after the task.
     pub requests: Vec<ConnectionRequest>,
     /// Ids for new items, and the item table.
@@ -58,7 +60,7 @@ pub struct PlayerAccess<'a> {
 
 impl<'a> PlayerAccess<'a> {
     pub fn new(character: &'a mut PlayerCharacter, item_ids: Arc<ItemIdAllocator>, tables: Option<Arc<BootTables>>, regions: Arc<crate::map_regions::MapRegions>) -> Self {
-        Self { character, packets: Vec::new(), item_change: ItemChange::default(), requests: Vec::new(), item_ids, tables, population: None, world: None, regions }
+        Self { character, packets: Vec::new(), item_change: ItemChange::default(), quest: None, requests: Vec::new(), item_ids, tables, population: None, world: None, regions }
     }
 }
 

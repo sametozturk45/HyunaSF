@@ -10,6 +10,7 @@ use hyunasf_db_service::config::DbServiceConfig;
 use hyunasf_db_service::database::DatabasePools;
 use hyunasf_db_service::dispatch::HandlerRegistry;
 use hyunasf_db_service::boot::BootData;
+use hyunasf_db_service::game_log::{self, GameLog};
 use hyunasf_db_service::handlers::character::PlayerCacheLogoutListener;
 use hyunasf_db_service::handlers::event_flag::EventFlagSetupListener;
 use hyunasf_db_service::handlers::guild_war::GuildWarSetupListener;
@@ -21,6 +22,8 @@ use hyunasf_db_service::handlers::priv_handlers::PrivSetupListener;
 use hyunasf_db_service::handlers::{self, boot::ItemRangeReturnListener, login::LoginSessionListener};
 use hyunasf_db_service::item_id_range::is_set;
 use hyunasf_db_service::server::DbServer;
+use hyunasf_db_service::presence::PresenceListener;
+use hyunasf_db_service::repository::game_log::GameLogRepository;
 use hyunasf_db_service::state::DbState;
 use tokio::net::TcpListener;
 use tracing::info;
@@ -30,13 +33,24 @@ async fn main() -> Result<()> {
     telemetry::init_telemetry("info");
 
     let config_path = std::env::args().nth(1).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("tools/docker/config/db.conf"));
-    let config = DbServiceConfig::from_legacy(&LegacyConfig::load(&config_path)?)?;
+    let config = DbServiceConfig::from_legacy(&LegacyConfig::load(&config_path)?.with_env_overrides("HYUNASF_"))?;
 
     // Fail fast (after retries) if any schema is unreachable.
     let pools = DatabasePools::connect(&config).await?;
     info!("connected to all schemas");
 
-    let state = DbState::new(config, pools).with_peer_listener(Arc::new(LoginSessionListener)).with_peer_listener(Arc::new(ItemRangeReturnListener))
+    let (game_log, log_rows) = match &config.game_log_database {
+        Some(endpoint) => {
+            info!(host = %endpoint.host, database = %endpoint.database, "game events go to the log database");
+            let (game_log, rows) = GameLog::new(game_log::QUEUE_LENGTH);
+            (game_log, Some((rows, GameLogRepository::new(endpoint))))
+        }
+        None => {
+            info!("no SQL_GAME_LOG: game events are not recorded");
+            (GameLog::default(), None)
+        }
+    };
+    let state = DbState::new(config, pools).with_game_log(game_log).with_peer_listener(Arc::new(PresenceListener)).with_peer_listener(Arc::new(LoginSessionListener)).with_peer_listener(Arc::new(ItemRangeReturnListener))
         .with_peer_listener(Arc::new(PartySetupListener))
         .with_peer_listener(Arc::new(GuildWarSetupListener))
         .with_peer_listener(Arc::new(PrivSetupListener))
@@ -80,7 +94,17 @@ async fn main() -> Result<()> {
     let guild_timers = tokio::spawn(handlers::guild::run_guild_timers(state.clone(), flusher_stopped.clone()));
     let marriage_timers = tokio::spawn(handlers::marriage::run_marriage_timers(state.clone(), flusher_stopped.clone()));
     let event_clock = tokio::spawn(handlers::event_manager::run_event_clock(state.clone(), flusher_stopped.clone()));
+    let log_writer = log_rows.map(|(rows, store)| tokio::spawn(game_log::run_writer(state.game_log.clone(), rows, Arc::new(store), flusher_stopped.clone())));
     let flusher = tokio::spawn(state.cache.clone().run_flusher(flusher_stopped));
+
+    match &state.config.management {
+        Some(management) => {
+            let listener = TcpListener::bind((management.bind_address, management.port)).await?;
+            info!(address = %management.bind_address, port = management.port, "management channel open");
+            tokio::spawn(hyunasf_db_service::management::server::run(state.clone(), listener, management.key.clone()));
+        }
+        None => info!("no MANAGEMENT_KEY: the management channel is closed"),
+    }
 
     let server = DbServer::new(state, registry);
     tokio::select! {
@@ -95,5 +119,8 @@ async fn main() -> Result<()> {
     guild_timers.await?;
     marriage_timers.await?;
     event_clock.await?;
+    if let Some(log_writer) = log_writer {
+        log_writer.await?;
+    }
     Ok(())
 }

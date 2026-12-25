@@ -7,7 +7,7 @@
 | Servis | Görev | Port (host) |
 |---|---|---|
 | `mariadb` | MariaDB 10.6; şemalar ve tohum veri ilk açılışta içe aktarılır | yayınlanmaz (yalnızca compose ağı) |
-| `db` | `hyunasf-db-service`; açılışta boot tablolarını ve item ID aralıklarını kurar (~birkaç sn) | yayınlanmaz (30000, ağ içi) |
+| `db` | `hyunasf-db-service`; açılışta boot tablolarını ve item ID aralıklarını kurar (~birkaç sn) | 30000 yayınlanmaz (ağ içi); yönetim kanalı `127.0.0.1:30090` |
 | `auth` | `hyunasf-game-service`, auth rolü | 30001 |
 | `chN-coreK` | Kanal çekirdekleri (profil arkasında) | bkz. [docs/configuration/channels.md](../configuration/channels.md) |
 
@@ -56,6 +56,7 @@ Game servisi birden çok dosya alabilir (`hyunasf-game-service a.conf b.conf`, s
 | `MARIADB_ROOT_PASSWORD`, `MARIADB_USER`, `MARIADB_PASSWORD` | DB kimlik bilgileri (varsayılan kullanıcı `mt2/mt2`, legacy config'lerle uyumlu) |
 | `COMPOSE_PROFILES` | Düz `docker compose up -d` ile başlayan kanallar (`channel-1,channel-99`) |
 | `PUBLIC_HOST` | Çekirdeklerin duyurduğu adres (uzak oyuncular için dış IP; varsayılan `127.0.0.1`) |
+| `MANAGEMENT_KEY`, `MANAGEMENT_HOST_PORT` | [Yönetim kanalı](../architecture/management-channel.md); anahtar boşsa kapalı |
 | `RUST_LOG` | Log seviyesi (`info`) |
 
 > Gerçek kullanımdan önce `mt2/mt2` ve root parolasını `.env` ile değiştirin. MariaDB portu host'a açılmaz.
@@ -84,6 +85,25 @@ Sıfırlamak: `docker compose down -v` (yığını ve `mariadb_data` hacmini sil
 
 > Not: orijinal veri dizininde `srv1_player.date_dungeon` ve `event_table` MyISAM tabloları "crashed" işaretliydi; dökümde
 > yer alırlar ancak bu tablolara güvenmeden önce kontrol edilmelidir.
+
+## Log veritabanı `hyn_log`
+
+Oyun olayları ayrı bir veritabanına yazılır (`db.conf` `SQL_GAME_LOG`). Tabloları `src/db/scripts/mariadb/log/` içindeki betikler kurar;
+`tools/docker/mariadb/init/40_hyn_log.sh` onları çalıştırır ve `MARIADB_USER` hesabına yalnız okuma ve ekleme hakkı verir.
+
+- **Yeni hacim:** kendiliğinden kurulur.
+- **Var olan hacim:** init betikleri koşmaz, bir kez elle çalıştırılır (yalnız ekler, yinelenebilir). İlk komut `mariadb`
+  konteynerini yeni bağlamayla yeniden oluşturur; veri hacimde kalır, açık oyuncu bağlantıları kopar:
+
+  ```sh
+  cd src
+  docker compose --profile channel-1 up -d --build
+  docker compose exec mariadb bash /docker-entrypoint-initdb.d/40_hyn_log.sh
+  docker compose logs --since 2m db | grep "log database"
+  ```
+
+Kurulmadan da oyun çalışır; db servisi uyarı yazar, kurulunca bekleyen satırlar yazılır. `KURULUM.md`'deki `hyn_*` kullanıcıları yeni
+sunucu içindir, bu yol onları oluşturmaz. Başka bir hesap için db servisine `HYUNASF_SQL_GAME_LOG` verilir.
 
 ## Sık komutlar
 

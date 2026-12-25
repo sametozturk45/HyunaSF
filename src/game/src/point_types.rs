@@ -32,6 +32,8 @@ pub const POINT_SKILL: usize = 28;
 pub const POINT_WEAPON_MIN: usize = 29;
 pub const POINT_WEAPON_MAX: usize = 30;
 pub const POINT_PLAYTIME: usize = 31;
+/// The won in the purse (original `POINT_CHEQUE`, `ENABLE_CHEQUE_SYSTEM`).
+pub const POINT_CHEQUE: usize = 145;
 /// Potion pools: what is still to be healed; the client draws it as the pale part of the gauge.
 pub const POINT_HP_RECOVERY: usize = 35;
 pub const POINT_SP_RECOVERY: usize = 36;

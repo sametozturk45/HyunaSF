@@ -16,7 +16,8 @@ cleanup
 
 docker run -d --name "$NAME" -p "127.0.0.1:$PORT:3306" \
   -e MARIADB_ROOT_PASSWORD=test -e MARIADB_USER=mt2 -e MARIADB_PASSWORD=mt2 \
-  -v "$ROOT/tools/docker/mariadb/init:/docker-entrypoint-initdb.d:ro" mariadb:10.6 >/dev/null
+  -v "$ROOT/tools/docker/mariadb/init:/docker-entrypoint-initdb.d:ro" \
+  -v "$ROOT/src/db/scripts/mariadb/log:/hyn_log:ro" mariadb:10.6 >/dev/null
 
 # The image first runs a temporary server for the init scripts; wait for the real one with the seed data.
 for _ in $(seq 1 90); do

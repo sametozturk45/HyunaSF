@@ -86,16 +86,16 @@ async fn main() -> Result<()> {
         role: config.role,
         channel: config.channel,
         proxy_address: config.public_ip.parse::<std::net::Ipv4Addr>().ok().map(|address| address.octets()),
-        db: db_client.clone(),
+        db: db_client,
         accounts,
         sessions: Arc::default(),
         regions: Arc::new(regions),
-        locations: Arc::clone(&locations),
-        tables: Arc::clone(&tables),
+        locations,
+        tables,
         commands: Arc::default(),
         emotions: Arc::new(emotions::EmotionStage::new(config.is_emotion_mask_required)),
         world: Arc::default(),
-        item_ids: Arc::clone(&item_ids),
+        item_ids,
         population: Arc::default(),
         item_uses: Arc::default(),
         ground_items: Arc::default(),
@@ -114,9 +114,11 @@ async fn main() -> Result<()> {
     let peer_listener = TcpListener::bind(("0.0.0.0", config.peer_port)).await?;
     info!(config.client_port, config.peer_port, "listening");
 
+    let link_context = Arc::clone(&context);
+
     // Any of these ending is fatal for this container: the restart policy brings it back.
     tokio::select! {
-        result = db_link::run_db_link(db_stream, &config, &db_client, &locations, &tables, &item_ids, db_outbound) => result?,
+        result = db_link::run_db_link(db_stream, &config, &link_context, db_outbound) => result?,
         _ = serve_clients(client_listener, context) => {},
         _ = accept_and_drop("peer", peer_listener) => {},
         _ = shutdown::wait_for_shutdown_signal() => info!("shutdown signal received"),

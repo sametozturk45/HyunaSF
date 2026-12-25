@@ -22,6 +22,13 @@ pub enum ItemWrite {
 }
 
 impl ItemWrite {
+    pub fn item_id(&self) -> u32 {
+        match self {
+            Self::Save(item) => item.id,
+            Self::Delete(item_id) => *item_id,
+        }
+    }
+
     /// Chooses the write for a flushed value: vnum 0 means "deleted" (original `CItemCache::OnFlush`).
     fn for_value(item: &PlayerItem) -> Self {
         if item.vnum == 0 { Self::Delete(item.id) } else { Self::Save(item.clone()) }
@@ -127,6 +134,13 @@ impl ItemCache {
     /// Original `QUERY_ITEM_FLUSH`: writes one dirty item now, keeping it cached.
     pub fn flush_item(&mut self, item_id: u32, now: Instant) -> Option<ItemWrite> {
         self.store.get_mut(item_id)?.take_for_flush(now).map(ItemWrite::for_value)
+    }
+
+    /// A flushed item could not be written: it is written with the next flush.
+    pub fn mark_unsaved(&mut self, item_id: u32) {
+        if let Some(entry) = self.store.get_mut(item_id) {
+            entry.mark_unsaved();
+        }
     }
 
     /// Original `UpdateItemCache`: flushes dirty items past their flush timeout, at most `limit` per call.

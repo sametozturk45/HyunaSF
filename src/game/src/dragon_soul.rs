@@ -487,6 +487,11 @@ pub fn window_packet(sub_header: u32, item: Option<Slot>) -> Vec<u8> {
     ServerDragonSoulRefine { header: game_to_client::DRAGON_SOUL_REFINE, sub_type: sub_header as u8, pos }.to_wire_bytes()
 }
 
+/// Whether an answer for the refine window ([`window_packet`]) says that the refine worked.
+pub fn is_success_answer(packet: &[u8]) -> bool {
+    ServerDragonSoulRefine::decode(&mut &packet[..]).is_ok_and(|answer| answer.header == game_to_client::DRAGON_SOUL_REFINE && u32::from(answer.sub_type) == DS_SUB_HEADER_REFINE_SUCCEED)
+}
+
 #[cfg(test)]
 #[path = "../../../tests/unit/game/dragon_soul.rs"]
 mod tests;

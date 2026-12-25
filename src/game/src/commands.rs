@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use hyunasf_protocol::game_events::EventCounterpart;
 use hyunasf_protocol::generated::constants::{ITEM_FLAG_STACKABLE, PLAYER_MAX_LEVEL_CONST};
 use hyunasf_protocol::generated::tables::PlayerItem;
 use hyunasf_protocol::wire::WireCodec;
@@ -68,6 +69,8 @@ pub struct CommandOutcome {
     pub item_change: Option<ItemChange>,
     /// Monsters that are to appear around the character.
     pub summon: Option<MonsterSummon>,
+    /// The other character the command was aimed at (for the log database).
+    pub target: Option<EventCounterpart>,
 }
 
 /// Monsters a game master called: the population creates them around the character.
@@ -133,6 +136,13 @@ impl CommandRegistry {
         let command = self.commands.get(words.next()?).filter(|command| level >= command.minimum_level())?;
         let arguments: Vec<&str> = words.collect();
         Some(command.run(context, &arguments))
+    }
+}
+
+impl CommandRegistry {
+    /// Whether the command line is one of the commands only game masters have (their use is recorded).
+    pub fn is_for_game_masters(&self, line: &str) -> bool {
+        line.split_whitespace().next().and_then(|name| self.commands.get(name)).is_some_and(|command| command.minimum_level() > GmLevel::PLAYER)
     }
 }
 
@@ -237,6 +247,11 @@ impl GameCommand for GoToPosition {
     }
 }
 
+/// The other character of this name, when it is in the game here.
+fn target_named(context: &CommandContext, name: &str) -> Option<EventCounterpart> {
+    context.world.character_named(name, context.character.vid()).map(|(character_id, name)| EventCounterpart { character_id, name })
+}
+
 /// `/warp <name>`: teleports to the place of a player who is in the game (original `do_warp`).
 struct WarpToPlayer;
 
@@ -252,7 +267,7 @@ impl GameCommand for WarpToPlayer {
     fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
         let Some(name) = arguments.first() else { return CommandOutcome::message(self.usage()) };
         match context.world.position_of(name, context.character.vid()) {
-            Some(position) => CommandOutcome { warp: Some(position), ..CommandOutcome::default() },
+            Some(position) => CommandOutcome { warp: Some(position), target: target_named(context, name), ..CommandOutcome::default() },
             None => CommandOutcome::message(format!("There is no one by the name of {name}.")),
         }
     }
@@ -313,8 +328,9 @@ impl GameCommand for ResetAllData {
         "Usage: resetalldata [<character name>]"
     }
 
-    fn run(&self, _context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
-        CommandOutcome { reset_all_data: Some(arguments.first().map(|name| name.to_string())), ..CommandOutcome::default() }
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let target = arguments.first().and_then(|name| target_named(context, name));
+        CommandOutcome { reset_all_data: Some(arguments.first().map(|name| name.to_string())), target, ..CommandOutcome::default() }
     }
 }
 

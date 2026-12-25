@@ -332,13 +332,15 @@ pub struct RefineRequest {
 /// offered again, if any.
 #[derive(Debug, Default)]
 pub struct RefineOutcome {
+    /// The dice were thrown (the refine was not refused).
+    pub decided: bool,
     pub change: ItemChange,
     pub reopened: Option<RefineWindow>,
 }
 
 impl RefineOutcome {
     fn refused(line: Option<&'static str>) -> Self {
-        Self { change: ItemChange { info_line: line, ..ItemChange::default() }, reopened: None }
+        Self { decided: false, change: ItemChange { info_line: line, ..ItemChange::default() }, reopened: None }
     }
 }
 
@@ -423,7 +425,7 @@ struct Attempt {
 
 impl Attempt {
     fn into_outcome(self) -> RefineOutcome {
-        RefineOutcome { change: self.change, reopened: self.reopened }
+        RefineOutcome { decided: self.decided, change: self.change, reopened: self.reopened }
     }
 }
 

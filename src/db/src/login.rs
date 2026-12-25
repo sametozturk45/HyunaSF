@@ -261,6 +261,11 @@ impl LoginRegistry {
         true
     }
 
+    /// Whether an account has this character loaded right now, in the game or on the way into it.
+    pub fn is_playing(&self, player_id: u32) -> bool {
+        self.lock().records.values().any(|record| record.playing && record.last_player_id == player_id)
+    }
+
     /// Original `SetLastPlayerID`: remembers the last loaded character; returns true when it changed
     /// (the core then needs a login log entry).
     pub fn note_last_player(&self, account_id: u32, player_id: u32) -> bool {

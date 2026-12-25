@@ -6,20 +6,23 @@ use anyhow::{Result, bail};
 use bytes::{Buf, Bytes};
 use futures::{SinkExt, StreamExt};
 use hyunasf_protocol::db_frame::{DbFrame, DbFrameCodec};
+use hyunasf_protocol::game_events::headers::GAME_TO_DB_CORE_NAME;
 use hyunasf_protocol::generated::db_to_game::P2P;
 use hyunasf_protocol::generated::game_to_db::{Boot, Setup};
 use hyunasf_protocol::generated::headers::{db_to_game, game_to_db};
 use hyunasf_protocol::generated::tables::MapLocation;
+use hyunasf_protocol::management::headers::DB_TO_GAME_ORDER;
+use hyunasf_protocol::message_codec::MessageCodec;
 use hyunasf_protocol::wire::{FixedCString, WireCodec};
 use tokio::net::TcpStream;
 use tokio_util::codec::Framed;
 use tracing::{info, warn};
 
-use crate::db_client::DbClient;
 use crate::boot_tables::{BootTableStore, BootTables};
 use crate::item_ids::ItemIdAllocator;
 use crate::map_locations::MapLocations;
 use crate::service_config::{GameServiceConfig, ServiceRole};
+use crate::service_context::ServiceContext;
 
 const CONNECT_RETRY_DELAY: Duration = Duration::from_secs(2);
 const MAX_CONNECT_ATTEMPTS: u32 = 30;
@@ -57,19 +60,15 @@ pub fn build_setup_frame(config: &GameServiceConfig) -> DbFrame {
 }
 
 /// Registers this core and then follows the db service's announcements until the link drops.
+/// Orders of a management tool are carried out here too ([`crate::management::receive_order`]).
 /// Returning (always with an error) lets the container restart policy rebuild the link.
-pub async fn run_db_link(
-    stream: TcpStream,
-    config: &GameServiceConfig,
-    client: &DbClient,
-    locations: &MapLocations,
-    tables: &BootTableStore,
-    item_ids: &ItemIdAllocator,
-    mut outbound: tokio::sync::mpsc::UnboundedReceiver<DbFrame>,
-) -> Result<()> {
+pub async fn run_db_link(stream: TcpStream, config: &GameServiceConfig, context: &ServiceContext, mut outbound: tokio::sync::mpsc::UnboundedReceiver<DbFrame>) -> Result<()> {
     let mut link = Framed::new(stream, DbFrameCodec);
     link.send(build_setup_frame(config)).await?;
     info!(channel = config.channel, hostname = %config.hostname, "sent GD_SETUP to the db service");
+
+    // The name of this core, for the log database and the management (the original protocol has no place for it).
+    link.send(DbFrame { header: GAME_TO_DB_CORE_NAME, handle: 0, payload: Bytes::from(config.hostname.to_message_bytes()) }).await?;
 
     // Channel cores then ask for the tables and their item id ranges; the auth core needs neither.
     if config.role == ServiceRole::GameChannelCore {
@@ -83,9 +82,14 @@ pub async fn run_db_link(
             incoming = link.next() => {
                 let Some(frame) = incoming else { bail!("db service closed the connection") };
                 let frame = frame?;
+                // The handle of an order is the number of the order, not one of a connection here.
+                if frame.header == DB_TO_GAME_ORDER {
+                    crate::management::receive_order(context, &frame);
+                    continue;
+                }
                 // Answers go back to the connection that asked; everything else is an announcement.
-                if !client.route(frame.clone()) {
-                    handle_announcement(&frame, locations, tables, item_ids)?;
+                if !context.db.route(frame.clone()) {
+                    handle_announcement(&frame, &context.locations, &context.tables, &context.item_ids)?;
                 }
             }
             Some(request) = outbound.recv() => link.send(request).await?,

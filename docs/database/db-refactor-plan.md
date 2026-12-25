@@ -24,6 +24,10 @@ League, Ikarus) **başlamadan önce**. Gerekçe: bu işler yeni tablolar ister; 
 3. **Veri:** mevcut veri taşınmayacak, **sıfırdan başlanacak** (hepsi test verisi).
 4. **Kodlama:** **UTF-8'e geçilecek** (`latin1` bırakılıyor). Etkisi: sütun kodlamaları, db.conf `LOCALE`, client ile isim/metin
    kodlaması (client kod sayfası uyumu DR0'da doğrulanacak).
+5. **Log veritabanı** (karar (kullanıcı, 2026-12-24)): sunucu olayları **ayrı, yeni bir log veritabanına** yazılır; `srv1_log`
+   olduğu gibi kalır, taşınmaz. Şema kuruldu: `hyn_log` (`game_event`, `chat_message`, `management_action`),
+   `src/db/scripts/mariadb/log/`, belgesi `KURULUM.md` 6.1. Ad, tablo bölünmesi ve kolonlar DB Admin'in varsayımıdır.
+   Bekleyen kararlar: saklama süreleri, özel mesajların kaydı.
 
 ## 2. Karar verilmesi gerekenler (faz başlamadan cevaplanır)
 1. **Hedef nedir?** (a) yalnızca şema temizliği/normalleştirme, (b) başka bir veritabanı motoru (PostgreSQL, SQLite...), (c) olay
@@ -35,7 +39,7 @@ League, Ikarus) **başlamadan önce**. Gerekçe: bu işler yeni tablolar ister; 
 4. **Çok-çekirdekli yazma:** önbellek (write-behind) tasarımı korunsun mu, yoksa tek yazar + olay günlüğü modeli mi?
 5. **Bütünlük:** yabancı anahtar, sınırlamalar, geçişler (migration) aracı (ör. `sqlx migrate`), şema sürümü tablosu isteniyor mu?
 6. **Sütun kodlaması:** `latin1` mi kalsın, UTF-8'e mi geçilsin? (Client'ın kod sayfası ile ilgisi: isimler, quest metinleri.)
-7. **Log veritabanı** (`srv1_log`, 24 tablo): yeniden tasarım kapsamında mı, yoksa ayrı/sonra mı?
+7. **Log veritabanı** (`srv1_log`, 24 tablo): yeniden tasarım kapsamında mı, yoksa ayrı/sonra mı? **Cevaplandı (2026-12-24):** 1b.5.
 8. **Araçlar:** `hyunasf-tools` (araç ajanı) DB'ye hangi katmandan erişecek? (db servisi API'si mi, doğrudan SQL mi?)
 
 ## 3. Aşamalar (öneri; kararlara göre değişir)

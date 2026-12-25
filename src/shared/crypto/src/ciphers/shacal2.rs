@@ -42,8 +42,13 @@ impl Shacal2Encryptor {
         // Zero-padded key words, then the standard SHA-256 message expansion.
         let mut padded_key = [0u8; 64];
         padded_key[..key.len()].copy_from_slice(key);
+        Ok(Self::from_message_block(&padded_key))
+    }
+
+    /// The cipher with a full block as its key: the compression function of SHA-256 ([`crate::sha256`]).
+    pub(crate) fn from_message_block(block: &[u8; 64]) -> Self {
         let mut schedule = [0u32; ROUNDS];
-        schedule[..16].copy_from_slice(&read_words_big_endian::<16>(&padded_key));
+        schedule[..16].copy_from_slice(&read_words_big_endian::<16>(block));
         for index in 16..ROUNDS {
             schedule[index] = schedule[index - 16]
                 .wrapping_add(small_sigma0(schedule[index - 15]))
@@ -51,7 +56,7 @@ impl Shacal2Encryptor {
                 .wrapping_add(small_sigma1(schedule[index - 2]));
         }
         let round_keys = std::array::from_fn(|index| schedule[index].wrapping_add(SHACAL2_ROUND_CONSTANTS[index]));
-        Ok(Self { round_keys })
+        Self { round_keys }
     }
 }
 

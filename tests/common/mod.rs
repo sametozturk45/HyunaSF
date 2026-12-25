@@ -171,6 +171,23 @@ pub async fn connect_recording(
     saves: Option<tokio::sync::mpsc::UnboundedSender<PlayerTable>>,
     item_saves: Option<tokio::sync::mpsc::UnboundedSender<PlayerItem>>,
 ) -> (TestClient, tokio::task::JoinHandle<Result<(), StreamError>>, tokio::sync::mpsc::UnboundedReceiver<AuthLogin>, Arc<ServiceContext>) {
+    connect_to_fake_db(role, accounts, saves, item_saves, None).await
+}
+
+/// Like [`connect_full`]; also returns every frame the db service gets, in their order.
+pub async fn connect_watching_the_db() -> (TestClient, Arc<ServiceContext>, tokio::sync::mpsc::UnboundedReceiver<DbFrame>) {
+    let (frames_sender, frames) = tokio::sync::mpsc::unbounded_channel();
+    let (client, _task, _requests, context) = connect_to_fake_db(ServiceRole::GameChannelCore, None, None, None, Some(frames_sender)).await;
+    (client, context, frames)
+}
+
+async fn connect_to_fake_db(
+    role: ServiceRole,
+    accounts: Option<Arc<dyn hyunasf_game_service::account_directory::AccountDirectory>>,
+    saves: Option<tokio::sync::mpsc::UnboundedSender<PlayerTable>>,
+    item_saves: Option<tokio::sync::mpsc::UnboundedSender<PlayerItem>>,
+    frames: Option<tokio::sync::mpsc::UnboundedSender<DbFrame>>,
+) -> (TestClient, tokio::task::JoinHandle<Result<(), StreamError>>, tokio::sync::mpsc::UnboundedReceiver<AuthLogin>, Arc<ServiceContext>) {
     let (db, mut outbound) = hyunasf_game_service::db_client::DbClient::new();
     let (requests_sender, requests) = tokio::sync::mpsc::unbounded_channel();
     let responder = db.clone();
@@ -180,6 +197,10 @@ pub async fn connect_recording(
     let mut stored_items: std::collections::HashMap<u32, (u8, u16, [i32; 6])> = std::collections::HashMap::new();
     tokio::spawn(async move {
         while let Some(frame) = outbound.recv().await {
+            if let Some(frames) = &frames {
+                // A test that has seen enough stops listening.
+                let _ = frames.send(frame.clone());
+            }
             match frame.header {
                 game_to_db::AUTH_LOGIN => {
                     requests_sender.send(AuthLogin::decode(&mut &frame.payload[..]).unwrap()).unwrap();
@@ -241,6 +262,8 @@ pub async fn connect_recording(
                     let shoots = matches!(request.player_id, ARCHER_ID | CUTTHROAT_ID);
                     let table = if shoots { assassin_of_group(if request.player_id == ARCHER_ID { 2 } else { 1 }, table) } else { table };
                     responder.route(DbFrame { header: db_to_game::PLAYER_LOAD_SUCCESS, handle: frame.handle, payload: Bytes::from(table.to_wire_bytes()) });
+                    // The account plays this character for the first time since its login.
+                    responder.route(DbFrame { header: db_to_game::NEED_LOGIN_LOG, handle: frame.handle, payload: Bytes::new() });
                     // The items follow, like the real db service sends them: one carried item, or bow and arrows.
                     let carried = PlayerItem { id: 77, window: 1, pos: 6, vnum: 11, count: 3, ..PlayerItem::default() };
                     let worn = |id, cell: u8, vnum, count| PlayerItem { id, window: 2, pos: u16::from(cell), vnum, count, ..PlayerItem::default() };

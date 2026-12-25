@@ -19,3 +19,10 @@ fn a_second_range_does_not_reset_the_counter() {
     ids.set_range(&range);
     assert_eq!(ids.allocate(), Some(2));
 }
+
+#[test]
+fn a_range_with_ids_of_the_tools_is_never_used() {
+    let ids = ItemIdAllocator::default();
+    ids.set_range(&ItemIDRangeTable { min: 4_270_000_001, max: 4_280_000_001, usable_item_id_min: 4_270_000_001 });
+    assert_eq!(ids.allocate(), None);
+}

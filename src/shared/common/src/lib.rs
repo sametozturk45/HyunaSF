@@ -3,6 +3,7 @@
 
 pub mod config;
 pub mod database;
+pub mod game_text;
 pub mod login;
 pub mod shutdown;
 pub mod telemetry;

@@ -8,6 +8,7 @@ use hyunasf_protocol::generated::common_packets::AffectElement;
 use hyunasf_protocol::generated::game_to_client::{SpecialEffect, ChangeSkillGroup, CharacterAdd, CharacterAdditionalInfo, CharacterUpdate, MainCharacter, PointChange, Points, SkillLevel};
 use hyunasf_protocol::generated::headers::game_to_client;
 use hyunasf_protocol::generated::tables::{ItemPos, PlayerItem, PlayerSkill, PlayerTable};
+use hyunasf_protocol::management::{BiologistChange, BiologistMission, BiologistProgress, ItemEdit, ManagementFailure};
 use hyunasf_protocol::wire::WireCodec;
 
 use hyunasf_protocol::wire::FixedCString;
@@ -209,6 +210,28 @@ impl PlayerCharacter {
     /// Adds gold (or takes it with a negative amount); the purse stays between zero and the largest amount.
     pub fn add_gold(&mut self, amount: i64) {
         self.table.gold = (i64::from(self.table.gold) + amount).clamp(0, i64::from(i32::MAX)) as i32;
+    }
+
+    /// Sets the purse to these amounts; `None` leaves one as it is (the management; [`crate::management`]).
+    pub fn set_money(&mut self, gold: Option<u32>, cheque: Option<u32>) -> hyunasf_protocol::management::MoneyChange {
+        use hyunasf_protocol::generated::constants::{CHEQUE_MAX, GOLD_MAX};
+        let (gold_before, cheque_before) = (self.table.gold, self.table.cheque);
+        if let Some(gold) = gold {
+            self.table.gold = gold.min(GOLD_MAX) as i32;
+        }
+        if let Some(cheque) = cheque {
+            self.table.cheque = cheque.min(CHEQUE_MAX) as i32;
+        }
+        hyunasf_protocol::management::MoneyChange { gold_before, cheque_before, gold: self.table.gold, cheque: self.table.cheque }
+    }
+
+    /// Sets how far the character is with the biologist; returns the progress before and after (the management). The
+    /// biologist himself is not ported yet: nothing is shown to the client.
+    pub fn set_biologist(&mut self, change: &BiologistChange, missions: &[BiologistMission]) -> Result<(BiologistProgress, BiologistProgress), ManagementFailure> {
+        let before = BiologistProgress { mission: self.table.biolog_actual_mission, collected: self.table.biolog_collected_items, ready_at: self.table.biolog_cooldown };
+        let after = change.apply(before, missions)?;
+        (self.table.biolog_actual_mission, self.table.biolog_collected_items, self.table.biolog_cooldown) = (after.mission, after.collected, after.ready_at);
+        Ok((before, after))
     }
 
     /// Sets the level; the experience of the level starts over.
@@ -1947,6 +1970,34 @@ impl PlayerCharacter {
         ItemChange { destroys: vec![item.id], packets: vec![inventory::item_delete_packet(slot).to_wire_bytes()], ..ItemChange::default() }
     }
 
+    /// Takes the item with this id away for good, wherever the character carries or wears it (the management).
+    pub fn take_away_item(&mut self, item_id: u32, tables: Option<&BootTables>) -> Option<(PlayerItem, ItemChange)> {
+        let slot = self.inventory.slot_of_id(item_id)?;
+        let points_before = self.points_packet().to_wire_bytes();
+        let item = self.inventory.take(slot)?;
+        let mut change = ItemChange { destroys: vec![item.id], packets: vec![inventory::item_delete_packet(slot).to_wire_bytes()], ..ItemChange::default() };
+        if slot.0 == WINDOW_EQUIPMENT {
+            // A dragon soul stone may have been the last one that kept its deck running.
+            self.stone_clocks.remove(&slot.1);
+            self.stop_deck_without_stones(&mut change);
+            change = self.finish_equipment_change_since(change, &points_before, tables);
+        }
+        Some((item, change))
+    }
+
+    /// Changes the item with this id, wherever the character carries or wears it (the management). Returns the item
+    /// before and after, and what the client has to learn.
+    pub fn edit_item(&mut self, item_id: u32, edit: &ItemEdit, tables: &BootTables) -> Result<(PlayerItem, PlayerItem, ItemChange), ManagementFailure> {
+        let before = self.inventory.slot_of_id(item_id).and_then(|slot| self.inventory.get(slot)).cloned().ok_or(ManagementFailure::ItemNotFound)?;
+        let after = crate::management::edited_item(&before, edit, tables)?;
+        let points_before = self.points_packet().to_wire_bytes();
+        self.inventory.put(after.clone());
+        let change = ItemChange { packets: vec![inventory::item_set_packet(&after, Some(tables)).to_wire_bytes()], saves: vec![after.clone()], ..ItemChange::default() };
+        // Not only worn items count: the item of a pet that is out gives its bonuses from the inventory.
+        let change = self.finish_equipment_change_since(change, &points_before, Some(tables));
+        Ok((before, after, change))
+    }
+
     /// Sets the size of the stack at a carried cell (a quest changes it); 0 removes the item.
     pub fn set_item_count(&mut self, cell: u16, count: u32, tables: Option<&BootTables>) -> ItemChange {
         let slot = (WINDOW_INVENTORY, cell);
@@ -2079,6 +2130,7 @@ impl PlayerCharacter {
         points.points[POINT_SP] = i64::from(self.table.sp);
         points.points[POINT_MAX_SP] = self.max_spell_points();
         points.points[POINT_GOLD] = i64::from(self.table.gold);
+        points.points[POINT_CHEQUE] = i64::from(self.table.cheque);
         points.points[POINT_STAMINA] = i64::from(self.table.stamina);
         points.points[POINT_MAX_STAMINA] = self.max_stamina();
         points.points[POINT_ST] = i64::from(self.strength());

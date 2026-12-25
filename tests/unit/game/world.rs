@@ -131,6 +131,11 @@ fn a_player_is_found_by_name_but_not_the_asker() {
     assert_eq!(world.position_of("nova", 1), Some((300, 400)), "names ignore the case");
     assert_eq!(world.position_of("Hyuna", 1), None, "the asker is left out");
     assert_eq!(world.position_of("Nobody", 1), None);
+    assert_eq!(world.character_named("nova", 1), None, "nobody told the world which character it is yet");
+    world.attach_player_id(1, 900);
+    world.attach_player_id(2, 901);
+    assert_eq!(world.character_named("nova", 1), Some((901, "Nova".to_string())), "the name as it is written");
+    assert_eq!(world.character_named("Hyuna", 1), None, "the asker is left out");
 }
 
 #[test]
@@ -228,4 +233,30 @@ fn a_walking_player_is_on_its_way_and_a_standing_one_is_not() {
     walker.moved(1, 0, 90, b"stop", b"walker".to_vec());
     let snapshot = world.player_snapshots().remove(0);
     assert_eq!((snapshot.current_position(1_100), snapshot.heading(1_100)), ((0, 90), None));
+}
+
+#[test]
+fn a_character_is_found_by_its_database_number_while_it_is_in_the_game() {
+    let world = world();
+    let (member, _inbox) = world.join(1, "p1", 1, 0, 0, b"first".to_vec());
+    assert!(!world.notify_player_id(900, PlayerEvent::ResetAllData), "nobody told the world yet");
+    world.attach_player_id(1, 900);
+    let (sender, mut events) = unbounded_channel();
+    world.attach_events(1, sender);
+    assert!(world.notify_player_id(900, PlayerEvent::ResetAllData));
+    assert!(matches!(events.try_recv(), Ok(PlayerEvent::ResetAllData)));
+    assert!(!world.notify_player_id(901, PlayerEvent::ResetAllData));
+    drop(member);
+    assert!(!world.notify_player_id(900, PlayerEvent::ResetAllData));
+}
+
+#[test]
+fn a_line_for_all_reaches_every_map_and_counts_only_players() {
+    let world = world();
+    let (_first, mut first_inbox) = world.join(1, "p1", 1, 0, 0, b"first".to_vec());
+    let (_second, mut second_inbox) = world.join(2, "p2", 2, 90_000, 0, b"second".to_vec());
+    world.spawn_non_player(3, 1, 0, 0, b"a dog".to_vec());
+    drain(&mut first_inbox);
+    assert_eq!(world.send_to_all(b"hello"), 2);
+    assert_eq!((drain(&mut first_inbox), drain(&mut second_inbox)), (vec![b"hello".to_vec()], vec![b"hello".to_vec()]));
 }

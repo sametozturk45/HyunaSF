@@ -4,6 +4,7 @@
 use std::sync::Mutex;
 
 use hyunasf_protocol::generated::tables::ItemIDRangeTable;
+use hyunasf_protocol::item_id_space::touches_tool_ids;
 
 #[derive(Default)]
 pub struct ItemIdAllocator {
@@ -13,7 +14,13 @@ pub struct ItemIdAllocator {
 
 impl ItemIdAllocator {
     /// Adopts the range of the boot packet. A range delivered again (a second boot) does not move the counter back.
+    /// A range that reaches into the ids of the tools is a fault of the db service and not adopted: no item is made
+    /// then, which is better than two items with one id.
     pub fn set_range(&self, range: &ItemIDRangeTable) {
+        if touches_tool_ids(range) {
+            tracing::error!(min = range.min, max = range.max, "the item id range reaches into the ids of the tools, refused");
+            return;
+        }
         let mut current = self.range.lock().expect("item ids poisoned");
         if current.is_none() {
             *current = Some((range.usable_item_id_min.max(range.min), range.max));

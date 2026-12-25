@@ -204,6 +204,12 @@ pub struct DbState {
     pub money_log: MoneyLogAggregator,
     pub privs: std::sync::Mutex<PrivManager>,
     pub priv_settings: PrivSettingsRepository,
+    /// Rows for the log database; without one they are left out.
+    pub game_log: crate::game_log::GameLog,
+    /// Who is in the game on which core.
+    pub presence: crate::presence::PresenceRegistry,
+    /// Orders of the management the cores have not answered yet.
+    pub core_orders: crate::management::orders::CoreOrders,
     /// Tables served in `DG_BOOT`; `None` until the first load finished.
     boot_data: RwLock<Option<Arc<BootData>>>,
     peer_listeners: Vec<Arc<dyn PeerLifecycleListener>>,
@@ -287,6 +293,9 @@ impl DbState {
             money_log: MoneyLogAggregator::default(),
             privs: std::sync::Mutex::new(PrivManager::default()),
             priv_settings,
+            game_log: Default::default(),
+            presence: Default::default(),
+            core_orders: Default::default(),
             boot_data: RwLock::new(None),
             peer_listeners: Vec::new(),
             account_listeners: Vec::new(),
@@ -296,6 +305,11 @@ impl DbState {
     /// Replaces the cache (used to inject the SQL-backed persistence or a test double).
     pub fn with_cache(mut self, cache: Arc<CacheService>) -> Self {
         self.cache = cache;
+        self
+    }
+
+    pub fn with_game_log(mut self, game_log: crate::game_log::GameLog) -> Self {
+        self.game_log = game_log;
         self
     }
 

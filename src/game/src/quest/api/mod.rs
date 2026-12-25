@@ -121,9 +121,12 @@ pub(crate) fn combine_text(arguments: &[Value]) -> Vec<u8> {
 /// Runs `task` on the player of the running script (the connection of the player does the work; see `PlayerLink`).
 pub(crate) fn with_player<R: Send + 'static>(context: &Rc<RefCell<QuestContext>>, task: impl FnOnce(&mut super::player_link::PlayerAccess<'_>) -> R + Send + 'static) -> Result<R, hyunasf_lua::LuaError> {
     // The borrow must end before waiting for the connection.
-    let link = context.borrow().link.clone();
+    let (link, quest) = (context.borrow().link.clone(), context.borrow().current_quest.clone());
     let link = link.ok_or_else(|| hyunasf_lua::LuaError::runtime("this quest function needs a player"))?;
-    link.run(task).ok_or_else(|| hyunasf_lua::LuaError::runtime("the player left the game"))
+    link.run(move |access| {
+        access.quest = Some(quest);
+        task(access)
+    }).ok_or_else(|| hyunasf_lua::LuaError::runtime("the player left the game"))
 }
 
 #[cfg(test)]

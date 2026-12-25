@@ -27,6 +27,7 @@
 | `src/shared/common` | Legacy config ayrıştırıcı (+ ortam override'ı), loglama, kapanma sinyali, MariaDB bağlantı yardımcıları |
 | `src/shared/protocol` | `DbFrameCodec`, `WireCodec` tabanı, **üretilmiş** paket tipleri/başlıklar/sabitler (`src/generated/`) |
 | `src/shared/crypto` | DH2, 13 blok şifre, CTR, `Cipher` durum makinesi |
+| `src/shared/management` | Yönetim kanalının oturumu ve araç tarafı ([management-channel.md](management-channel.md)) |
 | `src/shared/proto` | item/mob proto okuyucuları ([docs/architecture/proto-tables.md](proto-tables.md)) |
 | `src/db` | DB servisi (kütüphane + ikili) |
 | `src/game` | Game/auth çekirdeği (şimdilik: db'ye kayıt + dinleyiciler) |

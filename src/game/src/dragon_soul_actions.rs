@@ -132,7 +132,7 @@ impl PlayerCharacter {
     }
 
     /// When the last working stone is gone or empty the deck stops (original `RefreshDragonSoulState`).
-    fn stop_deck_without_stones(&mut self, change: &mut ItemChange) {
+    pub(crate) fn stop_deck_without_stones(&mut self, change: &mut ItemChange) {
         if !worn_stone_slots().any(|slot| self.inventory.get(slot).is_some_and(dragon_soul::is_active)) {
             for kind in DECK_AFFECTS {
                 change.packets.extend(self.remove_affects_of(kind));

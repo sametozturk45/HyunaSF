@@ -36,6 +36,7 @@ Belgeler konu klasörlerine ayrılmıştır:
 | Kanalların bağımsız konteynerler olarak işletilmesi | [configuration/channels.md](configuration/channels.md) |
 | Ağ protokolü ve üretilmiş paket tipleri | [architecture/protocol.md](architecture/protocol.md) |
 | Paket şifrelemesi (DH2 + CTR) ve doğrulaması | [architecture/crypto.md](architecture/crypto.md) |
+| Çalışan sunucuya araçlardan müdahale (eşya, para, atma, duyuru) | [architecture/management-channel.md](architecture/management-channel.md) |
 | Proto dosyası okuyucuları (item/mob) ve bilinen uyuşmazlıklar | [architecture/proto-tables.md](architecture/proto-tables.md) |
 | DB servisinin uygulama referansı | [database/db-service.md](database/db-service.md) |
 | DB servisi port planı ve dilimler (S1-S7) | [database/phase3-db-service.md](database/phase3-db-service.md) |

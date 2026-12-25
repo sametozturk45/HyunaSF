@@ -19,6 +19,7 @@ bytes.workspace = true
 fastrand.workspace = true
 futures.workspace = true
 hyunasf-common.workspace = true
+hyunasf-management.workspace = true
 hyunasf-poly.workspace = true
 hyunasf-proto.workspace = true
 hyunasf-protocol.workspace = true

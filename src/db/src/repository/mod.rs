@@ -7,6 +7,7 @@ pub mod building;
 pub mod character;
 pub mod columns;
 pub mod event_manager;
+pub mod game_log;
 pub mod guild;
 pub mod guild_war;
 pub mod horse_name;

@@ -7,6 +7,7 @@
 
 use hyunasf_protocol::generated::constants::{PART_ACCE, PART_HAIR};
 use hyunasf_protocol::generated::tables::PlayerTable;
+use hyunasf_protocol::management::BiologistProgress;
 use hyunasf_protocol::wire::{FixedCString, WireCodec};
 use sqlx::mysql::MySqlRow;
 use sqlx::MySqlPool;
@@ -177,6 +178,33 @@ impl PlayerRepository {
     pub async fn load(&self, player_id: u32) -> Result<Option<PlayerTable>, sqlx::Error> {
         let row = sqlx::query(&select_statement(&self.table)).bind(player_id).fetch_optional(&self.pool).await?;
         row.as_ref().map(decode_row).transpose()
+    }
+
+    /// Yang and won of a character; `None` when it does not exist.
+    pub async fn money(&self, player_id: u32) -> Result<Option<(i32, i32)>, sqlx::Error> {
+        let statement = format!("SELECT CAST(gold AS SIGNED), CAST(cheque AS SIGNED) FROM {} WHERE id=?", self.table);
+        let row = sqlx::query(&statement).bind(player_id).fetch_optional(&self.pool).await?;
+        row.map(|row| Ok((signed_or_zero(&row, 0)? as i32, signed_or_zero(&row, 1)? as i32))).transpose()
+    }
+
+    /// Sets only the money, not the time the character was played last.
+    pub async fn set_money(&self, player_id: u32, gold: i32, cheque: i32) -> Result<(), sqlx::Error> {
+        sqlx::query(&format!("UPDATE {} SET gold=?, cheque=? WHERE id=?", self.table)).bind(gold).bind(cheque).bind(player_id).execute(&self.pool).await?;
+        Ok(())
+    }
+
+    /// How far a character is with the biologist; `None` when it does not exist.
+    pub async fn biologist(&self, player_id: u32) -> Result<Option<BiologistProgress>, sqlx::Error> {
+        let statement = format!("SELECT CAST(biolog_mission AS SIGNED), CAST(biolog_collected AS SIGNED), CAST(biolog_cooldown AS SIGNED) FROM {} WHERE id=?", self.table);
+        let row = sqlx::query(&statement).bind(player_id).fetch_optional(&self.pool).await?;
+        row.map(|row| Ok(BiologistProgress { mission: signed(&row, 0)? as u8, collected: signed(&row, 1)? as u16, ready_at: signed(&row, 2)? as i32 })).transpose()
+    }
+
+    /// Sets only the progress with the biologist, not the time the character was played last.
+    pub async fn set_biologist(&self, player_id: u32, progress: BiologistProgress) -> Result<(), sqlx::Error> {
+        let statement = format!("UPDATE {} SET biolog_mission=?, biolog_collected=?, biolog_cooldown=? WHERE id=?", self.table);
+        sqlx::query(&statement).bind(progress.mission).bind(progress.collected).bind(progress.ready_at).bind(player_id).execute(&self.pool).await?;
+        Ok(())
     }
 
     /// Original `CreatePlayerSaveQuery`: updates every cached-state column and stamps `last_play`.

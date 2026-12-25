@@ -153,6 +153,11 @@ impl Inventory {
         self.items.range((window, 0)..=(window, u16::MAX)).map(|(_, item)| item)
     }
 
+    /// Every item the character has, carried or worn.
+    pub fn items(&self) -> impl Iterator<Item = &PlayerItem> {
+        self.items.values()
+    }
+
     /// Where the item with this id is (carried or worn).
     pub fn slot_of_id(&self, item_id: u32) -> Option<Slot> {
         self.items.iter().find(|(_, item)| item.id == item_id).map(|(slot, _)| *slot)

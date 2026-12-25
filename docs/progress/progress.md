@@ -1,6 +1,6 @@
 # İlerleme ve kararlar
 
-Son güncelleme: 2026-12-23 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
+Son güncelleme: 2026-12-26 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
 
 ## Faz durumu
 
@@ -898,11 +898,43 @@ kaldırma. `channel-1` yığını yeniden kuruldu: imaj, o yarım iş yüzünden
 **Doğrulanmadı:** canlıda ölüm, özüt ve ışınlanma (testte var), gerçek pencere, özgün (Wine) client. **Bulgu:** 63'ün ikinci bonusu SP
 bitince de sürüyor (özgün, korundu).
 
+**2026-12-24 (yeni log veritabanı `hyn_log`, DB Admin):** **karar (kullanıcı, 12-24):** sunucu olayları ayrı, yeni bir log
+veritabanına. Şema kuruldu: `game_event` (oyun olayları), `chat_message` (sohbet), `management_action` (yönetim aracı); `hyn_game` yalnız
+ekler, `hyn_read` yalnız okur. Betikler `src/db/scripts/mariadb/log/`; kolonlar, olay kodları ve uygulamadan beklenenler `KURULUM.md` 6.1,
+çalışan sunucuya silmeden kurma 3.1. **Varsayım:** ad, tablo bölünmesi, kolonlar, olay kodları. Doğrulama: `hyunasf-db` (12.3) baştan
+kuruldu, uyarı yok; ikinci çalıştırma, 17 kısıt ihlali, yetkiler ve sorgu planları (60 bin satır) geçici 10.6 ve 12.3 sunucularında;
+3.1 komutu, eski dökümlerle açılmış geçici 10.6'da. **Doğrulanmadı:** gerçek yazma yükü, sunucu kodunun yazması. Çalışan yığına
+uygulanmadı (kullanıcı onayı bekliyor). 2026-12-25: çalışan yığının kurulum yolu `tools/docker/mariadb/init/40_hyn_log.sh` oldu (3.1'e yazıldı),
+`LIST_CHARACTERS` işlem kodu 6.1'e eklendi; yalnız belge.
+
+**2026-12-24 (F4.27, sunucu olay kaydı ve yönetim kanalı):** sunucu oyun olaylarını, sohbeti ve yönetim işlemlerini
+`hyn_log`'a yazıyor (kayıt oyunu bekletmez, kayıp sayılır); çalışan sunucuya anahtarlı, yalnız yerel yönetim kanalı eklendi (eşya, para,
+atma, duyuru, liste; karakter oyunda değilken önbellekle birlikte); araçların eşya numarası aralığı ortak sabit oldu. Ayrıntı:
+`docs/game/phase4-game-service.md` F4.27, `docs/architecture/management-channel.md`, kurulum `docs/setup/infrastructure.md`. Doğrulama: clippy
+sıfır uyarı, workspace ve gerçek MariaDB testleri yeşil, gerçek ikililer ayrı geçici yığında başsız botla. `28f8a5c`'nin (kış setleri) kırdığı
+iki MariaDB testinin satır sayıları güncellendi. **Doğrulanmadı:** kullanıcının yığını, gerçek pencere, yük. **Yığın yeniden kurulmadı,
+canlıya `hyn_log` kurulmadı** (kullanıcı onayı bekliyor). Bulgular (karar kullanıcının / doğrulanmadı): `/phase_select` sonrası db kaydı
+"oynuyor" kaldığı için aynı bağlantıda yeniden karakter seçmek reddedilebilir.
+
+**2026-12-25 (F4.27 eki, `hyn_log` sözleşmesiyle karşılaştırma, Files Geliştirici):** yönetim kanalının satırlarında `source`
+artık `SERVER` (araç adı db servisinin logunda); başka oyuncuyu hedefleyen GM komutu (`/warp`, `/resetalldata`) onu `counterpart_*`'e yazıyor.
+Hesap `MARIADB_USER` olarak kaldı (`hyn_game` değil; `KURULUM.md` 3.1). Doğrulama: `game`, `db`, `shared` ve `hyunasf-tests` testleri ile gerçek
+MariaDB testleri yeşil. **Doğrulanmadı:** bütün workspace (o sırada `hyunasf-tools` Tool Developer'ın süren düzenlemesi yüzünden derlenmiyordu),
+kullanıcının yığını. Yığın yeniden kurulmadı, canlıya `hyn_log` kurulmadı (onay bekliyor).
+
+**2026-12-25 (F4.27 eki 2, kanalda eşya düzenleme ve biyolog, Files Geliştirici):** yönetim kanalına `EditItem` (adet, efsun,
+taş) ve `SetBiologist` eklendi; oyundaki karakterde hemen uygulanır (eşya paketi, puanlar), oyunda olmayanda tablo ve önbellek birlikte
+değişir. Kanaldan yapılan her değişiklik (eşya verme, silme, para dahil) yanıttan önce veritabanına yazılır. Kurallar tek yerde:
+`hyunasf_game_service::management::edited_item`, `hyunasf_protocol::management::BiologistChange`. Ayrıntı:
+`docs/architecture/management-channel.md`. Doğrulama: clippy sıfır uyarı, workspace testleri (2497) ve gerçek MariaDB testleri (74) yeşil;
+on bir kural bilerek bozuldu, hepsi yakalandı. **Doğrulanmadı:** gerçek client penceresi, aracın yeni
+isteklerle çalışması. Kalan: araçların yeni isteklere bağlanması (Tool Geliştirici).
+
 **Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~, ~~F4.21a binek kostümleri~~ (2026-12-22; ardından öneri F4.21b at) (2026-12-21; canlıya geçti, 2026-12-22; sırada AR7 ve `item_award` atışı kararı), ~~Q6 köy başlangıç görevleri~~ (Q6a 2026-12-20, Q6b 2026-12-22), F4.12b kalanları (~~durum etkileri~~ F4.23a, 2026-12-23; ~~ok becerileri ve ok hasarı~~ F4.23b, 2026-12-23; ~~buff kaydı ve SP düşümü~~ F4.26, 2026-12-24), araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
 kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2
 (at / buffi sayfaları; önce karar: binek ve yardımcı client'ta / sunucuda yokken bu sayfalar yalnız gösterim olur).
 
-**Kullanıcıdan bekleyenler:** yürüyen binek ve evcil hayvanın yol süresi yürüme hızından mı (şimdiki, öneri) özgündeki gibi koşu hızından mı hesaplansın (F4.21a-3, 2026-12-24); kış setlerinin elde edilişi ve efsunları (F4.25, 2026-12-23); köylerde çimen işareti olmayan zemine çimen eklensin mi (2026-12-23); girişte can / SP özgündeki gibi tamamen dolsun mu (şimdi kayıtlı değer gelir); canavarların kendi kritik / zehir / sersemletme / yavaşlatma şansları (F4.22, F4.23a); durum etkilerinin client'ta çizilmesinin önceliği (F4.23a); ok becerilerinin menziline yay menzili puanı eklensin mi (önce sunucu, sonra client; 2026-12-23); inmiş bineğin efsunları yayayken de sayılsın mı (F4.21a-2, 2026-12-23; şimdi yalnız binekteyken); F4.21b (at) onayı ve ilk giriş hediyeleri kararı (F4.21a); `item_award` eşyalarının atışı kararı; 6-8 Aralık işlerinin gerçek pencerede denenmesi; F4.17a hasar testi;
+**Kullanıcıdan bekleyenler:** `hyn_log` (2026-12-24): ~~çalışan veritabanı sunucusuna kurulsun mu~~ (kuruldu, 2026-12-25), kayıtlar ne kadar saklansın (öneri: olaylar 180 gün, sohbet 30 gün, yönetim işlemleri süresiz), özel mesajlar kaydedilsin mi (öneri: hayır); yürüyen binek ve evcil hayvanın yol süresi yürüme hızından mı (şimdiki, öneri) özgündeki gibi koşu hızından mı hesaplansın (F4.21a-3, 2026-12-24); kış setlerinin elde edilişi ve efsunları (F4.25, 2026-12-23); köylerde çimen işareti olmayan zemine çimen eklensin mi (2026-12-23); girişte can / SP özgündeki gibi tamamen dolsun mu (şimdi kayıtlı değer gelir); canavarların kendi kritik / zehir / sersemletme / yavaşlatma şansları (F4.22, F4.23a); durum etkilerinin client'ta çizilmesinin önceliği (F4.23a); ok becerilerinin menziline yay menzili puanı eklensin mi (önce sunucu, sonra client; 2026-12-23); inmiş bineğin efsunları yayayken de sayılsın mı (F4.21a-2, 2026-12-23; şimdi yalnız binekteyken); F4.21b (at) onayı ve ilk giriş hediyeleri kararı (F4.21a); `item_award` eşyalarının atışı kararı; 6-8 Aralık işlerinin gerçek pencerede denenmesi; F4.17a hasar testi;
 mip zinciri eksik 39 dokunun yeniden sıkıştırılması kararı.
 
 ## SON DURUM — 2026-12-01 gece yarısı (Rust client: gökyüzü kutusu)

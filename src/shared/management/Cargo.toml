@@ -1,0 +1,12 @@
+[package]
+name = "hyunasf-management"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+hyunasf-crypto.workspace = true
+hyunasf-protocol.workspace = true
+thiserror.workspace = true
+tokio.workspace = true

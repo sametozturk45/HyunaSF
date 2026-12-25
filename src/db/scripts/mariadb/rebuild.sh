@@ -18,6 +18,7 @@ set -euo pipefail
 SCRIPT_DIRS=(
     _init
     account     # hyn_account
+    log         # hyn_log (başka şemaya bağımlı değil)
 )
 
 CONTAINER=hyunasf-db

@@ -8,6 +8,7 @@ members = [
     "shared/proto",
     "shared/poly",
     "shared/lua",
+    "shared/management",
     "db",
     "game",
     "client/core",
@@ -56,6 +57,7 @@ hyunasf-protocol = { path = "shared/protocol" }
 hyunasf-proto = { path = "shared/proto" }
 hyunasf-poly = { path = "shared/poly" }
 hyunasf-lua = { path = "shared/lua" }
+hyunasf-management = { path = "shared/management" }
 hyunasf-render = { path = "client/render" }
 hyunasf-ui = { path = "client/ui" }
 

@@ -16,6 +16,8 @@ use crate::state::DbState;
 pub enum HandlerError {
     #[error("malformed packet: {0}")]
     MalformedPacket(#[from] WireError),
+    #[error("malformed message: {0}")]
+    MalformedMessage(#[from] hyunasf_protocol::message_codec::MessageError),
     #[error("database error: {0}")]
     Database(#[from] sqlx::Error),
     #[error("{0}")]

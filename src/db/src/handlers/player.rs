@@ -48,6 +48,9 @@ async fn load_player(context: &HandlerContext, handle: u32, request: &PlayerLoad
         peer.send_empty(db_to_game::PLAYER_LOAD_FAILED, handle);
     };
 
+    // Nobody changes a stored character while it is being loaded (`management::actions`).
+    let _loading = state.cache.use_stored_characters().await;
+
     // A returning account keeps the caches of all its characters alive.
     for player_id in state.logins.player_ids_of_account(request.account_id) {
         state.cache.cancel_logout(player_id);

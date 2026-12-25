@@ -19,6 +19,8 @@ pub const MAX_ALLOWED_MAPS: usize = 32;
 #[derive(Debug, Clone)]
 pub struct PeerInfo {
     pub channel: u8,
+    /// The name of the core (`HOSTNAME` of its configuration); empty until it told it.
+    pub core_name: String,
     pub public_ip: String,
     pub listen_port: u16,
     pub p2p_port: u16,
@@ -27,7 +29,7 @@ pub struct PeerInfo {
 
 impl Default for PeerInfo {
     fn default() -> Self {
-        Self { channel: 0, public_ip: String::new(), listen_port: 0, p2p_port: 0, maps: [0; MAX_ALLOWED_MAPS] }
+        Self { channel: 0, core_name: String::new(), public_ip: String::new(), listen_port: 0, p2p_port: 0, maps: [0; MAX_ALLOWED_MAPS] }
     }
 }
 

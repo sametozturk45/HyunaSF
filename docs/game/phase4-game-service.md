@@ -1128,3 +1128,36 @@ sayılarını sabitleyen test (`tests/modules/proto/real_data.rs`) yeni sayılar
 temanın kostümü, saçı, kılıcı, kanadı, bineği ve hayvanı göründü; hayvan takip etti, çıkıp girince geri geldi.
 **Doğrulanmadı:** canlıda öbür sınıflar ve öbür silahlar, sahibin ölümü, eşyayı elden çıkarma, ikinci oyuncunun gözünden hayvan (üçü
 testte var); özgün (Wine) client'a kurulmadı.
+
+## F4.27 — olay kaydı ve yönetim emirleri (2026-12-24, commit'lenmedi)
+
+Çekirdek veritabanını görmez: olayı db servisine bildirir, o `hyn_log`'a yazar ([db-service.md](../database/db-service.md) "Olay
+kaydı"). Yönetim emirleri: [management-channel.md](../architecture/management-channel.md).
+
+| Olay | Ne zaman |
+|---|---|
+| `LOGIN` / `LOGOUT` | girişte db servisi istediğinde (`NEED_LOGIN_LOG`); çıkışta, `detail` = bu bağlantıda geçen süre. Harita değiştirmek ikisini de yazmaz |
+| `ITEM_LOOT`, `ITEM_PICKUP`, `ITEM_DROP`, `ITEM_DELETE` | canavardan düşme (`counterpart_vnum` = canavar), yerden alma, atma (yer yoksa `NO_ROOM`), silme |
+| `ITEM_USE` | tükenen eşya; eşya üstüne kullanmada `detail` = hedef; görevin aldığı eşyada görevin adı |
+| `ITEM_DESTROY` | süresi doldu (`RUN_OUT`), yerde kaldı (`LEFT_ON_GROUND`, yalnız oyuncunun attığı), `/resetalldata` |
+| `GOLD_CHANGE` | yerden alma, yere atma, görevin aldığı para |
+| `NPC_SHOP_BUY` / `SELL`, `REFINE_*`, `ATTRIBUTE_*`, `LEVEL_UP`, `QUEST_REWARD` | para, o olayın satırındadır; simya da `REFINE_*` yazar; görev tecrübesi `detail`'dedir |
+| `GM_COMMAND` | GM komutunun metni; `/warp <ad>` ve `/resetalldata <ad>` hedefteki oyuncuyu `counterpart_character_id` / `counterpart_name`'e yazar (2026-12-25); yetkisiz deneme yazılmaz |
+| `chat_message` `TALK` | konuşma; komutlar buraya yazılmaz |
+
+**Nasıl:** eşya ve para olayları tek tek işaretlenmez. İşlemden önceki ve sonraki varlık karşılaştırılır (`event_log::Holdings`), fark olaya
+çevrilir. Saf kural `event_log.rs`, gönderme `connection/reporting.rs`.
+
+**Yazılmayanlar:** ticaret, oyuncu dükkânı, bağırma, parti / lonca / özel mesaj (sistemler sunucuda yok); harcanan ok; yerde kalan canavar
+eşyası; düşen altın (alınınca yazılır). Işınlanıp geri gelmeyen client'ın `LOGOUT`'u yazılmaz. Parola ve oturum anahtarı hiçbir kayda girmez.
+
+**Özgünden fark:** puan paketi artık Won miktarını da taşıyor (`POINT_CHEQUE`, 145).
+
+**Doğrulama:** `tests/unit/game/{event_log,management}.rs`, `tests/in-game/event_log.rs`, `tests/gamemaster/management.rs`,
+`tests/database/{log_flow,management_flow}.rs`; on üç kural bilerek bozuldu, testler kırıldı. Gerçek ikililerle ayrı bir yığında (geçici
+MariaDB, kendi portları, başsız bot): giriş, görev ödülü, konuşma, oyundaki ve çıkmış karaktere eşya / para, silme, atma, duyuru.
+**Doğrulanmadı:** kullanıcının yığını, gerçek pencere, yük altında yazma, iki çekirdek arasında ışınlanan karaktere emir.
+
+**Ek (2026-12-25, commit'lenmedi):** emirlere eşya düzenleme (`EditItem`) ve biyolog ilerlemesi (`SetBiologist`) eklendi; giyili eşya
+düzenlenince görünüş ve puanlar yeniden hesaplanır. Kurallar ve doğrulama: [management-channel.md](../architecture/management-channel.md).
+Biyolog sistemi taşınmadı, yalnız kayıtlı ilerleme değişir.

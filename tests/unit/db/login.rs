@@ -119,3 +119,20 @@ fn player_ids_skip_empty_slots() {
     assert_eq!(registry.player_ids_of("admin"), Some(vec![11, 13]));
     assert_eq!(registry.player_ids_of("nobody"), None);
 }
+
+#[test]
+fn a_character_is_playing_from_its_load_until_its_account_leaves() {
+    let registry = LoginRegistry::default();
+    registry.register_auth_login(&login("admin", 1, 1));
+    let mut account = AccountTable { id: 1, ..AccountTable::default() };
+    account.login = FixedCString::from_text("admin");
+    registry.store_account("admin", account);
+    assert!(registry.insert_logon("admin", 3, "192.0.2.7"));
+    assert!(!registry.is_playing(11), "the account is still choosing");
+    assert!(registry.begin_play(1));
+    registry.note_last_player(1, 11);
+    assert!(registry.is_playing(11));
+    assert!(!registry.is_playing(12));
+    assert!(registry.delete_logon("admin", 3));
+    assert!(!registry.is_playing(11));
+}

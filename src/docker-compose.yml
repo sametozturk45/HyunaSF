@@ -25,6 +25,8 @@ services:
       - mariadb_data:/var/lib/mysql
       # Schemas + seed data (item/mob protos, shops, ...) imported on first start only.
       - ../tools/docker/mariadb/init:/docker-entrypoint-initdb.d:ro
+      # The tables of the log database; 40_hyn_log.sh installs them (docs/setup/infrastructure.md).
+      - ./db/scripts/mariadb/log:/hyn_log:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 5s
@@ -41,6 +43,14 @@ services:
       file: ../tools/docker/compose/templates.yml
       service: rust-service
     command: ["hyunasf-db-service", "/config/db.conf"]
+    environment:
+      # The management channel (docs/architecture/management-channel.md); without a key it stays closed.
+      HYUNASF_MANAGEMENT_KEY: ${MANAGEMENT_KEY:-}
+      HYUNASF_MANAGEMENT_BIND: 0.0.0.0
+      HYUNASF_MANAGEMENT_PORT: 30090
+    # The loopback address only, never the network.
+    ports:
+      - "127.0.0.1:${MANAGEMENT_HOST_PORT:-30090}:30090"
     volumes:
       - ../tools/docker/config:/config:ro
       # item_proto.txt, mob_proto.txt and the *_names.txt files served to the cores at boot.

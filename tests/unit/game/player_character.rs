@@ -1527,3 +1527,29 @@ fn the_buffs_of_a_character_end_only_when_it_dies() {
     assert_eq!(character.update_packet().attack_speed, 100);
     assert!(character.end_affects_of_the_dead().is_empty(), "only once");
 }
+
+#[test]
+fn setting_the_money_leaves_out_what_was_not_named_and_keeps_the_limits() {
+    use hyunasf_protocol::generated::constants::{CHEQUE_MAX, GOLD_MAX};
+    let mut character = warrior();
+    let change = character.set_money(None, Some(7));
+    assert_eq!((change.gold_before, change.gold, change.cheque_before, change.cheque), (50, 50, 0, 7));
+    let points = character.points_packet();
+    assert_eq!((points.points[POINT_GOLD], points.points[POINT_CHEQUE]), (50, 7), "the client is told both");
+    let change = character.set_money(Some(u32::MAX), Some(u32::MAX));
+    assert_eq!((change.gold as u32, change.cheque as u32), (GOLD_MAX, CHEQUE_MAX));
+}
+
+#[test]
+fn an_item_is_taken_away_wherever_it_is() {
+    let mut character = warrior();
+    let item = |id, window, pos| hyunasf_protocol::generated::tables::PlayerItem { id, window, pos, vnum: 10, count: 1, ..Default::default() };
+    character.inventory.load(vec![item(1, WINDOW_INVENTORY, 3), item(2, WINDOW_EQUIPMENT, 4)], None);
+    for id in [1, 2] {
+        let (taken, change) = character.take_away_item(id, None).unwrap();
+        assert_eq!((taken.id, change.destroys), (id, vec![id]));
+        assert!(!change.packets.is_empty());
+        assert!(character.take_away_item(id, None).is_none());
+    }
+    assert_eq!(character.inventory.items().count(), 0);
+}

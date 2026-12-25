@@ -15,6 +15,10 @@ Bu belge **gerçekleşmiş** durumu anlatır.
 | `login` | `LoginRegistry`: login oturumları (eski `CLoginData` + indeksleri) |
 | `repository::account` | Hesap sorguları (`player_index`, `player`) |
 | `handlers::{setup, login, account}` | Paket handler'ları |
+| `game_log`, `repository::game_log` | `hyn_log` kuyruğu, yazıcısı ve SQL'i |
+| `presence` | Oyundaki karakterler ve bulundukları çekirdek |
+| `management` | [Yönetim kanalı](../architecture/management-channel.md) |
+| `handlers::core_reports` | Çekirdeklerin bildirimleri: ad, olay kaydı, oyundakiler, emir yanıtları |
 | `server` | Kabul döngüsü, peer oturumu (okuma döngüsü + yazma görevi) |
 
 ## Bir karenin yolu
@@ -176,7 +180,30 @@ ve kurulamazsa **db başlamaz**. Her `GD_BOOT`'ta çekirdeğe iki aralık verili
 (`ItemRangeReturnListener`; orijinal yalnızca çalışma aralığını iade ediyordu, yedek db yeniden başlayana kadar kayboluyordu).
 Shipped veride 417 aralık kurulur.
 
-## Henüz portlanmayanlar
+`4.280.000.001..=4.289.999.999` araçlara ayrılmıştır (`hyunasf_protocol::item_id_space::TOOL_ITEM_IDS`): bu numaralara değen aralık
+kurulmaz, db'nin kendi `ITEM_ID_RANGE`'i değerse db başlamaz, çekirdek de böyle bir aralığı kabul etmez (2026-12-24).
+
+## Olay kaydı (`hyn_log`, 2026-12-24)
+
+Çekirdekler olayları bildirir (hangi olaylar: [phase4-game-service.md](../game/phase4-game-service.md) F4.27), db servisi yazar. Şema:
+`src/db/scripts/mariadb/log/`, `KURULUM.md` 6.1. Eski `srv1_log`'a olay yazılmaz.
+
+- **Oyun beklemez:** kayıt 20.000'lik bir kuyruğa girer; ayrı bir görev yarım saniyede bir, en çok 200'lük INSERT'lerle yazar.
+- **Veritabanı yok ya da yavaşsa:** satırlar bekler, deneme aralığı 1 saniyeden 30 saniyeye uzar. Kuyruk dolunca yeniler atılır ve
+  sayılır; `log rows were lost` uyarısı en çok dakikada bir, kayıp sayısıyla yazılır.
+- **Satır reddedilirse** (biçim, kısıt) parti satır satır yazılır, yalnız o satır kaybolur.
+- Kapanışta kuyruk en çok 5 saniye boşaltılır. Zaman aşımına uğrayan INSERT aslında yazılmışsa o parti iki kez görünebilir.
+- `SQL_GAME_LOG` yoksa kayıt tümüyle kapalıdır. Kurulum: [infrastructure.md](../setup/infrastructure.md).
+
+## Oyunda olmayan karakteri değiştirmek
+
+`CacheService::edit_stored_characters` kilidi alınır: o sürede `PLAYER_LOAD` bekler, önbellek yazmaz. Kilit altında
+`flush_*`, `put_item`, `destroy_item` ve `write_character` çağrılmaz (aynı kilidi beklerler). Karakterin gerçekten boşta olduğu
+`presence` ve `LoginRegistry::is_playing` ile denetlenir.
+
+`CacheService::write_character` (2026-12-25) bir karakterin bekleyen satırlarını hemen yazar; yönetim kanalı her değişiklikten sonra
+çağırır. Kilidi tek başına alır: yolda olan eski bir satır yenisinin üstüne düşmez, silinen eşya geri gelmez. Yazılamayan satır
+"değişti" olarak kalır ve yeniden denenir (özgün önbellek böyle satırı bırakır; öbür yazımlar hâlâ öyledir).
 
 ## Henüz portlanmayanlar
 

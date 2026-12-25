@@ -157,7 +157,7 @@ async fn boot_data_loads_everything_including_the_proto_files() {
     let proto_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/server/proto");
     let data = BootData::load(&server.state.boot_tables, &proto_dir).await.expect("the seeded database and shipped protos load");
 
-    assert_eq!((data.items.len(), data.mobs.len()), (11_627, 2_945));
+    assert_eq!((data.items.len(), data.mobs.len()), (11_660, 2_951));
     assert!(!data.shops.is_empty() && !data.skills.is_empty() && !data.item_attrs.is_empty());
     assert_eq!((data.biolog_missions.len(), data.biolog_rewards.len(), data.biolog_monsters.len()), (10, 10, 5));
     assert!(!data.warnings.is_empty(), "the shipped proto files contain values the original ignored silently");

@@ -1,6 +1,8 @@
 //! Shared helpers for the end-to-end tests: an in-process db server and framed TCP test peers.
 #![allow(dead_code)]
 
+pub mod characters;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,7 +16,12 @@ use hyunasf_db_service::boot::BootData;
 use hyunasf_db_service::handlers::character::PlayerCacheLogoutListener;
 use hyunasf_db_service::handlers::event_flag::EventFlagSetupListener;
 use hyunasf_db_service::handlers::{self, boot::ItemRangeReturnListener, login::LoginSessionListener};
+use hyunasf_common::config::SqlEndpoint;
+use hyunasf_db_service::game_log::{GameLog, QUEUE_LENGTH, run_writer};
+use hyunasf_db_service::presence::PresenceListener;
+use hyunasf_db_service::repository::game_log::GameLogRepository;
 use hyunasf_db_service::server::DbServer;
+use hyunasf_management::session::ManagementKey;
 use hyunasf_db_service::state::{DbState, PeerLifecycleListener};
 use hyunasf_protocol::db_frame::{DbFrame, DbFrameCodec};
 use hyunasf_protocol::generated::game_to_db::Setup;
@@ -45,8 +52,18 @@ pub async fn start_server_with(
     extra_registrations: impl FnOnce(&mut HandlerRegistry),
     listeners: Vec<Arc<dyn PeerLifecycleListener>>,
 ) -> TestServer {
+    start_server_with_log(config, pools, GameLog::default(), extra_registrations, listeners).await
+}
+
+async fn start_server_with_log(
+    config: DbServiceConfig,
+    pools: DatabasePools,
+    game_log: GameLog,
+    extra_registrations: impl FnOnce(&mut HandlerRegistry),
+    listeners: Vec<Arc<dyn PeerLifecycleListener>>,
+) -> TestServer {
     init_test_logging();
-    let state = listeners.into_iter().fold(DbState::new(config, pools), DbState::with_peer_listener);
+    let state = listeners.into_iter().fold(DbState::new(config, pools).with_game_log(game_log), DbState::with_peer_listener);
     let logout_listener = Arc::new(PlayerCacheLogoutListener::new(state.cache.clone()));
     let state = Arc::new(state.with_account_listener(logout_listener));
     let mut registry = HandlerRegistry::new();
@@ -107,6 +124,31 @@ pub async fn start_server_with_events() -> TestServer {
 }
 
 async fn start_server_with_database_and_listeners(listeners: Vec<Arc<dyn PeerLifecycleListener>>) -> TestServer {
+    let config = config_of_the_test_database();
+    let pools = DatabasePools::connect(&config).await.expect("test database reachable");
+    start_server_with(config, pools, |_| {}, listeners).await
+}
+
+/// Like [`start_server_with_database`] with the log database and an open management channel, as `main` does it.
+/// Returns the pool of the log database to look at what was written.
+pub async fn start_server_with_management(key: &ManagementKey) -> (TestServer, SocketAddr, sqlx::MySqlPool) {
+    let config = config_of_the_test_database();
+    let pools = DatabasePools::connect(&config).await.expect("test database reachable");
+    let endpoint = SqlEndpoint { database: "hyn_log".into(), ..config.log_database.clone() };
+    let (game_log, rows) = GameLog::new(QUEUE_LENGTH);
+    let (stop, stopped) = tokio::sync::watch::channel(false);
+    tokio::spawn(run_writer(game_log.clone(), rows, Arc::new(GameLogRepository::new(&endpoint)), stopped));
+    // The writer runs as long as the test.
+    std::mem::forget(stop);
+    let server = start_server_with_log(config, pools, game_log, |_| {}, vec![Arc::new(PresenceListener), Arc::new(LoginSessionListener)]).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(hyunasf_db_service::management::server::run(Arc::clone(&server.state), listener, key.clone()));
+    let log_pool = sqlx::MySqlPool::connect_with(hyunasf_common::database::connect_options(&endpoint, Some("utf8mb4"))).await.expect("hyn_log is installed");
+    (server, address, log_pool)
+}
+
+fn config_of_the_test_database() -> DbServiceConfig {
     let port: u16 = std::env::var("HYUNASF_TEST_DB_PORT").expect("HYUNASF_TEST_DB_PORT must be set (use tools/test-db.sh)").parse().unwrap();
     let mut config = DbServiceConfig::for_tests();
     // Simple, readable rating formulas for the reserved war tests.
@@ -125,8 +167,7 @@ async fn start_server_with_database_and_listeners(listeners: Vec<Arc<dyn PeerLif
         endpoint.password = "mt2".into();
         endpoint.database = database.into();
     }
-    let pools = DatabasePools::connect(&config).await.expect("test database reachable");
-    start_server_with(config, pools, |_| {}, listeners).await
+    config
 }
 
 /// Like [`start_server_with_database`] plus what `main` does before listening: item id ranges and boot tables.

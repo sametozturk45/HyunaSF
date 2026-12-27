@@ -208,6 +208,10 @@ kurulmaz, db'nin kendi `ITEM_ID_RANGE`'i değerse db başlamaz, çekirdek de bö
 **Silinen eşya geri gelmez (2026-12-26):** olağan yazım eşyaları bir sıraya koyar (`outgoing_items`) ve her birini sırası gelince
 alır. Eşyayı silen ya da önbelleği atlayarak yazan (depo) önce sıradaki eski hâli çeker, sonra yazılmakta olan tek satırı bekler.
 
+**Çıkan oyuncunun önbelleği yazıldıktan sonra atılır (2026-12-27):** çıkıştan 10 dakika sonra satırlar önce veritabanına yazılır, ancak
+ondan sonra önbellekten atılır (`drop_logged_out_player`). Yazım sürerken dönen oyuncu güncel hâlini önbellekten alır ve önbelleği
+kalır; o arada değişen satır bir sonraki turda yazılır. Özgün sunucu tek iş parçacıklı olduğu için bu sırayı düşünmez.
+
 ## Henüz portlanmayanlar
 
 S4: oyuncu/eşya/cache; S5–S7: bkz. [docs/database/phase3-db-service.md](phase3-db-service.md).

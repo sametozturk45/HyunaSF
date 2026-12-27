@@ -57,8 +57,10 @@ async fn logout_tracker_expires_and_refreshes() {
     tracker.record(1, start);
     tracker.record(2, start);
     tracker.record(1, start + Duration::from_secs(300)); // refreshed
-    assert_eq!(tracker.take_expired(start + Duration::from_secs(601)), vec![2]);
+    assert_eq!(tracker.expired(start + Duration::from_secs(601)), vec![2]);
+    assert!(tracker.contains(2), "recorded until its rows are written");
+    tracker.forget(2);
     assert!(tracker.contains(1));
     tracker.forget(1);
-    assert!(tracker.take_expired(start + Duration::from_secs(5000)).is_empty());
+    assert!(tracker.expired(start + Duration::from_secs(5000)).is_empty());
 }

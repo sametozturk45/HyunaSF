@@ -143,6 +143,12 @@ impl ItemCache {
         }
     }
 
+    /// True when an item of the owner holds a change that was not handed out for writing yet.
+    pub fn has_unsaved(&mut self, owner: u32) -> bool {
+        let Some(ids) = self.owner_sets.get(&owner) else { return false };
+        ids.iter().any(|id| self.store.get_mut(*id).is_some_and(|entry| entry.is_dirty()))
+    }
+
     /// Original `UpdateItemCache`: flushes dirty items past their flush timeout, at most `limit` per call.
     pub fn collect_due_writes(&mut self, now: Instant, limit: usize) -> Vec<ItemWrite> {
         let mut writes = Vec::new();

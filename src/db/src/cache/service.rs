@@ -272,7 +272,7 @@ impl CacheService {
                 }
             }
             item_writes.extend(state.items.collect_due_writes(now, self.settings.flush_limit_per_second));
-            let expired = state.logouts.take_expired(now);
+            let expired = state.logouts.expired(now);
             let price_lists = state.price_lists.collect_due(now);
             state.queue_items(item_writes);
             (player_writes, expired, price_lists)
@@ -290,19 +290,35 @@ impl CacheService {
         }
     }
 
-    /// Original `UpdateLogoutPlayer`: flush and evict the player's items and row.
+    /// Original `UpdateLogoutPlayer`: writes the player's items and row, then drops them from the cache.
+    ///
+    /// Dropped only once they are in the database: a player who comes back during the writing still finds the current
+    /// state in the cache, and then keeps it (`PLAYER_LOAD` cancels the logout before it reads anything).
     async fn drop_logged_out_player(&self, player_id: u32) {
-        let now = Instant::now();
         let player_write = {
+            let now = Instant::now();
             let mut state = self.lock();
-            let item_writes = state.items.close_owner_set(player_id, now);
+            if !state.logouts.is_expired(player_id, now) {
+                return;
+            }
+            let item_writes = state.items.collect_owner_writes(player_id, now);
             state.queue_items(item_writes);
-            state.players.evict(player_id, now)
+            state.players.flush(player_id, now)
         };
         self.write_outgoing_items().await;
         if let Some(player) = player_write {
             self.write_player(&player).await;
         }
+
+        let now = Instant::now();
+        let mut state = self.lock();
+        // Back in the game, deleted, or changed once more: the next pass looks at it again when it is still logged out.
+        if !state.logouts.is_expired(player_id, now) || state.players.has_unsaved(player_id) || state.items.has_unsaved(player_id) {
+            return;
+        }
+        state.logouts.forget(player_id);
+        state.items.close_owner_set(player_id, now);
+        state.players.evict(player_id, now);
         debug!(player_id, "dropped cache of logged-out player");
     }
 

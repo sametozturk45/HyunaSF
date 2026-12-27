@@ -89,6 +89,11 @@ impl PlayerCache {
         }
     }
 
+    /// True when the row holds a change that was not handed out for writing yet.
+    pub fn has_unsaved(&mut self, player_id: u32) -> bool {
+        self.store.get_mut(player_id).is_some_and(|entry| entry.is_dirty())
+    }
+
     /// Drops a player without writing it (the character was deleted).
     pub fn discard(&mut self, player_id: u32) {
         self.store.remove(player_id);
@@ -150,14 +155,15 @@ impl LogoutTracker {
         self.logged_out_at.contains_key(&player_id)
     }
 
-    /// Removes and returns players whose logout is older than the linger time.
-    pub fn take_expired(&mut self, now: Instant) -> Vec<u32> {
-        let expired: Vec<u32> =
-            self.logged_out_at.iter().filter(|(_, at)| now.saturating_duration_since(**at) > self.linger).map(|(id, _)| *id).collect();
-        for id in &expired {
-            self.logged_out_at.remove(id);
-        }
-        expired
+    /// True when the player logged out longer ago than the linger time and did not come back.
+    pub fn is_expired(&self, player_id: u32, now: Instant) -> bool {
+        self.logged_out_at.get(&player_id).is_some_and(|at| now.saturating_duration_since(*at) > self.linger)
+    }
+
+    /// Players whose logout is older than the linger time. They stay recorded until [`Self::forget`]: writing their
+    /// rows takes a while, and one that comes back meanwhile must be noticed.
+    pub fn expired(&self, now: Instant) -> Vec<u32> {
+        self.logged_out_at.keys().copied().filter(|player_id| self.is_expired(*player_id, now)).collect()
     }
 }
 

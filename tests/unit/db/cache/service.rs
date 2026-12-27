@@ -274,12 +274,14 @@ async fn the_items_of_a_deleted_character_are_not_written_any_more() {
     assert_eq!(while_the_flusher_writes(async |cache| cache.discard_character(1).await).await, ["item 5", "delete 5", "delete 6"]);
 }
 
-/// Its items left the cache with the logout and are on their way to the database when the character is deleted.
-#[tokio::test(start_paused = true)]
-async fn a_character_deleted_during_its_last_flush_leaves_no_item_behind() {
+/// Ten minutes after the logout of character 1 its row and its items 5 and 6 are written, a second per item. Something
+/// happens while item 5 is on its way; returns the cache after that pass and what reached the database.
+async fn during_the_last_flush_of_a_logout(meanwhile: impl AsyncFnOnce(&CacheService)) -> (Arc<CacheService>, Arc<RecordingPersistence>) {
     let persistence = Arc::new(RecordingPersistence::default());
-    // Without the ordinary flush everything waits for the logout.
-    let cache = Arc::new(CacheService::new(CacheSettings { flush_limit_per_second: 0, ..CacheSettings::default() }, persistence.clone()));
+    // Without the ordinary flushes everything waits for the logout.
+    let settings = CacheSettings { flush_limit_per_second: 0, player_flush_seconds: 1800, ..CacheSettings::default() };
+    let cache = Arc::new(CacheService::new(settings, persistence.clone()));
+    cache.put_player(PlayerTable { level: 50, ..player(1) });
     cache.open_owner_set(1);
     cache.put_item(item(5, 1)).await;
     cache.put_item(item(6, 1)).await;
@@ -291,8 +293,62 @@ async fn a_character_deleted_during_its_last_flush_leaves_no_item_behind() {
         async move { cache.tick().await }
     });
     tokio::time::sleep(Duration::from_millis(500)).await;
-    cache.discard_character(1).await;
-    assert_eq!(persistence.entries(), ["item 5"], "written before the rows are deleted");
+    meanwhile(&cache).await;
     flushing.await.unwrap();
-    assert_eq!(persistence.entries(), ["item 5"], "the waiting one never is");
+    (cache, persistence)
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_character_deleted_during_its_last_flush_leaves_no_item_behind() {
+    let (cache, persistence) = during_the_last_flush_of_a_logout(async |cache| cache.discard_character(1).await).await;
+    // Item 5 was on its way and is deleted after it landed; item 6 is never written.
+    let items: Vec<String> = persistence.entries().into_iter().filter(|entry| !entry.starts_with("player")).collect();
+    assert_eq!(items, ["item 5", "delete 5", "delete 6"]);
+    assert!(cache.get_player(1).is_none() && !cache.has_owner_set(1));
+}
+
+/// The table still has the old rows while they are being written, so the cache has to answer; it is not taken away
+/// from a player who is in the game again.
+#[tokio::test(start_paused = true)]
+async fn a_player_who_returns_during_the_last_flush_gets_the_current_state_and_keeps_its_cache() {
+    let (cache, persistence) = during_the_last_flush_of_a_logout(async |cache| {
+        cache.cancel_logout(1);
+        assert_eq!(cache.get_player_for_load(1).map(|player| player.level), Some(50));
+        assert_eq!(cache.items_of_owner(1).len(), 2);
+    })
+    .await;
+    assert_eq!(persistence.entries(), ["item 5", "item 6", "player 1"]);
+    assert!(cache.get_player(1).is_some() && cache.has_owner_set(1));
+}
+
+/// In the game again and out once more: the ten minutes start over.
+#[tokio::test(start_paused = true)]
+async fn a_second_logout_during_the_last_flush_starts_the_wait_again() {
+    let (cache, _persistence) = during_the_last_flush_of_a_logout(async |cache| {
+        cache.cancel_logout(1);
+        cache.record_logout(1);
+    })
+    .await;
+    assert!(cache.is_logout_pending(1) && cache.get_player(1).is_some());
+    tokio::time::advance(Duration::from_secs(601)).await;
+    cache.tick().await;
+    assert!(!cache.is_logout_pending(1) && cache.get_player(1).is_none() && !cache.has_owner_set(1));
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_change_made_during_the_last_flush_is_written_before_the_cache_is_dropped() {
+    for changes_the_item in [true, false] {
+        let (cache, persistence) = during_the_last_flush_of_a_logout(async |cache| {
+            if changes_the_item {
+                cache.put_item(item(5, 1)).await;
+            } else {
+                cache.put_player(player(1));
+            }
+        })
+        .await;
+        assert!(cache.is_logout_pending(1) && cache.has_owner_set(1), "the change is still in the cache");
+        cache.tick().await;
+        assert_eq!(persistence.entries()[3..], [if changes_the_item { "item 5" } else { "player 1" }]);
+        assert!(!cache.is_logout_pending(1) && !cache.has_owner_set(1) && cache.get_player(1).is_none());
+    }
 }

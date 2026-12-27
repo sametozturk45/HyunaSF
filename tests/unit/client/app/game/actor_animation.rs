@@ -363,3 +363,59 @@ fn a_walk_goes_on_through_a_hit_the_body_has_no_motion_for() {
     }
     assert_eq!(requests, [MotionRequest::Walking, MotionRequest::Damage]);
 }
+
+/// [`every_clip`] three times as long: the motions of an animal whose attacks and flinches last three seconds.
+fn slow_clip(request: MotionRequest, _variant_roll: u8) -> Option<RequestedMotion> {
+    let mut motion = every_clip(request, 0)?;
+    Arc::make_mut(&mut motion.clip).animation.duration = 3.0;
+    Some(motion)
+}
+
+/// Lets a rider and the animal under it live `elapsed_seconds` longer.
+fn ride(rider: &mut ActorAnimator, mount: &mut ActorAnimator, signals: &ActorSignals, elapsed_seconds: f32) {
+    rider.update(signals, elapsed_seconds, every_clip);
+    mount.update_under_rider(rider, signals, elapsed_seconds, slow_clip);
+}
+
+#[test]
+fn a_mount_runs_as_soon_as_its_rider_does_however_long_its_own_attack_is() {
+    let (mut rider, mut mount) = (ActorAnimator::new(&STANDING), ActorAnimator::new(&STANDING));
+    let running = ActorSignals { is_moving: true, ..STANDING };
+    ride(&mut rider, &mut mount, &running, 0.016);
+    assert_eq!(mount.kind(), Some(MotionKind::Moving));
+    // The animal swings along as long as its rider swings ...
+    let swinging = ActorSignals { attack: swing(1), ..STANDING };
+    for _ in 0..9 {
+        ride(&mut rider, &mut mount, &swinging, 0.1);
+        assert_eq!((rider.kind(), mount.kind()), (Some(MotionKind::Attack), Some(MotionKind::Attack)));
+    }
+    // ... and is off with it, two seconds before its own attack would be over.
+    ride(&mut rider, &mut mount, &swinging, 0.2);
+    ride(&mut rider, &mut mount, &ActorSignals { is_moving: true, ..swinging }, 0.016);
+    assert_eq!((rider.kind(), mount.kind()), (Some(MotionKind::Moving), Some(MotionKind::Moving)));
+}
+
+#[test]
+fn a_mount_that_is_on_its_way_runs_even_while_its_rider_still_swings_or_flinches() {
+    let (mut rider, mut mount) = (ActorAnimator::new(&STANDING), ActorAnimator::new(&STANDING));
+    let swinging = ActorSignals { attack: swing(1), ..STANDING };
+    ride(&mut rider, &mut mount, &swinging, 0.016);
+    let running = ActorSignals { is_moving: true, flinches_while_moving: true, ..swinging };
+    ride(&mut rider, &mut mount, &running, 0.1);
+    assert_eq!((rider.kind(), mount.kind()), (Some(MotionKind::Attack), Some(MotionKind::Moving)));
+    ride(&mut rider, &mut mount, &running, 1.0);
+    ride(&mut rider, &mut mount, &running, 0.016);
+    ride(&mut rider, &mut mount, &ActorSignals { hit_sequence: 1, ..running }, 0.016);
+    assert_eq!((rider.kind(), mount.kind()), (Some(MotionKind::Damage), Some(MotionKind::Moving)));
+}
+
+#[test]
+fn a_standing_mount_is_done_when_its_rider_is() {
+    let (mut rider, mut mount) = (ActorAnimator::new(&STANDING), ActorAnimator::new(&STANDING));
+    let hit = ActorSignals { hit_sequence: 1, ..STANDING };
+    ride(&mut rider, &mut mount, &hit, 0.016);
+    assert_eq!(mount.kind(), Some(MotionKind::Damage));
+    ride(&mut rider, &mut mount, &hit, 1.0);
+    ride(&mut rider, &mut mount, &hit, 0.016);
+    assert_eq!((rider.kind(), mount.kind()), (Some(MotionKind::Wait), Some(MotionKind::Wait)));
+}

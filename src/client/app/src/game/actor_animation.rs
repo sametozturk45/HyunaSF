@@ -214,14 +214,15 @@ impl ActorAnimator {
         self.attack_progress
     }
 
-    /// A motion that plays once and is not over yet: an attack, a flinch or an emotion.
-    fn is_busy(&self) -> bool {
-        matches!(self.kind, Some(MotionKind::Attack | MotionKind::Damage | MotionKind::Emotion)) && self.playback.as_ref().is_some_and(|playback| !playback.is_finished())
+    /// The motion that plays once and is not over yet: an attack, a flinch or an emotion.
+    fn running_one_shot(&self) -> Option<MotionKind> {
+        let is_running = self.playback.as_ref().is_some_and(|playback| !playback.is_finished());
+        self.kind.filter(|kind| is_running && matches!(kind, MotionKind::Attack | MotionKind::Damage | MotionKind::Emotion))
     }
 
     /// The actor is in the middle of an emotion.
     pub fn is_showing_emotion(&self) -> bool {
-        self.kind == Some(MotionKind::Emotion) && self.is_busy()
+        self.running_one_shot() == Some(MotionKind::Emotion)
     }
 
     /// A standing body has come so near the end of its motion that the next turn has to begin. A motion shorter than
@@ -246,8 +247,9 @@ impl ActorAnimator {
     /// down; a new attack starts at once; a hit makes a body flinch unless it is in the middle of a swing or somebody
     /// else's body on its way; a new
     /// emotion starts unless a swing is playing (it is lost then); a running one-shot motion finishes, except
-    /// that an emotion gives way to walking; otherwise the body stands, walks or runs.
-    fn choose(&mut self, signals: &ActorSignals) -> Option<MotionRequest> {
+    /// that an emotion gives way to walking; otherwise the body stands, walks or runs. `may_play` says which kinds of
+    /// one-shot motions the body may begin and go on with now.
+    fn choose(&mut self, signals: &ActorSignals, may_play: impl Fn(MotionKind) -> bool) -> Option<MotionRequest> {
         let new_attack = signals.attack.filter(|cue| Some(cue.sequence) != self.seen_attack_sequence);
         let was_hit = std::mem::replace(&mut self.seen_hit_sequence, signals.hit_sequence) != signals.hit_sequence;
         let new_emotion = signals.emotion.filter(|cue| Some(cue.sequence) != self.seen_emotion_sequence);
@@ -256,18 +258,18 @@ impl ActorAnimator {
         if signals.is_dead {
             return (self.kind != Some(MotionKind::Dead)).then_some(MotionRequest::Dead);
         }
-        if let Some(cue) = new_attack {
+        if let Some(cue) = new_attack.filter(|_| may_play(MotionKind::Attack)) {
             return Some(MotionRequest::Attack { motion: cue.motion, variant: cue.sequence, pass_count: cue.pass_count });
         }
-        let is_busy = self.is_busy();
-        let is_swinging = is_busy && self.kind == Some(MotionKind::Attack);
-        if was_hit && !is_swinging && (!signals.is_moving || signals.flinches_while_moving) {
+        let running_one_shot = self.running_one_shot().filter(|kind| may_play(*kind));
+        let is_swinging = running_one_shot == Some(MotionKind::Attack);
+        if was_hit && may_play(MotionKind::Damage) && !is_swinging && (!signals.is_moving || signals.flinches_while_moving) {
             return Some(MotionRequest::Damage);
         }
-        if let Some(cue) = new_emotion.filter(|_| !is_swinging) {
+        if let Some(cue) = new_emotion.filter(|_| !is_swinging && may_play(MotionKind::Emotion)) {
             return Some(MotionRequest::Emotion { motion_name: cue.motion_name });
         }
-        if is_busy && !(self.kind == Some(MotionKind::Emotion) && signals.is_moving) {
+        if running_one_shot.is_some_and(|kind| kind != MotionKind::Emotion || !signals.is_moving) {
             return None;
         }
         let base = match (signals.is_moving, signals.walks) {
@@ -283,11 +285,25 @@ impl ActorAnimator {
     /// Advances the actor's motion by `elapsed_seconds`, starting another one when the signals ask for it.
     /// `clip_for` hands out the clip of a motion, by a number `0..100` that picks one of several variants; without one an attack or a flinch is skipped, and a body that
     /// should stand, move or lie dead keeps the pose it has.
-    pub fn update(&mut self, signals: &ActorSignals, elapsed_seconds: f32, mut clip_for: impl FnMut(MotionRequest, u8) -> Option<RequestedMotion>) {
+    pub fn update(&mut self, signals: &ActorSignals, elapsed_seconds: f32, clip_for: impl FnMut(MotionRequest, u8) -> Option<RequestedMotion>) {
+        self.update_allowed(signals, elapsed_seconds, |_| true, clip_for);
+    }
+
+    /// [`Self::update`] for the animal under `rider`, whose own update comes first. The animal joins in the attacks
+    /// and flinches of its rider only as long as the rider is at them (`CActorInstance::__SetMotion` gives it every
+    /// motion the rider starts, whether its last one is over or not): its own attack often lasts longer, up to six
+    /// seconds, and would have it glide along while the rider is already on the way. An animal on its way runs
+    /// whatever its rider does. The old client stops it for the rider's flinch instead; here a hit stops nobody.
+    pub fn update_under_rider(&mut self, rider: &Self, signals: &ActorSignals, elapsed_seconds: f32, clip_for: impl FnMut(MotionRequest, u8) -> Option<RequestedMotion>) {
+        let joined = rider.running_one_shot().filter(|_| !signals.is_moving);
+        self.update_allowed(signals, elapsed_seconds, |kind| joined == Some(kind), clip_for);
+    }
+
+    fn update_allowed(&mut self, signals: &ActorSignals, elapsed_seconds: f32, may_play: impl Fn(MotionKind) -> bool, mut clip_for: impl FnMut(MotionRequest, u8) -> Option<RequestedMotion>) {
         if let Some(blend_source) = &mut self.blend_source {
             blend_source.advance(elapsed_seconds);
         }
-        let started = self.choose(signals).is_some_and(|request| {
+        let started = self.choose(signals, may_play).is_some_and(|request| {
             let kind = request.kind();
             let variant_roll = self.variant_random.index(VARIANT_ROLL_COUNT) as u8;
             match clip_for(request, variant_roll) {

@@ -189,6 +189,11 @@ numarası, yayayken 0). Kaynak: `CInstanceBase::SHORSE`, `CActorInstance::__Atta
   hayvanın `saddle` kemiğine asılır ve onunla sallanır. Binicinin silahına uyan binekli hareket kümesi
   (`HORSE_*`) kullanılır; kümede olmayan hareket yaya kümesinden değil `HORSE`'tan alınır. Binicinin başlattığı her hareket
   hayvanda da başlar; hayvanda yoksa süren hareketi devam eder. Ölünce binici eyerden iner.
+* **Saldırı ve irkilme biniciyle birlikte biter** (düzeltme, 2026-12-27; `ActorAnimator::update_under_rider`, bütün biniciler için):
+  hayvan bu hareketlere ancak binicisi onları oynarken eşlik eder. Önceden kendi klibinin sonunu bekliyordu: hayvanın saldırısı 6 saniyeye
+  kadar sürer (20601: 5,33 sn; binicininki en çok 1,5 sn) ve binici yola çıktığında hayvan o pozda kayıyordu. Yola çıkan hayvan, binicisi
+  hareketini bitirmemiş olsa da koşar. **Orijinalden fark:** özgün client'ta koşarken vurulan oyuncunun hayvanı da irkilir ve o sırada
+  ilerlemez; burada vuruş kimseyi durdurmadığı için hayvan koşmayı sürdürür, yalnız binici irkilir.
 * **Kostümlü binici** (düzeltme, 2026-12-22): dururken eyerin 93 cm üstünde kalıyordu; animasyonun "konum 0" diyen
   eğrisi yerine gövdenin duruş pozu alınıyordu (`formats.md` "Kimlik eğrisi"). Kalça artık eyerdedir.
 * **Bekleme** (düzeltme, 2026-12-24): bekleme başlarken 29 bineğin bir kemiği 1 cm'den fazla sıçrıyordu; neden eğri okuyucusuydu
@@ -198,6 +203,9 @@ numarası, yayayken 0). Kaynak: `CInstanceBase::SHORSE`, `CActorInstance::__Atta
   (`Animation::carrying_speed`), hareket hızı puanıyla çarpılır (71124: 884 cm/sn; yaya 450).
 * **Dövüş:** binek kombosu üç adımdır ve son adımdan sonra ikinciden sürer (1, 2, 3, 2, 3 …). Silahsız binici
   saldıramaz. Hançer +160, yelpaze +180, çan +80 cm uzağa erişir.
+* **Savuran binici yerinde kalır** (düzeltme, 2026-12-27): özgün client'ta biniciyi hayvanın hareketi taşır (`AccumulationMovement`) ve
+  hiçbir bineğin saldırısı yer değiştirmez (tarama testi). Önceden binicinin betiğindeki `Accumulation` uygulanıyordu: ninja ve
+  lycan kılıç / hançerle, erkek ninja yayla da, her savurmada 140-148 cm ilerliyordu. Yayada savurma adımı aynen sürer.
 * **Beceri** (`skill_use::check_riding`): binekteyken yaya becerisi başlamaz, sunucuya da gitmez; "Bunu at sürerken
   kullanamam." yazar. At becerileri binek ve 20. seviye binicilik (109) ister. **Orijinalden fark (bilerek):** özgün
   client binicilik seviyesi yetmeyen binicinin her becerisini sessizce yok sayar.
@@ -226,7 +234,8 @@ yanlıştı: ırkın temel modeli yok ama ilk şeklinin modeli var ve özgün cl
 
 **Doğrulama:** birim testleri; test sunucusunda başsız: `Ctrl+G` ile binme, bekleme, koşu, canavara vurma, inme, yeniden
 girişte binekli, beceri ve duygu reddi, dört ayrı binek; 2026-12-22 akşamı civciv 20235 ve gergedan 32003
-(isim binicinin başının üstünde). **Doğrulanmadı:** gerçek pencere, başka
+(isim binicinin başının üstünde); 2026-12-27'de 20601 ile koş, savur, bırak, koş (Sura): savururken konum değişmiyor, sonra bacaklar koşuyor;
+23 Aralık'ın ikilisi aynı adımlarda kayıyor. **Doğrulanmadı:** gerçek pencere, binekte savuran ninja / lycan (test hesabının ninjasının bineği yok), başka
 bir oyuncunun bineği, binekte ölüm, binekten bineğe sağ tıkla geçiş, `[LS;501]`, `[LS;1130]`, `[LS;4257]`, `[LS;883]`
 ve `[LS;1044]` retlerinin canlısı (metinleri client tablosunda var).
 

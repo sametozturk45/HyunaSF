@@ -47,7 +47,8 @@ pub struct ComboStep {
     pub hit_time_seconds: Option<f32>,
     /// Seconds into the motion from which the next step may follow.
     pub next_step_time_seconds: Option<f32>,
-    /// Centimetres the whole motion carries the character forward (the script's `Accumulation`).
+    /// Centimetres the whole motion carries the character forward (the script's `Accumulation`); a rider stays where
+    /// it is.
     pub carry_distance: f32,
 }
 
@@ -238,7 +239,8 @@ impl PlayerCombat {
                 return step;
             };
             let played_seconds = elapsed_seconds.max(0.0) * situation.attack_pace.max(0.0);
-            if combo_step.duration_seconds > 0.0 {
+            // A rider goes where its mount goes, and no mount leaves its place in an attack (`AccumulationMovement`).
+            if combo_step.duration_seconds > 0.0 && !situation.is_riding {
                 // Only the part of the frame the motion still had to play carries the character.
                 let carrying_seconds = played_seconds.min((combo_step.duration_seconds - swing.motion_seconds).max(0.0));
                 step.carry_distance = combo_step.carry_distance * carrying_seconds / combo_step.duration_seconds;

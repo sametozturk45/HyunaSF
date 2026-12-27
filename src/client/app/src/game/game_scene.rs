@@ -534,17 +534,18 @@ impl ActorVisual {
     fn animate(&mut self, resources: &ResourceManager, signals: &ActorSignals, elapsed_seconds: f32, problems: &mut Vec<String>) {
         self.fade.advance(elapsed_seconds);
         self.is_on_saddle = !signals.is_dead;
-        if let Some(mount) = &mut self.mount {
-            Self::play(&mut mount.animator, &mount.motions, resources, signals, elapsed_seconds, problems);
-            if self.is_in_sight {
-                Self::pose(&mut mount.model, &mut mount.animator);
-            }
-        }
         if let ActorBody::Animated(model) = &mut self.body {
-            Self::play(&mut self.animator, &self.motions, resources, signals, elapsed_seconds, problems);
+            self.animator.update(signals, elapsed_seconds, |request, variant_roll| Self::requested_motion(&self.motions, resources, request, variant_roll, problems));
             model.advance_own_motions(elapsed_seconds);
             if self.is_in_sight {
                 Self::pose(model, &mut self.animator);
+            }
+        }
+        // After the rider: the animal goes by what its rider is doing now.
+        if let Some(mount) = &mut self.mount {
+            mount.animator.update_under_rider(&self.animator, signals, elapsed_seconds, |request, variant_roll| Self::requested_motion(&mount.motions, resources, request, variant_roll, problems));
+            if self.is_in_sight {
+                Self::pose(&mut mount.model, &mut mount.animator);
             }
         }
     }
@@ -571,14 +572,12 @@ impl ActorVisual {
         self.seat_matrix().transform_point3((minimum + maximum) * 0.5)
     }
 
-    /// Plays the one of `motions` that fits `signals` on one model's animator.
-    fn play(animator: &mut ActorAnimator, motions: &ActorMotions, resources: &ResourceManager, signals: &ActorSignals, elapsed_seconds: f32, problems: &mut Vec<String>) {
-        animator.update(signals, elapsed_seconds, |request, variant_roll| {
-            let motion = Self::motion_for(motions, request, variant_roll)?;
-            let pass_count = if let MotionRequest::Attack { pass_count, .. } = request { pass_count } else { 0 };
-            let clip = resources.animation_clip(&motion.animation_path).map_err(|error| problems.push(format!("{error:#}"))).ok()?;
-            Some(RequestedMotion { clip, motion_loop: motion.motion_loop(pass_count) })
-        });
+    /// The one of `motions` an animator asks for, loaded. One that can not be loaded is reported and treated as missing.
+    fn requested_motion(motions: &ActorMotions, resources: &ResourceManager, request: MotionRequest, variant_roll: u8, problems: &mut Vec<String>) -> Option<RequestedMotion> {
+        let motion = Self::motion_for(motions, request, variant_roll)?;
+        let pass_count = if let MotionRequest::Attack { pass_count, .. } = request { pass_count } else { 0 };
+        let clip = resources.animation_clip(&motion.animation_path).map_err(|error| problems.push(format!("{error:#}"))).ok()?;
+        Some(RequestedMotion { clip, motion_loop: motion.motion_loop(pass_count) })
     }
 
     /// Gives a model the pose its animator has come to.

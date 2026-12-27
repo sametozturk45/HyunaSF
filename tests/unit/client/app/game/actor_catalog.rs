@@ -130,7 +130,7 @@ const MOUNTS_MISSING_IN_THE_PACKS: [u32; 2] = [20_289, 20_290];
 const MOUNT_WITHOUT_A_RUN: u32 = 20_296;
 
 #[test]
-fn every_mount_of_the_item_table_has_a_saddle_and_a_run_that_carries_it() {
+fn every_mount_of_the_item_table_has_a_saddle_a_run_that_carries_it_and_attacks_that_do_not() {
     let directory = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../data/client/pack"));
     if !directory.join("Index").is_file() {
         return;
@@ -151,6 +151,10 @@ fn every_mount_of_the_item_table_has_a_saddle_and_a_run_that_carries_it() {
         let run = assets.motions.moving().first().map(|run| Animation::all_from_bytes(&packs.read(&run.animation_path).unwrap()).unwrap()[0].carrying_speed());
         if run.is_none_or(|speed| speed < 500.0) {
             without_a_run.push(vnum);
+        }
+        // The fight keeps a rider in its place during a swing, because no mount moves on in its attack.
+        for attack in &assets.motions.attacks {
+            assert_eq!(Animation::all_from_bytes(&packs.read(&attack.clip.animation_path).unwrap()).unwrap()[0].carrying_speed(), 0.0, "{vnum} moves on in its attack {}", attack.motion_name);
         }
     }
     assert_eq!(missing, MOUNTS_MISSING_IN_THE_PACKS);

@@ -157,6 +157,16 @@ fn a_faster_attack_carries_the_character_sooner_but_no_further() {
 }
 
 #[test]
+fn a_swing_carries_nobody_who_rides() {
+    let mut fight = PlayerCombat::default();
+    let riding = CombatSituation { is_riding: true, ..situation(None, true) };
+    assert!(fight.advance(0.0, &riding).started.is_some());
+    let carried: f32 = (0..50).map(|_| fight.advance(0.01, &riding).carry_distance).sum();
+    assert!(fight.is_swinging());
+    assert_eq!(carried, 0.0);
+}
+
+#[test]
 fn a_riders_combo_goes_on_with_its_second_step() {
     let mut fight = PlayerCombat::default();
     let mut started = Vec::new();

@@ -945,6 +945,13 @@ kullanıcı onayıyla yeniden kuruldu (oyunda kimse yokken), test hesabı başs�
 yeniden girince eşya ve parası aynıydı. **Doğrulanmadı:** tam o anda giriş
 canlıda (saniyenin altında bir aralık; yalnız testte).
 
+**2026-12-27 (binekte saldırı: client, Client Geliştirici):** binekte savurma karakteri ilerletmiyor; saldırıdan sonra yola
+çıkan binek hemen koşuyor, kaymıyor (koşarken vurulunca da). İki neden de client'taydı: binicinin betiğindeki adım bineğe uygulanıyordu ve binek
+kendi saldırı klibinin (6 saniyeye kadar) bitmesini bekliyordu. Ayrıntı `docs/client/game.md` "Binekler". Doğrulama: clippy sıfır uyarı,
+workspace testleri yeşil (2594), canlıda başsız: Sura ve binek 20601 ile eski ve yeni ikili karşılaştırıldı. **Doğrulanmadı:** gerçek pencere;
+binekte ilerleyen ırkların (ninja, lycan) canlısı; başka oyuncunun bineği (aynı kod, ikinci hesap gerekir). Release client yenilendi; sunucuya
+dokunulmadı.
+
 **Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~, ~~F4.21a binek kostümleri~~ (2026-12-22; ardından öneri F4.21b at) (2026-12-21; canlıya geçti, 2026-12-22; sırada AR7 ve `item_award` atışı kararı), ~~Q6 köy başlangıç görevleri~~ (Q6a 2026-12-20, Q6b 2026-12-22), F4.12b kalanları (~~durum etkileri~~ F4.23a, 2026-12-23; ~~ok becerileri ve ok hasarı~~ F4.23b, 2026-12-23; ~~buff kaydı ve SP düşümü~~ F4.26, 2026-12-24), araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
 kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2
 (at / buffi sayfaları; önce karar: binek ve yardımcı client'ta / sunucuda yokken bu sayfalar yalnız gösterim olur).

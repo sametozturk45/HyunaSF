@@ -14,6 +14,8 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 hyunasf-tools = { path = "../hyunasf-tools" }
+# The requests of the running server's management channel.
+hyunasf-management.workspace = true
 clap = { version = "4", default-features = false, features = ["std"] }
 serde = { version = "1", features = ["derive"] }
 # preserve_order: tables keep the column order of the reports.

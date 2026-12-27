@@ -138,3 +138,11 @@ Port **amaçlanan kuralı** uygular (hiçbir peer'in çalışma/yedek aralığı
   korundu (F4.26).
 - `CalcAttackRating` kurbanın kaçınmasını saldıranın seviyesiyle hesaplar; Rust'ta korundu.
 - Savaş türü `SPECIAL` olan canavarların düz vuruşu yoktur (113 canavar / taş); Rust'ta yakın dövüş vururlar.
+- Owsap v6.2.6 `CalcAttBonus`: element farkı beş elementte `100 + fark / 2`, buzda yalnız `fark` ile çarpılır; element gücü olmayan oyuncu
+  güçlü buz canavarına çok az, diğerlerine fazla vurur. Rust'ta buz da
+  öbür elementlerin formülünü kullanır (F4.28; karar: kullanıcı, 2026-12-27).
+
+## Envanter düzenleme bulgusu (F4.30, 2026-12-27)
+
+- `SortInventory` eşyaları önce çıkarır, sonra sırayla geri koyar; geriye dönüp boşluk aramadığı için uzun eşyalar sığmayabilir. Sığmayan
+  eşya hiçbir yere konmaz ve yeniden girişe kadar görünmez olur. Rust'ta düzeltildi: ya hepsi yerleşir ya hiçbiri kıpırdamaz.

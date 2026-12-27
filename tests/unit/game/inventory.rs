@@ -125,6 +125,8 @@ fn worn_items_sit_behind_the_carried_cells_for_the_client() {
     assert_eq!(item_set_packet(&worn, None).cell, ItemPos { window_type: WINDOW_INVENTORY, cell: INVENTORY_CELL_COUNT + 4 });
     assert_eq!(slot_of_client_cell(&ItemPos { window_type: WINDOW_INVENTORY, cell: INVENTORY_CELL_COUNT + 4 }), Some((WINDOW_EQUIPMENT, 4)));
     assert_eq!(slot_of_client_cell(&ItemPos { window_type: WINDOW_INVENTORY, cell: 9 }), Some((WINDOW_INVENTORY, 9)));
+    assert_eq!(slot_of_client_cell(&ItemPos { window_type: WINDOW_INVENTORY, cell: 1170 }), Some((WINDOW_INVENTORY, 1170)), "a costume page is carried, not worn");
+    assert_eq!(slot_of_client_cell(&ItemPos { window_type: WINDOW_INVENTORY, cell: 1160 }), None, "a cell no page has");
     assert_eq!(slot_of_client_cell(&ItemPos { window_type: 3, cell: 9 }), None);
     assert_eq!(item_delete_packet((WINDOW_INVENTORY, 9)).cell.cell, 9);
 }

@@ -1,6 +1,6 @@
 /* Klasik temanın her ekranında geçerli kurallar. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
    Her ekranın stil dosyasından önce yüklenir; ekranın kendi kuralları eşit özgüllükte bunları ezer.
-   Üreten: tools/client-ui/generate-classic-theme.py. */
+   Üreten: hyunasf-tools classic-theme. */
 
 * { position: absolute; }
 
@@ -110,7 +110,7 @@ slot, slots { cell-highlight: #ffffff30; item-mark: "d:/ymir work/ui/public/slot
 /* İpucu imlecin yanında çizilir (elle yazılmış envanter örneğindeki değerler). */
 tooltip { left: 0; top: 22; padding: 5 8; background: #000000d0; radius: 3; text-color: #ffffff; }
 
-/* Eşya ipucu (uitooltip.py, ItemToolTip): ince tahta, en az 190 genişlik, ortalı satırlar, satır aralığı 17, gruplar arası 5 boşluk. Satır sınıflarını ekran mantığı verir (item_tooltip.rs), renkleri orijinaldeki sabitlerdir. Soket sınıfları resimli girdidir (paint.rs, tooltip_commands). */
+/* Eşya ipucu (uitooltip.py, ItemToolTip): ince tahta, en az 190 genişlik, ortalı satırlar, satır aralığı 17, gruplar arası 5 boşluk. Satır sınıflarını ekran mantığı verir (item_tooltip.rs), renkleri orijinaldeki sabitlerdir; yalnız eklenmiş efsunun iki rengi (bonus, rare-bonus) bilerek farklıdır, temel efsundan ayırt edilsin diye (kullanıcı isteği, 2026-12-27). Soket sınıfları resimli girdidir (paint.rs, tooltip_commands). */
 .item-tooltip { min-width: 190; padding: 10 10 5 10; line-height: 17; gap: 5; text-align: center; background: #00000000; radius: 0; text-color: #c2c2c2; }
 .item-tooltip .title         { text-color: #f2e7c1; }
 .item-tooltip .special-title { text-color: #ffc800; }
@@ -118,8 +118,8 @@ tooltip { left: 0; top: 22; padding: 5 8; background: #000000d0; radius: 3; text
 .item-tooltip .condition     { text-color: #beb47d; }
 .item-tooltip .normal        { text-color: #c2c2c2; }
 .item-tooltip .positive      { text-color: #8ab98e; }
-.item-tooltip .bonus         { text-color: #b0dfb4; }
-.item-tooltip .rare-bonus    { text-color: #e1fae1; }
+.item-tooltip .bonus         { text-color: #8fb8ff; }
+.item-tooltip .rare-bonus    { text-color: #d3a4ff; }
 .item-tooltip .negative      { text-color: #e67976; }
 .item-tooltip .disabled      { text-color: #e67976; }
 .item-tooltip .look-title    { text-color: #a3b5d9; }

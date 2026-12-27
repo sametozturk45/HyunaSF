@@ -1,8 +1,10 @@
-// Özel envanter, modern tema. ELLE YAZILMIŞ. `bag`, `page-1..4` ve beş kategori düğmesi zorunludur.
+// Özel envanter, modern tema. ELLE YAZILMIŞ. `bag`, `page-1..4` ve ilk beş kategori düğmesi zorunludur;
+// `category-costumes` ve `collect-button` isteğe bağlıdır.
 window#special-inventory.window {
     image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
     image.crest
     panel#header.header {
+        button#collect-button.icon-button { tooltip "Envanterdeki eşyaları aktar" }
         text#title.window-title "Özel Envanter"
         button#close.close-button { tooltip "@UI_CLOSE" }
     }
@@ -13,6 +15,7 @@ window#special-inventory.window {
         button#category-upgrade-items.category { tooltip "Yükseltme eşyaları" }
         button#category-chests.category { tooltip "Sandıklar" }
         button#category-changers.category { tooltip "Efsun nesneleri" }
+        button#category-costumes.category { tooltip "Kostümler" }
     }
     panel#bag-row {
         panel.side-tabs {

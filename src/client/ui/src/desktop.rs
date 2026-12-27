@@ -624,14 +624,23 @@ impl Desktop {
         if is_pressed { self.pressed(button) } else { self.released(button) }
     }
 
+    /// Lets go of the carried item: it stays where it was taken from and nothing is reported. Returns whether there was
+    /// one. The logic does this when picking the item up already said what the user wants of it (choosing it in a shop).
+    pub fn let_go_of_carried_item(&mut self) -> bool {
+        if self.carried.is_none() {
+            return false;
+        }
+        self.set_carried(None);
+        // A drag that was under way ends here; the button's release is still the interface's.
+        for capture in self.captures.iter_mut().filter(|capture| **capture == Capture::ItemDrag) {
+            *capture = Capture::Inert;
+        }
+        true
+    }
+
     /// The Escape key: lets go of a carried item, else hides the topmost window. Returns whether it did either.
     pub fn escape_pressed(&mut self) -> bool {
-        if self.carried.is_some() {
-            self.set_carried(None);
-            // A drag that was under way ends here; the button's release is still the interface's.
-            for capture in self.captures.iter_mut().filter(|capture| **capture == Capture::ItemDrag) {
-                *capture = Capture::Inert;
-            }
+        if self.let_go_of_carried_item() {
             return true;
         }
         let Some(topmost) = self.screens.iter().rev().find(|screen| screen.is_shown && screen.role == ScreenRole::Window).map(|screen| screen.handle) else { return false };

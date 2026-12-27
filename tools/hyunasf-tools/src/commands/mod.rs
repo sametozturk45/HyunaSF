@@ -8,6 +8,7 @@ mod classic_theme;
 mod data_check;
 pub mod game_data;
 mod generate;
+mod manage;
 mod map_info;
 mod pack;
 mod packet_dump;
@@ -47,7 +48,7 @@ pub trait ToolCommand {
 
 /// Every command of the program, in the order `--help` lists them.
 pub fn registry() -> Vec<Box<dyn ToolCommand>> {
-    vec![Box::new(version::VersionCommand), Box::new(quest_inspect::QuestInspectCommand), Box::new(quest_compile::QuestCompileCommand), Box::new(proto::ProtoCommand), Box::new(pack::PackCommand), Box::new(game_data::GameDataCommand), Box::new(data_check::DataCheckCommand), Box::new(map_info::MapInfoCommand), Box::new(packet_table::PacketTableCommand), Box::new(packet_dump::PacketDumpCommand), Box::new(generate::GenerateCommand), Box::new(protocol_gen::ProtocolGenCommand), Box::new(uiscript_dump::UiscriptDumpCommand), Box::new(classic_theme::ClassicThemeCommand)]
+    vec![Box::new(version::VersionCommand), Box::new(quest_inspect::QuestInspectCommand), Box::new(quest_compile::QuestCompileCommand), Box::new(proto::ProtoCommand), Box::new(pack::PackCommand), Box::new(game_data::GameDataCommand), Box::new(manage::ManageCommand), Box::new(data_check::DataCheckCommand), Box::new(map_info::MapInfoCommand), Box::new(packet_table::PacketTableCommand), Box::new(packet_dump::PacketDumpCommand), Box::new(generate::GenerateCommand), Box::new(protocol_gen::ProtocolGenCommand), Box::new(uiscript_dump::UiscriptDumpCommand), Box::new(classic_theme::ClassicThemeCommand)]
 }
 
 /// The full command line: global arguments plus one sub command per registered tool.

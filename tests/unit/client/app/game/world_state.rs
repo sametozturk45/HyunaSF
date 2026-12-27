@@ -102,14 +102,19 @@ fn the_target_keeps_its_health_until_it_is_gone() {
     let mut world = WorldState::default();
     world.apply(added(7, CHAR_TYPE_MONSTER, 0, 0), 0.0);
     world.select_target(Some(7));
-    assert_eq!(world.target(), Some(TargetStatus { vid: 7, health: None }));
-    world.apply(ServerEvent::TargetUpdated { vid: 7, hit_points_percent: 40, hit_points: 48, maximum_hit_points: 120 }, 0.0);
-    world.apply(ServerEvent::TargetUpdated { vid: 8, hit_points_percent: 90, hit_points: 9, maximum_hit_points: 10 }, 0.0);
+    assert_eq!(world.target(), Some(TargetStatus { vid: 7, health: None, elements: [0; 6] }));
+    world.apply(ServerEvent::TargetUpdated { vid: 7, hit_points_percent: 40, hit_points: 48, maximum_hit_points: 120, elements: [0, 0, 1, 0, 0, 0] }, 0.0);
+    world.apply(ServerEvent::TargetUpdated { vid: 8, hit_points_percent: 90, hit_points: 9, maximum_hit_points: 10, elements: [9; 6] }, 0.0);
     world.select_target(Some(7));
     assert_eq!(world.target().unwrap().health, Some(TargetHealth { percent: 40, hit_points: 48, maximum_hit_points: 120 }));
+    assert_eq!(world.target().unwrap().elements, [0, 0, 1, 0, 0, 0]);
     world.apply(ServerEvent::Died { vid: 7 }, 0.0);
     assert_eq!(world.target().unwrap().health, Some(TargetHealth { percent: 0, hit_points: 0, maximum_hit_points: 120 }));
     assert_eq!(world.target().unwrap().hit_points_percent(), Some(0));
+    // Another target starts without the elements of the one before.
+    world.select_target(Some(8));
+    assert_eq!(world.target().unwrap().elements, [0; 6]);
+    world.select_target(Some(7));
     world.apply(ServerEvent::CharacterRemoved { vid: 7 }, 0.0);
     assert_eq!(world.target(), None);
 }

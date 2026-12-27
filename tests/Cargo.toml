@@ -105,6 +105,10 @@ name = "in_game_archery"
 path = "in-game/archery.rs"
 
 [[test]]
+name = "in_game_camouflage"
+path = "in-game/camouflage.rs"
+
+[[test]]
 name = "in_game_client_handshake"
 path = "in-game/client_handshake.rs"
 
@@ -139,6 +143,14 @@ path = "in-game/login.rs"
 [[test]]
 name = "in_game_loot"
 path = "in-game/loot.rs"
+
+[[test]]
+name = "in_game_revive_protection"
+path = "in-game/revive_protection.rs"
+
+[[test]]
+name = "in_game_shop"
+path = "in-game/shop.rs"
 
 [[test]]
 name = "in_game_world"
@@ -211,6 +223,10 @@ path = "player/effects.rs"
 [[test]]
 name = "player_mounts"
 path = "player/mounts.rs"
+
+[[test]]
+name = "player_natural_recovery"
+path = "player/natural_recovery.rs"
 
 [[test]]
 name = "player_persistence"

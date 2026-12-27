@@ -297,12 +297,12 @@ fn mob_facts(mob: &MobRecord) -> Vec<(String, String)> {
     facts
 }
 
-/// A round emblem in the colour of the mob's type with its initial.
+/// A round medallion in the colour of the mob's type with its initial.
 pub fn paint_emblem(ui: &egui::Ui, rect: Rect, mob: &MobRecord) {
     let palette = Palette::of(ui);
     let color = type_tone(&mob.mob_type).color(&palette);
     let radius = rect.width().min(rect.height()) / 2.0;
-    ui.painter().circle_filled(rect.center(), radius, palette.tint(color));
+    widgets::paint_medallion(ui, rect.center(), radius, color);
     if radius > 40.0 {
         icons::paint(ui.painter(), Rect::from_center_size(rect.center(), Vec2::splat(radius)), Icon::Mobs, color);
     } else {

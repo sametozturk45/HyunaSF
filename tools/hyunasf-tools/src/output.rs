@@ -21,7 +21,8 @@ pub fn write_report<R: Report>(report: &R, format: OutputFormat, output: &mut dy
     match format {
         OutputFormat::Text => report.write_text(output)?,
         OutputFormat::Json => {
-            serde_json::to_writer_pretty(&mut *output, report)?;
+            // As an I/O error, so a closed pipe is recognised as one.
+            serde_json::to_writer_pretty(&mut *output, report).map_err(io::Error::from)?;
             writeln!(output)?;
         }
     }

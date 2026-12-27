@@ -33,7 +33,7 @@ fn status_mark(ui: &mut egui::Ui, status: HealthStatus, diameter: f32) {
     let palette = Palette::of(ui);
     let color = status_tone(status).color(&palette);
     let (rect, _) = ui.allocate_exact_size(Vec2::splat(diameter), Sense::hover());
-    ui.painter().circle_filled(rect.center(), diameter / 2.0, palette.tint(color));
+    widgets::paint_medallion(ui, rect.center(), diameter / 2.0, color);
     let icon = match status {
         HealthStatus::Healthy => Icon::Check,
         HealthStatus::NeedsAttention => Icon::Warning,
@@ -160,7 +160,7 @@ fn section_tile(ui: &mut egui::Ui, width: f32, section: &CheckSection) {
     widgets::paint_card_background(ui, rect, &response);
     let color = status_tone(section.status()).color(&palette);
     let mark_center = egui::pos2(rect.left() + 42.0, rect.center().y);
-    ui.painter().circle_filled(mark_center, 22.0, palette.tint(color));
+    widgets::paint_medallion(ui, mark_center, 22.0, color);
     let icon = match section.status() {
         HealthStatus::Healthy => Icon::Check,
         HealthStatus::NeedsAttention => Icon::Warning,
@@ -170,5 +170,6 @@ fn section_tile(ui: &mut egui::Ui, width: f32, section: &CheckSection) {
     let left = rect.left() + 80.0;
     ui.painter().text(egui::pos2(left, rect.top() + 24.0), Align2::LEFT_TOP, &section.title, theme::semibold(text_size::SECTION_TITLE), palette.text);
     ui.painter().text(egui::pos2(left, rect.top() + 52.0), Align2::LEFT_TOP, section.status().label(), theme::medium(text_size::SMALL), color);
-    ui.painter().text(egui::pos2(left, rect.top() + 74.0), Align2::LEFT_TOP, format!("{} hata · {} uyarı · {} not", section.errors, section.warnings, section.notes), theme::regular(text_size::SMALL), palette.text_muted);
+    let counts = widgets::clipped_text(ui, &format!("{} hata · {} uyarı · {} not", section.errors, section.warnings, section.notes), theme::regular(text_size::SMALL), palette.text_muted, rect.right() - left - 12.0, 2);
+    ui.painter().galley(egui::pos2(left, rect.top() + 72.0), counts, palette.text_muted);
 }

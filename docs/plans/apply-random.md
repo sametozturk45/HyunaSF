@@ -5,7 +5,7 @@ sunucu kısmı Files Geliştirici (`docs/game/phase4-game-service.md` "AR1 / AR2
 AR4 üreticisi Tool Developer, AR5 Client Geliştirici. Atılan efsun eşyanın kendisinde taşınır, `item` tablosunun 9
 kolonuna kaydedilir ve `ItemSet` ile client'a gider. **Canlıda henüz değil:** canlı veritabanına `ALTER` çalıştırılmadı
 ve yığın yeniden kurulmadı (kullanıcının adımı; sıra aşağıda "Devir → Files Geliştirici: AR3 / AR4"). Kalan: yükseltme
-penceresi önizlemesi (AR5), AR6, AR7.
+penceresi önizlemesi (AR5), AR6. AR7 yapıldı (2026-12-27, F4.28).
 Sunucu kartları Files Geliştirici'nin, şema kartı DB Admin'in, client kartı Client Geliştirici'nindir.
 
 ## Ne eksik, neden
@@ -114,8 +114,8 @@ Tablonun kullandığı tiplerden altısı bizim efsun listemizde (`src/shared/pr
 Ayrıca `APPLY_RANDOM` tipinin kendisi listeye girer.
 
 Element efsunları (`APPLY_ENCHANT_ELECT` / `FIRE` / `ICE` / `WIND` / `EARTH` / `DARK`; Will tılsımları 14..17,
-Mysterious Talisman 29) listemizde **adıyla var**, ama Rust sunucusunda hiçbir etkileri yazılmamış. Atılırlar ve
-görünürler, etkisiz kalırlar; etkileri ayrı bir kart konusudur (AR7).
+Mysterious Talisman 29) F4.22'den beri etkilidir; 2026-12-27'den beri Owsap'ın formülüyle
+(AR7; `docs/game/phase4-game-service.md` "F4.28").
 
 **SungMa iradesi** Yohara kıtasının sistemidir. Yohara haritaları karakterden belirli SungMa değerleri ister
 (Anka: harita klasörlerindeki `sungma_attr.txt`); karşılanmazsa ceza uygulanır. Bu efsunlar o sistem olmadan yalnız
@@ -192,7 +192,13 @@ Rust client bugün ipucunda proto satırlarını gösterir (`src/client/app/src/
 | AR4 | Tool Geliştirici + Files Geliştirici | `protocol-gen` ile eşya paketlerine ve `PlayerItem`'a 3 × (tip, değer, yol) eklenmesi; sunucunun doldurması | AR2 |
 | AR5 | Client Geliştirici | Paketin okunması, ipucunda atılan efsunun ayrı renkle gösterilmesi, yeni efsunların metinleri | AR4 |
 | AR6 | (ayrı plan) | SungMa iradesi ve Yohara sistemleri: haritaların istediği SungMa değerleri, ceza, karakter penceresi. Başvuru: Owsap v6.2.6 kaynağı | — |
-| AR7 | Files Geliştirici | Element efsunlarının (`ENCHANT_*`) etkisi | AR1 |
+| AR7 | Files Geliştirici | Element efsunlarının (`ENCHANT_*`) etkisi: yapıldı (2026-12-27, F4.28) | AR1 |
+
+### AR7: element sistemi (yapıldı, 2026-12-27)
+
+Karar (kullanıcı, 2026-12-27): Owsap'taki gibi. Canavara hasar formülü, oyuncu direncinin %75'i ve canavar verisi oradan
+alındı; kurallar ve sayılar `docs/game/phase4-game-service.md` "F4.28". Silaha element basma (`__REFINE_ELEMENT_SYSTEM__`)
+kapsamda değildir; karar (kullanıcı, 2026-12-27): ayrı bir iş olarak yapılacak, plan [weapon-elements.md](weapon-elements.md).
 
 ## Devir (2026-12-21)
 

@@ -7,7 +7,7 @@ use anyhow::{Result, bail};
 use hyunasf_common::config::LegacyConfig;
 use hyunasf_common::{shutdown, telemetry};
 use hyunasf_game_service::service_config::GameServiceConfig;
-use hyunasf_game_service::{quest, account_directory, boot_tables, connection, db_client, db_link, dragon_soul_table, emotions, item_apply_random, item_ids, map_locations, map_regions, service_config, service_context, world_population};
+use hyunasf_game_service::{quest, account_directory, boot_tables, connection, db_client, db_link, dragon_soul_table, emotions, item_apply_random, item_ids, map_locations, map_regions, mob_elements, service_config, service_context, world_population};
 use tokio::net::TcpListener;
 use tracing::{info, warn};
 
@@ -107,6 +107,12 @@ async fn main() -> Result<()> {
 
     // Monsters and NPCs of this core's maps appear once the mob tables are there.
     if config.role == service_config::ServiceRole::GameChannelCore {
+        // Without their elements the monsters would silently take and do the wrong damage: no core without the table.
+        let path = config.group_dir.join(mob_elements::MOB_ELEMENTS_FILE_NAME);
+        let text = std::fs::read_to_string(&path).map_err(|error| anyhow::anyhow!("cannot read {}: {error}", path.display()))?;
+        let elements = mob_elements::MobElementTable::parse(&text)?;
+        info!(monsters = elements.monster_count(), "monster elements loaded");
+        context.population.lock().expect("population poisoned").set_elements(elements);
         tokio::spawn(world_population::run_population(Arc::clone(&context), config.map_dir.clone(), config.group_dir.clone(), config.data_dir.clone(), config.allowed_maps.clone()));
     }
 

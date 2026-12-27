@@ -56,6 +56,8 @@ const SKILL_SAMYEON: u32 = 1;
 const SKILL_AMSEOP: u32 = 31;
 const SKILL_GUNGSIN: u32 = 32;
 const SKILL_CHARYUN: u32 = 33;
+/// The camouflage of the ninja.
+pub const SKILL_EUNHYUNG: u32 = 34;
 const SKILL_YEONSA: u32 = 46;
 const SKILL_KWANKYEOK: u32 = 47;
 const SKILL_HWAJO: u32 = 48;
@@ -151,9 +153,13 @@ pub struct SkillCaster {
     pub penetrate_percent: i32,
     /// Original `POINT_MELEE_MAGIC_ATT_BONUS_PER` + `POINT_MAGIC_ATT_BONUS_PER`: percent added to magic hits.
     pub magic_attack_bonus_percent: i32,
+    /// Original `POINT_MAGIC_ATT_GRADE_BONUS`: raises magic hits too ([`magic_grade_addition`]).
+    pub magic_attack_grade_bonus: i32,
     /// What the character takes off the victim's resistance against magic (original `POINT_RESIST_MAGIC_REDUCTION`,
     /// already limited to what counts).
     pub magic_resist_reduction_percent: i32,
+    /// Whether the hit comes out of the camouflage (original `GetAffectedEunhyung`): [`SKILL_AMSEOP`] strikes harder then.
+    pub is_camouflaged: bool,
     /// Damage numbers of the weapon: physical (original values 3, 4), magical (values 1, 2) and the refine bonus
     /// (value 5). `None` without a weapon.
     pub weapon: Option<WeaponNumbers>,
@@ -293,6 +299,12 @@ pub fn hits_only_by_shot(skill_vnum: u32) -> bool {
     matches!(skill_vnum, SKILL_YEONSA | SKILL_KWANKYEOK | SKILL_HWAJO | SKILL_GIGUNG | SKILL_HORSE_WILDATTACK_RANGE)
 }
 
+/// Whether casting this skill counts as an attack of its own (original `ComputeSkill` called by `UseSkill`): a skill
+/// without hits that is not of the normal kind, a curse for example. An attack skill counts when it hits.
+pub fn casting_is_an_attack(skill: &SkillTable) -> bool {
+    skill.flag & FLAG_ATTACK == 0 && skill.skill_attr_type != ATTRIBUTE_NORMAL
+}
+
 /// How the caster fights: the plain hit inside a skill comes from here.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Fighter {
@@ -381,7 +393,11 @@ pub fn attack_skill_hit(skill: &SkillTable, caster: &SkillCaster, fighter: Optio
     let amount_formula = if caster.is_grand_master() { skill.master_bonus_poly.to_text_lossy() } else { skill.point_poly.to_text_lossy() };
     // The formulas give the change of the victim's hit points: negative for damage.
     let mut amount = -(evaluate(&amount_formula, &variables, random) as i32);
-    amount = (f64::from(amount) * weapon_adjustment(skill.vnum, caster.weapon)) as i32;
+    amount = (f64::from(amount) * damage_adjustment(skill.vnum, caster.weapon, caster.is_camouflaged)) as i32;
+    let is_forceful = matches!(skill.vnum, SKILL_CHAYEOL | SKILL_GONGDAB) && random.i32(1..=100) <= FORCEFUL_SKILL_PERCENT;
+    if is_forceful {
+        amount = amount.saturating_mul(2);
+    }
 
     let mut damage = combat::at_least_a_chip(amount, random);
     if !victim.is_main_target {
@@ -418,6 +434,7 @@ pub fn attack_skill_hit(skill: &SkillTable, caster: &SkillCaster, fighter: Optio
     let is_magic = skill.skill_attr_type == ATTRIBUTE_MAGIC || skill.flag & FLAG_COMPUTE_MAGIC_DAMAGE != 0;
     if is_magic {
         damage = (damage as f32 * (100 + caster.magic_attack_bonus_percent) as f32 / 100.0 + 0.5) as i32;
+        damage += magic_grade_addition(damage, caster.magic_attack_grade_bonus);
     }
     // A skill of no damage type (original `DAMAGE_TYPE_NONE`) has no critical hits and no skill bonus.
     let mut outcome = if !is_magic && !matches!(skill.skill_attr_type, ATTRIBUTE_MELEE | ATTRIBUTE_RANGE) {
@@ -426,10 +443,25 @@ pub fn attack_skill_hit(skill: &SkillTable, caster: &SkillCaster, fighter: Optio
         let blow = SkillBlow { damage, critical_percent: caster.critical_percent, penetrate_percent: caster.penetrate_percent, bonus_percent: caster.skill_damage_bonus_percent };
         combat::skill_hit(&blow, defender, random)
     };
+    outcome.is_forceful = is_forceful;
     if let Some(ailment) = ailment_of_skill(skill, &variables, random) {
         outcome.ailments.extend(ailments::roll_of_skill_hit(&ailment, caster.level, defender, random));
     }
     outcome
+}
+
+/// Chance (percent) that two skills of the wolfman (`CHAYEOL`, `GONGDAB`) strike with twice their force, on top of any
+/// critical hit (Owsap `FuncSplashDamage`).
+const FORCEFUL_SKILL_PERCENT: i32 = 20;
+
+/// What a bonus of the magic attack adds to a magic hit (Owsap `CHARACTER::Damage`, `iMtkBonus`): little for a small
+/// bonus (one below 25 even takes a trace away), more than in proportion for a big one.
+fn magic_grade_addition(damage: i32, grade_bonus: i32) -> i32 {
+    if grade_bonus <= 0 {
+        return 0;
+    }
+    let share = (i64::from(damage) * i64::from(grade_bonus) / 100) as f32;
+    (share / 100.0 * (grade_bonus as f32 / 10.0 - 2.5) + 0.5) as i32
 }
 
 /// The ailment a hit of the skill can give. The original asks for the flags in this order and takes the first.
@@ -533,13 +565,13 @@ pub fn support_effects(skill: &SkillTable, caster: &SkillCaster, random: &mut fa
     effects
 }
 
-/// The skills of the dagger and claw classes that hit harder with their own weapon (original special cases in
-/// `FuncSplashDamage`). The extra damage when hitting from behind (`AMSEOP`) needs the facing of the victim,
-/// which is not tracked yet, so only the weapon part is applied.
-fn weapon_adjustment(skill_vnum: u32, weapon: Option<WeaponNumbers>) -> f64 {
+/// The skills of the dagger and claw classes that hit harder with their own weapon, and `AMSEOP` out of the camouflage
+/// (original special cases in `FuncSplashDamage`). The extra damage when hitting from behind (`AMSEOP`) needs the facing
+/// of the victim, which is not tracked yet, so it is left out.
+fn damage_adjustment(skill_vnum: u32, weapon: Option<WeaponNumbers>, is_camouflaged: bool) -> f64 {
     let sub_type = weapon.map(|weapon| weapon.sub_type);
     match skill_vnum {
-        SKILL_AMSEOP if sub_type == Some(WEAPON_DAGGER) => 1.5,
+        SKILL_AMSEOP => 1.0 + if sub_type == Some(WEAPON_DAGGER) { 0.5 } else { 0.0 } + if is_camouflaged { 0.5 } else { 0.0 },
         SKILL_GUNGSIN if sub_type == Some(WEAPON_DAGGER) => 1.35,
         SKILL_GONGDAB if sub_type == Some(WEAPON_CLAW) => 1.35,
         _ => 1.0,

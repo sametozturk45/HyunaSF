@@ -32,6 +32,9 @@ fn every_grade_of_every_kind_has_a_box_and_every_deck_six_slots() {
     assert_eq!((worn_stone_place(0, 0).cell, worn_stone_place(0, 5).cell, worn_stone_place(1, 0).cell, worn_stone_place(1, 5).cell), (1112, 1117, 1118, 1123));
     assert_eq!(DragonStone::from_vnum(143_210).unwrap().worn_place(1), ItemPlace { window: 1, cell: 1121 });
     assert!(is_carried(stone_inventory_place(0)) && is_carried(ItemPlace { window: 1, cell: 1079 }));
+    // The costume pages lie behind everything worn, and are carried cells again.
+    assert!([1170, 1349].into_iter().all(|cell| is_carried(ItemPlace { window: 1, cell }) && !is_worn_stone_place(ItemPlace { window: 1, cell })) && !is_carried(ItemPlace { window: 1, cell: 1158 }));
+    assert!(is_worn_stone_place(worn_stone_place(0, 0)) && is_worn_stone_place(worn_stone_place(1, 5)) && !is_worn_stone_place(ItemPlace { window: 1, cell: 1124 }));
     assert!(!is_carried(ItemPlace { window: 1, cell: 1080 }) && !is_carried(worn_stone_place(0, 0)) && !is_carried(ItemPlace { window: 3, cell: 0 }));
 }
 

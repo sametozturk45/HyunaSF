@@ -61,6 +61,8 @@ struct Entry {
     vitals: Option<Arc<Vitals>>,
     /// What the player defends with; monsters need it for their hits.
     defense: DefenderProfile,
+    /// Whether a player is camouflaged or invisible: monsters do not notice it.
+    is_hidden: bool,
     /// Where events for this player are sent.
     events: Option<UnboundedSender<PlayerEvent>>,
     /// What makes this entry disappear from a client; the removal of a character for everything but objects
@@ -127,6 +129,8 @@ pub struct PlayerSnapshot {
     pub walk: Option<WalkPath>,
     pub vitals: Arc<Vitals>,
     pub defender: DefenderProfile,
+    /// Camouflaged or invisible: a monster that looks for somebody to attack does not see it.
+    pub is_hidden: bool,
 }
 
 /// Which way somebody walks (a vector of length 1) and how fast, in world units per second.
@@ -275,7 +279,7 @@ impl World {
     /// Puts a character into the world. Everybody within sight appears on its client and it appears on theirs.
     pub fn join(self: &Arc<Self>, vid: u32, name: &str, map_index: i32, x: i32, y: i32, appearance: Vec<u8>) -> (WorldMember, UnboundedReceiver<Vec<u8>>) {
         let (outbox, inbox) = unbounded_channel();
-        let entry = Entry { name: name.to_string(), map_index, x, y, walk: None, outbox: Some(outbox), appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal: None, race: None, is_riding: false, progress: None, player_id: None };
+        let entry = Entry { name: name.to_string(), map_index, x, y, walk: None, outbox: Some(outbox), appearance, vitals: None, defense: DefenderProfile::new(0, 0), is_hidden: false, events: None, removal: None, race: None, is_riding: false, progress: None, player_id: None };
         let mut space = self.lock();
         for other_vid in space.near(map_index, x, y, false) {
             let other = &space.entries[&other_vid];
@@ -298,7 +302,7 @@ impl World {
     }
 
     fn spawn_entry(&self, vid: u32, map_index: i32, x: i32, y: i32, appearance: Vec<u8>, removal: Option<Vec<u8>>) {
-        let entry = Entry { name: String::new(), map_index, x, y, walk: None, outbox: None, appearance, vitals: None, defense: DefenderProfile::new(0, 0), events: None, removal, race: None, is_riding: false, progress: None, player_id: None };
+        let entry = Entry { name: String::new(), map_index, x, y, walk: None, outbox: None, appearance, vitals: None, defense: DefenderProfile::new(0, 0), is_hidden: false, events: None, removal, race: None, is_riding: false, progress: None, player_id: None };
         let mut space = self.lock();
         for other_vid in space.near(map_index, x, y, true) {
             space.entries[&other_vid].deliver(entry.appearance.clone());
@@ -415,11 +419,18 @@ impl World {
         }
     }
 
+    /// Tells the world whether monsters fail to notice the player `vid` (camouflage, invisibility).
+    pub fn update_hidden(&self, vid: u32, is_hidden: bool) {
+        if let Some(entry) = self.lock().entries.get_mut(&vid) {
+            entry.is_hidden = is_hidden;
+        }
+    }
+
     /// All players that have health attached (the world tick asks once per beat).
     pub fn player_snapshots(&self) -> Vec<PlayerSnapshot> {
         let space = self.lock();
         let players = space.player_cells.values().flatten();
-        players.filter_map(|vid| space.entries.get(vid).map(|entry| (*vid, entry))).filter_map(|(vid, entry)| Some(PlayerSnapshot { vid, map_index: entry.map_index, x: entry.x, y: entry.y, walk: entry.walk, vitals: Arc::clone(entry.vitals.as_ref()?), defender: entry.defense })).collect()
+        players.filter_map(|vid| space.entries.get(vid).map(|entry| (*vid, entry))).filter_map(|(vid, entry)| Some(PlayerSnapshot { vid, map_index: entry.map_index, x: entry.x, y: entry.y, walk: entry.walk, vitals: Arc::clone(entry.vitals.as_ref()?), defender: entry.defense, is_hidden: entry.is_hidden })).collect()
     }
 
     /// Sends something to one entry only (a point change for the player who was hit, ...).

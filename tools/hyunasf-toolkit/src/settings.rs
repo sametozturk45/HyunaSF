@@ -42,8 +42,6 @@ pub struct Settings {
     pub remembered_arguments: BTreeMap<String, FormValues>,
     /// Key of the page that was open last (`items`).
     pub last_page: String,
-    /// The navigation shows only icons.
-    pub navigation_collapsed: bool,
     /// The filters of the item and mob galleries, and whether their panels are open (`None`: open).
     pub item_filters: ItemFilters,
     pub mob_filters: MobFilters,
@@ -154,7 +152,6 @@ mod tests {
             last_command: vec!["proto".to_string(), "list".to_string()],
             remembered_arguments: BTreeMap::from([("proto list".to_string(), form)]),
             last_page: "items".to_string(),
-            navigation_collapsed: true,
             recent_entries: vec![RecentEntry { kind: RecentKind::Mob, vnum: 101 }],
             item_filters: ItemFilters { level: Some((30, 75)), classes: [CharacterClass::Ninja].into(), droppable: TriState::Yes, ..ItemFilters::default() },
             mob_filters: MobFilters { ranks: ["BOSS".to_string()].into(), ..MobFilters::default() },

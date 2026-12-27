@@ -1,0 +1,13 @@
+/* Dükkân (obsidian): envanterin hemen solunda, onunla aynı tabana oturur (özel envanterin açılış yeri). */
+#shop { right: 252; bottom: 58; width: 214; gap: 8; padding: 12 12 13 12; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 22; }
+#items-well { padding: 9 9; align: center; justify: center; }
+/* 34'lük karo hücreyi 1 piksel içeriden çizer: 32'lik simgeler büyütülmeden oturur. */
+#items-tiles { width: 170; height: 272; padding: 1; image: "theme:obsidian/assets/slot-tile-34.png"; image-fit: tile; }
+#items { columns: 5; rows: 8; cell-size: 32; gap: 2; }
+#mode-buttons { direction: row; gap: 6; }
+#mode-buttons .chip { grow: 1; basis: 0; min-width: 0; padding: 4 6; }
+/* Açık kip altın düğmeye döner ve ışıldar. */
+#mode-buttons .chip:selected { image: "theme:obsidian/assets/btn-primary-hover.png"; shadow: #e6c47870 12 0 0; }
+#mode-buttons .chip:selected text { text-color: #fff6dc; }
+.item-tooltip { position: absolute; }

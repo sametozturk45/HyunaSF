@@ -4,7 +4,7 @@ use super::*;
 use crate::job::CharacterJob;
 
 fn attacker() -> AttackerProfile {
-    AttackerProfile::player(30, 20, 20, 5, CharacterJob::Assassin, None)
+    AttackerProfile::player(30, 20, 20, 20, 5, CharacterJob::Assassin, None)
 }
 
 fn monster(level: i32) -> DefenderProfile {

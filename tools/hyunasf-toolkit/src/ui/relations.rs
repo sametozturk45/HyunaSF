@@ -19,7 +19,7 @@ use super::loadable::Loadable;
 use super::pages::PageEvent;
 use super::pages::items::{paint_item_icon, readable_duration};
 use super::pages::mobs::paint_emblem;
-use super::theme::{self, CONTROL_RADIUS, Palette, spacing, text_size};
+use super::theme::{self, Palette, spacing, text_size};
 use super::widgets::{self, Interaction, Tone};
 use crate::catalog::filters::RelationSets;
 use crate::catalog::labels::{grouped_number, mob_rank_label};
@@ -55,9 +55,9 @@ fn link_row(ui: &mut egui::Ui, title: &str, caption: &str, badges: &[(&str, Tone
     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW_HEIGHT), Sense::click());
     let interaction = Interaction::of(ui, &response);
     if interaction.hover > 0.0 {
-        ui.painter().rect_filled(interaction.pressed_rect(rect), CornerRadius::same(CONTROL_RADIUS), interaction.blend(palette.surface, palette.surface_raised, palette.surface_pressed));
+        ui.painter().rect_filled(interaction.pressed_rect(rect), CornerRadius::ZERO, interaction.blend(palette.surface, palette.surface_raised, palette.surface_pressed));
     }
-    interaction.paint_focus_ring(ui, rect.shrink(2.0), CONTROL_RADIUS);
+    interaction.paint_focus_ring(ui, rect.shrink(2.0));
     let well = Rect::from_center_size(egui::pos2(rect.left() + 26.0, rect.center().y), Vec2::splat(38.0));
     leading(ui, well);
     let text_left = well.right() + 12.0;
@@ -86,11 +86,10 @@ fn link_row(ui: &mut egui::Ui, title: &str, caption: &str, badges: &[(&str, Tone
 }
 
 fn item_row(ui: &mut egui::Ui, catalog: &Catalog, assets: &mut super::asset_service::AssetService, vnum: u32, caption: &str, trailing: Trailing<'_>) -> Option<PageEvent> {
-    let palette = Palette::of(ui);
     let item = catalog.item(vnum);
     let title = item.map_or_else(|| format!("Bilinmeyen eşya #{vnum}"), |item| item.name.clone());
     let clicked = link_row(ui, &title, caption, &[], trailing, |ui, well| {
-        ui.painter().rect_filled(well, CornerRadius::same(CONTROL_RADIUS), palette.surface_raised);
+        widgets::paint_well(ui, well);
         if let Some(item) = item {
             paint_item_icon(ui, well.shrink(3.0), item, assets, 1.0);
         }
@@ -199,8 +198,8 @@ fn grid_cell(ui: &mut egui::Ui, size: Vec2, tooltip: &str, top: &str, bottom: &s
     let palette = Palette::of(ui);
     let (rect, response) = ui.allocate_exact_size(size, Sense::click());
     let interaction = Interaction::of(ui, &response);
-    ui.painter().rect(interaction.pressed_rect(rect), CornerRadius::same(CONTROL_RADIUS), interaction.quiet_fill(&palette, palette.surface_raised), egui::Stroke::new(1.0, interaction.quiet_border(&palette)), egui::StrokeKind::Inside);
-    interaction.paint_focus_ring(ui, rect, CONTROL_RADIUS);
+    ui.painter().rect(interaction.pressed_rect(rect), CornerRadius::ZERO, interaction.quiet_fill(&palette, palette.surface_raised), egui::Stroke::new(1.0, interaction.quiet_border(&palette)), egui::StrokeKind::Inside);
+    interaction.paint_focus_ring(ui, rect);
     paint(ui, Rect::from_min_max(rect.min + egui::vec2(8.0, 8.0), egui::pos2(rect.right() - 8.0, rect.bottom() - 40.0)));
     ui.painter().text(egui::pos2(rect.center().x, rect.bottom() - 30.0), Align2::CENTER_CENTER, top, theme::medium(text_size::SMALL), palette.text);
     ui.painter().text(egui::pos2(rect.center().x, rect.bottom() - 13.0), Align2::CENTER_CENTER, bottom, theme::regular(text_size::TINY), palette.text_faint);
@@ -330,7 +329,7 @@ fn sources_card(ui: &mut egui::Ui, catalog: &Catalog, relations: &Relations<'_>,
             any = true;
             sub_heading(ui, "Üretilir", recipes.len());
             for recipe in &recipes {
-                egui::Frame::new().fill(palette.surface_raised).corner_radius(CornerRadius::same(CONTROL_RADIUS)).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+                egui::Frame::new().fill(palette.surface_raised).corner_radius(CornerRadius::ZERO).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal_wrapped(|ui| {
                         ui.label(RichText::new("Üreten:").color(palette.text_muted));
@@ -498,8 +497,8 @@ fn refine_card(ui: &mut egui::Ui, catalog: &Catalog, relations: &Relations<'_>, 
                     let (rect, response) = ui.allocate_exact_size(egui::vec2(72.0, 92.0), Sense::click());
                     let interaction = Interaction::of(ui, &response);
                     let border = if current { palette.accent } else { interaction.quiet_border(&palette) };
-                    ui.painter().rect(interaction.pressed_rect(rect), CornerRadius::same(CONTROL_RADIUS), if current { palette.accent_soft } else { interaction.quiet_fill(&palette, palette.surface_raised) }, egui::Stroke::new(if current { 1.5 } else { 1.0 }, border), egui::StrokeKind::Inside);
-                    interaction.paint_focus_ring(ui, rect, CONTROL_RADIUS);
+                    ui.painter().rect(interaction.pressed_rect(rect), CornerRadius::ZERO, if current { palette.selected } else { interaction.quiet_fill(&palette, palette.surface_raised) }, egui::Stroke::new(if current { 1.5 } else { 1.0 }, border), egui::StrokeKind::Inside);
+                    interaction.paint_focus_ring(ui, rect);
                     if let Some(record) = record {
                         paint_item_icon(ui, Rect::from_min_max(rect.min + egui::vec2(6.0, 6.0), egui::pos2(rect.right() - 6.0, rect.bottom() - 22.0)), record, assets, 1.4);
                     }

@@ -14,7 +14,7 @@ use hyunasf_tools::formats::granny::model::{StaticModel, texture_pack_path};
 
 use super::icons::Icon;
 use super::loadable::Loadable;
-use super::theme::{self, CARD_RADIUS, Palette, spacing, text_size};
+use super::theme::{self, Palette, spacing, text_size};
 use super::widgets;
 use crate::orbit_camera::{Matrix, OrbitCamera};
 
@@ -442,10 +442,10 @@ impl ModelViewer {
     }
 }
 
-/// The studio backdrop behind the model: a soft vertical gradient with rounded corners.
+/// The studio backdrop behind the model: a soft vertical gradient, warm like the stone around it.
 fn paint_backdrop(ui: &egui::Ui, rect: Rect, palette: &Palette) {
-    let (top, bottom) = if palette.dark { (Color32::from_rgb(52, 56, 70), Color32::from_rgb(20, 22, 29)) } else { (Color32::from_rgb(246, 247, 251), Color32::from_rgb(204, 208, 220)) };
-    ui.painter().rect_filled(rect, egui::CornerRadius::same(CARD_RADIUS), bottom);
+    let (top, bottom) = if palette.dark { (Color32::from_rgb(66, 55, 46), Color32::from_rgb(20, 16, 14)) } else { (Color32::from_rgb(250, 245, 234), Color32::from_rgb(214, 200, 172)) };
+    ui.painter().rect_filled(rect, egui::CornerRadius::ZERO, bottom);
     let inner = rect.shrink(1.0);
     let mut mesh = egui::Mesh::default();
     mesh.colored_vertex(inner.left_top(), top);

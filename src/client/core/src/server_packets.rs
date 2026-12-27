@@ -79,7 +79,7 @@ pub static SERVER_PACKETS: &[PacketSpec] = &[
     PacketSpec { header: 49, name: "ChangeLook", length: PacketLength::Dynamic },
     PacketSpec { header: 61, name: "Mount", length: PacketLength::Fixed(18) },
     PacketSpec { header: 62, name: "Ownership", length: PacketLength::Fixed(9) },
-    PacketSpec { header: 63, name: "Target", length: PacketLength::Fixed(14) },
+    PacketSpec { header: 63, name: "Target", length: PacketLength::Fixed(20) },
     PacketSpec { header: 65, name: "Warp", length: PacketLength::Fixed(15) },
     PacketSpec { header: 69, name: "AddFlyTargeting", length: PacketLength::Fixed(17) },
     PacketSpec { header: 70, name: "CreateFly", length: PacketLength::Fixed(10) },

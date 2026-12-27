@@ -1,5 +1,5 @@
 /* Arındırma (obsidian): ejderha taşı penceresinin solunda, alt kenarları aynı hizada. */
-#dragon-soul-refine { right: 900; bottom: 96; width: 296; gap: 8; padding: 12 12 13 12; }
+#dragon-soul-refine { right: 924; bottom: 96; width: 296; gap: 8; padding: 12 12 13 12; }
 #header { direction: row; justify: between; align: center; drag: window; min-height: 22; }
 #mode-tabs { direction: row; gap: 4; }
 #work-row { direction: row; align: center; justify: between; padding: 9 18 9 10; }

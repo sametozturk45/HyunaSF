@@ -21,7 +21,6 @@ pub enum Icon {
     Back,
     /// A cube: 3D model.
     Cube,
-    ChevronLeft,
     ChevronRight,
     ChevronDown,
     /// An arrow to the right: forward.
@@ -31,6 +30,22 @@ pub enum Icon {
     Check,
     Warning,
     Cross,
+    /// Stacked machines: the server.
+    Server,
+    /// Two people: players.
+    Players,
+    /// An open book: logs.
+    Logs,
+    /// A parcel with a bow: give an item.
+    Gift,
+    /// A coin: money.
+    Coin,
+    /// A padlock: a blocked account.
+    Lock,
+    /// A bin: delete.
+    Trash,
+    /// A circular arrow: load again.
+    Refresh,
     /// Two overlapping sheets: copy to the clipboard.
     Copy,
 }
@@ -118,7 +133,6 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[(4.0, 7.5), (12.0, 12.0), (20.0, 7.5)]);
             line(&[(12.0, 12.0), (12.0, 21.0)]);
         }
-        Icon::ChevronLeft => line(&[(14.5, 6.0), (8.5, 12.0), (14.5, 18.0)]),
         Icon::ChevronRight => line(&[(9.5, 6.0), (15.5, 12.0), (9.5, 18.0)]),
         Icon::ChevronDown => line(&[(6.0, 9.5), (12.0, 15.5), (18.0, 9.5)]),
         Icon::Filter => {
@@ -129,6 +143,52 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             closed(&[(12.0, 4.0), (21.0, 19.5), (3.0, 19.5)]);
             line(&[(12.0, 10.0), (12.0, 14.5)]);
             painter.circle_filled(point(12.0, 17.0), 1.1 * scale, color);
+        }
+        Icon::Server => {
+            for top in [4.0, 13.5] {
+                rounded(3.5, top, 20.5, top + 6.5, 1.0);
+                painter.circle_filled(point(7.0, top + 3.25), 1.1 * scale, color);
+                line(&[(11.0, top + 3.25), (17.0, top + 3.25)]);
+            }
+        }
+        Icon::Players => {
+            circle(9.0, 8.0, 3.8);
+            line(&[(2.5, 20.0), (3.5, 15.5), (6.5, 14.0), (11.5, 14.0), (14.5, 15.5), (15.5, 20.0)]);
+            line(&[(15.0, 4.8), (17.6, 5.6), (18.6, 8.0), (17.6, 10.4), (15.0, 11.2)]);
+            line(&[(17.5, 14.2), (20.3, 15.6), (21.5, 20.0)]);
+        }
+        Icon::Logs => {
+            line(&[(12.0, 6.5), (9.5, 5.0), (3.5, 5.0), (3.5, 18.5), (9.5, 18.5), (12.0, 20.0), (14.5, 18.5), (20.5, 18.5), (20.5, 5.0), (14.5, 5.0), (12.0, 6.5), (12.0, 20.0)]);
+            line(&[(6.0, 9.0), (9.5, 9.0)]);
+            line(&[(6.0, 12.5), (9.5, 12.5)]);
+            line(&[(14.5, 9.0), (18.0, 9.0)]);
+            line(&[(14.5, 12.5), (18.0, 12.5)]);
+        }
+        Icon::Gift => {
+            rounded(3.5, 8.5, 20.5, 12.5, 0.5);
+            rounded(5.0, 12.5, 19.0, 20.5, 0.5);
+            line(&[(12.0, 8.5), (12.0, 20.5)]);
+            line(&[(12.0, 8.5), (7.5, 7.5), (7.0, 4.5), (9.5, 4.0), (12.0, 8.5), (14.5, 4.0), (17.0, 4.5), (16.5, 7.5), (12.0, 8.5)]);
+        }
+        Icon::Coin => {
+            circle(12.0, 12.0, 8.5);
+            closed(&[(12.0, 7.5), (16.5, 12.0), (12.0, 16.5), (7.5, 12.0)]);
+        }
+        Icon::Lock => {
+            rounded(5.0, 11.0, 19.0, 20.5, 0.5);
+            line(&[(8.0, 11.0), (8.0, 7.5), (9.5, 4.5), (12.0, 3.5), (14.5, 4.5), (16.0, 7.5), (16.0, 11.0)]);
+            line(&[(12.0, 14.5), (12.0, 17.0)]);
+        }
+        Icon::Trash => {
+            line(&[(4.0, 6.5), (20.0, 6.5)]);
+            line(&[(9.0, 6.5), (9.5, 3.5), (14.5, 3.5), (15.0, 6.5)]);
+            line(&[(6.0, 6.5), (7.0, 20.5), (17.0, 20.5), (18.0, 6.5)]);
+            line(&[(10.0, 10.5), (10.4, 16.5)]);
+            line(&[(14.0, 10.5), (13.6, 16.5)]);
+        }
+        Icon::Refresh => {
+            line(&[(19.5, 12.0), (18.5, 16.0), (15.5, 18.8), (12.0, 19.5), (8.2, 18.5), (5.3, 15.5), (4.5, 12.0), (5.3, 8.4), (8.2, 5.5), (12.0, 4.5), (15.6, 5.4), (19.0, 8.5)]);
+            line(&[(19.5, 4.0), (19.2, 8.8), (14.6, 8.4)]);
         }
         Icon::Copy => {
             rounded(8.5, 8.5, 20.0, 20.5, 2.5);

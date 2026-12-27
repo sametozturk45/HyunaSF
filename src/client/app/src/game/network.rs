@@ -85,6 +85,12 @@ pub enum NetworkCommand {
     RefineDragonSoul { refinement: DragonSoulRefinement, cells: [Option<ItemPlace>; DRAGON_SOUL_REFINE_CELL_COUNT] },
     /// Game phase: the player closed the window that refines dragon stones.
     CloseDragonSoulRefinement,
+    /// Game phase: buy what lies in this cell of the open shop.
+    BuyFromShop { cell: u8 },
+    /// Game phase: sell `count` of the item in this cell of the inventory window to the shopkeeper.
+    SellToShop { cell: u16, count: u16 },
+    /// Game phase: the player left the shop.
+    LeaveShop,
     /// Game phase: put this into the slot `position` of the quick slot bar.
     SetQuickSlot { position: u8, content: QuickSlotContent },
     /// Game phase: empty the slot `position` of the quick slot bar.
@@ -291,6 +297,9 @@ async fn send_command(channel: &mut ServerConnection<TcpStream>, command: Networ
         NetworkCommand::DestroyItem { place } => channel.send_item_destroy(place).await?,
         NetworkCommand::RefineDragonSoul { refinement, cells } => channel.send_dragon_soul_refine(refinement, cells).await?,
         NetworkCommand::CloseDragonSoulRefinement => channel.send_dragon_soul_refine_close().await?,
+        NetworkCommand::BuyFromShop { cell } => channel.send_shop_buy(cell).await?,
+        NetworkCommand::SellToShop { cell, count } => channel.send_shop_sell(cell, count).await?,
+        NetworkCommand::LeaveShop => channel.send_shop_end().await?,
         NetworkCommand::SetQuickSlot { position, content } => channel.send_quick_slot_set(position, content).await?,
         NetworkCommand::ClearQuickSlot { position } => channel.send_quick_slot_clear(position).await?,
         NetworkCommand::SwapQuickSlots { first, second } => channel.send_quick_slot_swap(first, second).await?,

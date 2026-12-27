@@ -58,6 +58,17 @@ fn a_slot_follows_its_item_to_another_cell() {
 }
 
 #[test]
+fn slots_follow_items_that_took_each_others_cells() {
+    let mut slots = vec![Quickslot::default(); QUICKSLOT_COUNT];
+    set_slot(&mut slots, 0, item(1));
+    set_slot(&mut slots, 1, item(2));
+    set_slot(&mut slots, 2, item(3));
+    set_slot(&mut slots, 3, item(9));
+    sync_moved_items(&mut slots, &[(1, 2), (2, 3), (3, 1)]);
+    assert_eq!(slots[..4], [item(2), item(3), item(1), item(9)]);
+}
+
+#[test]
 fn a_slot_does_not_outlive_its_item() {
     let mut slots = vec![Quickslot::default(); QUICKSLOT_COUNT];
     set_slot(&mut slots, 0, item(1));

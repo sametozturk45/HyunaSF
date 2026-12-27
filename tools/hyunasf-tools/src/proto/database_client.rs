@@ -19,7 +19,7 @@ use super::database::{CellValue, ColumnKind, ColumnSpec, RecordsByVnum};
 const PROTO_SCHEMA_KEY: &str = "SQL_PLAYER";
 
 /// How long a connection attempt may take.
-const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
+pub(crate) const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Where and how to connect.
 pub struct DatabaseTarget {
@@ -31,11 +31,16 @@ pub struct DatabaseTarget {
 impl DatabaseTarget {
     /// Reads `config_path` and points the `SQL_PLAYER` endpoint at `host:port`.
     pub fn from_config(config_path: &Path, host: &str, port: u16) -> Result<Self> {
+        Self::from_config_key(config_path, PROTO_SCHEMA_KEY, host, port)
+    }
+
+    /// The same for the endpoint of another key (`SQL_ACCOUNT`, `SQL_LOG`, ...).
+    pub fn from_config_key(config_path: &Path, schema_key: &str, host: &str, port: u16) -> Result<Self> {
         let config = LegacyConfig::load(config_path).with_context(|| format!("{} okunamadı", config_path.display()))?;
-        let value = config.get(PROTO_SCHEMA_KEY).with_context(|| format!("{} içinde {PROTO_SCHEMA_KEY} yok", config_path.display()))?;
+        let value = config.get(schema_key).with_context(|| format!("{} içinde {schema_key} yok", config_path.display()))?;
         // The error of the parser would quote the whole value, password included; report only the key.
-        let mut endpoint = SqlEndpoint::parse_db_order(PROTO_SCHEMA_KEY, value)
-            .map_err(|_| anyhow::anyhow!("{} içindeki {PROTO_SCHEMA_KEY} değeri okunamadı (beklenen: host veritabanı kullanıcı parola port)", config_path.display()))?;
+        let mut endpoint = SqlEndpoint::parse_db_order(schema_key, value)
+            .map_err(|_| anyhow::anyhow!("{} içindeki {schema_key} değeri okunamadı (beklenen: host veritabanı kullanıcı parola port)", config_path.display()))?;
         endpoint.host = host.to_string();
         endpoint.port = port;
         let table_postfix = config.get("TABLE_POSTFIX").unwrap_or_default().to_string();
@@ -50,11 +55,24 @@ impl DatabaseTarget {
         format!("{}@{}:{}/{}", self.endpoint.user, self.endpoint.host, self.endpoint.port, self.endpoint.database)
     }
 
+    pub fn database_name(&self) -> &str {
+        &self.endpoint.database
+    }
+
+    pub fn table_postfix(&self) -> &str {
+        &self.table_postfix
+    }
+
+    /// What the driver needs to connect, password included (it has no way out of the driver's type).
+    pub(crate) fn connect_options(&self) -> sqlx::mysql::MySqlConnectOptions {
+        connect_options(&self.endpoint, Some(&self.charset))
+    }
+
     /// Opens a connection (the password goes to the driver only). Gives up after [`CONNECT_TIMEOUT`], so a stopped
     /// container is noticed quickly.
     pub(crate) async fn connect(&self) -> Result<sqlx::MySqlConnection> {
         let unreachable = || format!("veritabanına bağlanılamadı ({}); container ayakta mı?", self.describe());
-        match tokio::time::timeout(CONNECT_TIMEOUT, connect_options(&self.endpoint, Some(&self.charset)).connect()).await {
+        match tokio::time::timeout(CONNECT_TIMEOUT, self.connect_options().connect()).await {
             Ok(connection) => connection.with_context(unreachable),
             Err(_) => bail!("{} (zaman aşımı)", unreachable()),
         }

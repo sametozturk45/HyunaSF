@@ -80,6 +80,21 @@ pub fn sync_moved_item(slots: &mut [Quickslot], old_cell: u16, new_cell: u16) ->
     packets
 }
 
+/// [`sync_moved_item`] for items that moved at the same time, given as `(old cell, new cell)`: they may have taken each
+/// other's cells, so every slot is looked up before the first one changes.
+pub fn sync_moved_items(slots: &mut [Quickslot], moves: &[(u16, u16)]) -> Vec<Vec<u8>> {
+    let followed: Vec<(u8, u16)> = item_slot_positions(slots).filter_map(|(position, cell)| Some((position, moves.iter().find(|(old_cell, _)| *old_cell == cell)?.1))).collect();
+    let mut packets = Vec::new();
+    // Setting a slot empties another one that shows the same cell; if that one follows an item too, its turn fills it again.
+    for (position, new_cell) in followed {
+        match u8::try_from(new_cell).ok().and_then(|pos| set_slot(slots, position, Quickslot { kind: SLOT_TYPE_ITEM, pos })) {
+            Some(answers) => packets.extend(answers),
+            None => packets.extend(delete_slot(slots, position)),
+        }
+    }
+    packets
+}
+
 /// Original `SyncQuickslot` for items that are gone (used up, dropped, worn, sold): every item slot whose cell
 /// `is_occupied` does not hold anything any more is emptied. Returns the packets for the client.
 pub fn forget_empty_item_cells(slots: &mut [Quickslot], is_occupied: impl Fn(u16) -> bool) -> Vec<Vec<u8>> {

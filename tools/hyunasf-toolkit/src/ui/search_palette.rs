@@ -1,13 +1,16 @@
-//! The global search palette (`Ctrl+K`): one field that finds items, mobs and quests; arrow keys move, `Enter`
+//! The global search palette (`Ctrl+K`): one field that finds items, mobs, characters and quests; arrow keys move, `Enter`
 //! opens, `Esc` closes. The matching is `crate::catalog::query::global_search`.
 
 use eframe::egui::{self, Align2, CornerRadius, Rect, RichText, Sense, Vec2};
 
+use hyunasf_tools::management::players::CharacterSummary;
+
 use super::asset_service::{AssetService, IconState};
-use super::theme::{self, CONTROL_RADIUS, Palette, spacing, text_size};
+use super::theme::{self, Palette, spacing, text_size};
 use super::widgets::{self, Interaction};
 use crate::catalog::labels::{item_type_label, mob_type_label};
 use crate::catalog::loader::Catalog;
+use crate::catalog::players::player_caption;
 use crate::catalog::query::{SearchHit, global_search};
 use crate::catalog::quests::QuestOverview;
 
@@ -36,14 +39,14 @@ impl SearchPalette {
     }
 
     /// Draws the palette while it is open; returns the hit the user chose.
-    pub fn show(&mut self, ctx: &egui::Context, catalog: Option<&Catalog>, quests: Option<&QuestOverview>, assets: &mut AssetService) -> Option<SearchHit> {
+    pub fn show(&mut self, ctx: &egui::Context, catalog: Option<&Catalog>, quests: Option<&QuestOverview>, characters: &[CharacterSummary], assets: &mut AssetService) -> Option<SearchHit> {
         if !self.open {
             return None;
         }
         let palette = Palette::for_mode(ctx.theme() == egui::Theme::Dark);
         if self.text != self.searched_text {
             let quest_names: Vec<&str> = quests.map(|overview| overview.quests.iter().map(|quest| quest.name.as_str()).collect()).unwrap_or_default();
-            self.hits = catalog.map(|catalog| global_search(&catalog.items, &catalog.mobs, &quest_names, &self.text, HITS_PER_KIND)).unwrap_or_default();
+            self.hits = catalog.map(|catalog| global_search(&catalog.items, &catalog.mobs, &quest_names, characters, &self.text, HITS_PER_KIND)).unwrap_or_default();
             self.searched_text = self.text.clone();
             self.selected = 0;
         }
@@ -62,7 +65,7 @@ impl SearchPalette {
         let screen = ctx.content_rect();
         let size = egui::vec2(640.0_f32.min(screen.width() - 80.0), 520.0_f32.min(screen.height() - 160.0));
         let keep_open = widgets::modal(ctx, "search_palette", "Her yerde ara", size, |ui| {
-            let response = widgets::search_field(ui, &mut self.text, "Eşya, canavar ya da görev adı; numara da olur…", ui.available_width());
+            let response = widgets::search_field(ui, &mut self.text, "Eşya, canavar, oyuncu ya da görev adı; numara da olur…", ui.available_width());
             if !self.focus_requested {
                 response.request_focus();
                 self.focus_requested = true;
@@ -82,16 +85,17 @@ impl SearchPalette {
                     let (title, caption, kind) = match hit {
                         SearchHit::Item(vnum) => catalog.and_then(|catalog| catalog.item(*vnum)).map(|item| (item.name.clone(), format!("{} · #{vnum}", item_type_label(&item.item_type)), "Eşya")).unwrap_or_default(),
                         SearchHit::Mob(vnum) => catalog.and_then(|catalog| catalog.mob(*vnum)).map(|mob| (mob.name.clone(), format!("{} · Seviye {} · #{vnum}", mob_type_label(&mob.mob_type), mob.level), "Canavar")).unwrap_or_default(),
+                        SearchHit::Player(id) => characters.iter().find(|character| character.id == *id).map(|character| (character.name.clone(), player_caption(character), "Oyuncu")).unwrap_or_default(),
                         SearchHit::Quest(name) => (name.clone(), "Görev".to_string(), "Görev"),
                     };
                     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width() - spacing::MEDIUM, 48.0), Sense::click());
                     let interaction = Interaction::of(ui, &response);
                     let is_selected = position == self.selected;
                     if is_selected || interaction.hover > 0.0 {
-                        ui.painter().rect_filled(interaction.pressed_rect(rect), CornerRadius::same(CONTROL_RADIUS), if is_selected { palette.accent_soft } else { interaction.blend(palette.surface, palette.surface_raised, palette.surface_pressed) });
+                        ui.painter().rect_filled(interaction.pressed_rect(rect), CornerRadius::ZERO, if is_selected { palette.selected } else { interaction.blend(palette.surface, palette.surface_raised, palette.surface_pressed) });
                     }
                     let well = Rect::from_center_size(egui::pos2(rect.left() + 26.0, rect.center().y), Vec2::splat(36.0));
-                    ui.painter().rect_filled(well, CornerRadius::same(CONTROL_RADIUS), palette.surface_raised);
+                    widgets::paint_well(ui, well);
                     match hit {
                         SearchHit::Item(vnum) => {
                             if let IconState::Ready(texture) = assets.item_icon(*vnum) {
@@ -100,6 +104,7 @@ impl SearchPalette {
                             }
                         }
                         SearchHit::Mob(_) => super::icons::paint(ui.painter(), well.shrink(8.0), super::icons::Icon::Mobs, palette.danger),
+                        SearchHit::Player(_) => super::icons::paint(ui.painter(), well.shrink(8.0), super::icons::Icon::Players, palette.accent),
                         SearchHit::Quest(_) => super::icons::paint(ui.painter(), well.shrink(8.0), super::icons::Icon::Quests, palette.accent),
                     }
                     ui.painter().text(egui::pos2(well.right() + 12.0, rect.top() + 14.0), Align2::LEFT_CENTER, &title, theme::medium(text_size::BODY), palette.text);

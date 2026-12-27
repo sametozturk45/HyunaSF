@@ -69,11 +69,10 @@ pub fn show_panel(ui: &mut egui::Ui, id_salt: &str, add_sections: impl FnOnce(&m
     let panel_rect = egui::Rect::from_min_size(available.min, egui::vec2(PANEL_WIDTH, available.height() - spacing::LARGE));
     let content_rect = egui::Rect::from_min_max(egui::pos2(panel_rect.right() + spacing::LARGE, available.top()), available.max);
 
-    let frame = widgets::card_frame(&palette).inner_margin(egui::Margin { left: 14, right: 4, top: 12, bottom: 0 });
     // No clip to `panel_rect`: the card's shadow and border reach a little past it into the gap; the sections clip
     // themselves inside their scroll area.
     ui.scope_builder(egui::UiBuilder::new().max_rect(panel_rect).layout(egui::Layout::top_down(egui::Align::Min)), |ui| {
-        frame.show(ui, |ui| {
+        widgets::stone_panel(ui, egui::Margin { left: 14, right: 4, top: 12, bottom: 2 }, |ui| {
             ui.set_min_size(ui.available_size());
             ui.horizontal(|ui| {
                 let icon_rect = ui.allocate_exact_size(egui::Vec2::splat(18.0), egui::Sense::hover()).0;

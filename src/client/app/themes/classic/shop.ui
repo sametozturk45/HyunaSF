@@ -1,0 +1,20 @@
+// shop, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/shopdialog.py (hyunasf-tools classic-theme).
+window#shop {
+    panel#board.board {
+        panel#title-bar.title-bar {
+            button#close.close-button { tooltip "@UI_CLOSE" }
+            text#title "@SHOP_TITLE"
+        }
+        slots#items
+        button#buy-button.middle-button-selectable { text.button-label "@SHOP_BUY" }
+        button#sell-button.middle-button-selectable { text.button-label "@SHOP_SELL" }
+        button#close-button { text.button-label "@PRIVATE_SHOP_CLOSE_BUTTON" }
+        button#middle-tab1.middle-button-selectable
+        button#middle-tab2.middle-button-selectable
+        button#small-tab1.small-button-selectable
+        button#small-tab2.small-button-selectable
+        button#small-tab3.small-button-selectable
+        tooltip#item-tooltip.item-tooltip.thin-board { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+    }
+}

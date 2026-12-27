@@ -16,5 +16,13 @@ window#target-board {
                 text#hp-percent ""
             }
         }
+        panel#element-icons.well {
+            image#element-icon-1 { tooltip#element-tooltip-1 }
+            image#element-icon-2 { tooltip#element-tooltip-2 }
+            image#element-icon-3 { tooltip#element-tooltip-3 }
+            image#element-icon-4 { tooltip#element-tooltip-4 }
+            image#element-icon-5 { tooltip#element-tooltip-5 }
+            image#element-icon-6 { tooltip#element-tooltip-6 }
+        }
     }
 }

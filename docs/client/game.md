@@ -363,6 +363,17 @@ taşıyan yüzeyler cilalanır ve zırh küre haritasını (`d:/ymir work/specia
 (`CActorInstance::SetShape`); silahın bütün yüzeyleri silah küre haritasını (`spheremap01.jpg`) yansıtır
 (`AttachWeapon`). Küre haritası zamanla kayar (saniyede yarım tekrar). Kod: `AnimatedModel::polish_armor` /
 `polish_weapon`, `SurfaceShine`, `Renderer::set_sphere_maps`, `shaders/skinned_mesh.wgsl` (`character_gloss`).
+
+**Özgünden bilinçli sapma (kullanıcı isteği, 2026-12-27):** güneş parıltısını yalnız oyuncular yakalar (`AnimatedModel::catch_sun_glint`,
+`SkinnedMeshDraw::catches_sun_glint`); NPC'ler, canavarlar ve binekler yakalamaz. Özgünde (`ShadowMap.hlsl`) alfası 0 ile 1 arasında olan her
+yüzey parlar.
+
+**Demirci (ırk 20016):** parlak görünmesinin nedeni bu parıltı değildir. Dokusunun (`blacksmith avarforge3d.com.dds`) alfası yalnız 0 ve 1'dir;
+parıltılı ve parıltısız çizim arasında on açıda en çok kıskacın ucundaki birkaç piksel değişti. Pakette model ve doku başkasıyla değiştirilmiş; ocak
+ışığı ve ten parlaklığı dokunun içine boyalıdır, gölgede de görünür. **Karar (kullanıcı, 2026-12-27): doku değişsin.** Tendeki ocak ışığı temizlendi,
+elindeki kızgın demir kaldı; yalnız DXT5 bloklarının uç renkleri değişti (yeniden sıkıştırma yok, alfa aynı). Pakette duran eski `blacksmith.dds`
+kullanılamaz: yerleşimi bu modele uymuyor. Yeni doku `hyunasf_ui` paketiyle gelir (kuruldu, 2026-12-27; kaynağı `tools/client-ui/pack/ymir work/npc/blacksmith/`).
+
 Orijinalin "yüksek parlaklık" ayarı (küre haritası yerine ekranın küçültülmüş kopyasını yansıtır, güç x 1,7) ve saç
 parlaması yok; yükseltme (+7..+9) efektleri ayrı bir konudur (efekt sistemi gerekiyor).
 
@@ -486,15 +497,15 @@ ama düşürmez. Kod: `render/src/grass.rs` + `shaders/grass.wgsl` (çizim), `ap
 | Saf simülasyon (`EffectLib` portu) | `app/src/game/particle_effect.rs` (`EffectInstance`) |
 | Dokular + çizim listesine çevirme | `app/src/effect_loading.rs` (`LoadedEffect`; yüklenenleri `EffectLibrary` tutar) |
 | Çizim geçişi (sudan sonra, arayüzden önce) | `render/src/particle.rs`, `shaders/particle.wgsl` |
-| Karakterlere bağlama | `game_scene.rs`: `AFFECT_EFFECTS`, `advance_lasting_effects` |
+| Karakterlere bağlama | `condition_effects.rs` (hangi durum hangi efekt), `game_scene.rs` `advance_lasting_effects` |
 
 **Görünen durumlar** (`dwAffectFlag`): sunucunun karakter ekleme / güncelleme paketlerindeki bayraklar
-`Actor::affect_flags` içinde tutulur (`world_state::affect_bit`, `Actor::has_affect`). `AFFECT_EFFECTS` tablosu
+`Actor::affect_flags` içinde tutulur (`world_state::affect_bit`, `Actor::has_affect`). `CONDITION_EFFECTS` tablosu
 hangi bitin hangi client efektini (`CLIENT_EFFECTS` içindeki adıyla; dosya ve kemik oradan gelir) gösterdiğini
-söyler. Şimdilik tek satır var: GM işareti (`AFFECT_YMIR`, bit 0 -> `locale/common/effect/gm.mse`, `Bip01` kemiği).
+söyler: GM işareti (`AFFECT_YMIR`, bit 0 -> `locale/common/effect/gm.mse`, `Bip01` kemiği) ve beceri auraları (aşağıda).
 Efekt, durum karakterde göründüğü anda başlar, her karede kemiği izler (orijinaldeki gibi kemik matrisi x karakter
-matrisi), durum ya da karakter gidince biter. Yeni bir durum efekti (zehir, sersemleme, beceri auraları) eklemek
-tabloya bir satırdır. Sunucu GM bayrağını `LOW_WIZARD` üstündeki GM'lere zaten veriyordu.
+matrisi), durum ya da karakter gidince biter. Yeni bir durum efekti (zehir, yanma, sersemleme, yavaşlama,
+kanama: öncelik kararı bekliyor) eklemek tabloya bir satırdır. Sunucu GM bayrağını `LOW_WIZARD` üstündeki GM'lere zaten veriyordu.
 
 Doğrulama: test çekirdeğinde Cabbar geçici olarak GM yapıldı; başsız görüntüde sarı "GM" amblemi başının üstünde,
 düz ve kameraya dönük; çıktıdaki `efekt:` satırı "1 durum efekti · 1 parçacık". **Doğrulanmadı:** gerçek pencerede,
@@ -532,6 +543,51 @@ Doğrulama: birim testleri; canlıda iksir efekti gerçek sunucu paketiyle; krit
 sayan geçici bir kopyayla. Sunucu F4.22'den beri (2026-12-22) ikisini de yolluyor; efektler o dilimin canlı denemesinde
 görüldü. Hasar bayrakları iki tarafta ortaktır: `hyunasf_protocol::battle_codes`. **Doğrulanmadı:** gerçek pencere.
 
+### Gizlenme: kamuflaj, canlanma koruması, görünmezlik (2026-12-27)
+
+Saf kural `game/concealment.rs` (`Concealment::of`: varlık + bakan → ne kadarı görünür); `GameScene::concealment_of` uygular. Kaynak
+`__Assassin_SetEunhyeongAffect`, `SetAffectFlagContainer` (`__ENABLE_STEALTH_FIX__`), `CanRenderActor`, `CanPickInstance`.
+
+| Durum | Kendisi | Başka oyuncu | Bakan oyun yöneticisi (kendisi dahil) |
+|---|---|---|---|
+| Kamuflaj (bit 18, beceri 34), canlanma koruması (bit 27) | %50 | %0 | %50 |
+| Görünmezlik (bit 1) | çizilmez | çizilmez, mini haritada da yok | %50 |
+
+* Geçiş 1 saniye, doğrusal; belirme / kaybolma opaklığıyla çarpılır. Gizliyken görüşe giren bir an bile görünmez; gizliyken giden solarak
+  kendini belli etmez.
+* Bakan yönetici değilse gizlenenin adı, süren durum efektleri ve silah parıltısı çizilmez (kendi ekranında da, özgündeki gibi); fare
+  başkasını seçemez. Gelinlik saydamlaşmaz.
+* **Özgünden fark:** hiç görünmeyen birinin hareket efektleri de çizilmez. Özgün client, gizlendikten sonra başlayan efekti gösterir;
+  orada saldıran ninjanın kamuflajını sunucu zaten bitirir.
+* **Çıktı:** `geçiş:` satırındaki `gizlenen`.
+
+**Doğrulama:** birim testleri; `tests/in-game/camouflage.rs` (beceri 34'ü sunucu kodu işler, ninja ve yanındaki oyuncu bit 18'i alır);
+canlıda yönetici olmayan ninja canlandıktan sonra %50 saydam, adı yok (karesine bakıldı). **Doğrulanmadı:** canlıda beceri 34'ün kendisi
+(test hesabında onu bilen ninja yok), başka oyuncunun gözünden (ikinci hesap gerekir), gerçek pencere.
+
+Sunucu tarafı (canavarların görmemesi, saldırınca düşmesi): `docs/game/phase4-game-service.md` F4.31.
+
+### Beceri efektleri (2026-12-27)
+
+Saldırı ve beceri hareketlerinin betiğindeki `Effect` ve `EffectToTarget` olayları çizilir; kendi karakterinde, başka oyuncularda ve canavarlarda
+aynı yoldan. Beceri kademesinin (normal, usta, büyük usta, mükemmel) hareketi ayrı dosyadır, efekti de onunla gelir. Olayın yeri betikten okunur
+(`MotionEffectPlace`, `CActorInstance::ProcessMotionEventEffectEvent` karşılığı):
+
+| Betik | Efektin yeri |
+|---|---|
+| `IndependentFlag` | karakterin o anki yerinde kalır |
+| `AttachingEnable` + `FollowingEnable` | kemiğe bağlı, izler |
+| `AttachingEnable` | kemiğin o anki yerinde kalır; kemik yoksa çizilmez |
+| hiçbiri | karakterin ayak hizasında, izler |
+| `EffectToTarget` | nişan alınanın üstünde ya da o anki yerinde; oyuncularda yalnız balıkçılık hareketleri kullanır |
+
+Açık kalan becerilerin aurası (büyülü silah, hava kılıcı, büyülü zırh ...) `condition_effects.rs` tablosundadır. Hızlı koşu ve atıklık yalnız
+yürürken görünür; hava kılıcının iki elli silah için ayrı biçimi vardır. Gizlenenin saydamlığı: "Gizlenme".
+
+Kod: `actor_catalog.rs` (`MotionEffect`), `GameScene::effects_of_motions` / `begin_passing_effect`. Doğrulama: birim testleri; sekiz ırkın beceri
+efektlerinin tamamı pakette bulunuyor, okunuyor ve kendiliğinden bitiyor (test); canlıda kostümlü surada 61, 62 ve 63 hareketinin ara kareleri ve
+efektleri, 63'ün aurası. **Doğrulanmadı:** gerçek pencere; başka oyuncunun becerisi (ikinci hesap gerekir); öbür sınıflar canlıda.
+
 ### Haritadaki efektler (2026-12-23)
 
 Haritaya yerleştirilmiş efektler (fener ışığı, dökülen yaprak, şelale, kömür; c1'de çevredeki 9 blokta 177 tane) oynar. Özgünde
@@ -553,11 +609,11 @@ ve uçan efektler aynı yolu kullanır (`LoadedEffect::draw`: önce parçacıkla
 - Karakter oluşturma / silme ekranı yok; karaktersiz hesap girişte geri çevrilir.
 - Ekipman: zırh (gövde modeli + doku değişimleri), saç, silah ve kuşak çiziliyor, duruş ve koşu silahın hareket kümesinden gelir (`actor_catalog::player_look` → `hyunasf_assets::formats::character::appearance`). Dönüşüm, parıltı/yükseltme efektleri yok.
 - Beceriler kullanılıyor (karakter penceresinin beceri sayfasında ikona sağ tık; ayrıntı `docs/client/ui.md`
-  "Beceriyi kullanma (U8c-1)"); becerilerin uçan nesneleri çiziliyor ("Uçan nesneler"), öbür beceri efektleri çizilmiyor.
+  "Beceriyi kullanma (U8c-1)"); becerilerin uçan nesneleri ("Uçan nesneler") ve efektleri ("Beceri efektleri") çiziliyor. Kazma ve balıkçılık hareketlerinin
+  efekti çizilmiyor.
 - Dövüşte eksikler: itilme / yere düşme / sersemleme, vuruş ve silah izi
   efektleri, sesler, oyuncuya saldırı (düello, savaş), ölüm penceresi (şimdilik `R` / `T` tuşları).
-- Envanter yok: yerden alınan eşya sunucuda envantere girer ama client göstermez (yang HUD'da artar). Eşya
-  kullanma / giyme / atma, NPC ile konuşma yok.
+- Takas, depo ve oyuncu dükkânı yok (envanter, NPC ile konuşma ve NPC dükkânı var: `docs/client/ui.md`).
 - Ağaç çarpışması yok (içinden geçilir).
 - Nesnelerin yürünebilir yüzeyleri (köprü, merdiven; bina `.mdatr` dosyasındaki yükseklik üçgenleri) var
   (2026-12-02): `app/src/walkable_surface.rs` (`CAttributeInstance::GetHeight` portu), `BlockObjects::walkable_surfaces`,

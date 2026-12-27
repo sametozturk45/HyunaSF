@@ -78,6 +78,15 @@ impl AilmentKind {
     }
 }
 
+/// Whether somebody with these affect flags gets nothing back on its own: poison and bleeding stop the recovery (original
+/// `recovery_event`), and the stunned gain no points (`PointChange`).
+pub fn stops_natural_recovery(affect_flags: [u32; 2]) -> bool {
+    [AilmentKind::Poison, AilmentKind::Bleeding, AilmentKind::Stun].into_iter().any(|kind| {
+        let bit = kind.affect_number() - 1;
+        affect_flags[(bit / 32) as usize] & 1 << (bit % 32) != 0
+    })
+}
+
 /// Something a hit gives its victim.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ailment {

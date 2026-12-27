@@ -43,7 +43,13 @@ impl ObjectUniform {
 
     /// The same uniform for a surface that mirrors a sphere map with the given power (skinned draws only).
     pub(crate) fn with_shine(mut self, power: f32, sphere_map_index: usize) -> Self {
-        self.shine = [power, sphere_map_index as f32, 0.0, 0.0];
+        (self.shine[0], self.shine[1]) = (power, sphere_map_index as f32);
+        self
+    }
+
+    /// The same uniform for a surface whose glossy parts catch the sun's glint, or not (skinned draws only).
+    pub(crate) fn with_sun_glint(mut self, catches_sun_glint: bool) -> Self {
+        self.shine[2] = if catches_sun_glint { 1.0 } else { 0.0 };
         self
     }
 

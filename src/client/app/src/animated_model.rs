@@ -368,6 +368,8 @@ pub struct AnimatedModel {
     /// Position of the character's skeleton in the body geometry's skeletons.
     skeleton_index: usize,
     pose: SkeletonPose,
+    /// Its glossy surfaces catch the sun's glint.
+    catches_sun_glint: bool,
     /// Human readable notes about what could not be loaded or bound.
     pub warnings: Vec<String>,
 }
@@ -386,7 +388,7 @@ impl AnimatedModel {
     pub fn load_with_skins(resources: &ResourceManager, context: &GpuContext, renderer: &Renderer, body_pack_path: &str, skins: &[SkinReplacement]) -> Result<Self> {
         let (body, warnings) = ModelPart::load(resources, context, renderer, body_pack_path, skins, PartMount::Linked, None)?;
         let Some(skeleton_index) = body.geometry.main_skeleton_index() else { bail!("'{}' içinde iskelet yok; hareketli çizilemez", body.geometry.pack_path) };
-        let mut model = Self { parts: vec![Some(body)], skeleton_index, pose: SkeletonPose::default(), warnings };
+        let mut model = Self { parts: vec![Some(body)], skeleton_index, pose: SkeletonPose::default(), catches_sun_glint: false, warnings };
         model.apply_bind_pose();
         Ok(model)
     }
@@ -449,6 +451,13 @@ impl AnimatedModel {
         if let Some(Some(part)) = self.parts.get_mut(handle.0) {
             part.polish(power, WEAPON_SPHERE_MAP_INDEX, false);
         }
+    }
+
+    /// Lets the glossy surfaces of the model and all its parts catch the small, sharp glint of the sun: what players
+    /// wear. A deliberate difference from the old client, where everybody catches it: people and animals nobody polished
+    /// looked varnished (the user's wish, 2026-12-27).
+    pub fn catch_sun_glint(&mut self) {
+        self.catches_sun_glint = true;
     }
 
     /// Gives an attached part another size (the shoulder sash, which is made for the largest body).
@@ -560,7 +569,7 @@ impl AnimatedModel {
         for part in self.parts.iter().flatten() {
             for (mesh_index, (mesh, posed)) in part.geometry.meshes.iter().zip(&part.meshes).enumerate() {
                 for (part_index, (geometry_part, material)) in mesh.parts.iter().zip(part.materials.of_mesh(mesh_index)).enumerate() {
-                    draw_list.draw_skinned_mesh(SkinnedMeshDraw { mesh: &mesh.mesh, index_range: geometry_part.index_range.clone(), material, bone_matrices: &posed.bone_matrices, model_matrix, tint, shine: part.shine_of(mesh_index, part_index) });
+                    draw_list.draw_skinned_mesh(SkinnedMeshDraw { mesh: &mesh.mesh, index_range: geometry_part.index_range.clone(), material, bone_matrices: &posed.bone_matrices, model_matrix, tint, shine: part.shine_of(mesh_index, part_index), catches_sun_glint: self.catches_sun_glint });
                 }
             }
         }

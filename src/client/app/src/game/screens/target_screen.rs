@@ -8,10 +8,14 @@
 //! stones, after the first hit), the gauge is hidden and the board carries no [`WITH_HEALTH_CLASS`]: the old
 //! client centres the name then and moves it to the left once the gauge appears, and a theme can do the same.
 //!
+//! Below the board stand the elements of the selected monster, strongest first (`ShowElementImg` of the Owsap v6.2.6
+//! client, which this one follows here by the user's decision of 2026-12-27; the old client has no such pictures). The
+//! tooltip of a picture names its element.
+//!
 //! The board changes nothing by itself: a button comes back as a [`TargetRequest`].
 //!
 //! Not here yet: the buttons below the board for a selected player (whisper, trade, duel, party, guild, ...), the
-//! monster information window and its button, the picture of the monster's element.
+//! monster information window and its button.
 
 use anyhow::Result;
 use hyunasf_assets::formats::interface_texts::InterfaceTexts;
@@ -20,6 +24,7 @@ use hyunasf_ui::{InterfaceEvent, ScreenHandle, ScreenRole};
 
 use super::ThemedScreen;
 use super::money_screen::grouped_amount;
+use crate::game::monster_elements::{ELEMENT_COUNT, MonsterElement};
 use crate::game::world_state::TargetHealth;
 use crate::interface_host::InterfaceHost;
 use crate::interface_theme::ScreenContract;
@@ -42,6 +47,13 @@ const HEALTH_AMOUNT_ID: &str = "hp-amount";
 /// Allows the selected player to show emotions for two with the played character; shown for players only. A
 /// theme may leave it out.
 const EMOTION_ALLOW_BUTTON_ID: &str = "emotion-allow-button";
+/// The row of the element pictures, hidden when there are none; a theme may leave it out.
+const ELEMENT_ROW_ID: &str = "element-icons";
+/// The places for the pictures of the elements, first place first: as many are shown as the monster has elements, each
+/// with the class of its element ([`MonsterElement::class_name`]). A theme may leave them out.
+const ELEMENT_ICON_IDS: [&str; ELEMENT_COUNT] = ["element-icon-1", "element-icon-2", "element-icon-3", "element-icon-4", "element-icon-5", "element-icon-6"];
+/// The tooltip of each of these pictures, which names the element. A theme may leave them out.
+const ELEMENT_TOOLTIP_IDS: [&str; ELEMENT_COUNT] = ["element-tooltip-1", "element-tooltip-2", "element-tooltip-3", "element-tooltip-4", "element-tooltip-5", "element-tooltip-6"];
 /// On the board while the health of the selected one is known.
 pub const WITH_HEALTH_CLASS: &str = "with-health";
 
@@ -76,6 +88,9 @@ pub struct ShownTarget {
     pub title: String,
     /// `None` until the server has told it.
     pub health: Option<TargetHealth>,
+    /// The elements of the selected monster in the order they are shown in; none for a player and until the server
+    /// has told them.
+    pub elements: Vec<MonsterElement>,
     /// The selected one is another player: it can be allowed to show emotions for two with the played character.
     pub can_allow_emotion: bool,
 }
@@ -154,11 +169,24 @@ impl TargetScreen {
 impl ThemedScreen for TargetScreen {
     fn refresh(&self, host: &mut InterfaceHost) {
         host.desktop.set_shown(self.handle, self.shown.is_some());
-        let (Some(shown), Some(view)) = (&self.shown, host.desktop.view_mut(self.handle)) else { return };
+        let Some(shown) = &self.shown else { return };
+        let element_names: Vec<String> = shown.elements.iter().map(|element| host.texts().get(element.name_key()).unwrap_or(element.display_name()).to_owned()).collect();
+        let Some(view) = host.desktop.view_mut(self.handle) else { return };
         view.set_text(NAME_ID, shown.title.clone());
         view.set_class(BOARD_ID, WITH_HEALTH_CLASS, shown.health.is_some());
         view.set_hidden(HEALTH_BOARD_ID, shown.health.is_none());
         view.set_hidden(EMOTION_ALLOW_BUTTON_ID, !shown.can_allow_emotion);
+        view.set_hidden(ELEMENT_ROW_ID, shown.elements.is_empty());
+        for (place, icon_id) in ELEMENT_ICON_IDS.into_iter().enumerate() {
+            let shown_element = shown.elements.get(place).copied();
+            view.set_hidden(icon_id, shown_element.is_none());
+            for element in MonsterElement::ALL {
+                view.set_class(icon_id, element.class_name(), shown_element == Some(element));
+            }
+        }
+        for (tooltip_id, name) in ELEMENT_TOOLTIP_IDS.into_iter().zip(element_names) {
+            view.set_text(tooltip_id, name);
+        }
         if let Some(health) = shown.health {
             view.set_filled_share(HEALTH_GAUGE_ID, health_share(health));
             view.set_text(HEALTH_PERCENT_ID, format!("{}%", health.percent));

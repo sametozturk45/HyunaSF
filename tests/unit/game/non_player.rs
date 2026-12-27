@@ -14,7 +14,7 @@ fn area(min: i32, max: i32) -> SpawnArea {
 }
 
 fn player(vid: u32, x: i32, y: i32) -> PlayerSnapshot {
-    PlayerSnapshot { vid, map_index: 1, x, y, walk: None, vitals: Arc::new(Vitals::new(1_000, 1_000)), defender: crate::combat::DefenderProfile::new(0, 0) }
+    PlayerSnapshot { vid, map_index: 1, x, y, walk: None, vitals: Arc::new(Vitals::new(1_000, 1_000)), defender: crate::combat::DefenderProfile::new(0, 0), is_hidden: false }
 }
 
 fn wolf_table() -> MobTable {
@@ -70,6 +70,17 @@ fn an_aggressive_monster_spots_a_player_runs_to_it_and_strikes() {
     let arrival = 1_000 + step.duration_ms + 10;
     assert_eq!(wolf.think(arrival, &players, None, &mut random), Some(MobAction::Strike { victim: 9 }));
     assert_eq!(wolf.think(arrival + 100, &players, None, &mut random), None, "the next strike has to wait");
+}
+
+#[test]
+fn a_monster_does_not_notice_a_camouflaged_player_but_goes_on_chasing_one() {
+    let mut random = fastrand::Rng::with_seed(7);
+    let mut wolf = NonPlayer::new(1, 1, &planned(101, 0, 0, area(-5_000, 5_000), true), &wolf_table(), MobMotion::default(), 0, &mut random);
+    let players = [PlayerSnapshot { is_hidden: true, ..player(9, 100, 0) }];
+    wolf.think(1_000, &players, None, &mut random);
+    assert_eq!(wolf.target, None, "it looks around and sees nobody");
+    wolf.set_target(9);
+    assert_eq!(wolf.think(1_100, &players, None, &mut random), Some(MobAction::Strike { victim: 9 }), "the camouflage came too late");
 }
 
 #[test]
@@ -202,6 +213,30 @@ fn a_monster_defends_itself_with_the_resistances_of_its_table() {
     assert_eq!([crate::combat::ELEMENT_ELECTRICITY, crate::combat::ELEMENT_FIRE, crate::combat::ELEMENT_WIND].map(|element| defender.element_resists.0[element]), [8, 7, 10]);
     assert!(defender.is_stun_immune && monster(0).attacker_profile().resists_reflection);
     assert_eq!([0, BATTLE_TYPE_RANGE, BATTLE_TYPE_MAGIC].map(|kind| monster(kind).strike_kind()), [StrikeKind::Melee, StrikeKind::Range, StrikeKind::Magic]);
+}
+
+#[test]
+fn a_monster_of_the_element_table_brings_its_elements_to_both_sides_of_a_fight() {
+    let mut table = wolf_table();
+    table.resists = [0, 0, 0, 0, 0, 0, 7, 8, 0, 10, 0];
+    let mut monster = NonPlayer::new(1, 1, &planned(101, 0, 0, area(0, 10_000), false), &table, MobMotion::default(), 0, &mut fastrand::Rng::with_seed(1));
+    assert_eq!(monster.attacker_profile().mob_elements, ElementPercents::default());
+    let elements = MobElements { powers: ElementPercents([0, 0, 50, 0, 0, 0]), resists: ElementPercents([0, 0, -30, 0, 0, 0]) };
+    monster.elements = Some(elements);
+    assert_eq!(monster.attacker_profile().mob_elements, elements.powers);
+    let defender = monster.defender_profile();
+    assert_eq!((defender.mob_elements, defender.element_resists), (elements.powers, elements.resists), "the resistances of the monster table do not count then");
+}
+
+#[test]
+fn the_target_window_is_told_the_elements_of_a_monster() {
+    let mut monster = NonPlayer::new(1, 1, &planned(101, 0, 0, area(0, 10_000), false), &wolf_table(), MobMotion::default(), 0, &mut fastrand::Rng::with_seed(1));
+    let shown_elements = |monster: &NonPlayer| Target::decode(&mut &monster.target_packet()[..]).unwrap().elements;
+    assert_eq!(shown_elements(&monster), [0; 6], "a monster without an element");
+    monster.elements = Some(MobElements { powers: ElementPercents([0, 0, 50, 0, 0, 0]), resists: ElementPercents([0, 0, -30, 0, 0, 0]) });
+    assert_eq!(shown_elements(&monster), [0, 0, 50, 0, 0, 0], "the powers, not the resistances");
+    monster.elements = Some(MobElements { powers: ElementPercents([-5, 0, 0, 0, 0, 300]), resists: ElementPercents::default() });
+    assert_eq!(shown_elements(&monster), [0, 0, 0, 0, 0, 100], "kept within a percentage");
 }
 
 #[test]

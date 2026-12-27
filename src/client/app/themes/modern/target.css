@@ -12,3 +12,13 @@
 #hp-texts { direction: row; justify: between; padding: 0 13; pointer: none; }
 #hp-amount { font-size: 11; text-color: $bone; }
 #hp-percent { font-size: 11; text-color: $bronze-bright; }
+
+/* Canavarın elementleri, güçlüden zayıfa; yoksa satır yer tutmaz. */
+#element-icons { direction: row; justify: center; gap: 4; pointer: none; }
+#element-icons image { width: 28; height: 28; }
+#element-icons .electricity { image: "d:/ymir work/ui/game/12zi/element/elect.sub"; }
+#element-icons .fire { image: "d:/ymir work/ui/game/12zi/element/fire.sub"; }
+#element-icons .ice { image: "d:/ymir work/ui/game/12zi/element/ice.sub"; }
+#element-icons .wind { image: "d:/ymir work/ui/game/12zi/element/wind.sub"; }
+#element-icons .earth { image: "d:/ymir work/ui/game/12zi/element/earth.sub"; }
+#element-icons .darkness { image: "d:/ymir work/ui/game/12zi/element/dark.sub"; }

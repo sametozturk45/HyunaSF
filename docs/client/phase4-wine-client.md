@@ -90,6 +90,8 @@ orijinal dosyaların önüne geçer. `--restore` paketi ve Index satırını kal
 
 `tools/install-client-ui-pack.sh` client'ın bazı script'lerini (`tools/client-ui/*.py`) `hyunasf_ui` paketiyle değiştirir; paket `pack/Index`'in başında listelenir, bu yüzden `root.nid` içindeki orijinalin önüne geçer. Şimdilik: `uirestart.py` (ölüm penceresi, geri sayımlı düğmeler). `--restore` paketi ve Index satırını kaldırır (orijinal Index `Index.hyunasf-orig` olarak da saklıdır).
 
+Pakette betik ve metin dışında **doku** da var (2026-12-27): `ymir work/npc/blacksmith/blacksmith avarforge3d.com.dds`, demircinin tenindeki boyalı ocak ışığı temizlenmiş dokusu; `yw_npc` içindeki kopyanın yerine okunur (gerekçe: `game.md` "Demirci"). `tools/client-ui/pack/ymir work/...` düzeni pakette `d:/ymir work/...` yolu olur. Paketi yenileme ve denetleme adımları: `docs/setup/tools.md` "`hyunasf_ui` paketini yenilemek".
+
 ## Türkçe dil ayarı (`loca.cfg` = `1254 tr`)
 
 Client'ın dili `loca.cfg` ile seçilir (`1252 en` → `1254 tr`). Türkçe seçilince client başlarken **kapanıyordu**: `syserr.txt` → `'module' object has no attribute 'PARTY_LEADERSHIP'`. Neden: `locale/tr/locale_game.txt` (ve `locale_interface.txt`) İngilizce dosyadaki bazı metinleri (33 + 2 anahtar) içermiyor, script'ler ise onları istiyor.

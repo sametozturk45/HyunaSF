@@ -1,11 +1,13 @@
 //! Unit tests of `src/client/app/src/game/actor_catalog.rs`; compiled into that module as its `tests` child.
 
 use hyunasf_assets::formats::character::appearance::{AttachedWeaponModel, WeaponHand};
+use hyunasf_assets::formats::effect::effect_data::EffectData;
 use hyunasf_assets::formats::granny::animation::Animation;
 use hyunasf_assets::formats::granny::container::GrannyFile;
 use hyunasf_assets::formats::granny::model::{Skeleton, StaticModel};
 
 use super::*;
+use crate::game::particle_effect::EffectInstance;
 
 fn motion(file: &str, accumulation: &str) -> MotionData {
     MotionData::parse(format!("ScriptType MotionData\r\nMotionFileName \"{file}\"\r\nMotionDuration 0.5\r\n{accumulation}\r\n").as_bytes()).unwrap()
@@ -294,4 +296,66 @@ fn a_glowing_weapon_glows_in_every_hand_that_holds_it() {
     let shines = shines_of(&daggers, &table);
     assert_eq!(shines.iter().map(|shine| (&*shine.effect_file, shine.bone_name)).collect::<Vec<_>>(), [("d:/effect/dagger_glow.mse", "equip_right"), ("d:/effect/dagger_glow.mse", "equip_left")]);
     assert!(shines_of(&WeaponAppearance { item_vnum: 1000, ..daggers }, &table).is_empty(), "a weapon the table does not name does not glow");
+}
+
+/// The script of a motion with one effect event.
+fn effect_of(event: &str) -> Option<MotionEffect> {
+    let script = format!("ScriptType MotionData\r\nMotionFileName \"skill.gr2\"\r\nMotionDuration 1.0\r\nGroup MotionEventData\r\n{{\r\n    MotionEventDataCount 1\r\n    Group Event00\r\n    {{\r\n        StartingTime 0.25\r\n        EffectFileName \"D:\\Ymir Work\\Aura.mse\"\r\n        EffectPosition 1.0 2.0 3.0\r\n{event}\r\n    }}\r\n}}\r\n");
+    MotionClip::from_motion_data(&MotionData::parse(script.as_bytes()).unwrap()).effects.pop()
+}
+
+#[test]
+fn a_motion_shows_its_effects_where_its_script_says() {
+    let offset = Vec3::new(1.0, 2.0, 3.0);
+    let place_of = |event: &str| effect_of(event).expect("the event shows an effect").place;
+    let on_a_hand = "MotionEventType 1\r\nAttachingBoneName \"Bip01 L Hand\"\r\nAttachingEnable";
+    assert_eq!(place_of(&format!("{on_a_hand} 1\r\nFollowingEnable 1")), MotionEffectPlace::OnActor { bone_name: "Bip01 L Hand".into(), offset });
+    assert_eq!(place_of(&format!("{on_a_hand} 1")), MotionEffectPlace::WhereBoneIs { bone_name: "Bip01 L Hand".into(), offset });
+    assert_eq!(place_of(&format!("{on_a_hand} 0")), MotionEffectPlace::OnActor { bone_name: "".into(), offset }, "the bone counts only for an effect that is attached");
+    assert_eq!(place_of(&format!("{on_a_hand} 1\r\nFollowingEnable 1\r\nIndependentFlag 1")), MotionEffectPlace::WhereActorStands { offset });
+    assert_eq!(place_of("MotionEventType 10\r\nFollowingEnable 1"), MotionEffectPlace::OnTarget { offset });
+    assert_eq!(place_of("MotionEventType 10"), MotionEffectPlace::WhereTargetIs { offset });
+    assert_eq!(effect_of("MotionEventType 10\r\nFishingEffectFlag 1"), None);
+    let effect = effect_of("MotionEventType 10").unwrap();
+    assert_eq!((effect.time_seconds, &*effect.effect_file), (0.25, "d:/ymir work/aura.mse"));
+}
+
+/// The four grades of the skills 61, 62 and 63 of a sura: the motions 51, 52 and 53, and those 25, 50 and 75 further.
+const SURA_SKILL_MOTIONS: [u16; 3] = [1, 2, 3];
+
+#[test]
+fn every_effect_of_a_skill_is_in_the_packs_and_comes_to_an_end() {
+    let directory = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../data/client/pack"));
+    if !directory.join("Index").is_file() {
+        return;
+    }
+    let packs = PackCollection::open(directory).unwrap();
+    let mut catalog = ActorCatalog::load(&packs);
+    const SWORD: u32 = 10;
+    let mut effect_files = std::collections::BTreeSet::new();
+    for race in (0..8).filter_map(PlayerRace::from_vnum) {
+        let motions = catalog.player_look(&packs, race.vnum(), [0, SWORD, 0, 0, 0], false).unwrap().motions.clone();
+        effect_files.extend(motions.skills.iter().flat_map(|skill| &skill.clip.effects).map(|effect| Arc::clone(&effect.effect_file)));
+        if race.job() == hyunasf_assets::formats::motion::player_motion_table::PlayerJob::Sura {
+            for index in SURA_SKILL_MOTIONS {
+                let files_of_grades: std::collections::BTreeSet<Arc<str>> = (0..SKILL_GRADES).map(|grade| {
+                    let skill = motions.attack(AttackMotion::Skill(motion_name::SKILL + index + grade * MOTIONS_PER_SKILL_GRADE), 0).unwrap_or_else(|| panic!("{race:?} lacks the motion {index} of grade {grade}"));
+                    Arc::clone(&skill.clip.effects[0].effect_file)
+                }).collect();
+                assert_eq!(files_of_grades.len(), usize::from(SKILL_GRADES), "{race:?}: every grade of the motion {index} has its own effect");
+            }
+        }
+    }
+    assert!(effect_files.len() > 100, "{} effects", effect_files.len());
+    for effect_file in effect_files {
+        let bytes = packs.read(&effect_file).unwrap_or_else(|error| panic!("{effect_file}: {error:#}"));
+        let data = EffectData::parse(&bytes, &effect_file).unwrap_or_else(|error| panic!("{effect_file}: {error}"));
+        let mut instance = EffectInstance::new(Arc::new(data), 1);
+        // A looping effect would stay on the actor for ever.
+        let is_over = (0..600).any(|_| {
+            instance.advance(0.05, glam::Mat4::IDENTITY);
+            instance.is_over()
+        });
+        assert!(is_over, "{effect_file} does not end");
+    }
 }

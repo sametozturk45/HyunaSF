@@ -18,10 +18,11 @@ const DUMMY: u32 = 101;
 const ENTRANCE: (i32, i32) = (1000, 1000);
 /// Original `SKILL_KWANKYEOK`, here with a formula of twice the shot.
 const ARROW_SHOWER: u32 = 47;
-/// The shot by hand: grade 12, bow 50 * 2 + arrow 20, level part 2, rating 0.7067 - 0.0158, so 130 * 0.6909 + 2 = 91.
-const SHOT_WITHOUT_DEFENSE: i32 = 91;
-/// The defense of the dummy leaves 71, its resistance against arrows half of that.
-const PLAIN_SHOT: i32 = 35;
+/// The shot by hand: grade 2 + (5 * 3 + 6) / 3 = 9, bow 50 * 2 + arrow 20, level part 2, rating 0.7067 - 0.0158, so
+/// 127 * 0.6909 + 2 = 89.
+const SHOT_WITHOUT_DEFENSE: i32 = 89;
+/// The defense of the dummy leaves 69, its resistance against arrows half of that.
+const PLAIN_SHOT: i32 = 34;
 
 /// Puts a monster with a defense of 20 and a resistance against arrows of 50 percent near this place; everybody
 /// enters at [`ENTRANCE`]. The bow reaches so far that the few steps to the monster cost no damage.

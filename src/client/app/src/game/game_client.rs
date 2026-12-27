@@ -14,6 +14,7 @@ use glam::Vec2;
 use hyunasf_client::events::{DragonSoulRefineAnswer, ItemPlace, QuickSlotContent, ServerEvent};
 use hyunasf_client::quest_script::QuestScript;
 use hyunasf_client::session::SelectPhaseInfo;
+use hyunasf_client::shop::ShopNotice;
 use hyunasf_protocol::generated::constants::{DRAGON_SOUL_INVENTORY, INVENTORY};
 use hyunasf_render::{FrameOutcome, GpuContext, TextDraw};
 use hyunasf_ui::{CellAddress, InterfaceEvent, InterfaceSurface, PointerButton, TextEditKey};
@@ -31,14 +32,15 @@ use super::player_movement::MovementIntent;
 use super::quest_dialogue::{DialogueAnswer, DialogueReply};
 use super::quick_slots::QUICK_SLOTS_PER_PAGE;
 use super::screens::ThemedScreen;
+use super::shop::{TradeMode, has_walked_away, refusal_text_key, sale_price_lines};
 use super::screens::alchemy_items::AlchemyItems;
 use super::screens::dragon_soul_question::{DragonSoulQuestion, StoneMove, StoneQuestionKind};
 use super::screens::dragon_soul_refine_screen::{DragonSoulRefineScreen, RefineRequest};
 use super::screens::dragon_soul_screen::{DragonSoulRequest, DragonSoulScreen};
 use super::screens::dialog_screen::{DialogAnswer, DialogScreen, POPUP};
-use super::screens::inventory_screen::{InventoryAction, InventoryRequest, InventoryScreen};
-use super::screens::item_cells::ItemWindows;
-use super::screens::special_inventory_screen::{SpecialInventoryCategory, SpecialInventoryScreen};
+use super::screens::inventory_screen::{InventoryAction, InventoryRequest, InventoryScreen, SORT_COMMAND};
+use super::screens::item_cells::{ItemWindows, is_worn_cell};
+use super::screens::special_inventory_screen::{COLLECT_COMMAND, SpecialInventoryCategory, SpecialInventoryScreen};
 use super::screens::item_drop_question::{ItemDropQuestion, QuestionedItem};
 use super::screens::item_split_question::ItemSplitQuestion;
 use super::screens::item_use_question::{ItemUseQuestion, ItemUseQuestionKind, QuestionedItemPair};
@@ -49,6 +51,8 @@ use super::screens::mini_map_screen::{MAP_CONTENT_NAME, MiniMapRequest, MiniMapS
 use super::screens::money_screen::MoneyScreen;
 use super::screens::mouse_buttons_screen::{MouseActionChoice, MouseButtonsScreen};
 use super::screens::quest_dialog_screen::QuestDialogScreen;
+use super::screens::shop_question::{Deal, DealTerms, ShopQuestion};
+use super::screens::shop_screen::{ShopRequest, ShopScreen};
 use super::screens::target_screen::{TargetRequest, TargetScreen};
 use super::screens::task_bar_screen::{TaskBarGauges, TaskBarRequest, TaskBarScreen};
 use super::screens::wiki_screen::WikiScreen;
@@ -144,6 +148,9 @@ const MAXIMUM_INTERFACE_SCALE: f32 = 4.0;
 const THEME_FILES_CHECK_SECONDS: f32 = 0.5;
 /// What the popup says when a worn item is put down on the world.
 const WORN_ITEM_DROP_REFUSAL_KEY: &str = "DROP_ITEM_FAILURE_EQUIP_ITEM";
+/// What the popup says when a worn item, or one no shopkeeper takes, is offered to a shop.
+const WORN_ITEM_SALE_REFUSAL_KEY: &str = "SHOP_CANNOT_SELL_EQUIPMENT";
+const ITEM_SALE_REFUSAL_KEY: &str = "SHOP_CANNOT_SELL_ITEM";
 /// How long a line about the interface (the new theme, the new scale, a theme's mistake) stays on the screen.
 const INTERFACE_NOTICE_SECONDS: f64 = 5.0;
 
@@ -284,6 +291,12 @@ pub struct GameClient {
     area_map: Option<AreaMapScreen>,
     /// The wiki window; `None` like the inventory.
     wiki: Option<WikiScreen>,
+    /// The window of the shopkeeper the character trades with; `None` like the inventory.
+    shop: Option<ShopScreen>,
+    /// Asks before something is bought or sold; `None` like the inventory.
+    shop_question: Option<ShopQuestion>,
+    /// Where the character stood when the open shop opened; `None` while the server holds no shop open for it.
+    shop_opened_at: Option<Vec2>,
     /// The board that shows whom the played character has selected.
     target_board: Option<TargetScreen>,
     /// Asks before an item is thrown onto the ground or destroyed; `None` like the inventory.
@@ -352,6 +365,8 @@ impl GameClient {
         let mini_map = MiniMapScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let area_map = AreaMapScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let wiki = WikiScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let shop = ShopScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let shop_question = ShopQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let item_drop_question = ItemDropQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let item_split_question = ItemSplitQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let item_use_question = ItemUseQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
@@ -393,6 +408,9 @@ impl GameClient {
             mini_map,
             area_map,
             wiki,
+            shop,
+            shop_question,
+            shop_opened_at: None,
             item_drop_question,
             item_split_question,
             item_use_question,
@@ -611,6 +629,12 @@ impl GameClient {
         if self.wiki.is_none() {
             self.wiki = WikiScreen::open(&mut self.interface).ok();
         }
+        if self.shop.is_none() {
+            self.shop = ShopScreen::open(&mut self.interface).ok();
+        }
+        if self.shop_question.is_none() {
+            self.shop_question = ShopQuestion::open(&mut self.interface).ok();
+        }
         if self.item_drop_question.is_none() {
             self.item_drop_question = ItemDropQuestion::open(&mut self.interface).ok();
         }
@@ -635,7 +659,9 @@ impl GameClient {
         // A screen opened only now knows no items yet.
         self.shown_items_revision = None;
         self.shown_sheets = None;
-        let screens: [Option<&dyn ThemedScreen>; 20] = [
+        let screens: [Option<&dyn ThemedScreen>; 22] = [
+            self.shop.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.shop_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.dragon_soul.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.dragon_soul_refine.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.dragon_soul_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
@@ -726,12 +752,14 @@ impl GameClient {
     /// Hands what the user did on the interface to the screens' logic.
     fn handle_interface_events(&mut self) {
         for event in self.interface.desktop.take_events() {
+            // An item carried into or out of the shop, or chosen for it, is not the item windows' business.
+            if self.handle_shop_event(&event) {
+                continue;
+            }
             // Each item window acts on its own buttons; what was done with an item is worked out over both, so
             // that an item can be carried from one to the other.
             let button_request = self.inventory.as_mut().and_then(|inventory| inventory.handle_own_event(&mut self.interface, &event));
-            if let Some(special_inventory) = &mut self.special_inventory {
-                special_inventory.handle_own_event(&mut self.interface, &event);
-            }
+            let button_request = button_request.or_else(|| self.special_inventory.as_mut()?.handle_own_event(&mut self.interface, &event));
             // What the alchemy windows take of an item of the inventory (a stone put into the refining window) is not
             // the inventory's own business any more.
             let is_taken_by_alchemy = self.handle_alchemy_event(&event);
@@ -746,6 +774,8 @@ impl GameClient {
                     }
                 }
                 Some(InventoryRequest::RefuseWornDrop) => self.show_popup(WORN_ITEM_DROP_REFUSAL_KEY),
+                Some(InventoryRequest::CollectSpecialItems) => self.say(COLLECT_COMMAND.to_owned()),
+                Some(InventoryRequest::SortBag) => self.say(SORT_COMMAND.to_owned()),
                 Some(InventoryRequest::ToggleSpecialInventory) => self.toggle_special_inventory(),
                 Some(InventoryRequest::ToggleDragonSoul) => self.toggle_dragon_soul(),
                 Some(InventoryRequest::ToggleWiki) => self.toggle_wiki(),
@@ -799,6 +829,134 @@ impl GameClient {
                 self.send_quest_replies(replies);
             }
         }
+    }
+
+    /// The server said something about the shop the character looks at.
+    fn shop_noticed(&mut self, notice: ShopNotice) {
+        match notice {
+            ShopNotice::Opened { offers, .. } => {
+                let Some(shop) = &mut self.shop else {
+                    // Nobody could close a shop that is not shown, and the server would open no other one.
+                    self.send(NetworkCommand::LeaveShop);
+                    return;
+                };
+                self.shop_opened_at = Some(self.scene.player_position().unwrap_or_default());
+                // The bag is what the player buys into and sells from (`OpenShopDialog`).
+                if let Some(inventory) = self.inventory.as_ref().filter(|inventory| !inventory.is_shown(&self.interface)) {
+                    inventory.toggle(&mut self.interface);
+                }
+                shop.visit(&mut self.interface, offers);
+                self.shown_items_revision = None;
+            }
+            ShopNotice::Closed => self.shop_is_over(),
+            // The item and what it cost come with the usual packets.
+            ShopNotice::Bought => {}
+            ShopNotice::Refused(refusal) => self.show_popup(refusal_text_key(refusal)),
+        }
+    }
+
+    /// Puts the shop and its question away without telling the server.
+    fn shop_is_over(&mut self) {
+        self.shop_opened_at = None;
+        if let Some(question) = &mut self.shop_question {
+            question.withdraw(&mut self.interface);
+        }
+        if let Some(shop) = &mut self.shop {
+            shop.withdraw(&mut self.interface);
+        }
+        // The tooltips of the bag tell no prices any more.
+        self.shown_items_revision = None;
+    }
+
+    /// Ends the visit to the open shop, however the player did it, and tells the server: it opens no other shop before.
+    fn leave_shop(&mut self) {
+        if self.shop_opened_at.is_some() {
+            self.send(NetworkCommand::LeaveShop);
+        }
+        self.shop_is_over();
+    }
+
+    /// Hands something the user did to the shop and its question. Returns whether it was about them.
+    fn handle_shop_event(&mut self, event: &InterfaceEvent) -> bool {
+        if let Some(deal) = self.shop_question.as_mut().and_then(|question| question.handle_event(&mut self.interface, event)) {
+            self.send(match deal {
+                Deal::Buy { cell } => NetworkCommand::BuyFromShop { cell },
+                Deal::Sell { item, count } => NetworkCommand::SellToShop { cell: item.cell, count },
+            });
+            return true;
+        }
+        let item_windows = ItemWindows::of_screens(self.inventory.as_ref(), self.special_inventory.as_ref());
+        let request = self.shop.as_mut().and_then(|shop| shop.handle_event(&mut self.interface, event, |host, address| item_windows.cell_at(host, address)));
+        if let Some(request) = request {
+            self.act_on_shop(request);
+            return true;
+        }
+        // While the shop's selling button is down an item of the bag is sold, not used (`UseItemSlot`).
+        let is_selling = self.shop.as_ref().is_some_and(|shop| shop.mode() == Some(TradeMode::Sell));
+        matches!(event, InterfaceEvent::ItemUsed(address) if is_selling && self.inventory_place_at(*address).is_some())
+    }
+
+    /// Does what the user asked for in the shop. Nothing changes hands here: the server answers with the items and the
+    /// money as they are then.
+    fn act_on_shop(&mut self, request: ShopRequest) {
+        // One deal at a time: while a question is open nothing else is bought or asked about.
+        let is_asking = self.shop_question.as_ref().is_some_and(|question| question.asked_deal().is_some());
+        match request {
+            ShopRequest::Leave => self.leave_shop(),
+            ShopRequest::Hint(mode) => {
+                let text = self.interface.texts().get(mode.hint_key()).unwrap_or(mode.hint_key()).to_owned();
+                let now = self.scene.now();
+                self.scene.state.add_notice(text, now);
+            }
+            _ if is_asking => {}
+            ShopRequest::Buy { cell } => self.send(NetworkCommand::BuyFromShop { cell }),
+            ShopRequest::AskToBuy { cell } => {
+                let Some(offer) = self.shop.as_ref().and_then(|shop| shop.offer(cell)) else { return };
+                let item_name = self.scene.item_name(offer.vnum);
+                let terms = DealTerms { item_name: &item_name, count: offer.properties.count, price: offer.price, cheque: offer.cheque };
+                if let Some(question) = &mut self.shop_question {
+                    question.ask(&mut self.interface, Deal::Buy { cell }, terms);
+                }
+            }
+            ShopRequest::AskToSell { cell, count } => self.ask_to_sell(cell, count),
+        }
+    }
+
+    /// Asks the player whether the item in `cell` of the inventory window is to be sold; `count` of its stack when only
+    /// a part of it was carried.
+    fn ask_to_sell(&mut self, cell: u16, count: Option<u16>) {
+        if is_worn_cell(cell) {
+            return self.show_popup(WORN_ITEM_SALE_REFUSAL_KEY);
+        }
+        let Some(item) = self.questioned_item(cell) else { return };
+        let count = count.map_or(item.count, |count| count.min(item.count));
+        let Some(price) = self.scene.sale_price(item.vnum, count) else { return self.show_popup(ITEM_SALE_REFUSAL_KEY) };
+        let item_name = self.scene.item_name(item.vnum);
+        if let Some(question) = &mut self.shop_question {
+            question.ask(&mut self.interface, Deal::Sell { item, count }, DealTerms { item_name: &item_name, count, price, cheque: 0 });
+        }
+    }
+
+    /// Keeps the open shop up to date: an item picked up while one of the shop's buttons is down is chosen, not carried,
+    /// and a character that walked away has left.
+    fn update_shop(&mut self) {
+        let Some(opened_at) = self.shop_opened_at else { return };
+        if self.scene.player_position().is_some_and(|position| has_walked_away(opened_at, position)) {
+            return self.leave_shop();
+        }
+        let request = self.interface.desktop.carried_item().and_then(|carried| self.shop.as_ref()?.request_of_picked(carried, self.inventory_place_at(carried.from).map(|place| place.cell)));
+        if let Some(request) = request {
+            self.interface.desktop.let_go_of_carried_item();
+            self.act_on_shop(request);
+        }
+    }
+
+    /// The shop in one line, for runs without a window.
+    pub fn shop_summary(&self) -> String {
+        let shop = self.shop.as_ref().map_or_else(|| "ekran okunamadı".to_owned(), |shop| shop.summary(&self.interface));
+        let question = self.shop_question.as_ref().and_then(ShopQuestion::message).map_or_else(String::new, |message| format!(" · soru: {message}"));
+        let refusal = self.popup.as_ref().filter(|popup| popup.is_shown(&self.interface)).map_or_else(String::new, |popup| format!(" · bildirim: {}", popup.message()));
+        format!("{shop}{question}{refusal}")
     }
 
     /// Shows the window of the dragon stones when it is hidden, hides it when it is shown (its key, and its button in the
@@ -1128,7 +1286,7 @@ impl GameClient {
     pub fn target_board_summary(&self) -> String {
         let Some(target_board) = &self.target_board else { return "hedef tahtası açılamadı".to_owned() };
         match target_board.shown() {
-            Some(shown) => format!("{}{}{}", shown.title, if shown.can_allow_emotion { " · duygu izni düğmesi" } else { "" }, shown.health.map_or_else(|| " · can bilinmiyor".to_owned(), |health| format!(" · can %{} ({} / {})", health.percent, health.hit_points, health.maximum_hit_points))),
+            Some(shown) => format!("{}{}{}{}", shown.title, if shown.can_allow_emotion { " · duygu izni düğmesi" } else { "" }, shown.health.map_or_else(|| " · can bilinmiyor".to_owned(), |health| format!(" · can %{} ({} / {})", health.percent, health.hit_points, health.maximum_hit_points)), if shown.elements.is_empty() { String::new() } else { format!(" · element: {}", shown.elements.iter().map(|element| element.display_name()).collect::<Vec<_>>().join(", ")) }),
             None => "kimse seçili değil".to_owned(),
         }
     }
@@ -1271,6 +1429,12 @@ impl GameClient {
         {
             question.withdraw(&mut self.interface);
         }
+        let sold_item = self.shop_question.as_ref().and_then(ShopQuestion::asked_deal).and_then(|deal| if let Deal::Sell { item, .. } = deal { Some(item) } else { None });
+        if sold_item.is_some_and(|asked| is_outdated(self, asked))
+            && let Some(question) = &mut self.shop_question
+        {
+            question.withdraw(&mut self.interface);
+        }
         if self.item_split_question.as_ref().and_then(ItemSplitQuestion::asked_item).is_some_and(|asked| is_outdated(self, asked))
             && let Some(question) = &mut self.item_split_question
         {
@@ -1349,7 +1513,12 @@ impl GameClient {
             return;
         }
         if self.inventory.is_some() || self.special_inventory.is_some() {
-            let items = self.scene.inventory_items(self.interface.texts(), now_seconds);
+            let mut items = self.scene.inventory_items(self.interface.texts(), now_seconds);
+            if self.shop_opened_at.is_some() {
+                for item in items.iter_mut().filter(|item| !is_worn_cell(item.cell)) {
+                    item.tooltip.splice(0..0, sale_price_lines(self.scene.sale_price(item.vnum, item.count), self.interface.texts()));
+                }
+            }
             if let Some(inventory) = &mut self.inventory {
                 inventory.set_items(&mut self.interface, &items);
             }
@@ -1363,6 +1532,10 @@ impl GameClient {
         }
         if let Some(refine) = &mut self.dragon_soul_refine {
             refine.set_items(&mut self.interface, &self.alchemy_items);
+        }
+        if let Some(shop) = &mut self.shop {
+            let shop_items = self.scene.shop_items(shop.offers(), self.interface.texts(), now_seconds);
+            shop.set_items(&mut self.interface, shop_items);
         }
         self.withdraw_outdated_item_questions();
         self.withdraw_outdated_stone_questions();
@@ -1401,6 +1574,7 @@ impl GameClient {
     fn end_session(&mut self, reason: String) {
         self.link = None;
         self.leave_refinement();
+        self.shop_is_over();
         self.leave_chat();
         self.stop_mouse_orders();
         self.screen = Screen::Login(LoginForm::new(Some(reason)));
@@ -1450,14 +1624,16 @@ impl GameClient {
             },
             NetworkEvent::Server(ServerEvent::QuestTalked(script)) => self.show_quest_talk(&script),
             NetworkEvent::Server(ServerEvent::DragonSoulRefined(answer)) => self.dragon_soul_was_refined(answer),
+            NetworkEvent::Server(ServerEvent::ShopNoticed(notice)) => self.shop_noticed(notice),
             NetworkEvent::Server(event) => self.scene.handle_server_event(event),
             NetworkEvent::Warping => {
                 // A talk does not come along to another place: the server drops it with the connection.
                 if let Some(dialog) = &mut self.quest_dialog {
                     dialog.withdraw(&mut self.interface);
                 }
-                // Nor does the alchemist's window.
+                // Nor do the alchemist's window and the shop.
                 self.leave_refinement();
+                self.shop_is_over();
                 let character_name = self.scene.state.player().map_or_else(String::new, |player| player.name.clone());
                 self.leave_chat();
                 self.stop_mouse_orders();
@@ -1483,6 +1659,7 @@ impl GameClient {
         }
         self.follow_theme_files(elapsed_seconds);
         self.handle_interface_events();
+        self.update_shop();
         self.mark_new_items();
         self.show_owned_items();
         self.update_dragon_souls();

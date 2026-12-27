@@ -11,6 +11,7 @@ use hyunasf_protocol::wire::WireCodec;
 use crate::error::ClientResult;
 use crate::quest_notice::QuestNotice;
 use crate::quest_script::QuestScript;
+use crate::shop::ShopNotice;
 
 /// Sockets and bonuses an item carries (`ITEM_SOCKET_MAX_NUM`, `ITEM_ATTRIBUTE_MAX_NUM` of this server).
 pub const ITEM_SOCKET_COUNT: usize = 6;
@@ -117,7 +118,7 @@ pub struct ItemProperties {
 }
 
 impl ItemProperties {
-    fn from_wire(count: i16, sockets: [i32; ITEM_SOCKET_COUNT], attributes: &[PlayerItemAttribute; ITEM_ATTRIBUTE_COUNT], random_bonuses: &[PlayerItemApplyRandom; ITEM_APPLY_COUNT], look: u32) -> Self {
+    pub(crate) fn from_wire(count: i16, sockets: [i32; ITEM_SOCKET_COUNT], attributes: &[PlayerItemAttribute; ITEM_ATTRIBUTE_COUNT], random_bonuses: &[PlayerItemApplyRandom; ITEM_APPLY_COUNT], look: u32) -> Self {
         Self {
             look,
             count: u16::try_from(count).unwrap_or(0),
@@ -214,13 +215,16 @@ pub enum ServerEvent {
     QuestChanged(QuestNotice),
     /// A quest says something to the played character: a page of a talk, or commands without a window.
     QuestTalked(QuestScript),
-    /// The health of the monster this client targets (after a hit).
+    /// What the server tells about the monster this client targets, when it is selected and after every hit.
     TargetUpdated {
         vid: u32,
         hit_points_percent: u8,
         /// How many hit points it has left and how many it has when unhurt (`iMinHP` / `iMaxHP`).
         hit_points: i32,
         maximum_hit_points: i32,
+        /// How strong it is in every element, 0..=100 (zero: it does not have it): electricity, fire, ice, wind,
+        /// earth, darkness.
+        elements: [u8; 6],
     },
     /// A character or monster died.
     Died {
@@ -298,6 +302,8 @@ pub enum ServerEvent {
     },
     /// The server says something about refining dragon stones.
     DragonSoulRefined(DragonSoulRefineAnswer),
+    /// The shop the played character looks at opened, closed or answered.
+    ShopNoticed(ShopNotice),
     /// An item appeared on the ground at this game world position.
     GroundItemAdded {
         vid: u32,
@@ -380,7 +386,7 @@ pub fn decode_server_packet(bytes: Bytes) -> ClientResult<ServerEvent> {
         header::MOVE => ServerEvent::CharacterMoved(Move::decode(&mut input)?),
         header::TARGET => {
             let target = Target::decode(&mut input)?;
-            ServerEvent::TargetUpdated { vid: target.vid, hit_points_percent: target.hp_percent, hit_points: target.min_hp, maximum_hit_points: target.max_hp }
+            ServerEvent::TargetUpdated { vid: target.vid, hit_points_percent: target.hp_percent, hit_points: target.min_hp, maximum_hit_points: target.max_hp, elements: target.elements }
         }
         header::DEAD => ServerEvent::Died { vid: Dead::decode(&mut input)?.vid },
         header::DAMAGE_INFO => {
@@ -447,6 +453,10 @@ pub fn decode_server_packet(bytes: Bytes) -> ClientResult<ServerEvent> {
                 None => ServerEvent::Other { header: header::DRAGON_SOUL_REFINE, bytes },
             }
         }
+        header::SHOP => match ShopNotice::decode(&bytes)? {
+            Some(notice) => ServerEvent::ShopNoticed(notice),
+            None => ServerEvent::Other { header: header::SHOP, bytes },
+        },
         header::QUICKSLOT_ADD => {
             let added = QuickslotAdd::decode(&mut input)?;
             match QuickSlotContent::from_wire(&added.slot) {

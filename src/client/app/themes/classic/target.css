@@ -36,3 +36,14 @@
 #emotion-allow-button { left: 362; top: 22; image: "d:/ymir work/ui/ingame/btn_emo_normal.tga"; }
 #emotion-allow-button:hover { image: "d:/ymir work/ui/ingame/btn_emo_over.tga"; }
 #emotion-allow-button:pressed { image: "d:/ymir work/ui/ingame/btn_emo_down.tga"; }
+
+/* Canavarın elementleri, güçlüden zayıfa: Owsap v6.2.6 uitarget.py (AdjustPositionElementImage). 39 piksellik resim
+   0,8 ölçekle, 32 piksel arayla, tahtanın hemen altında (orada tahta 40, burada 60 yüksek). */
+#element-icons { left: -1; top: 60; width: 192; height: 32; direction: row; gap: 1; pointer: none; }
+#element-icons image { position: relative; width: 31; height: 31; }
+#element-icons .electricity { image: "d:/ymir work/ui/game/12zi/element/elect.sub"; }
+#element-icons .fire { image: "d:/ymir work/ui/game/12zi/element/fire.sub"; }
+#element-icons .ice { image: "d:/ymir work/ui/game/12zi/element/ice.sub"; }
+#element-icons .wind { image: "d:/ymir work/ui/game/12zi/element/wind.sub"; }
+#element-icons .earth { image: "d:/ymir work/ui/game/12zi/element/earth.sub"; }
+#element-icons .darkness { image: "d:/ymir work/ui/game/12zi/element/dark.sub"; }

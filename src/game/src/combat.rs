@@ -5,6 +5,10 @@
 //! from outside, so the formulas are tested with fixed seeds. What a hit does comes back as a [`HitOutcome`]; the
 //! callers carry it out. The order of the steps is the original's (F4.22 in `docs/game/phase4-game-service.md`):
 //!
+//! Where the original Nidavelir2 and Owsap's server v6.2.6 differ, Owsap's rule is used (the user's decision of
+//! 2026-12-27, F4.28): the attack of the classes, the elements, the critical hits of skills, a penetration above a
+//! hundred percent.
+//!
 //! 1. the attack with its bonuses, minus the defense ([`melee_damage`], for an arrow [`arrow_damage`]);
 //! 2. the victim's resistance against the weapon ([`WeaponResists`]), against shots or against magic;
 //! 3. what the hit leaves behind ([`crate::ailments`]), block (melee) or dodge (shots), reflection, critical,
@@ -15,7 +19,7 @@
 
 use hyunasf_protocol::battle_codes::{DAMAGE_FLAG_BLOCK, DAMAGE_FLAG_CRITICAL, DAMAGE_FLAG_DODGE, DAMAGE_FLAG_NORMAL, DAMAGE_FLAG_PENETRATE};
 use hyunasf_protocol::generated::constants::{
-    RACE_FLAG_ANIMAL, RACE_FLAG_ATT_DARK, RACE_FLAG_ATT_EARTH, RACE_FLAG_ATT_ELEC, RACE_FLAG_ATT_FIRE, RACE_FLAG_ATT_ICE, RACE_FLAG_ATT_WIND, RACE_FLAG_DESERT, RACE_FLAG_DEVIL, RACE_FLAG_HUMAN, RACE_FLAG_INSECT, RACE_FLAG_MILGYO, RACE_FLAG_ORC,
+    RACE_FLAG_ANIMAL, RACE_FLAG_DESERT, RACE_FLAG_DEVIL, RACE_FLAG_HUMAN, RACE_FLAG_INSECT, RACE_FLAG_MILGYO, RACE_FLAG_ORC,
     RACE_FLAG_UNDEAD, SE_CRITICAL, SE_PENETRATE, WEAPON_BELL, WEAPON_CLAW, WEAPON_DAGGER, WEAPON_FAN, WEAPON_SWORD, WEAPON_TWO_HANDED,
 };
 use hyunasf_protocol::generated::game_to_client::{CreateFly, DamageInfo, Dead, PointChange, SpecialEffect};
@@ -57,6 +61,11 @@ pub fn hit_packets(victim_vid: u32, hit: &HitOutcome) -> Vec<Vec<u8>> {
     packets
 }
 
+/// The rays of a critical hit around the character with this VID (original `EffectPacket(SE_CRITICAL)`).
+pub fn critical_rays_packet(vid: u32) -> Vec<u8> {
+    SpecialEffect { header: game_to_client::SEPCIAL_EFFECT, kind: SE_CRITICAL as u8, vid }.to_wire_bytes()
+}
+
 /// `GC_DEAD`: the one with this VID falls down.
 pub fn dead_packet(vid: u32) -> Vec<u8> {
     Dead { header: game_to_client::DEAD, vid }.to_wire_bytes()
@@ -91,27 +100,45 @@ impl RaceAttackBonuses {
     }
 }
 
-/// The race flags that say which element a monster fights with, in the order the original asks for them (original
-/// `CalcAttBonus`): a monster of several elements counts as the first of them only.
-pub const ELEMENT_RACE_FLAGS: [u32; 6] = [RACE_FLAG_ATT_ELEC, RACE_FLAG_ATT_FIRE, RACE_FLAG_ATT_ICE, RACE_FLAG_ATT_WIND, RACE_FLAG_ATT_EARTH, RACE_FLAG_ATT_DARK];
-/// Places of the elements some skills belong to in [`ELEMENT_RACE_FLAGS`].
+/// How many elements there are: electricity, fire, ice, wind, earth and darkness (Owsap `MOB_ELEMENT_*`).
+pub const ELEMENT_COUNT: usize = 6;
+/// Places of the elements in [`ElementPercents`].
 pub const ELEMENT_ELECTRICITY: usize = 0;
 pub const ELEMENT_FIRE: usize = 1;
+pub const ELEMENT_ICE: usize = 2;
 pub const ELEMENT_WIND: usize = 3;
-/// How much of an element percent counts in a hit: 30 of a hundred (original `iAtk * 30 * GetPoint(...) / 10000`).
-const ELEMENT_SHARE_PERCENT: i64 = 30;
+/// How much of a player's resistance against an element counts (Owsap `c_iMobElementDef`; the original Nidavelir2
+/// counted 30).
+const ELEMENT_RESIST_SHARE_PERCENT: i64 = 75;
 
-/// Percents per element, one per entry of [`ELEMENT_RACE_FLAGS`]: a player's power with an element or somebody's
-/// resistance against it.
+/// Percents per element: somebody's power with an element or its resistance against it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ElementPercents(pub [i32; ELEMENT_RACE_FLAGS.len()]);
+pub struct ElementPercents(pub [i32; ELEMENT_COUNT]);
 
-impl ElementPercents {
-    /// What the element of a monster with these race flags changes on an attack of this size.
-    fn share_of(&self, attack: i32, race_flags: u32) -> i32 {
-        let percent = ELEMENT_RACE_FLAGS.iter().zip(self.0).find(|(flag, _)| race_flags & **flag != 0).map_or(0, |(_, percent)| percent);
-        (i64::from(attack) * ELEMENT_SHARE_PERCENT * i64::from(percent) / 10_000) as i32
+/// The attack of a player on a monster that has elements (Owsap `CalcAttBonus`, `__ELEMENT_SYSTEM__`). For every
+/// element of the monster the attack grows by a hundred percent plus half of what the player's power is above the
+/// monster's (less when it is below).
+///
+/// Ice follows the same rule here, a deliberate difference from Owsap (the user's decision of 2026-12-27): there an
+/// older line still stands for ice, the whole difference without the hundred percent, and a strong ice monster is
+/// hardly hurt without power in ice.
+fn attack_on_elements(mut attack: i32, powers: &ElementPercents, monster: &ElementPercents) -> i32 {
+    for (power, monster_power) in powers.0.into_iter().zip(monster.0) {
+        if monster_power == 0 {
+            continue;
+        }
+        let difference = power - monster_power;
+        let percent = 100 + difference / 2;
+        attack = attack.saturating_add((i64::from(attack) * i64::from(percent) / 100) as i32);
     }
+    attack
+}
+
+/// The attack of a monster on a player who resists elements (Owsap `CalcAttBonus`): the first element of the monster
+/// counts, however strong the monster is in it.
+fn attack_through_element_resists(attack: i32, monster: &ElementPercents, resists: &ElementPercents) -> i32 {
+    let percent = monster.0.iter().zip(resists.0).find(|(power, _)| **power != 0).map_or(0, |(_, percent)| percent);
+    attack - (i64::from(attack) * ELEMENT_RESIST_SHARE_PERCENT * i64::from(percent) / 10_000) as i32
 }
 
 /// Resistances (percent) against the kinds of weapons (original `POINT_RESIST_SWORD` and the like). Many monsters
@@ -188,8 +215,8 @@ pub struct AttackerProfile {
     pub stone_bonus_percent: i32,
     /// Original `POINT_ENCHANT_*`: a player's power against the monsters of an element.
     pub element_bonuses: ElementPercents,
-    /// The race flags of a monster (its element meets the resistances of a player); 0 for a player.
-    pub race_flags: u32,
+    /// The elements a monster fights with (they meet the resistances of a player); none for a player.
+    pub mob_elements: ElementPercents,
     /// Original `POINT_STEAL_HP`, `POINT_STEAL_SP`: percent of a plain hit that is stolen, one hit in ten.
     pub steal_hit_points_percent: i32,
     pub steal_spell_points_percent: i32,
@@ -208,19 +235,21 @@ pub struct AttackerProfile {
 }
 
 impl AttackerProfile {
-    /// A player: the attack grade is two per level plus the class' attribute mix (original `ComputeBattlePoints`).
-    pub fn player(level: i32, strength: i32, dexterity: i32, intelligence: i32, job: CharacterJob, weapon: Option<WeaponStats>) -> Self {
+    /// A player: the attack grade is two per level plus the class' attribute mix (Owsap `ComputeBattlePoints`). Every
+    /// class strikes with its own attribute; in the original Nidavelir2 the strength counted most for all of them.
+    pub fn player(level: i32, strength: i32, dexterity: i32, constitution: i32, intelligence: i32, job: CharacterJob, weapon: Option<WeaponStats>) -> Self {
         let stat_attack = match job {
-            CharacterJob::Warrior | CharacterJob::Sura | CharacterJob::Wolfman => 2 * strength,
-            CharacterJob::Assassin => (4 * strength + 2 * dexterity) / 3,
-            CharacterJob::Shaman => (4 * strength + 2 * intelligence) / 3,
+            CharacterJob::Warrior | CharacterJob::Sura => (4 * strength + 2 * dexterity) / 3,
+            CharacterJob::Assassin => (5 * dexterity + strength) / 3,
+            CharacterJob::Shaman => (5 * intelligence + dexterity) / 3,
+            CharacterJob::Wolfman => (7 * dexterity + 2 * constitution) / 3,
         };
         let weapon = weapon.unwrap_or_default();
         Self { level, attack_grade: level * 2 + stat_attack, dexterity, damage_range: (weapon.minimum_damage, weapon.maximum_damage), refine_bonus: weapon.refine_bonus, damage_multiplier: 1.0, ..Self::WITHOUT_BONUSES }
     }
 
     /// The same player on a mount: there every class strikes at least as hard as its strength alone would make it
-    /// (original `ComputeBattlePoints`; the assassin and the shaman mix another stat in otherwise).
+    /// (original `ComputeBattlePoints`; on foot every class mixes another attribute in).
     pub fn riding(self, strength: i32) -> Self {
         Self { attack_grade: self.attack_grade.max(self.level * 2 + 2 * strength), ..self }
     }
@@ -242,8 +271,8 @@ impl AttackerProfile {
         monster_bonus_percent: 0,
         normal_hit_bonus_percent: 0,
         stone_bonus_percent: 0,
-        element_bonuses: ElementPercents([0; ELEMENT_RACE_FLAGS.len()]),
-        race_flags: 0,
+        element_bonuses: ElementPercents([0; ELEMENT_COUNT]),
+        mob_elements: ElementPercents([0; ELEMENT_COUNT]),
         steal_hit_points_percent: 0,
         steal_spell_points_percent: 0,
         hit_recovery_hit_points_percent: 0,
@@ -283,6 +312,8 @@ pub struct DefenderProfile {
     pub skill_resist_percent: i32,
     /// The race flags of a monster (the attack bonuses of the attacker look at them); `None` for a player.
     pub monster_race_flags: Option<u32>,
+    /// The elements of a monster (the element powers of the attacker meet them).
+    pub mob_elements: ElementPercents,
     /// A metin stone: the attacker's bonus against stones counts on it.
     pub is_metin_stone: bool,
     /// Original `POINT_RESIST_CRITICAL`, `POINT_RESIST_PENETRATE`: taken off the chances of the attacker.
@@ -374,6 +405,9 @@ pub struct HitOutcome {
     pub stolen_hit_points: i32,
     /// What the attacker gets, one entry per light that flies to it.
     pub gains: Vec<HitGain>,
+    /// A skill struck with twice its force: clients see the rays of a critical hit on the *attacker*, the damage
+    /// carries no flag (Owsap `EffectPacket(SE_CRITICAL)` of the wolfman skills).
+    pub is_forceful: bool,
     /// Damage the attacker takes itself.
     pub reflected_damage: i32,
     /// What the victim catches.
@@ -413,18 +447,26 @@ const HIT_RECOVERY_CHANCE_PERCENT: i32 = 80;
 /// The share of the reflected damage that hurts an attacker who resists reflection (original `/ 3.0f + 0.5f`).
 const REFLECTION_RESIST_DIVISOR: f32 = 3.0;
 
-/// The critical and the penetrating roll, which come after the defense was taken off: a critical hit doubles what is
-/// left, a penetrating one gets the whole defense back on top (the defense itself is not doubled).
+/// What a critical hit makes of the damage (percent): twice as much, in a skill hit half as much again (Owsap
+/// `CHARACTER::Damage`; the original Nidavelir2 doubled both).
+const CRITICAL_HIT_PERCENT: i64 = 200;
+const CRITICAL_SKILL_HIT_PERCENT: i64 = 150;
+
+/// The critical and the penetrating roll, which come after the defense was taken off: a critical hit raises what is
+/// left to `critical_damage_percent`, a penetrating one gets the whole defense back on top (the defense itself is not
+/// raised). What a sure penetration has above a hundred percent adds half of that to the damage (Owsap).
 /// Returns the new damage and the flag of the hit.
-fn roll_critical_and_penetration(mut damage: i32, critical_percent: i32, penetrate_percent: i32, defender: &DefenderProfile, random: &mut fastrand::Rng) -> (i32, u8) {
+fn roll_critical_and_penetration(mut damage: i32, critical_damage_percent: i64, critical_percent: i32, penetrate_percent: i32, defender: &DefenderProfile, random: &mut fastrand::Rng) -> (i32, u8) {
     let mut flag = DAMAGE_FLAG_NORMAL;
     if chance(critical_percent - defender.critical_resist_percent, random) {
         flag |= DAMAGE_FLAG_CRITICAL;
-        damage = damage.saturating_mul(2);
+        damage = (i64::from(damage) * critical_damage_percent / 100).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
     }
-    if chance(penetrate_percent - defender.penetrate_resist_percent, random) {
+    let penetrate_percent = penetrate_percent - defender.penetrate_resist_percent;
+    if chance(penetrate_percent, random) {
         flag |= DAMAGE_FLAG_PENETRATE;
         damage = damage.saturating_add(defender.effective_defense());
+        damage = damage.saturating_add((i64::from(damage) * i64::from((penetrate_percent - 100).max(0)) / 200) as i32);
     }
     (damage, flag)
 }
@@ -471,7 +513,7 @@ fn land_plain_hit(kind: StrikeKind, damage: i32, attacker: &AttackerProfile, def
         }
         _ => 0,
     };
-    let (damage, flag) = roll_critical_and_penetration(damage, attacker.critical_percent, attacker.penetrate_percent, defender, random);
+    let (damage, flag) = roll_critical_and_penetration(damage, CRITICAL_HIT_PERCENT, attacker.critical_percent, attacker.penetrate_percent, defender, random);
 
     let mut outcome = HitOutcome { flag, reflected_damage, ailments, ..HitOutcome::default() };
     roll_gains(&mut outcome, damage, attacker, victim_hit_points, random);
@@ -528,28 +570,29 @@ fn chance_in_skill_hit(percent: i32) -> i32 {
 /// The last steps of a skill hit or a magic bolt (original `CHARACTER::Damage` for `DAMAGE_TYPE_MELEE`, `_RANGE` and
 /// `_MAGIC`). The damage is never below 0: the original healed a victim whose defense was higher than the hit.
 pub fn skill_hit(blow: &SkillBlow, defender: &DefenderProfile, random: &mut fastrand::Rng) -> HitOutcome {
-    let (damage, flag) = roll_critical_and_penetration(blow.damage, chance_in_skill_hit(blow.critical_percent), chance_in_skill_hit(blow.penetrate_percent), defender, random);
+    let (damage, flag) = roll_critical_and_penetration(blow.damage, CRITICAL_SKILL_HIT_PERCENT, chance_in_skill_hit(blow.critical_percent), chance_in_skill_hit(blow.penetrate_percent), defender, random);
     let damage = with_percent(damage, blow.bonus_percent);
     let damage = with_percent(damage, -defender.skill_resist_percent.min(HIGHEST_HIT_RESIST_PERCENT));
     HitOutcome { damage: damage.max(0), flag, ..HitOutcome::default() }
 }
 
-/// The attack with every bonus that counts before the defense is taken off (original `CalcAttBonus`): the one against
-/// the race of the monster, the one against all monsters on top of it, then the elements.
+/// The attack with every bonus that counts before the defense is taken off (Owsap `CalcAttBonus`): the one against
+/// the race of the monster, the elements, then the one against all monsters on top.
 pub fn with_attack_bonuses(mut attack: i32, attacker: &AttackerProfile, defender: &DefenderProfile) -> i32 {
     match defender.monster_race_flags {
         Some(race_flags) => {
             attack = with_percent(attack, attacker.race_bonuses.against(race_flags));
+            attack = attack_on_elements(attack, &attacker.element_bonuses, &defender.mob_elements);
             attack = with_percent(attack, attacker.monster_bonus_percent);
             // Owsap `CalcAttBonus`: the bonus against stones comes after the one against all monsters.
             if defender.is_metin_stone {
                 attack = with_percent(attack, attacker.stone_bonus_percent);
             }
-            attack + attacker.element_bonuses.share_of(attack, race_flags)
+            attack
         }
         None => {
             attack = with_percent(attack, -defender.human_resist_percent);
-            attack - defender.element_resists.share_of(attack, attacker.race_flags)
+            attack_through_element_resists(attack, &attacker.mob_elements, &defender.element_resists)
         }
     }
 }

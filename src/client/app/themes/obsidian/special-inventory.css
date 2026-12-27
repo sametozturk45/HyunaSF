@@ -1,8 +1,8 @@
 /* Özel envanter (obsidian): ana envanterin solunda, aynı obsidyen dilinde kategorili çanta. */
-#special-inventory { right: 252; bottom: 58; width: 224; gap: 8; padding: 12 12 13 12; }
+#special-inventory { right: 252; bottom: 58; width: 248; gap: 8; padding: 12 12 13 12; }
 #header { direction: row; justify: between; align: center; drag: window; min-height: 22; }
 
-#category-tabs { direction: row; justify: between; align: center; padding: 5 6; }
+#category-tabs { direction: row; justify: between; align: center; padding: 5; }
 #category-tabs button { width: 34; height: 34; }
 
 #category-books { image: "theme:obsidian/assets/icon-cat-books-normal.png"; }
@@ -25,6 +25,10 @@
 #category-changers:hover { image: "theme:obsidian/assets/icon-cat-changers-hover.png"; }
 #category-changers:pressed, #category-changers:selected { image: "theme:obsidian/assets/icon-cat-changers-selected.png"; }
 
+#category-costumes { image: "theme:obsidian/assets/icon-cat-costumes-normal.png"; }
+#category-costumes:hover { image: "theme:obsidian/assets/icon-cat-costumes-hover.png"; }
+#category-costumes:pressed, #category-costumes:selected { image: "theme:obsidian/assets/icon-cat-costumes-selected.png"; }
+
 #page-tabs { direction: row; gap: 4; }
 #page-tabs .tab { height: 24; }
 
@@ -38,5 +42,9 @@
     image-fit: tile;
     item-filter: nearest;
 }
+
+/* Eylem satırı: sekmelerden uzakta, çantanın altında. Çantadaki uygun eşyaların hepsini özel sayfalarına taşır. */
+#actions { direction: row; }
+#collect-button { grow: 1; }
 
 .item-tooltip { position: absolute; }

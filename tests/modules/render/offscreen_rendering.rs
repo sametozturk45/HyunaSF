@@ -364,6 +364,27 @@ fn polished_equipment_mirrors_its_sphere_map_where_the_texture_is_glossy() {
 }
 
 #[test]
+fn a_glossy_surface_glints_in_the_sun_only_when_it_is_told_to() {
+    let Some(mut context) = offscreen_context() else { return };
+    let mut renderer = Renderer::new(&context);
+    let glossy = GpuTexture::solid_color(&context.device, &context.queue, "glossy", [0, 0, 0, 128]);
+    let material = renderer.create_material(&context, &glossy, AlphaMode::Opaque);
+    let square = skinned_facing_square(&context, 1.0);
+    // The sun stands behind the camera, so that the square throws its glint right into it.
+    let sunny_view = FrameView { character_highlight_color: [0.1; 3], ..front_view() };
+    let mut red_with = |catches_sun_glint| {
+        let mut draw_list = DrawList::new();
+        draw_list.draw_skinned_mesh(SkinnedMeshDraw { catches_sun_glint, ..SkinnedMeshDraw::whole(&square, &material, &[], Mat4::IDENTITY) });
+        assert_eq!(renderer.render(&mut context, &sunny_view, &draw_list), FrameOutcome::Presented);
+        context.capture_image().expect("the frame can be read back").pixel(32, 32)[0]
+    };
+    // 0.1 x 6 x gloss 128/255 at the glint's middle, then the 85 % of a near character.
+    let glint = (0.6 * (128.0 / 255.0) * 0.85 * 255.0_f32).round() as u8;
+    assert!(red_with(true).abs_diff(glint) <= 4);
+    assert_eq!(red_with(false), 0);
+}
+
+#[test]
 fn the_sky_box_shows_the_face_the_camera_looks_at_upright_and_follows_the_box_proportions() {
     let Some(mut context) = offscreen_context() else { return };
     let mut renderer = Renderer::new(&context);

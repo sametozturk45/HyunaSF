@@ -42,3 +42,15 @@ fn reviving_gives_the_asked_hit_points() {
     assert!(!vitals.is_protected());
     assert!(vitals.take_damage(50).is_some());
 }
+
+#[test]
+fn a_protection_that_is_given_up_ends_at_once() {
+    let vitals = Vitals::new(10, 100);
+    assert!(!vitals.end_protection(), "there was none");
+    vitals.take_damage(10);
+    vitals.revive(100, Duration::from_secs(60));
+    assert!(vitals.end_protection());
+    assert!(!vitals.is_protected());
+    assert!(vitals.take_damage(50).is_some());
+    assert!(!vitals.end_protection(), "it is given up once");
+}

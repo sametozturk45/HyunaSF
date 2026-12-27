@@ -1,7 +1,7 @@
-/* Özel envanter: envanterin solunda, dar ekranda görev çubuğunu örtmesin diye onun üstünde; aynı çanta düzeni, beş kategori. */
+/* Özel envanter: envanterin solunda, dar ekranda görev çubuğunu örtmesin diye onun üstünde; aynı çanta düzeni, altı kategori. */
 #special-inventory { right: 258; bottom: 126; width: 234; }
 #category-tabs { direction: row; justify: between; }
-.category { width: 38; height: 38; background: $well; border-color: #2a221d; color: $muted; }
+.category { width: 32; height: 32; background: $well; border-color: #2a221d; color: $muted; }
 .category:hover { background: #2a231f; border-color: $bronze; color: $bone-bright; }
 .category:pressed { background: #4a0b0e; color: $bone-bright; }
 .category:selected { background: #8e1519c0 #4a0b0ec0; border-color: #b0493c; color: #ffe6d4; }
@@ -10,5 +10,7 @@
 #category-upgrade-items { image: "theme:modern/assets/framed-upgrade.png"; }
 #category-chests { image: "theme:modern/assets/framed-chests.png"; }
 #category-changers { image: "theme:modern/assets/framed-changers.png"; }
+#category-costumes { image: "theme:modern/assets/framed-costumes.png"; }
+#collect-button { position: absolute; left: -2; top: 1; image: "theme:modern/assets/icon-collect.png"; }
 #bag-row { direction: row; justify: between; }
 #bag { columns: 5; rows: 9; cell-size: 32; gap: 2; }

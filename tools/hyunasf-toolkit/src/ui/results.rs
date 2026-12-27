@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, RichText};
 use serde_json::Value;
 
 use super::{json_tree, table};
@@ -126,7 +126,7 @@ impl ResultView {
 
     fn show_banner(&self, ui: &mut egui::Ui) {
         let (color, message) = match self.status {
-            RunStatus::Success => (Color32::from_rgb(110, 190, 110), "✔ Başarılı (çıkış kodu 0)"),
+            RunStatus::Success => (super::theme::Palette::of(ui).success, "✔ Başarılı (çıkış kodu 0)"),
             RunStatus::ProblemsFound => (ui.visuals().warn_fg_color, "⚠ Sorun bulundu (çıkış kodu 1)"),
             RunStatus::Failed => (ui.visuals().error_fg_color, "✖ Hata (çıkış kodu 2)"),
         };

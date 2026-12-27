@@ -1,0 +1,15 @@
+// Dükkân penceresi, obsidian tema: NPC'nin sattığı eşyalar, altında al ve sat kipleri.
+// Zorunlu: `items` (5 x 8), `buy-button`, `sell-button` (açık kip `:selected`). İsteğe bağlı: `title`, `close`, `item-tooltip`.
+window#shop.window {
+    panel#header {
+        text#title.window-title "@SHOP_TITLE"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel.header-divider
+    panel#items-well.well { panel#items-tiles { slots#items } }
+    panel#mode-buttons {
+        button#buy-button.chip { text "Satın Al" }
+        button#sell-button.chip { text "Sat" }
+    }
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
+}

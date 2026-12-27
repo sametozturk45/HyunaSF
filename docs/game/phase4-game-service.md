@@ -165,7 +165,7 @@ Wine denemesindeki geri bildirimlere göre F4.9d'nin davranışı orijinale yakl
 - **Dünya tik'i 100 ms** (grup üyeleri uyarıdan sonra daha çabuk harekete geçer).
 - **Yeniden başla bekleme süresi:** ölümden sonra 3 sn dolmadan `/restart_here` ve `/restart_town` canlandırmaz, `[LS;516;<kalan sn>]` ("n saniye bekleyin") satırı gönderir (orijinal: şehir 7 sn, burada 10 sn; istenen: 3).
 - **`/restart_here` sırası düzeltildi:** karakterin kendi `CHARACTER_DEL`'i client'ın bildiği her şeyi siler; önceki sürümde çevredeki mobların yeniden gönderimi bu silmeden önce gidebiliyordu (sıra rastgele). Şimdi önce kendi DEL+ADD'i, sonra çevredekilerin görünümü gider.
-- **Canlanınca 3 sn yarı görünmez:** `AFF_REVIVE_INVISIBLE` (bit 27) 3 sn boyunca karakterin affect bayraklarında; client yarı saydam çizer (`AFFECT_REVIVE_INVISIBILITY`). Süre bitince `CHARACTER_UPDATE` ile bayrak kalkar (client yavaşça tam görünür yapar). Bu sürede mobların hedefi düşer, yeni hedef almazlar; süre sonunda tekrar odaklanırlar.
+- **Canlanınca 3 sn yarı görünmez:** `AFF_REVIVE_INVISIBLE` (bit 27) 3 sn boyunca karakterin affect bayraklarında; client yarı saydam çizer (`AFFECT_REVIVE_INVISIBILITY`). Süre bitince `CHARACTER_UPDATE` ile bayrak kalkar (client yavaşça tam görünür yapar). Bu sürede mobların hedefi düşer, yeni hedef almazlar; süre sonunda tekrar odaklanırlar. (2026-12-27'den beri saldırmak ya da beceri kullanmak korumayı süresinden önce bitirir: F4.32.)
 
 ## F4.9h — grup bütünlüğü, canlanınca yarım can
 
@@ -864,6 +864,8 @@ gözünden, haritalar arası ışınlanma, özgün (Wine) client.
 Kullanıcı kararı (2026-12-22): "Orijinale uygun olsun". Özgün: `battle.cpp` (`CalcMeleeDamage`, `NormalAttackAffect`,
 `CalcDamBonus`), `char_battle.cpp` (`CHARACTER::Damage`), `char_skill.cpp` (`FuncSplashDamage`).
 
+**2026-12-27'de değişti (F4.28):** element kuralı, sınıf saldırısı ve beceri kritiği artık Owsap'taki gibidir; aşağıdaki diğer kurallar geçerlidir.
+
 **Düz vuruşun sırası** (`combat::plain_hit`, sonuç `HitOutcome`):
 
 1. saldırı, bonuslarıyla (ırk, canavar, taş, element); savunma düşer; 3'ün altı 1-5 olur;
@@ -1161,3 +1163,179 @@ MariaDB, kendi portları, başsız bot): giriş, görev ödülü, konuşma, oyun
 **Ek (2026-12-25, commit'lenmedi):** emirlere eşya düzenleme (`EditItem`) ve biyolog ilerlemesi (`SetBiologist`) eklendi; giyili eşya
 düzenlenince görünüş ve puanlar yeniden hesaplanır. Kurallar ve doğrulama: [management-channel.md](../architecture/management-channel.md).
 Biyolog sistemi taşınmadı, yalnız kayıtlı ilerleme değişir.
+
+## F4.28 — element sistemi ve hasar hesabı Owsap'taki gibi (2026-12-27, commit'lendi)
+
+Karar (kullanıcı, 2026-12-27): "Owsap'taki gibi olsun". Başvuru: Owsap v6.2.6 `battle.cpp` (`CalcAttBonus`), `char.cpp`
+(`ComputeBattlePoints`), `char_skill.cpp`. Kapsam (varsayım): elementin tamamı, ayrıca hasar hesabının Owsap'tan ayrılan yerleri.
+
+**Element.** G = oyuncunun element gücü, C = canavarın gücü; canavarın gücü olan her element için, savunma düşülmeden önce:
+
+| Durum | Saldırıya eklenen | G = 0, C = 1 | G = 0, C = 90 |
+|---|---|---|---|
+| Altı elementin hepsi | `saldırı × (100 + (G − C) / 2) / 100` | +%100 | +%55 |
+| Canavar oyuncuya vurur | canavarın ilk elementinde hasardan `direnç × %75` düşer (önceden %30) | | |
+| Beceri | canavarın o elemente direnci (artık altı element; eksi direnç hasarı artırır) | | |
+
+**Buz eşitlendi (karar: kullanıcı, 2026-12-27):** Owsap'ta buz satırı eski formülde kalmıştır (`saldırı × (G − C) / 100`; gücü olmayan
+oyuncu C = 90'a %90 az vurur). Önce aynen taşınmıştı; şimdi buz da öbür beş elementin formülünü kullanır (`combat::attack_on_elements`).
+
+**Veri:** `data/server/locale/mob_elements.txt`, 1106 canavar (altı güç, altı direnç). 1051'i Owsap'tan; elementli olup orada bulunmayan
+55'inin değeri aynı elementte ve yakın seviyede en sık görülen değerdir (güç hep 1; varsayım). Dosyada olmayan canavar elementsizdir.
+Dosyadakilerin dirençleri `mob_proto.txt` ateş / elektrik / rüzgâr dirençlerinin yerine geçer (26 değer farklı). 362 canavar ilk kez element
+aldı; 4320..4326 karanlıktan buza geçti. Dosya eksik ya da bozuksa kanal çekirdeği açılmaz.
+
+**Hasar hesabında değişenler:**
+
+| Konu | Önce | Şimdi |
+|---|---|---|
+| Savaşçı, Sura | `2 × GÜÇ` | `(4 × GÜÇ + 2 × ÇEV) / 3` |
+| Suikastçı | `(4 × GÜÇ + 2 × ÇEV) / 3` | `(5 × ÇEV + GÜÇ) / 3` |
+| Şaman | `(4 × GÜÇ + 2 × ZEKA) / 3` | `(5 × ZEKA + ÇEV) / 3` |
+| Wolfman | `2 × GÜÇ` | `(7 × ÇEV + 2 × VIT) / 3` |
+| Beceri kritiği | iki kat | bir buçuk kat (düz vuruş iki kat kalır) |
+| Delici şansı %100'ün üstünde | etkisiz | fazlanın yarısı kadar yüzde hasar |
+| Zırh değeri | gövde, baş, ayak, kalkan | ayrıca tılsım, eldiven, kemer |
+| Büyü saldırısı bonusu | becerilerde yoktu | büyü becerilerinin saldırısına eklenir |
+| `SKILL_CHAYEOL`, `SKILL_GONGDAB` | | %20 ihtimalle iki kat, kritik ışınıyla |
+
+İsabet oranı, silah ve ok hasarı, canavarın saldırı ve savunması iki kaynakta aynıydı, değişmedi.
+
+**Bilinçli farklar:** buzun formülü öbür elementlerle aynıdır (12-27, yukarıda). Önceki kararlardan: ok kurbanın kendi savunma bonusuna takılır (12-23); beceri hasarı 0'ın altına inmez; savunma
+bonusu F4.17a'daki gibidir. **Taşınmayanlar:** silaha element basma (`__REFINE_ELEMENT_SYSTEM__`; ayrı iş: [weapon-elements.md](../plans/weapon-elements.md)), arkadan vuruş, mana kalkanı,
+parti / evlilik / monarş bonusları, canavarın kendi kritik / delici şansı (karar bekliyor).
+
+**Hedef penceresinde element (karar, kullanıcı, 2026-12-27; bitti):** Owsap'taki gibi `GC_TARGET` paketinin sonunda altı bayt element
+gücü vardır (alan `elements`; sıra elektrik, ateş, buz, rüzgâr, toprak, karanlık). Alanı `NonPlayer::target_packet` doldurur (0..100'e
+sınırlı); client her element için bir simge çizer (`docs/client/ui.md` "Hedef tahtası"). Paket 14 bayttan 20 bayta çıktığı için eski
+client yeni sunucuyla (ya da tersi) çalışmaz; yığın ve release client 2026-12-27'de birlikte yenilendi. Canlıda 401 rüzgâr,
+1101 buz simgesi gösterdi, 301 göstermedi. Simge dört temada da var (`neo` ve `obsidian` aynı gün eklendi).
+
+**Test:** `tests/unit/game/{combat,mob_elements,skill_casting,non_player,population,player_character}.rs`, `tests/in-game/{combat,archery}.rs`. Eski
+testlerde değişen sayılar yalnız yukarıdaki kurallardan gelir.
+**Doğrulama:** clippy sıfır uyarı, `cargo test --workspace` 2515 geçti / 0 kaldı / 70 atlandı. Canlıda aynı karakterle (tam vuruş, delici):
+elementsiz 301'e 162, rüzgâr canavarı 401'e 324.
+**Doğrulanmadı:** canlıda element güçlü eşya, element direnci, güçlü buz canavarı (test karakterinin saldırısı savunmayı aşmıyor), beceriler, diğer sınıflar; gerçek pencere.
+
+## F4.29 — özel envanterde kostüm sayfaları ve toplu aktarma (2026-12-27, commit'lendi)
+
+Karar (kullanıcı, 2026-12-27): kostümler özel envanterde kendi kısmına gitsin; çantadaki, özel envantere girebilen bütün eşyalar
+tek düğmeyle aktarılsın. İkisi de HyunaSF'ye özgüdür, orijinalde yoktur.
+
+**Hücreler.** Kostüm sayfaları envanter penceresinin **1170-1349** hücreleridir (4 sayfa x 45):
+`hyunasf_protocol::carried_cells::{INVENTORY_COSTUME_START, INVENTORY_COSTUME_END}`. Orijinal hücreler (taşınan 0-1079, giyili ve
+kemer 1080-1157) yerinde kaldı. Aradaki 1158-1169 bilerek boştur: sayfa hesabı hücreyi 45'e böler, sayfa 45'in katında başlamalıdır.
+Eşyalar hücre numarasıyla saklandığı için bu başlangıç değiştirilemez. Veritabanı şeması değişmedi.
+
+**Kurallar.**
+
+* Kostüm = `ITEM_COSTUME`: gövde, saç, binek, kuşak ve silah kostümü (`SpecialInventoryKind::Costumes`). Parıltılar (`ITEM_SHINING`)
+  ve evcil hayvanlar kostüm sayılmaz (varsayım).
+* Yeni kostüm (yerden, dükkândan, görevden, GM komutundan) kostüm sayfasına düşer; sayfalar doluysa diğer türlerdeki gibi alınmaz.
+* Çıkarılan kostüm kostüm sayfasına döner; sayfalar doluysa çantaya. Sürükleyerek de kostüm sayfasına bırakılabilir. Kostüm başka bir
+  kostümün yerine giyilirse eskisi, özgündeki gibi, yenisinin boşalttığı hücreye geçer.
+* Çantada duran eski kostümler kendiliğinden taşınmaz; aktarma düğmesi taşır.
+
+**Aktarma.** Oyuncu komutu `/collect_special_items` (yetki istemez, argümansız) → `PlayerCharacter::collect_special_items`: normal
+sayfalardaki (0-179), özel sayfası olan her eşya türünün sayfasına gider. Yığın önce oradaki eş yığınlara eklenir, kalanı ilk boş
+hücreye konur. Yer bulamayan eşya çantada kalır ve oyuncuya `[LS;1130]` ("yer yok") gider. Hızlı erişim çubuğu taşınan eşyayı izler.
+
+**Bedel.** Özgün Wine client bu hücreleri göstermez; oradaki kostüm ancak Rust client ile görülür.
+
+Kod: `src/shared/protocol/src/carried_cells.rs`, `src/game/src/{special_inventory,inventory,player_character,commands}.rs`. Testler:
+`tests/unit/shared/protocol/carried_cells.rs`, `tests/unit/game/{special_inventory,inventory,player_character}.rs`
+(`special_pages`), `tests/inventory/items.rs`.
+
+## F4.30 — envanteri otomatik düzenleme (2026-12-27, commit'lendi)
+
+Orijinal `do_sort_extra_inventory` → `CHARACTER::SortInventory`. Oyuncu komutu `/sort_extra_inventory <sayfalar> <sıra>`; envanter
+penceresinin "Otomatik düzenle" düğmesi `0 0` yollar.
+
+* **Sayfalar:** 0 çanta (0-179), 1-5 orijinalin özel sayfaları (kitap, taş, yükseltme, sandık, efsun), 6 kostüm sayfaları (HyunaSF'ye
+  özgü). Başka sayı çantadır (orijinaldeki gibi). **Sıra:** yalnız 0 (türe göre) vardır; başkası ya da eksik argüman hiçbir şey yapmaz.
+* **Kural:** tür, alt tür, vnum, eski hücre sırasıyla dizilir; her eşya sığdığı ilk hücreye konur. Yığınlar birleşmez (orijinalde ayrı
+  bir komuttur, `/stack_inventory`; taşınmadı).
+* **Ret:** 10 saniyede bir (`[LS;4025]`), ölüyken sessizce olmaz, simya arındırma penceresi açıkken `move_item` ile aynı satır.
+  Dışarıdaki evcil hayvanın eşyası yerinde kalır.
+
+**Orijinalden farklar.** (1) Orijinal önce bütün eşyaları çıkarıp sırayla geri koyar; sığmayan eşya yeniden girişe kadar kaybolurdu.
+Burada ya her şey yer bulur (tür sırası sığmazsa uzun eşyalar öne alınır) ya da hiçbir şey kıpırdamaz ve `[LS;1130]` gider. (2) Küçük
+eşyalar uzunların bıraktığı boşlukları doldurur. (3) Hızlı erişim çubuğu eşyayı izler; orijinal yuvaları boşaltırdı.
+
+Kod: `src/game/src/inventory_sorting.rs` (saf), `PlayerCharacter::sort_inventory`, `quickslots::sync_moved_items`,
+`commands.rs` (`SortInventory`, `GameCommand::moves_items`). Testler: `tests/unit/game/{inventory_sorting,player_character,quickslots}.rs`,
+`tests/inventory/items.rs`, `tests/in-game/dragon_soul.rs`. Dükkân tıklamasının testi de bu işle geldi: `tests/in-game/shop.rs`.
+
+## F4.31 — kamuflaj: canavarlar görmez, saldırınca biter (2026-12-27, commit'lendi)
+
+Kamuflaj (`SKILL_EUNHYUNG`, 34) önceden yalnız görünüş bitiydi (bit 18). Orijinal `FuncFindMobVictim`, `CHARACTER::OnMove(true)`,
+`FuncSplashDamage`.
+
+* **Canavarlar:** saldırgan canavar hedef ararken kamuflajlıyı ve görünmezi (bit 1) atlar (`mob_ai::nearest_target`,
+  `PlayerSnapshot::is_hidden`; dünya bunu her görünüş güncellemesinde öğrenir). **Zaten kovalayan canavar bırakmaz**, kovalar ve vurur:
+  orijinal `StateBattle` kamuflaja bakmaz. Grup arkadaşının haber verdiği hedef de aynıdır.
+* **Kamuflajı bitirenler:** silah savurmak (`FUNC_ATTACK`, `FUNC_COMBO`; boşa da olsa), düz vuruş, ok, saldırı becerisinin vuruşu, normal
+  türden olmayan destek becerisi (lanet gibi; `skill_casting::casting_is_an_attack`). Çevredeki herkes yeni görünüşü alır.
+* **Bitirmeyenler:** yürümek, beceri hareketi, normal türden destek becerisi, kimseye değmeyen saldırı becerisi. Kamuflaj basınca değil
+  **vurunca** düşer (orijinaldeki gibi).
+* **Pusu (`SKILL_AMSEOP`, 31)** kamuflajdan vurunca çarpanına 0,5 eklenir: hançersiz 1,5, hançerle 2,0 (önce 1,0 / 1,5).
+
+**Canlanma koruması:** aynı anda o da biter; bkz. F4.32 (karar: kullanıcı, 2026-12-27).
+
+**Taşınmayanlar:** beceri formüllerinin `ek` değişkeni (hiçbir formül kullanmıyor), pusunun arkadan vuruş çarpanı (kurbanın yönü izlenmiyor).
+
+Kod: `mob_ai.rs`, `world.rs` (`update_hidden`), `player_character.rs` (`end_camouflage`, `is_hidden_from_monsters`), `skill_casting.rs`
+(`damage_adjustment`), `connection.rs` (`after_own_attack`). Testler: `tests/unit/game/{mob_ai,non_player,skill_casting}.rs`,
+`tests/in-game/camouflage.rs`.
+
+## F4.32 — SP kendiliğinden yenilenir, canlanma koruması saldırınca biter (2026-12-27, commit'lendi)
+
+İkisi de kullanıcı kararı (12-27): özgündeki gibi.
+
+### SP yenilenmesi
+
+Orijinal `recovery_event` (oyuncu dalı) ve `DistributeSP` (iMethod 0). 3 saniyede bir, tamsayı bölmeyle:
+
+| Kim | Saldırırken | Yürürken | Dururken |
+|---|---|---|---|
+| Şaman, beceri grubu 2 olan Sura | 2 + azami/100 | 3 + azami·2/100 | 10 + azami·3/100 |
+| Diğerleri | 2 + azami/200 | 2 + azami/100 | canı eksikse 2 + azami/100, doluysa 9 + azami/100 |
+
+* Üstüne `POINT_SP_REGEN` yüzdesi eklenir; azami aşılmaz. Client yeni değeri puan paketiyle öğrenir.
+* **"Saldırırken / yürürken"** son 3 saniyeye bakar. Saldırı: savurma, düz vuruş, ok, saldırı becerisinin vuruşu, lanet türü beceri
+  (kamuflajı bitirenlerin aynısı). Yürüme: yer değiştirmek (yürüyüş sürdüğü sürece), beceri hareketi, bir de **canavardan vuruş almak**
+  (orijinal `pkVictim->OnMove()`).
+* Ölüde, zehirde, kanamada ve sersemlemede dolmaz. Oyuncuya zehir / kanama / sersemletme veren bir şey henüz taşınmadı; kural
+  geldiğinde çalışsın diye etki bitlerine bakar.
+* SP candan önce hesaplanır (orijinal sıra): o vuruşta canı dolacak yaralı, yaralı sayılır.
+
+### Canlanma korumasının bitmesi
+
+Süre 3 saniye (F4.9g, değişmedi). Artık daha erken biter:
+
+* **Bitirenler:** saldırmak (boşa savurmak dahil) ve beceri kullanmak. Beceride SP yetmese ya da bekleme süresi dolmasa da biter
+  (orijinal `UseSkill`: denetimlerden önce).
+* **Bitirmeyenler:** yürümek, beceri hareketi, açık bir aç/kapa becerisini kapatmak.
+* Hasar görmezlik, görünüş biti ve süre zamanlayıcısı birlikte gider; çevredeki herkes yeni görünüşü alır. Can ile ödenen beceri artık
+  korumadayken bedava değildir: koruma ödemeden önce kalkar.
+
+### Can yenilenmesi (karar: kullanıcı, 2026-12-27, özgündeki gibi)
+
+Aynı 3 saniyelik vuruşta, SP'den sonra: dururken `15 + azami·5/100`, son 3 saniyede hareket ettiyse, saldırdıysa ya da vurulduysa
+`15 + azami·1/100`; üstüne `POINT_HP_REGEN` yüzdesi. SP'yi durduran her şey (ölüm, zehir, kanama, sersemleme) canı da durdurur. Önce
+azaminin %2'siydi ve etkilere bakmıyordu.
+
+Kod: `natural_recovery.rs` (saf kural), `player_character.rs` (`recover_spell_points`, `recover_hit_points`), `vitals.rs` (`end_protection`, `note_blow`),
+`ailments.rs` (`stops_natural_recovery`), `connection.rs` (`on_recovery_tick`, `after_own_attack`, `end_revive_protection`). Testler:
+`tests/unit/game/{natural_recovery,vitals,player_character,population}.rs`, `tests/player/natural_recovery.rs`,
+`tests/in-game/revive_protection.rs`.
+
+## F4.33 — tırnaklı adları olan canavar grupları da doğar (2026-12-27, commit'lendi)
+
+`group.txt`'te lideri `"Hungriger Wildhund"` gibi tırnaklı ve boşluklu yazılan 249 grup okunamıyor, seçilince hiçbir şey doğmuyordu (açılıştaki
+`spawn rules name vnums that do not exist` uyarısı). `text_blocks.rs` artık tırnaklı alanı tek alan sayar (orijinal
+`CMemoryTextFileLoader::SplitLine`; kapanmayan tırnağın satırı atlanır). 838 grubun hepsi yüklenir. Kanal 1'in dünyası 21.045'ten 34.424 varlığa
+çıktı; köyler yaklaşık iki katı (`metin2_map_a1` 1640 → 3365), ikinci haritalar 2,5-3 katı, lonca haritaları 8 → ~270, maymun zindanları 28 →
+~850. Aynı okuyucuyu kullanan `mob_drop_item.txt`'te tırnak yok, düşürmeler değişmedi.
+
+Testler: `tests/unit/game/{text_blocks,spawn_rules}.rs` (depodaki grup dosyalarının tamamı okunur, seçilebilen her grup vardır).

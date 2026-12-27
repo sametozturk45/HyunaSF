@@ -182,6 +182,8 @@ async fn the_alchemist_opens_the_window_and_the_three_refines_answer_with_what_c
     // Nothing else is done with items meanwhile.
     move_item(&mut connection, stones[0], FIRST_DECK_CELL).await;
     line(&mut connection, REFINE_WINDOW_OPEN_LINE).await;
+    say(&mut connection, "/sort_extra_inventory 0 0").await;
+    line(&mut connection, REFINE_WINDOW_OPEN_LINE).await;
 
     // Two stones become one: of the next class (or purity), or of the same one.
     for (refinement, next) in [(DragonSoulRefinement::Grade, STONE + 1000), (DragonSoulRefinement::Step, STONE + 100)] {

@@ -192,8 +192,10 @@ tooltip {
 .item-tooltip .special-title { font-size: 13; text-color: #ffd670; }
 .item-tooltip .description, .item-tooltip .normal { text-color: #c8d2e2; }
 .item-tooltip .condition { text-color: #d6bc7c; }
-.item-tooltip .positive, .item-tooltip .bonus { text-color: #82d9a4; }
-.item-tooltip .rare-bonus { text-color: #aef0c4; }
+/* Efsun renkleri bütün temalarda ortaktır: temel yeşil, sonradan eklenen mavi, nadir mor. */
+.item-tooltip .positive { text-color: #82d9a4; }
+.item-tooltip .bonus { text-color: #8fb8ff; }
+.item-tooltip .rare-bonus { text-color: #d3a4ff; }
 .item-tooltip .random-bonus { text-color: #7af6d4; }
 .item-tooltip .negative, .item-tooltip .disabled { text-color: #f08285; }
 .item-tooltip .look-title { text-color: #93bce8; }

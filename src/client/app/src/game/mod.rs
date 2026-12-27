@@ -8,6 +8,7 @@
 //! * [`player_skill`] (pure): the skill in use: walking up to a far target, the motion, the moments it hits.
 //! * [`actor_animation`]: which motion an actor plays (stand, move, attack, flinch, die) and the blended pose.
 //! * [`actor_fade`] (pure): how an actor grows solid when it appears and fades away when it leaves.
+//! * [`concealment`] (pure): how much is seen of somebody who hides, and by whom.
 //! * [`archery`] (pure): how near an archer has to be and what keeps an arrow on the string.
 //! * [`area_map`] (pure): the large picture of the whole map: where its marks lie, whom the pointer names.
 //! * [`atlas`] (pure): which map a game world position is on.
@@ -22,6 +23,7 @@
 //! * [`game_scene`]: the map around the played character, the actors on it and the camera behind the character.
 //! * [`skill_book`] (pure): which skills the skill page lists and how their training is shown.
 //! * [`skill_tooltip`] (pure): what the pointer on a skill says, with the numbers of the skill at its level.
+//! * [`shop`] (pure): what choosing an item in a shop means, what it costs and what a shopkeeper pays.
 //! * [`chat_history`] (pure): the sent chat lines the arrow keys of the chat input bring back.
 //! * [`chat_window`] (pure): whom a typed line is for, the colors of the chat and how its newest lines fade.
 //! * [`mouse_controls`] (pure): what the mouse buttons do in the world: walk and attack, attack until it falls, turn the camera.
@@ -40,6 +42,8 @@ pub mod atlas;
 pub mod character_status;
 pub mod chat_history;
 pub mod chat_window;
+pub mod concealment;
+pub mod condition_effects;
 pub mod dragon_soul;
 pub mod dragon_soul_refinement;
 pub mod effect_mesh_animation;
@@ -55,6 +59,7 @@ pub mod item_bonus_texts;
 pub mod item_on_item;
 pub mod item_tooltip;
 pub mod mini_map;
+pub mod monster_elements;
 pub mod mouse_controls;
 pub mod network;
 pub mod particle_effect;
@@ -67,6 +72,7 @@ pub mod quest_log;
 pub mod quick_slots;
 pub mod screens;
 pub mod sent_flight;
+pub mod shop;
 pub mod shortcuts;
 pub mod skill_book;
 pub mod skill_tooltip;

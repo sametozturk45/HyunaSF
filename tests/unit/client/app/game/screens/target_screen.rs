@@ -36,7 +36,7 @@ fn rank_texts() -> InterfaceTexts {
 }
 
 fn wild_dog(health: Option<TargetHealth>) -> Option<ShownTarget> {
-    Some(ShownTarget { title: "Lv.1 (1.Seviye) Yabani Köpek".to_owned(), health, can_allow_emotion: false })
+    Some(ShownTarget { title: "Lv.1 (1.Seviye) Yabani Köpek".to_owned(), health, elements: Vec::new(), can_allow_emotion: false })
 }
 
 /// The width of the part `id`, after a layout.
@@ -119,11 +119,95 @@ fn a_selected_player_can_be_allowed_to_show_emotions_for_two() {
         // A monster has no such button to click.
         target_board.set_target(&mut host, wild_dog(None));
         assert_eq!(width_of(&mut host, &target_board, EMOTION_ALLOW_BUTTON_ID), 0.0, "{theme_name}");
-        target_board.set_target(&mut host, Some(ShownTarget { title: player_title("Cabbar", 12), health: None, can_allow_emotion: true }));
+        target_board.set_target(&mut host, Some(ShownTarget { title: player_title("Cabbar", 12), health: None, elements: Vec::new(), can_allow_emotion: true }));
         assert!(width_of(&mut host, &target_board, EMOTION_ALLOW_BUTTON_ID) > 0.0, "{theme_name}");
         let button = host.desktop.view(target_board.handle).unwrap().structure().find(EMOTION_ALLOW_BUTTON_ID).unwrap();
         let handle = target_board.handle;
         assert_eq!(target_board.handle_event(&mut host, &InterfaceEvent::ButtonClicked { screen: handle, button }), Some(TargetRequest::AllowEmotion), "{theme_name}");
+    }
+}
+
+/// The class of every element picture that is shown, first place first; an unshown one has no width.
+fn shown_element_classes(host: &mut InterfaceHost, target_board: &TargetScreen) -> Vec<&'static str> {
+    let shown_ids: Vec<&str> = ELEMENT_ICON_IDS.into_iter().filter(|id| width_of(host, target_board, id) > 0.0).collect();
+    let view = host.desktop.view(target_board.handle).unwrap();
+    shown_ids
+        .into_iter()
+        .map(|id| {
+            let classes: Vec<&str> = MonsterElement::ALL.map(MonsterElement::class_name).into_iter().filter(|class| view.has_class(id, class)).collect();
+            assert_eq!(classes.len(), 1, "{id} shows one element");
+            classes[0]
+        })
+        .collect()
+}
+
+fn monster_with(elements: &[MonsterElement]) -> Option<ShownTarget> {
+    Some(ShownTarget { elements: elements.to_vec(), ..wild_dog(None).unwrap() })
+}
+
+#[test]
+fn the_elements_of_the_monster_stand_side_by_side_and_go_with_it() {
+    for theme_name in THEME_NAMES {
+        let (mut host, mut target_board) = target_board(theme_name);
+        target_board.set_target(&mut host, wild_dog(None));
+        assert!(shown_element_classes(&mut host, &target_board).is_empty(), "{theme_name}: no element, no picture");
+
+        target_board.set_target(&mut host, monster_with(&[MonsterElement::Ice, MonsterElement::Wind]));
+        assert_eq!(shown_element_classes(&mut host, &target_board), ["ice", "wind"], "{theme_name}");
+        let view = host.desktop.view(target_board.handle).unwrap();
+        let [first, second] = [0, 1].map(|place| view.rectangle(view.structure().find(ELEMENT_ICON_IDS[place]).unwrap()));
+        assert_eq!((first.top, second.left - first.left), (second.top, 32.0), "{theme_name}");
+
+        // Another monster: nothing of the one before stays.
+        target_board.set_target(&mut host, monster_with(&[MonsterElement::Fire]));
+        assert_eq!(shown_element_classes(&mut host, &target_board), ["fire"], "{theme_name}");
+        target_board.set_target(&mut host, wild_dog(None));
+        assert!(shown_element_classes(&mut host, &target_board).is_empty(), "{theme_name}");
+        target_board.set_target(&mut host, monster_with(&MonsterElement::ALL));
+        assert_eq!(shown_element_classes(&mut host, &target_board).len(), ELEMENT_COUNT, "{theme_name}");
+    }
+}
+
+/// What is under the pointer in the middle of the part `id`.
+fn is_hit_in_its_middle(host: &InterfaceHost, target_board: &TargetScreen, id: &str) -> bool {
+    let view = host.desktop.view(target_board.handle).unwrap();
+    let part = view.structure().find(id).unwrap();
+    let rectangle = view.rectangle(part);
+    view.hit_test([rectangle.left + rectangle.width * 0.5, rectangle.top + rectangle.height * 0.5]).is_some_and(|hit| hit.element == part)
+}
+
+#[test]
+fn the_picture_of_an_element_says_its_name_under_the_pointer() {
+    let mut texts = InterfaceTexts::default();
+    texts.add_file("SUNGMAHEE_GATE_MAP_ELEMENT_ICE\tEis\n".as_bytes(), CodePage::Windows1254);
+    for theme_name in THEME_NAMES {
+        let mut host = InterfaceHost::new(ThemeLibrary::discover().unwrap().theme_directory(theme_name), texts.clone());
+        let mut target_board = TargetScreen::open(&mut host).unwrap();
+        target_board.set_target(&mut host, monster_with(&[MonsterElement::Fire, MonsterElement::Ice]));
+        host.desktop.layout(SURFACE, &RoughSizes);
+        let view = host.desktop.view(target_board.handle).unwrap();
+        // The name of the interface texts, and the client's own where they have none.
+        assert_eq!((view.text("element-tooltip-1"), view.text("element-tooltip-2")), (Some("Ateş"), Some("Eis")), "{theme_name}");
+        // The names follow the monster.
+        target_board.set_target(&mut host, monster_with(&MonsterElement::ALL));
+        host.desktop.layout(SURFACE, &RoughSizes);
+        let view = host.desktop.view(target_board.handle).unwrap();
+        assert_eq!((view.text("element-tooltip-1"), view.text("element-tooltip-6")), (Some("Şimşek"), Some("Karanlık")), "{theme_name}");
+        for icon_id in ELEMENT_ICON_IDS {
+            assert!(is_hit_in_its_middle(&host, &target_board, icon_id), "{theme_name}: {icon_id} is not reached by the pointer");
+        }
+    }
+}
+
+#[test]
+fn every_element_has_a_picture_of_its_own() {
+    for theme_name in THEME_NAMES {
+        let (mut host, mut target_board) = target_board(theme_name);
+        target_board.set_target(&mut host, monster_with(&MonsterElement::ALL));
+        host.desktop.layout(SURFACE, &RoughSizes);
+        let view = host.desktop.view(target_board.handle).unwrap();
+        let pictures: std::collections::BTreeSet<String> = ELEMENT_ICON_IDS.iter().map(|id| format!("{:?}", view.style(view.structure().find(id).unwrap()).unwrap().values("image"))).collect();
+        assert_eq!(pictures.len(), ELEMENT_COUNT, "{theme_name}: {pictures:?}");
     }
 }
 

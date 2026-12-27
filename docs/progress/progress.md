@@ -945,6 +945,119 @@ kullanıcı onayıyla yeniden kuruldu (oyunda kimse yokken), test hesabı başs�
 yeniden girince eşya ve parası aynıydı. **Doğrulanmadı:** tam o anda giriş
 canlıda (saniyenin altında bir aralık; yalnız testte).
 
+**2026-12-27 (F4.28 element sistemi ve Owsap hasar hesabı, commit'lendi, Files Geliştirici):** **karar (kullanıcı, 12-27):**
+Owsap'taki gibi. 1106 canavarın element gücü ve direnci `data/server/locale/mob_elements.txt`'te; oyuncunun element gücü ve
+direnci Owsap formülüyle işliyor; sınıf saldırısı, beceri kritiği ve zırh hesabı da Owsap'a uyduruldu. Kurallar ve sayılar:
+`docs/game/phase4-game-service.md` "F4.28". Doğrulama: workspace testleri (2515) yeşil, clippy sıfır uyarı; canlıda aynı
+karakter elementsiz 301'e 162, rüzgâr canavarı 401'e 324 vurdu. **Doğrulanmadı:** element güçlü eşya / direnç, güçlü buz
+canavarı, beceriler ve diğer sınıflar canlıda; gerçek pencere. Yığın (`channel-1`) yeniden kuruldu.
+**Kararlar (kullanıcı, 12-27):** silaha element basma ayrı bir iş olarak yapılacak (`docs/plans/weapon-elements.md`, başlanmadı);
+canavarın elementi hedef penceresinde görünecek (bitti, aşağıdaki iki paragraf). Buzun Owsap'taki farklı formülü
+öbür elementlerle eşitlendi (karar: kullanıcı, 12-27; aşağıda "buz elementi eşitlendi").
+
+**2026-12-27 (F4.28 hedefin elementleri: paket alanı ve sunucu, commit'lendi, Tool Developer):** `GC_TARGET` 14 bayttan 20 bayta
+çıktı: sonda `elements: [u8; 6]` (`tools/protocol-gen/extensions/target_elements.txt`; ayrıntı `docs/architecture/protocol.md`
+"Bugünkü ek tanımlar"). Sunucu `NonPlayer::target_packet` içinde canavarın güçleriyle doldurur (0..100'e sınırlı; elementsizde altı
+sıfır). Üretilen kodda yalnız `Target` ve onun yerleşim / golden testleri değişti. Doğrulama: sunucu (534), protokol, araç (559) ve
+entegrasyon (171; 64 atlandı) testleri yeşil, client'ın `hyunasf-app` ve `hyunasf-client` crate'leri dışında clippy sıfır uyarı; iki kural
+bozuldu, ikisi de yakalandı. **Doğrulanmadı:** canlıda ve gerçek pencerede; bütün workspace (client çizimi o sırada sürüyordu).
+Özgün Wine client bu paketi okuyamaz (kabul edilmiş bedel, karar 5, 12-21). **Yığın bilerek yeniden kurulmadı:** eski release client
+canavar seçince bağlantısını kaybederdi; yığını ve release client'ı birlikte Client Geliştirici yeniler.
+
+**2026-12-27 (U11 / F4.28 hedefin elementleri: client, commit'lendi, Client Geliştirici):** hedef penceresi seçili canavarın
+elementlerini simgeyle gösteriyor (klasik, modern); ayrıntı `docs/client/ui.md` "Hedef tahtası". Doğrulama: `cargo test --workspace` 2522
+geçti / 0 kaldı / 70 atlandı, clippy sıfır uyarı; başsız canlı koşuda 401 rüzgâr, 1101 buz simgesi, 301 simgesiz. **Doğrulanmadı:**
+gerçek pencere; canlıda birden çok elementli canavar ve seçili oyuncu. **Yığın (`channel-1`) ve release client birlikte yenilendi**
+(oyunda kimse yokken). ~~**Sıradaki:** `neo` ve `obsidian` temalarına element parçası~~ (bitti, aşağıdaki paragraf). **Bulgu (karar
+kullanıcının):** klasik temada uzun canavar adı can göstergesinin altına giriyor (ör. "Siyah Rüzgar Askeri").
+
+**2026-12-27 (U11 hedefin elementleri: `neo` ve `obsidian`, commit'lendi, Arayüz Tasarımcısı):** iki temanın hedef penceresi de
+elementleri can yazılarının altında, ortalı bir yuvada gösteriyor (`themes/{neo,obsidian}/target.*`; ayrıntı `docs/client/ui.md`
+"Hedef tahtası"). Doğrulama: önizleme 0 / 1 / 2 / 6 simgeyle 1x / 1,5x / 2x, 0 uyarı; `cargo test -p hyunasf-app` 519 yeşil; başsız
+canlı koşuda 401 iki temada rüzgâr, 1101 `obsidian`da buz, 301 `obsidian`da simgesiz. **Doğrulanmadı:** gerçek pencere; canlıda
+birden çok elementli canavar ve seçili oyuncu; `neo`da 1101 ve 301'in görüntüsü (tıklama binek atına geldi). Element birim testleri
+yalnız klasik ve moderni sınıyor (istek: Client Geliştirici). Rust değişmedi; release client ve yığın yeniden kurulmadı, gerek yok.
+
+**2026-12-27 (F4.29 özel envanterde kostüm sayfaları ve toplu aktarma: sunucu, commit'lendi, Files Geliştirici):** **karar
+(kullanıcı, 12-27).** Kostümler envanterin 1170-1349 hücrelerine gidiyor; `/collect_special_items` çantadaki uygun eşyaların hepsini
+özel sayfalarına taşıyor. Kurallar: `docs/game/phase4-game-service.md` "F4.29". Derleme kırılmasın diye araçlarda tek satır eklendi
+(`management/items.rs`, `Costumes => "Kostümler"`). Doğrulama: workspace testleri 2531 geçti / 0 kaldı / 70 atlandı, clippy sıfır uyarı;
+beş kural bozuldu, hepsi yakalandı. **Doğrulanmadı:** canlıda. **Yığın bilerek yeniden kurulmadı:** eski client 1170 ve sonrasını
+giyili eşya sanıyor, kostüm oyuncunun gözünde kaybolurdu; yığını ve release client'ı birlikte Client Geliştirici yeniler.
+**Sıradaki (client ve temalar, devredildi):** kostüm kategorisi, aktarma düğmesi, element simgelerine ipucu, modern temada C / I
+düğmeleri. **Bulgu:** o iki düğme `#bar-body` kutusunun (588 genişlik) dışında, 596'da duruyor; `ScreenView::hit_test` üst
+kutusundan taşan parçaya bilerek tıklatmaz. Canlıda doğrulandı: ikisi tıklamaya yanıt vermiyor, soldaki fare düğmesi veriyor.
+
+**2026-12-27 (F4.29 temalar: `neo` ve `obsidian`, commit'lendi, Arayüz Tasarımcısı):** özel envantere `category-costumes` ve
+`collect-button`, hedef penceresinin element simgelerine `element-tooltip-1..6` eklendi; ayrıntı `docs/client/ui.md` "Özel envanter" ve
+"Hedef tahtası". Görev çubuğu: `obsidian`daki Karakter / Envanter düğmeleri üst kutularının içinde ve fareye yanıt veriyor (önizleme);
+`neo`da ikisi de baştan beri gizli (`display: none`), taşan parça yok. Doğrulama: önizleme 1x / 1,5x / 2x, 0 uyarı; `cargo test -p hyunasf-app` 519 yeşil (Client Geliştirici'nin o anki ağacıyla).
+**Doğrulanmadı:** canlıda ve gerçek pencerede (düğmelerin işi ve ipucu metni mantıkla gelir). Rust'a dokunulmadı; release client ve yığın
+yeniden kurulmadı. **Karar kullanıcının:** `neo` görev çubuğunda Karakter / Envanter düğmeleri görünsün mü.
+
+**2026-12-27 (U12 kostüm kategorisi, aktarma düğmesi, element ipucu, modern C / I düğmeleri: client, commit'lendi, Client
+Geliştirici):** özel envantere altıncı kategori "Kostümler" (hücre 1170-1349) ve `/collect_special_items` gönderen aktarma düğmesi,
+hedefin element simgelerine ad ipucu (`modern`, `classic`), `modern` görev çubuğunda tıklanmayan iki düğmenin düzeltmesi (`#menu` artık
+kökün çocuğu, görünümü yerinde). "1080 ve sonrası giyilidir" varsayımı client'tan kalktı. Ayrıntı `docs/client/ui.md` "Özel envanter",
+"Hedef tahtası", U12. Doğrulama: workspace testleri 2537 geçti / 0 kaldı / 70 atlandı (bozulan kuralları yakaladılar), clippy sıfır uyarı;
+başsız canlı koşu: iki düğme, 18 kostümün aktarılması ve yeniden girişte yerinde kalması, giyme / çıkarma / sayfaya sürükleme / atma
+sorusu, "Buz" ipucu. F4.29'un sunucu tarafı da böylece canlıda denendi. **Doğrulanmadı:** gerçek pencere; `[LS;1130]` satırı; canlıda
+rüzgâr ipucu. **Yığın (`channel-1`) ve release client birlikte yenilendi** (oyunda kimse yokken). ~~Sıradaki: klasik temada
+`category-costumes` ve `collect-button`~~ (aynı gün yapıldı, Tool Developer, commit'lendi: ad tablosu + yeniden üretilen `special-inventory`;
+workspace testleri 2537 / 0 / 70, clippy sıfır uyarı, başsız canlı koşuda kostüm sayfası klasikte açıldı. **Doğrulanmadı:** gerçek pencere,
+klasikte aktarma düğmesine tıklama. Temalar diskten okunduğu için release client ve yığın yeniden kurulmadı).
+
+**2026-12-27 (F4.30 envanteri otomatik düzenleme: sunucu, commit'lendi, Files Geliştirici):** `/sort_extra_inventory 0 0` çantayı türe
+göre diziyor; orijinalin sığmayan eşyayı kaybeden hatası taşınmadı. Kurallar: `docs/game/phase4-game-service.md` "F4.30". Doğrulama:
+workspace testleri 2550 geçti / 0 kaldı / 70 atlandı, clippy sıfır uyarı; dört kural bozuldu, hepsi yakalandı. Canlıda (test hesabı) 46 eşya
+kayıpsız dizildi, ikinci istek reddedildi, yeniden girişte düzen aynıydı. Yığın (`channel-1`) yeniden kuruldu (oyunda kimse yokken).
+**Doğrulanmadı:** düğmeyle (client'a devredildi); canlıda evcil hayvan ve hızlı erişim.
+**Teşhis (kullanıcı isteği, aynı gün; Client Geliştirici ile Arayüz Tasarımcısı'na devredildi):** (1) becerinin hareketi var, efekti yok: hareket
+betiğindeki `Effect` / `EffectToTarget` olayları çizilmiyor. (2) Demircinin parlaması: aday `character_gloss` (güneş parıltısı, dokunun alfası
+0-1 arasındaysa her karaktere eklenir); kesinleşmedi. (3) Satıcı: sunucu `GC_SHOP / START` yolluyor (canlıda 9003 için 24 kalem),
+client'ta dükkân ekranı yok. (4) Temel ve eklenen efsun `modern`, `neo`, `obsidian`da aynı renk. (5) Düzenleme düğmesi bağlı değil.
+
+**2026-12-27 (klasik tema: dükkân ekranı, efsun renkleri, düzenleme ipucu, commit'lendi, Tool Developer):** `shop` ekranı
+`shopdialog` dökümünden üretildi (sözleşme: `docs/client/ui.md` "Kimlik sözleşmesi"); öbür dükkân kiplerinin düğmeleri gizli. Eklenen
+efsun `#8fb8ff`, nadir `#d3a4ff` oldu (orijinalden bilinçli sapma, kullanıcı isteği; işareti üreticide ve `common.css`te). Düzenleme
+düğmesinin ipucu "Otomatik düzenle"; bunun için ad tablosuna `tooltip_texts` alanı geldi (`docs/setup/tools.md`). Temada değişen: `common.css`,
+`inventory.ui`, yeni `shop.ui` / `shop.css`. Doğrulama: üretici testi temayla bayt bayt aynı, workspace testleri 2551 geçti / 0 kaldı /
+70 atlandı, clippy sıfır uyarı, `interface_viewer` önizlemeleri 0 uyarı. **Doğrulanmadı:** dükkân canlıda ve gerçek pencerede (ekran
+mantığı Client Geliştirici'de, henüz yok); renkler gerçek bir eşyanın ipucunda. Yığın ve release client yeniden kurulmadı.
+
+**2026-12-27 (`neo` ve `obsidian`: dükkân görünümü, efsun renkleri, düzenleme ipucu; commit'lendi, Arayüz Tasarımcısı):** `shop.ui` /
+`shop.css` iki temada da yazıldı; ipucunda temel efsun yeşil, eklenen mavi, nadir mor; `sort-button` ipucu "Otomatik düzenle". Ayrıntı:
+`docs/client/ui.md` "Dükkân penceresi: temalar" ve "Eşya ipucu". Doğrulama: önizleme 1x / 1,5x / 2x (dolu, seçili, basılı, devre dışı, uzun başlık; envanterle yan yana 1280 x 720), 0 uyarı; renkler ipucu
+zemininde önizlendi; `cargo test -p hyunasf-app` 526 yeşil; başsız canlı koşuda envanter iki temada 0 uyarı, `neo`da temel efsun yeşil ve
+GM satırları renkli. **Doğrulanmadı:** `shop` canlıda (ekran mantığı henüz yok, sözleşme testi de bu yüzden `shop`a bakmıyor);
+mavi ve mor satır canlıda (bakılan eşyalarda eklenmiş efsun yoktu); gerçek pencerede fare. Temalar diskten okunur, yeniden derleme gerekmez.
+
+**2026-12-27 (U13 dükkân, beceri efektleri, parıltı, düzenleme düğmesi, efsun ayrımı: client, commit'lendi, Client Geliştirici):** yukarıdaki
+"Teşhis"in beş maddesi. (1) Saldırı ve beceri hareketlerinin efektleri kademesine göre çiziliyor, açık kalan becerilerin aurası da
+(`docs/client/game.md` "Beceri efektleri"). (2) Güneş parıltısı artık yalnız oyuncularda. **Demircinin nedeni o değilmiş:** parlaklık, değiştirilmiş
+dokusunun içine boyalı ("Ekipman parlaması"). (3) Dükkân penceresi: listeleme, satın alma, sorarak satma, ret metinleri (`docs/client/ui.md`
+"Dükkân: mantık (U13)"). (4) `modern`de efsun renkleri, bütün temalarda eklenen efsundan önce boşluk. (5) `sort-button` bağlandı. Doğrulama:
+workspace testleri 2573 geçti / 0 kaldı / 70 atlandı, clippy sıfır uyarı; altı kural bozuldu, hepsi yakalandı; başsız canlı koşu (test hesabı): beceri 61, 62, 63 ve
+aura, alma / satma / kapanma / yeniden açılma, dizme, mavi efsun. **Doğrulanmadı:** gerçek pencere; başka oyuncunun becerisi; sürükleyerek satma ve
+ret pencereleri canlıda. Release client yeniden kuruldu; yığına dokunulmadı.
+**Bulgular (karar kullanıcının):** (a) sunucuda SP kendiliğinden yenilenmiyor (can yenileniyor); SP'si biten karakter beceri kullanamaz, "beceri çalışmıyor"
+gibi görünür. (b) Demircinin dokusu değişsin mi. (c) Satıcının 50901 kalemi client'ın eşya listesinde yok, hücresi boş görünür. (d) `classic`
+sorusunda uzun metin (yığın satın alma) çerçeveden taşıyor; genişlik özgündeki gibi sabit.
+
+**2026-12-27 (gizlenme: client, commit'lendi, Client Geliştirici):** kullanıcı "kamuflaj hâlâ görünmez yapmıyor" dedi: önceki işte yalnız
+efekti eklenmişti. Kamuflaj, canlanma koruması ve görünmezlik artık gövdeyi saydamlaştırıyor (kendisi ve yöneticiler %50, başkaları hiç
+görmez); ad, efekt ve seçme de buna uyar. Ayrıntı `docs/client/game.md` "Gizlenme". Doğrulama: clippy sıfır uyarı, workspace testleri yeşil,
+canlanma sonrası canlı kare. **Doğrulanmadı:** canlıda beceri 34, ikinci oyuncunun gözü, gerçek pencere. Release client yeniden kuruldu,
+yığına dokunulmadı. Sunucu kalanı (canavarların görmemesi, saldırınca bozulma) Files Geliştirici'ye devredildi.
+
+**2026-12-27 (F4.31 kamuflaj: sunucu, commit'lendi, Files Geliştirici):** yeni hedef arayan canavar kamuflajlıyı ve görünmezi görmez (zaten
+kovalayan bırakmaz, orijinaldeki gibi); savurma, vuruş, ok, saldırı becerisinin vuruşu ve lanet türü beceri kamuflajı bitirir, çevre yeni görünüşü
+alır; pusu (31) kamuflajdan daha sert vurur. Ayrıntı `docs/game/phase4-game-service.md` F4.31. Doğrulama: clippy sıfır uyarı, workspace testleri
+yeşil (uçtan uca `tests/in-game/camouflage.rs`). Yığın `channel-1` ile yenilendi; test hesabı girip yürüdü.
+**Doğrulanmadı:** kamuflajın kendisi canlıda (test hesabında beceri 34'ü bilen ninja yok), ikinci oyuncunun gözü.
+**Bulgu (karar kullanıcının):** canlanma koruması orijinalde saldırınca ya da beceri kullanınca kalkar; burada 3 saniye dolana kadar sürer, korunan
+oyuncu hasar almadan vurabilir. Öneri: orijinaldeki gibi kalksın.
+
 **2026-12-27 (binekte saldırı: client, Client Geliştirici):** binekte savurma karakteri ilerletmiyor; saldırıdan sonra yola
 çıkan binek hemen koşuyor, kaymıyor (koşarken vurulunca da). İki neden de client'taydı: binicinin betiğindeki adım bineğe uygulanıyordu ve binek
 kendi saldırı klibinin (6 saniyeye kadar) bitmesini bekliyordu. Ayrıntı `docs/client/game.md` "Binekler". Doğrulama: clippy sıfır uyarı,
@@ -952,7 +1065,43 @@ workspace testleri yeşil (2594), canlıda başsız: Sura ve binek 20601 ile esk
 binekte ilerleyen ırkların (ninja, lycan) canlısı; başka oyuncunun bineği (aynı kod, ikinci hesap gerekir). Release client yenilendi; sunucuya
 dokunulmadı.
 
-**Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~, ~~F4.21a binek kostümleri~~ (2026-12-22; ardından öneri F4.21b at) (2026-12-21; canlıya geçti, 2026-12-22; sırada AR7 ve `item_award` atışı kararı), ~~Q6 köy başlangıç görevleri~~ (Q6a 2026-12-20, Q6b 2026-12-22), F4.12b kalanları (~~durum etkileri~~ F4.23a, 2026-12-23; ~~ok becerileri ve ok hasarı~~ F4.23b, 2026-12-23; ~~buff kaydı ve SP düşümü~~ F4.26, 2026-12-24), araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
+**2026-12-27 (demircinin dokusu, commit'lendi, Client Geliştirici):** **kararlar (kullanıcı, 12-27):** SP kendiliğinden yenilensin; canlanma
+koruması özgündeki gibi saldırınca / beceri kullanınca kalksın (ikisi Files Geliştirici'ye devredildi); demircinin dokusu değişsin. Doku hazır
+(`docs/client/game.md` "Demirci"), geçici bir paketle görüntüleyicide dört açıdan ve başsız oyunda eski hâliyle yan yana bakıldı. Kalıcı pakete
+konması Tool Developer'a devredildi; o bitene kadar oyunda eski doku görünür. **Doğrulanmadı:** gerçek pencere. **Karar (kullanıcı, 12-27):** buz elementinin
+formülü öbür beş elementle eşitlensin (F4.28; Files Geliştirici'ye devredildi).
+
+**2026-12-27 (demircinin dokusu pakette, commit'lendi, Tool Developer):** yeni doku `hyunasf_ui` paketinde; hem özgün client'ın klasörüne kuruldu
+hem `data/client/pack` kopyası yenilendi. Kaynak `tools/client-ui/pack/ymir work/npc/blacksmith/`; yenileme adımları `docs/setup/tools.md`
+"`hyunasf_ui` paketini yenilemek". Doğrulama: `pack extract` çıktısı hazır dosyayla bayt bayt aynı; pakette önceki 9 dosya duruyor, içerikleri aynı;
+iki client'ın da paketlerinde okunan kopyası değişen tek yol bu doku; görüntüleyicide önce / sonra dört açı (tendeki turuncu ışık yok, demirin ucu
+kızgın); clippy sıfır uyarı, workspace testleri yeşil (2594; 70 atlandı). **Doğrulanmadı:** çalışan oyun (Rust ve özgün client), gerçek pencere. Açık
+client yeni dokuyu yeniden başlatılınca görür; ikili yeniden derlenmedi. **Bulgu (karar kullanıcının):** hesaplanan okuma sırasına göre
+`hyunasf_ui` içindeki `uirestart.py` ve `uiaffectshower.py` okunmuyor, `root` paketindeki özgün kopyalar öncelikli. Bu değişiklikten önce de
+böyleydi; yalnız özgün client'ı ilgilendirir (geri sayımlı ölüm penceresi, etki kaldırma) ve çalışan client'ta denenmedi.
+
+**2026-12-27 (F4.32 SP yenilenmesi ve canlanma koruması, commit'lendi, Files Geliştirici):** SP 3 saniyede bir kendiliğinden dolar
+(özgün miktarlar: saldırırken az, dururken çok; şaman ve ikinci grup Sura'da fazla); canlanma koruması saldırınca ya da beceri kullanınca
+hemen biter, çevre yeni görünüşü alır. Ayrıntı `docs/game/phase4-game-service.md` F4.32. Doğrulama: clippy sıfır uyarı, workspace testleri
+yeşil (2609); kurallar bilerek bozulunca testler kırmızıya döndü; `channel-1` yığını yeniden kuruldu (imaj doğrulandı), test hesabının
+Sura'sında Enerji 50 → 76 → 141 görüldü (vuruş başına 13, formülün verdiği). **Doğrulanmadı:** canlanma korumasının bitmesi canlıda (ölüp
+kalkmak gerekir), ikinci oyuncunun gözü, gerçek pencere. Client koduna dokunulmadı, release client yeniden kurulmadı.
+
+**2026-12-27 (F4.32 eki can yenilenmesi, F4.33 canavar grupları, commit'lendi, Files Geliştirici):** **kararlar (kullanıcı, 12-27):** can da
+özgündeki gibi yenilensin (dururken 15 + %5, hareket ederken 15 + %1; zehir ve kanama durdurur); tırnaklı adı olan gruplar da yüklensin.
+`group.txt`'in 838 grubunun hepsi doğuyor (önce 589); kanal 1'in dünyası 21.045'ten 34.424 varlığa çıktı, köyler yaklaşık iki kat kalabalık.
+Ayrıntı `docs/game/phase4-game-service.md` F4.32, F4.33. Doğrulama: clippy sıfır uyarı, workspace testleri yeşil (2614); `channel-1` yeniden
+kuruldu (imaj doğrulandı), açılıştaki `vnums that do not exist` uyarıları kalktı; test hesabında can 1 → 67 → 199 (vuruş başına 66, formülün
+verdiği). **Doğrulanmadı:** yeni yoğunluğun oyunda nasıl hissettirdiği ve çok oyunculu yükü; client'ın kare hızı.
+
+**2026-12-27 (F4.28 eki: buz elementi eşitlendi, commit'lendi, Files Geliştirici):** **karar (kullanıcı, 12-27):** buz da öbür beş elementin
+formülünü kullanır (`100 + fark / 2`); Owsap'tan bilinçli sapma. Buz gücü olmayan oyuncu 90 güçlü buz canavarına artık %90 az değil %55 fazla
+saldırıyla vurur. Ayrıntı `docs/game/phase4-game-service.md` F4.28. Doğrulama: clippy sıfır uyarı, workspace testleri yeşil (2614; altı elementin
+aynı sonucu verdiği sınanıyor); `channel-1` yeniden kuruldu (beş servis de yeni imajda). **Doğrulanmadı:** hasar farkı canlıda. Test hesabı
+2656'ya (buz gücü 50) vurdu ama saldırısı savunmayı aşmıyor: eski sunucuda da yenisinde de vuruş 0..3; 4326'ya (güç 90) vurulamadı. Daha güçlü bir
+karakter gerekir. Release client yenilenmedi (client kodu değişmedi).
+
+**Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~, ~~F4.21a binek kostümleri~~ (2026-12-22; ardından öneri F4.21b at) (2026-12-21; canlıya geçti, 2026-12-22; sırada `item_award` atışı kararı; ~~AR7~~ F4.28, 2026-12-27), ~~Q6 köy başlangıç görevleri~~ (Q6a 2026-12-20, Q6b 2026-12-22), F4.12b kalanları (~~durum etkileri~~ F4.23a, 2026-12-23; ~~ok becerileri ve ok hasarı~~ F4.23b, 2026-12-23; ~~buff kaydı ve SP düşümü~~ F4.26, 2026-12-24), araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
 kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2
 (at / buffi sayfaları; önce karar: binek ve yardımcı client'ta / sunucuda yokken bu sayfalar yalnız gösterim olur).
 
@@ -1232,6 +1381,36 @@ Hafıza notu: eski C++ kaynağını (`extern/legacy`) okumak yerine port edilmi�
   karşılaştırıldı. Classic-theme gerçek veri testi artık paket -> döküm -> tema zincirini baştan sona Rust'la çalıştırıp
   depodaki tema dosyalarıyla karşılaştırıyor. Python betiği ve testi kullanıcı onayıyla silindi; `tools/client-ui/`
   altında yalnız ad tablosu ve `pack/` kaldı.
+- **Araçlar: ToolKit'in yeni arayüzü + `manage` (2026-12-24, commit'lendi):** ToolKit baştan aşağı oyunun `modern` temasıyla
+  yeniden çizildi (renkler `common.css`'ten, süsler temanın resimlerinden; üst gezinme çubuğu, açık tema parşömen). Yeni
+  sayfalar: Sunucu, Oyuncular (envanter, eşya verme, para, hesap engeli), Günlükler (kayıt tabloları + canlı günlük). Aynı
+  işler komut satırında: `hyunasf-tools manage`. Kurallar ve sınırlar `docs/setup/tools.md` "`manage`". Doğrulama: birim
+  testleri, yazma işleri geçici MariaDB'de, sayfalar başsız ekran görüntüsüyle (koyu / açık, 1280×720 ve 900×560).
+  **Doğrulanmadı:** canlı veritabanına yazma ve verilen eşyanın oyunda görünmesi, düğmelere fareyle basma, 1280'den geniş
+  pencere. Bulgular: Rust sunucusu kayıt tablolarına yazmıyor; oyundaki karaktere anında eşya için
+  yönetim kanalı gerekir. **Kararlar (kullanıcı, 2026-12-24):** sunucu olayları **ayrı, yeni bir log veritabanına** yazacak
+  (ad varsayımı `hyn_log`, var olan `hyn_account` düzenine göre; şema DB Admin, yazma Files Geliştirici); yönetim kanalı
+  eklenecek (Files Geliştirici). İkisi bitince ToolKit'in bağlanması Tool Geliştirici'de → `docs/progress/tools-requests.md`.
+- **Araçlar: yönetim kanalı ve `hyn_log` bağlandı (2026-12-25, commit'lendi):** ToolKit ve `hyunasf-tools manage` değişiklikleri
+  kanal açıksa çalışan sunucuya yaptırıyor, kapalıysa eskisi gibi korumayla veritabanına yazıyor; kanal var ama konuşulamıyorsa
+  hiçbir şey yazmıyor. Yeni: `online`, `kick`, `announce`, `logs --type / --days`; ToolKit'te Oyundan at, Duyuru yap, oyundaki
+  karakterler, günlüklerde tür ve dönem süzgeci. Günlükler `hyn_log`'dan okunuyor, kurulu değilse açıkça söylüyor. Araçlar
+  veritabanı portunu artık `src/.env` içindeki `MARIADB_HOST_PORT`'tan alıyor. Kurallar: `docs/setup/tools.md` "`manage`".
+  Doğrulama: geçici MariaDB + geçici db / auth / çekirdek ve oyundaki başsız istemciyle verme, silme, para, atma, duyuru ve ret
+  durumları; bütün workspace testleri; ToolKit sayfaları başsız ekran görüntüsüyle (koyu / açık, 1280 ve 800 genişlik).
+  **Canlıya kuruldu (kullanıcı onayı, 2026-12-25 23:23):** yığın yeni kodla yeniden kuruldu, `hyn_log` oluşturuldu, `src/.env`'e
+  `MANAGEMENT_KEY` eklendi. Üç çekirdekli canlı yığında test hesabıyla verme, silme, duyuru, atma ve kayıtları denendi. Geri dönüş:
+  imaj `hyunasf:before-hyn-log`, veritabanı yedeği `build/backup/before-hyn-log-20261225-2322.sql.gz`. Release ikilileri kuruldu.
+  **Doğrulanmadı:** ToolKit düğmelerine fareyle basma, gerçek client penceresinde görünüm. Bekleyen (kullanıcı): kayıtların saklama süresi.
+- **Araçlar: oyuncu düzenleme (2026-12-25, commit'lendi):** ToolKit'te eşya düzenleme (adet, efsun, taş), EP verme ve Biyolog sekmesi;
+  komutlar `manage edit-item`, `change-cash`, `set-biologist`. Zemindeki taş dokusu kaldırıldı, değişiklik mesajları kısaldı
+  (kullanıcı isteği); para ve silme değişikliği sayfada hemen görünür. Kurallar: `docs/setup/tools.md` "`manage`".
+  Doğrulama: birim testleri, yazma işleri geçici MariaDB'de, sayfalar ve pencereler başsız ekran görüntüsüyle (koyu; açık temada
+  Biyolog), komutlar canlı veride yalnız önizlemeyle. **Doğrulanmadı:** düğmelere fareyle basma, canlı veritabanına yazma.
+  **Sınır:** eşya ve biyolog düzenleme oyuncu oyundayken kapalı; sunucu isteği `docs/progress/tools-requests.md`'de.
+  **Bulgular (karar kullanıcının):** biyolog ve nesne market oyun çekirdeğinde yok, bu yüzden biyolog ilerlemesi ve EP şimdilik oyunda
+  etkisiz; `biolog_rewards.apply_type` sütunu `POINT_*` adları taşıyor ama orijinal kod sırasını `APPLY_*` numarası olarak
+  kullanıyor (ilk görevin "POINT_MAX_HP 60" ödülü büyük olasılıkla başka bir özelliğe gidiyor).
 - `ClientPackageCryptInfo` portu (görev #15, düşük öncelik).
 - Faz 4: oyun çekirdeği; Lua quest motoru kararı o aşamada.
 - **R1 Granny BitKnit + animasyon (2026-11-29):** `formats/granny/bitknit.rs` (BitKnit 2, pybg3 portu; sıkıştırılmış

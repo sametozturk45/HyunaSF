@@ -1,9 +1,12 @@
 //! "Ana sayfa": the overview (how much data there is, whether it is healthy), a quick search across items and mobs,
 //! and the entries opened last.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use eframe::egui::{self, Align2, CornerRadius, Rect, RichText, Sense};
+use hyunasf_tools::management::presence::Presence;
+use hyunasf_tools::management::stack::ServiceState;
 
 use super::PageEvent;
 use super::items::paint_item_icon;
@@ -15,8 +18,9 @@ use crate::catalog::quests::QuestOverview;
 use crate::settings::{RecentEntry, RecentKind};
 use crate::ui::asset_service::AssetService;
 use crate::ui::loadable::Loadable;
+use crate::ui::management::Overview;
 use crate::ui::navigation::Page;
-use crate::ui::theme::{self, CONTROL_RADIUS, Palette, spacing, text_size};
+use crate::ui::theme::{self, Palette, spacing, text_size};
 use crate::ui::widgets::{self, Tone};
 
 /// Search hits shown per kind.
@@ -33,6 +37,9 @@ pub struct HomeData<'a> {
     pub quests: &'a Loadable<QuestOverview>,
     pub checks: Option<&'a Loadable<CheckSummary>>,
     pub recent_entries: &'a [RecentEntry],
+    /// The running game, once read.
+    pub overview: Option<&'a Overview>,
+    pub overview_problem: Option<&'a str>,
 }
 
 pub fn status_tone(status: HealthStatus) -> Tone {
@@ -50,9 +57,9 @@ fn result_row(ui: &mut egui::Ui, id_salt: impl egui::AsIdSalt, title: &str, capt
     let _ = id_salt;
     let interaction = widgets::Interaction::of(ui, &response);
     if interaction.hover > 0.0 {
-        ui.painter().rect_filled(interaction.pressed_rect(rect), CornerRadius::same(CONTROL_RADIUS), interaction.blend(palette.surface, palette.surface_raised, palette.surface_pressed));
+        ui.painter().rect_filled(interaction.pressed_rect(rect), CornerRadius::ZERO, interaction.blend(palette.surface, palette.surface_raised, palette.surface_pressed));
     }
-    interaction.paint_focus_ring(ui, rect.shrink(2.0), CONTROL_RADIUS);
+    interaction.paint_focus_ring(ui, rect.shrink(2.0));
     let response = interaction.finish(response);
     let well = Rect::from_center_size(egui::pos2(rect.left() + 28.0, rect.center().y), egui::vec2(40.0, 40.0));
     leading(ui, well);
@@ -68,9 +75,8 @@ fn result_row(ui: &mut egui::Ui, id_salt: impl egui::AsIdSalt, title: &str, capt
 
 fn item_row(ui: &mut egui::Ui, catalog: &Catalog, vnum: u32, assets: &mut AssetService) -> Option<PageEvent> {
     let item = catalog.item(vnum)?;
-    let palette = Palette::of(ui);
     result_row(ui, ("item_row", vnum), &item.name, &item_type_label(&item.item_type), &format!("#{vnum}"), |ui, well| {
-        ui.painter().rect_filled(well, CornerRadius::same(CONTROL_RADIUS), palette.surface_raised);
+        widgets::paint_well(ui, well);
         paint_item_icon(ui, well.shrink(3.0), item, assets, 1.0);
     })
     .then_some(PageEvent::OpenItem(vnum))
@@ -80,10 +86,24 @@ fn mob_row(ui: &mut egui::Ui, catalog: &Catalog, vnum: u32) -> Option<PageEvent>
     let mob = catalog.mob(vnum)?;
     let palette = Palette::of(ui);
     result_row(ui, ("mob_row", vnum), &mob.name, &format!("{} · Seviye {}", mob_type_label(&mob.mob_type), mob.level), &format!("#{vnum}"), |ui, well| {
-        ui.painter().circle_filled(well.center(), 20.0, palette.tint(palette.danger));
+        widgets::paint_medallion(ui, well.center(), 20.0, palette.danger);
         crate::ui::icons::paint(ui.painter(), well.shrink(9.0), crate::ui::icons::Icon::Mobs, palette.danger);
     })
     .then_some(PageEvent::OpenMob(vnum))
+}
+
+/// The server tile: value, caption and tone.
+fn server_state(services: &[ServiceState], failed: bool) -> (String, String, Tone) {
+    let running = services.iter().filter(|service| service.running).count();
+    if failed {
+        ("!".to_string(), "Servislerin durumu okunamadı".to_string(), Tone::Danger)
+    } else if running == 0 {
+        ("Kapalı".to_string(), "Hiçbir servis çalışmıyor".to_string(), Tone::Danger)
+    } else if running < services.len() {
+        ("Eksik".to_string(), format!("{} servisten {running} tanesi çalışıyor", services.len()), Tone::Warning)
+    } else {
+        ("Açık".to_string(), format!("{running} servis çalışıyor"), Tone::Success)
+    }
 }
 
 impl HomePage {
@@ -94,9 +114,9 @@ impl HomePage {
             ui.set_width(ui.available_width() - spacing::MEDIUM);
             widgets::page_header(ui, "Hoş geldin", "Sunucu verilerine genel bakış. Bir kutuya tıklayarak ilgili sayfaya geçebilirsin.");
 
-            // Overview tiles: four in a row when there is room, two otherwise.
+            // Overview tiles: three in a row when there is room, two otherwise.
             let width = ui.available_width();
-            let columns = if width >= 900.0 { 4 } else { 2 };
+            let columns = if width >= 900.0 { 3 } else { 2 };
             let tile_width = (width - spacing::LARGE * (columns as f32 - 1.0)) / columns as f32;
             let count = |value: Option<usize>| value.map_or_else(|| "…".to_string(), |count| grouped_number(count as i64));
             let catalog = data.catalog.ready();
@@ -106,7 +126,21 @@ impl HomePage {
                 Some(Loadable::Failed(_)) => ("!".to_string(), "Denetim çalışmadı".to_string(), Tone::Danger),
                 Some(Loadable::Ready(summary)) => (summary.status().label().to_string(), format!("{} hata · {} uyarı", summary.errors(), summary.warnings()), status_tone(summary.status())),
             };
+            let characters = data.overview.map_or(&[][..], Overview::characters);
+            let online = characters.iter().filter(|character| matches!(character.presence, Presence::Online { .. })).map(|character| character.account_id).collect::<BTreeSet<_>>().len();
+            let (server_value, server_caption, server_tone) = match data.overview {
+                None if data.overview_problem.is_some() => ("!".to_string(), "Durum okunamadı".to_string(), Tone::Danger),
+                None => ("…".to_string(), "Durum okunuyor".to_string(), Tone::Neutral),
+                Some(overview) => server_state(&overview.stack.services, overview.stack.problem.is_some()),
+            };
+            let (player_value, player_caption) = match data.overview.map(|overview| &overview.facts) {
+                Some(Ok(_)) => (grouped_number(characters.len() as i64), format!("karakter · {online} hesap oyunda")),
+                Some(Err(_)) => ("!".to_string(), "Veritabanı okunamadı".to_string()),
+                None => ("…".to_string(), "karakter".to_string()),
+            };
             let tiles = [
+                (Page::Server, "Sunucu", server_value, server_caption, server_tone),
+                (Page::Players, "Oyuncular", player_value, player_caption, Tone::Neutral),
                 (Page::Items, "Eşyalar", count(catalog.map(|catalog| catalog.items.len())), "kayıtlı eşya".to_string(), Tone::Neutral),
                 (Page::Mobs, "Canavarlar", count(catalog.map(|catalog| catalog.mobs.len())), "canavar, NPC ve nesne".to_string(), Tone::Neutral),
                 (Page::Quests, "Görevler", count(data.quests.ready().map(|quests| quests.quests.len())), "görev".to_string(), Tone::Neutral),

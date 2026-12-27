@@ -1,0 +1,6 @@
+/* Dükkân: envanterin hemen solunda, onunla aynı tabandan (özel envanterin açılış yeri). */
+#shop { right: 258; bottom: 126; width: 206; }
+#items { align-self: center; columns: 5; rows: 8; cell-size: 32; gap: 2; }
+/* Açık kip asıl eylem gibi kızarır. */
+.chip:selected { background: #a82022 #640f12; border-color: #ee8a68; }
+.chip:selected text { text-color: #fbe9dc; }

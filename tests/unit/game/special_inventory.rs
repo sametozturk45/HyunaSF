@@ -1,6 +1,7 @@
 //! Unit tests of `src/game/src/special_inventory.rs`; compiled into that module as its `tests` child.
 
 use super::*;
+use hyunasf_protocol::generated::constants::{COSTUME_ACCE, COSTUME_BODY, COSTUME_HAIR, COSTUME_MOUNT, COSTUME_WEAPON};
 
 fn item(vnum: u32, kind: u32, sub_type: u32) -> ItemTable {
     ItemTable { vnum, kind: kind as u8, sub_type: sub_type as u8, ..ItemTable::default() }
@@ -18,6 +19,10 @@ fn every_special_cell_belongs_to_the_kind_whose_pages_hold_it() {
     assert_eq!(SpecialInventoryKind::of_cell(900), Some(SpecialInventoryKind::BonusChangers));
     assert_eq!(SpecialInventoryKind::of_cell(1079), Some(SpecialInventoryKind::BonusChangers));
     assert_eq!(SpecialInventoryKind::of_cell(1080), None, "the first worn cell");
+    assert_eq!(SpecialInventoryKind::of_cell(1169), None, "nothing lies between the belt and the costumes");
+    assert_eq!(SpecialInventoryKind::of_cell(1170), Some(SpecialInventoryKind::Costumes));
+    assert_eq!(SpecialInventoryKind::of_cell(1349), Some(SpecialInventoryKind::Costumes));
+    assert_eq!(SpecialInventoryKind::of_cell(1350), None);
 }
 
 #[test]
@@ -41,6 +46,9 @@ fn each_kind_takes_its_own_items_and_no_others() {
     assert_eq!(takers(&item(27987, ITEM_USE, 0)), [SpecialInventoryKind::Chests], "a chest by its number alone");
     assert_eq!(takers(&bonus_changer), [SpecialInventoryKind::BonusChangers]);
     assert_eq!(takers(&bonus_adder), [SpecialInventoryKind::BonusChangers]);
+    for sub_type in [COSTUME_BODY, COSTUME_HAIR, COSTUME_MOUNT, COSTUME_ACCE, COSTUME_WEAPON] {
+        assert_eq!(takers(&item(57571, ITEM_COSTUME, sub_type)), [SpecialInventoryKind::Costumes]);
+    }
     assert!(takers(&sword).is_empty());
 }
 

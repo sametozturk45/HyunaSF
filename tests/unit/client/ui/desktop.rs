@@ -160,6 +160,19 @@ fn a_carried_item_can_be_dropped_on_the_world_or_let_go() {
 }
 
 #[test]
+fn the_logic_can_let_go_of_an_item_in_the_middle_of_a_drag() {
+    let (mut desktop, _) = desktop_with_inventory();
+    assert!(!desktop.let_go_of_carried_item(), "nothing is carried");
+    desktop.pointer_moved(Some(cell_center(3)));
+    desktop.pointer_button_changed(PointerButton::Primary, true);
+    desktop.pointer_moved(Some(cell_center(9)));
+    assert!(desktop.let_go_of_carried_item());
+    assert!(desktop.pointer_button_changed(PointerButton::Primary, false), "the release is still the interface's");
+    assert_eq!(desktop.carried_item(), None);
+    assert_eq!(desktop.take_events(), Vec::new());
+}
+
+#[test]
 fn a_replaced_screen_keeps_its_handle_place_and_drag_and_lets_go_of_the_pointer() {
     let (mut desktop, inventory) = desktop_with_inventory();
     let second = desktop.open(inventory_view(), ScreenRole::Window);

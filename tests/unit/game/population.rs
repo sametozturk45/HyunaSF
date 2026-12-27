@@ -126,6 +126,22 @@ fn a_killing_hit_reports_the_kill_and_the_corpse_vanishes_and_the_wolf_returns()
 }
 
 #[test]
+fn a_monster_has_the_elements_of_the_table_and_keeps_them_when_it_comes_back() {
+    let mut arena = Arena::new([(101, wolf())].into(), &[]);
+    arena.population.set_elements(MobElementTable::parse("101\t0\t50\t0\t0\t0\t0\t0\t-30\t0\t0\t0\t0").unwrap());
+    let tables: HashMap<u32, MobTable> = [(101, wolf())].into();
+    let wolf = arena.population.spawn_map(&arena.world, 1, &[spawn_at(101, 4_000, 4_000, false, 10, None)], &tables, 0, || 70)[0];
+    let fire = |arena: &Arena, vid: u32| arena.population.defender_profile(vid).map(|defender| defender.mob_elements.0[crate::combat::ELEMENT_FIRE]);
+    assert_eq!(fire(&arena, wolf), Some(50));
+    arena.hit(wolf, 500, 1_000).unwrap();
+    arena.tick(3_001);
+    arena.tick(13_002);
+    let returned = *arena.population.mobs.keys().next().unwrap();
+    assert_ne!(returned, wolf);
+    assert_eq!(fire(&arena, returned), Some(50));
+}
+
+#[test]
 fn an_aggressive_monster_strikes_a_player_in_sight() {
     let mut arena = Arena::new([(101, wolf())].into(), &[spawn_at(101, 1_000, 1_000, true, 0, None)]);
     headers(&mut arena.inbox);
@@ -225,10 +241,12 @@ fn a_revived_player_is_left_alone_for_a_while() {
     arena.tick(1_000);
     arena.tick(3_000);
     assert_eq!(arena.hero.vitals.snapshot().hit_points, 1_000, "the protected hero is not hurt");
+    assert_eq!(arena.hero.vitals.time_since_blow(), None);
     arena.hero.vitals.revive(1_000, std::time::Duration::ZERO);
     arena.tick(5_000);
     arena.tick(8_000);
     assert!(arena.hero.vitals.snapshot().hit_points < 1_000, "after the protection the wolf attacks again");
+    assert!(arena.hero.vitals.time_since_blow().is_some(), "the blow is noted for the recovery of the spell points");
 }
 
 #[test]

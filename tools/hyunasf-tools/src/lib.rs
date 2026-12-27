@@ -14,6 +14,7 @@
 //! * [`data_check`] validates the locale data files with line numbers (used by `data-check`).
 //! * [`game_data`] is the relation index (drops, spawns, chests, crafting, upgrades, bonuses, shops, quest items).
 //! * [`generators`] regenerates derived source files from the C++ source / file tree (used by `generate`).
+//! * [`management`] reads and changes the running game: characters, items, accounts, logs (used by `manage`).
 //! * [`packets`] frames and decodes game packets (used by `packet-table` / `packet-dump`).
 //! * [`localization`] gives item / mob names and item descriptions in every client language.
 //! * [`context`] knows where the data lives; [`output`] prints a result as text or JSON; [`issues`] is the shared
@@ -31,10 +32,12 @@ pub mod game_data;
 pub mod generators;
 pub mod issues;
 pub mod localization;
+pub mod management;
 pub mod output;
 pub mod packets;
 pub mod proto;
 pub mod quest;
+pub mod stack_environment;
 pub mod uiscript_dump;
 
 // The pack reader moved to the shared `hyunasf-assets` crate; the old path stays valid.

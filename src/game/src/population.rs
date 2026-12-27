@@ -14,6 +14,7 @@ use crate::companions::{APPEAR_SPREAD_UNITS, CompanionKind, FOLLOW_INTERVAL_MS, 
 use crate::combat::{self, DefenderProfile, HitGain, HitOutcome};
 use crate::experience;
 use crate::metin_stone;
+use crate::mob_elements::MobElementTable;
 use crate::mob_ai::approach_point;
 use crate::motion_data::MotionCatalog;
 use crate::non_player::{Life, MOB_KIND_MONSTER, MOB_KIND_STONE, MobAction, NonPlayer, time_reached};
@@ -70,6 +71,8 @@ pub struct Population {
     mobs: HashMap<u32, NonPlayer>,
     random: fastrand::Rng,
     catalog: Option<SpawnCatalog>,
+    /// The elements the monsters get when they appear; empty until [`Self::set_elements`].
+    elements: MobElementTable,
     /// Last identity handed out to a group of mobs.
     last_group_id: u32,
     /// Groups whose master died: a new group of the same rule appears when the time comes (original regen event).
@@ -113,12 +116,17 @@ impl Default for Population {
 
 impl Population {
     pub fn new(random: fastrand::Rng) -> Self {
-        Self { mobs: HashMap::new(), random, catalog: None, last_group_id: 0, pending_groups: Vec::new(), selections: HashMap::new() }
+        Self { mobs: HashMap::new(), random, catalog: None, elements: MobElementTable::default(), last_group_id: 0, pending_groups: Vec::new(), selections: HashMap::new() }
     }
 
     /// Gives the population the groups and tables it needs to create monsters on its own.
     pub fn set_catalog(&mut self, catalog: SpawnCatalog) {
         self.catalog = Some(catalog);
+    }
+
+    /// The elements of the monsters that appear from now on.
+    pub fn set_elements(&mut self, elements: MobElementTable) {
+        self.elements = elements;
     }
 
     /// Creates the planned mobs of one map and lets players see them. `next_vid` hands out the identities.
@@ -129,6 +137,7 @@ impl Population {
         for spawn in planned {
             let Some(table) = mobs.get(&spawn.vnum) else { continue };
             let mut mob = NonPlayer::new(next_vid(), map_index, spawn, table, self.catalog.as_ref().map(|catalog| catalog.motions.get(spawn.vnum)).unwrap_or_default(), now_ms, &mut self.random);
+            mob.elements = self.elements.of(spawn.vnum);
             mob.group = spawn.group_slot.map(|slot| {
                 *group_ids.entry(slot).or_insert_with(|| {
                     self.last_group_id += 1;
@@ -241,7 +250,8 @@ impl Population {
             let Some(old) = self.mobs.remove(&old_vid) else { continue };
             // A monster that comes back stands at a new random place of its area.
             let spawn = old.spawn.relocated(&mut self.random);
-            let reborn = NonPlayer::new(next_vid(), old.map_index, &spawn, &old.table, old.motion, now_ms, &mut self.random);
+            let mut reborn = NonPlayer::new(next_vid(), old.map_index, &spawn, &old.table, old.motion, now_ms, &mut self.random);
+            reborn.elements = old.elements;
             world.spawn_non_player(reborn.vid, reborn.map_index, reborn.x, reborn.y, reborn.appearance_packets());
             self.mobs.insert(reborn.vid, reborn);
         }
@@ -580,6 +590,7 @@ pub fn credit_kill(world: &World, kill: &KillReport) {
 fn strike_player(world: &World, mob: &NonPlayer, player: &PlayerSnapshot, random: &mut fastrand::Rng) -> Option<Reflection> {
     let hit = combat::plain_hit(mob.strike_kind(), &mob.attacker_profile(), &player.defender, player.vitals.snapshot().hit_points, random);
     let after = player.vitals.take_damage(i64::from(hit.damage))?;
+    player.vitals.note_blow();
     for packet in combat::hit_packets(player.vid, &hit) {
         world.broadcast_around(player.vid, packet);
     }

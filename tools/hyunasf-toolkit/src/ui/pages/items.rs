@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use eframe::egui::{self, Align2, Color32, CornerRadius, Rect, RichText, Sense, Vec2};
+use eframe::egui::{self, Align2, Color32, Rect, RichText, Sense, Vec2};
 use hyunasf_tools::localization::NameKind;
 
 use super::PageEvent;
@@ -18,7 +18,7 @@ use crate::ui::filter_panel::{self, ItemPanelState};
 use crate::ui::icons::Icon;
 use crate::ui::relations::{self, Relations};
 use crate::ui::translations;
-use crate::ui::theme::{self, CONTROL_RADIUS, Palette, spacing, text_size};
+use crate::ui::theme::{self, Palette, spacing, text_size};
 use crate::ui::widgets::{self, Tone};
 
 const CARD_MINIMUM_WIDTH: f32 = 264.0;
@@ -162,7 +162,7 @@ impl ItemsPage {
             widgets::card(ui, |ui| {
                 ui.horizontal(|ui| {
                     let (icon_rect, _) = ui.allocate_exact_size(egui::vec2(132.0, 148.0), Sense::hover());
-                    ui.painter().rect_filled(icon_rect, CornerRadius::same(CONTROL_RADIUS + 3), palette.surface_raised);
+                    widgets::paint_well(ui, icon_rect);
                     paint_item_icon(ui, icon_rect.shrink(10.0), item, assets, 4.0);
                     ui.add_space(spacing::LARGE);
                     ui.vertical(|ui| {
@@ -196,9 +196,12 @@ impl ItemsPage {
                             }
                         });
                         ui.add_space(spacing::LARGE);
+                        if widgets::primary_button(ui, Some(Icon::Gift), "Bir oyuncuya ver").clicked() {
+                            event = Some(PageEvent::GiveItem(item.vnum));
+                        }
                         match assets.item_model(item.vnum) {
                             Some(model_path) => {
-                                if widgets::primary_button(ui, Some(Icon::Cube), "3D modeli göster").clicked() {
+                                if widgets::ghost_button(ui, Some(Icon::Cube), "3D modeli göster").clicked() {
                                     event = Some(PageEvent::ShowModel { title: item.name.clone(), model_path: model_path.to_string() });
                                 }
                             }
@@ -397,7 +400,7 @@ fn item_card(ui: &mut egui::Ui, rect: Rect, item: &ItemRecord, assets: &mut Asse
     widgets::paint_card_background(ui, rect, &response);
 
     let icon_well = Rect::from_min_size(rect.min + egui::vec2(14.0, 14.0), egui::vec2(64.0, rect.height() - 28.0));
-    ui.painter().rect_filled(icon_well, CornerRadius::same(CONTROL_RADIUS), palette.surface_raised);
+    widgets::paint_well(ui, icon_well);
     paint_item_icon(ui, icon_well.shrink(4.0), item, assets, 1.75);
 
     let text_left = icon_well.right() + 14.0;

@@ -1,6 +1,8 @@
 //! Searching, filtering and sorting the catalog for the gallery pages. Pure: works on record slices and returns
 //! positions, so the galleries never copy records.
 
+use hyunasf_tools::management::players::CharacterSummary;
+
 use super::filters::{ItemFilters, MobFilters, RelationSets};
 use super::records::{ItemRecord, MobRecord};
 
@@ -87,6 +89,8 @@ impl SortOrder {
 pub enum SearchHit {
     Item(u32),
     Mob(u32),
+    /// A character, by its id.
+    Player(u32),
     Quest(String),
 }
 
@@ -110,7 +114,7 @@ fn match_rank(search: &SearchText, name: &str, search_names: &str, vnum: u32, vn
 }
 
 /// The best matches for `text` among items, mobs and quest names: at most `limit_per_kind` of each, best first.
-pub fn global_search(items: &[ItemRecord], mobs: &[MobRecord], quest_names: &[&str], text: &str, limit_per_kind: usize) -> Vec<SearchHit> {
+pub fn global_search(items: &[ItemRecord], mobs: &[MobRecord], quest_names: &[&str], players: &[CharacterSummary], text: &str, limit_per_kind: usize) -> Vec<SearchHit> {
     let search = SearchText::new(text);
     if search.is_empty() {
         return Vec::new();
@@ -121,6 +125,7 @@ pub fn global_search(items: &[ItemRecord], mobs: &[MobRecord], quest_names: &[&s
     };
     let mut hits = best(items.iter().filter_map(|item| Some((match_rank(&search, &item.name, &item.search_names, item.vnum, item.vnum_end)?, item.name.len(), SearchHit::Item(item.vnum)))).collect());
     hits.extend(best(mobs.iter().filter_map(|mob| Some((match_rank(&search, &mob.name, &mob.search_names, mob.vnum, mob.vnum)?, mob.name.len(), SearchHit::Mob(mob.vnum)))).collect()));
+    hits.extend(best(players.iter().filter_map(|player| Some((match_rank(&search, &player.name, &fold_for_search(&player.login), player.id, player.id)?, player.name.len(), SearchHit::Player(player.id)))).collect()));
     hits.extend(best(quest_names.iter().filter_map(|name| Some((match_rank(&search, name, "", 0, 0).filter(|rank| *rank > 0)?, name.len(), SearchHit::Quest((*name).to_string())))).collect()));
     hits
 }
@@ -214,10 +219,10 @@ mod tests {
     fn global_search_ranks_exact_and_prefix_matches_first() {
         let records = items();
         let mobs = vec![MobRecord { vnum: 101, name: "Sword Master".to_string(), ..MobRecord::default() }];
-        let hits = global_search(&records, &mobs, &["sword_quest", "other"], "sword", 1);
+        let hits = global_search(&records, &mobs, &["sword_quest", "other"], &[], "sword", 1);
         assert_eq!(hits, [SearchHit::Item(10), SearchHit::Mob(101), SearchHit::Quest("sword_quest".to_string())]);
-        assert_eq!(global_search(&records, &mobs, &[], "19", 5)[0], SearchHit::Item(19));
-        assert!(global_search(&records, &mobs, &["a"], "  ", 5).is_empty());
+        assert_eq!(global_search(&records, &mobs, &[], &[], "19", 5)[0], SearchHit::Item(19));
+        assert!(global_search(&records, &mobs, &["a"], &[], "  ", 5).is_empty());
     }
 
     #[test]

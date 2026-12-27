@@ -769,15 +769,31 @@ fn a_worn_item_gives_its_own_bonuses_and_those_of_its_stones_and_attributes_move
     // The health: the plain 500 of the attribute and what five more constitution are worth.
     let per_health = i64::from(blessed.job().initial_points().hit_points_per_health);
     assert_eq!(blessed.max_hit_points(), bare.max_hit_points() + 500 + 5 * per_health);
-    // The attack: a warrior gets two per strength, the stone adds its ten.
+    // The attack: a warrior gets four thirds per strength, the stone adds its ten.
     let (plain, strong) = (bare.attacker_profile(Some(&tables)).unwrap(), blessed.attacker_profile(Some(&tables)).unwrap());
-    assert_eq!(strong.attack_grade, plain.attack_grade + 2 * 12 + 10);
+    assert_eq!(strong.attack_grade, plain.attack_grade + 4 * 12 / 3 + 10);
     // The defense follows the constitution (5 * 100 / 125 with the four the character trained).
     assert_eq!(blessed.defender_profile(Some(&tables)).defense_grade, 1 + (4 + 5) * 100 / 125);
     // The client is shown the sums; the saved table keeps what was trained.
     let points = blessed.points_packet();
     assert_eq!((points.points[POINT_ST], points.points[POINT_HT]), (6 + 12, 4 + 5));
     assert_eq!((blessed.table().st, blessed.table().ht), (6, 4));
+}
+
+/// Talismans, gloves and belts protect like the other armor (Owsap); a bracelet has no armor value of its own.
+#[test]
+fn gloves_talismans_and_belts_count_as_armor() {
+    use hyunasf_protocol::generated::constants::{ARMOR_GLOVE, ARMOR_PENDANT, ARMOR_WRIST, ITEM_ARMOR, ITEM_BELT};
+    use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem};
+    let defense_with = |kind: u32, sub_type: u32| {
+        let gear = ItemTable { vnum: 23_089, size: 1, kind: kind as u8, sub_type: sub_type as u8, values: [0, 15, 0, 0, 0, 20], ..ItemTable::default() };
+        let tables = BootTables { items: [(gear.vnum, gear)].into(), ..BootTables::default() };
+        let mut character = warrior();
+        character.inventory.load(vec![PlayerItem { id: 1, window: WINDOW_EQUIPMENT, pos: 0, vnum: 23_089, count: 1, ..PlayerItem::default() }], Some(&tables));
+        character.defender_profile(Some(&tables)).defense_grade
+    };
+    let bare = defense_with(ITEM_ARMOR, ARMOR_WRIST);
+    assert_eq!([(ITEM_ARMOR, ARMOR_GLOVE), (ITEM_ARMOR, ARMOR_PENDANT), (ITEM_BELT, 0)].map(|(kind, sub_type)| defense_with(kind, sub_type)), [bare + 15 + 2 * 20; 3]);
 }
 
 #[test]
@@ -1307,9 +1323,25 @@ fn an_attribute_bonus_tells_the_client_everything_that_follows_from_it() {
 #[test]
 fn a_regeneration_bonus_makes_the_natural_recovery_bigger() {
     let mut character = warrior();
-    assert_eq!(character.with_hit_point_regeneration(40), 40);
+    character.vitals.take_damage(500);
+    let before = character.vitals.snapshot();
+    let plain = 15 + before.max_hit_points / 100;
+    assert_eq!(character.recover_hit_points(Activity::Moving), Some(character.hit_points_change_packet(plain, before.hit_points + plain)));
     character.add_affect(Affect::plain(crate::affects::AFFECT_QUEST, POINT_HP_REGEN as u8, 50, 300));
-    assert_eq!(character.with_hit_point_regeneration(40), 60);
+    character.recover_hit_points(Activity::Moving);
+    assert_eq!(character.vitals.snapshot().hit_points, before.hit_points + plain + plain + plain / 2);
+}
+
+#[test]
+fn hit_points_stop_at_the_maximum_and_do_not_raise_the_dead() {
+    let character = warrior();
+    character.vitals.recover(i64::MAX);
+    assert_eq!(character.recover_hit_points(Activity::Resting), None, "nothing is missing");
+    character.vitals.take_damage(1);
+    let maximum = character.vitals.snapshot().max_hit_points;
+    assert_eq!(character.recover_hit_points(Activity::Resting), Some(character.hit_points_change_packet(1, maximum)));
+    character.vitals.take_damage(i64::MAX);
+    assert_eq!(character.recover_hit_points(Activity::Resting), None);
 }
 
 #[test]
@@ -1552,4 +1584,210 @@ fn an_item_is_taken_away_wherever_it_is() {
         assert!(character.take_away_item(id, None).is_none());
     }
     assert_eq!(character.inventory.items().count(), 0);
+}
+
+/// Item table of the tests of the costume pages and of the button that fills the special pages.
+mod special_pages {
+    use super::*;
+    use hyunasf_protocol::generated::constants::{COSTUME_BODY, ITEM_COSTUME, ITEM_FLAG_STACKABLE, ITEM_METIN, ITEM_SKILLBOOK, METIN_NORMAL, WEARABLE_BODY};
+    use hyunasf_protocol::generated::tables::{ItemIDRangeTable, ItemTable, PlayerItem};
+
+    const BOOK: u32 = 50300;
+    const STONE: u32 = 28030;
+    const POTION: u32 = 27001;
+    const COSTUME: u32 = 41003;
+    const FIRST_COSTUME_CELL: u16 = 1170;
+    const WORN_COSTUME: Slot = (WINDOW_EQUIPMENT, equipment::WEAR_COSTUME_BODY as u16);
+
+    fn tables() -> BootTables {
+        let book = ItemTable { vnum: BOOK, kind: ITEM_SKILLBOOK as u8, size: 1, ..ItemTable::default() };
+        let stone = ItemTable { vnum: STONE, kind: ITEM_METIN as u8, sub_type: METIN_NORMAL as u8, size: 1, flags: ITEM_FLAG_STACKABLE, ..ItemTable::default() };
+        let potion = ItemTable { vnum: POTION, size: 1, flags: ITEM_FLAG_STACKABLE, ..ItemTable::default() };
+        let costume = ItemTable { vnum: COSTUME, kind: ITEM_COSTUME as u8, sub_type: COSTUME_BODY as u8, size: 2, wear_flags: WEARABLE_BODY, ..ItemTable::default() };
+        BootTables { items: [(BOOK, book), (STONE, stone), (POTION, potion), (COSTUME, costume)].into(), ..BootTables::default() }
+    }
+
+    fn ids() -> ItemIdAllocator {
+        let ids = ItemIdAllocator::default();
+        ids.set_range(&ItemIDRangeTable { min: 5000, max: 6000, usable_item_id_min: 5000 });
+        ids
+    }
+
+    fn carried(id: u32, pos: u16, vnum: u32, count: u32) -> PlayerItem {
+        PlayerItem { id, window: WINDOW_INVENTORY, pos, vnum, count, ..PlayerItem::default() }
+    }
+
+    fn warrior_with(items: Vec<PlayerItem>, tables: &BootTables) -> PlayerCharacter {
+        let mut character = warrior();
+        character.inventory.load(items, Some(tables));
+        character
+    }
+
+    /// Where every item lies: (id, cell, count).
+    fn places(character: &PlayerCharacter) -> Vec<(u32, u16, u32)> {
+        let mut places: Vec<_> = character.inventory.items_of_window(WINDOW_INVENTORY).map(|item| (item.id, item.pos, item.count)).collect();
+        places.sort_unstable();
+        places
+    }
+
+    fn position(cell: u16) -> ItemPos {
+        ItemPos { window_type: WINDOW_INVENTORY, cell }
+    }
+
+    #[test]
+    fn a_new_costume_goes_onto_the_costume_pages() {
+        let tables = tables();
+        let mut character = warrior_with(Vec::new(), &tables);
+        let (_, saves) = character.give_new_item(COSTUME, 1, crate::item_attributes::NewItemBonuses::Addon, &ids(), Some(&tables), &mut fastrand::Rng::with_seed(1)).unwrap();
+        assert_eq!((saves[0].window, saves[0].pos), (WINDOW_INVENTORY, FIRST_COSTUME_CELL));
+    }
+
+    #[test]
+    fn a_costume_put_on_from_its_page_comes_off_onto_it() {
+        let tables = tables();
+        let registry = ItemUseRegistry::standard();
+        let mut character = warrior_with(vec![carried(1, FIRST_COSTUME_CELL, COSTUME, 1)], &tables);
+        character.use_item(&position(FIRST_COSTUME_CELL), Some(&tables), &registry);
+        assert!(character.inventory.get(WORN_COSTUME).is_some());
+        character.use_item(&position(1080 + WORN_COSTUME.1), Some(&tables), &registry);
+        assert_eq!(places(&character), [(1, FIRST_COSTUME_CELL, 1)]);
+
+        // Dragged off, it may be put down on a costume page, and still on no other special page.
+        character.use_item(&position(FIRST_COSTUME_CELL), Some(&tables), &registry);
+        assert!(character.move_item(&position(1080 + WORN_COSTUME.1), &position(180), 0, &ids(), Some(&tables)).packets.is_empty());
+        character.move_item(&position(1080 + WORN_COSTUME.1), &position(FIRST_COSTUME_CELL + 45), 0, &ids(), Some(&tables));
+        assert_eq!(places(&character), [(1, FIRST_COSTUME_CELL + 45, 1)]);
+    }
+
+    #[test]
+    fn a_costume_still_comes_off_when_the_costume_pages_are_full() {
+        let tables = tables();
+        let mut items: Vec<_> = (0..4u16).flat_map(|page| (0..4u16).flat_map(move |row| (0..5u16).map(move |column| FIRST_COSTUME_CELL + page * 45 + row * 10 + column))).zip(100..).map(|(cell, id)| carried(id, cell, COSTUME, 1)).collect();
+        items.push(PlayerItem { id: 1, window: WORN_COSTUME.0, pos: WORN_COSTUME.1, vnum: COSTUME, count: 1, ..PlayerItem::default() });
+        let mut character = warrior_with(items, &tables);
+        character.use_item(&position(1080 + WORN_COSTUME.1), Some(&tables), &ItemUseRegistry::standard());
+        assert_eq!(places(&character)[0], (1, 0, 1));
+    }
+
+    #[test]
+    fn collecting_moves_what_has_special_pages_and_leaves_the_rest() {
+        let tables = tables();
+        let mut character = warrior_with(vec![carried(1, 0, BOOK, 1), carried(2, 1, POTION, 5), carried(3, 2, COSTUME, 1), carried(4, 50, STONE, 3), carried(5, 185, BOOK, 1)], &tables);
+        let change = character.collect_special_items(&ids(), Some(&tables));
+        assert_eq!(places(&character), [(1, 180, 1), (2, 1, 5), (3, FIRST_COSTUME_CELL, 1), (4, 360, 3), (5, 185, 1)]);
+        let mut saved: Vec<_> = change.saves.iter().map(|item| (item.id, item.pos)).collect();
+        saved.sort_unstable();
+        assert_eq!(saved, [(1, 180), (3, FIRST_COSTUME_CELL), (4, 360)]);
+        assert_eq!(change.info_line, None);
+        assert!(character.collect_special_items(&ids(), Some(&tables)).packets.is_empty(), "nothing is left to move");
+    }
+
+    #[test]
+    fn sorting_the_bag_moves_every_item_once_and_loses_none() {
+        let tables = tables();
+        let items = vec![carried(1, 0, COSTUME, 1), carried(2, 1, POTION, 5), carried(3, 7, STONE, 3), carried(4, 50, POTION, 9), carried(5, 185, BOOK, 1)];
+        let mut character = warrior_with(items, &tables);
+        crate::quickslots::set_slot(character.quickslots_mut(), 0, hyunasf_protocol::generated::tables::Quickslot { kind: 1, pos: 50 });
+        let now = Instant::now();
+        let change = character.sort_inventory(0..180, now, Some(&tables));
+        // By type: the potions (0), the stone (metin), the costume; the book on the books' pages is not asked for.
+        assert_eq!(places(&character), [(1, 3, 1), (2, 0, 5), (3, 2, 3), (4, 1, 9), (5, 185, 1)]);
+        let mut saved: Vec<_> = change.saves.iter().map(|item| (item.id, item.pos)).collect();
+        saved.sort_unstable();
+        assert_eq!(saved, [(1, 3), (2, 0), (3, 2), (4, 1)]);
+        assert!(change.destroys.is_empty());
+        assert_eq!(character.quickslots_mut()[0].pos, 1, "the hotbar follows the potions");
+        // The client empties every old cell before it fills the new ones.
+        let headers: Vec<u8> = change.packets.iter().take(8).map(|packet| packet[0]).collect();
+        assert_eq!(headers, [[game_to_client::ITEM_DEL; 4], [game_to_client::ITEM_SET; 4]].concat());
+
+        assert_eq!(character.sort_inventory(0..180, now + Duration::from_secs(9), Some(&tables)).info_line, Some("[LS;4025]"));
+        let again = character.sort_inventory(0..180, now + Duration::from_secs(10), Some(&tables));
+        assert!(again.packets.is_empty() && again.info_line.is_none(), "everything is in order already");
+    }
+
+    #[test]
+    fn sorting_leaves_the_item_of_the_pet_where_it_is() {
+        let tables = tables();
+        let mut character = warrior_with(vec![carried(1, 0, BOOK, 1), carried(2, 30, POTION, 5)], &tables);
+        character.active_pet_item = Some(1);
+        character.sort_inventory(0..180, Instant::now(), Some(&tables));
+        assert_eq!(places(&character), [(1, 0, 1), (2, 1, 5)]);
+    }
+
+    #[test]
+    fn the_dead_do_not_sort() {
+        let tables = tables();
+        let mut character = warrior_with(vec![carried(2, 30, POTION, 5)], &tables);
+        character.vitals.take_damage(i64::MAX / 2);
+        assert!(character.sort_inventory(0..180, Instant::now(), Some(&tables)).packets.is_empty());
+        assert_eq!(places(&character), [(2, 30, 5)]);
+    }
+
+    #[test]
+    fn collected_stacks_join_their_like_before_they_take_a_cell() {
+        let tables = tables();
+        let mut character = warrior_with(vec![carried(1, 0, STONE, 10), carried(2, 1, STONE, 7), carried(3, 360, STONE, STACK_LIMIT - 4)], &tables);
+        let change = character.collect_special_items(&ids(), Some(&tables));
+        assert_eq!(places(&character), [(1, 361, 13), (3, 360, STACK_LIMIT)], "no stone is lost or made");
+        assert_eq!(change.destroys, [2]);
+    }
+
+    #[test]
+    fn what_finds_no_room_stays_in_the_bag_and_the_player_is_told() {
+        let tables = tables();
+        let mut items: Vec<_> = (180..360u16).map(|cell| carried(1000 + u32::from(cell), cell, BOOK, 1)).collect();
+        items.extend([carried(1, 0, BOOK, 1), carried(2, 1, STONE, 1)]);
+        let mut character = warrior_with(items, &tables);
+        let change = character.collect_special_items(&ids(), Some(&tables));
+        assert_eq!(change.info_line, Some(NO_ROOM_LINE));
+        assert_eq!(places(&character)[..2], [(1, 0, 1), (2, 360, 1)], "the stone still moves");
+    }
+}
+
+#[test]
+fn spell_points_come_back_up_to_the_maximum() {
+    let mut character = warrior();
+    let maximum = character.max_spell_points();
+    character.table.sp = 0;
+    let packet = character.recover_spell_points(Activity::Resting).expect("something came back");
+    let gained = i64::from(character.table.sp);
+    assert!(gained > 0);
+    assert_eq!(packet, character.point_change(POINT_SP, gained, gained));
+
+    character.table.sp = maximum as i32 - 1;
+    assert_eq!(character.recover_spell_points(Activity::Resting), Some(character.point_change(POINT_SP, 1, maximum)));
+    assert_eq!(i64::from(character.table.sp), maximum);
+    assert_eq!(character.recover_spell_points(Activity::Resting), None, "nothing is missing");
+}
+
+#[test]
+fn a_wounded_warrior_gets_fewer_spell_points_while_it_rests() {
+    let mut character = warrior();
+    character.vitals.recover(i64::MAX);
+    let hundredth = character.max_spell_points() as i32 / 100;
+    character.table.sp = 0;
+    character.recover_spell_points(Activity::Resting);
+    assert_eq!(character.table.sp, 9 + hundredth);
+    character.vitals.take_damage(1);
+    character.table.sp = 0;
+    character.recover_spell_points(Activity::Resting);
+    assert_eq!(character.table.sp, 2 + hundredth);
+}
+
+#[test]
+fn the_dead_the_poisoned_and_the_bleeding_get_nothing_back() {
+    let mut dead = warrior();
+    dead.table.sp = 0;
+    dead.vitals.take_damage(i64::MAX);
+    assert_eq!(dead.recover_spell_points(Activity::Resting), None);
+    // Original `AFF_POISON`, `AFF_BLEEDING`; slowness (5) does not matter.
+    for (flag, recovers) in [(4, false), (47, false), (5, true)] {
+        let mut character = warrior();
+        character.table.sp = 0;
+        character.vitals.take_damage(100);
+        character.add_affect(Affect { kind: 900, apply_on: 0, value: 0, seconds_left: 30, flag, sp_cost: 0, item_id: 0 });
+        assert_eq!(character.recover_spell_points(Activity::Resting).is_some(), recovers, "affect flag {flag}");
+        assert_eq!(character.recover_hit_points(Activity::Resting).is_some(), recovers, "affect flag {flag}");
+    }
 }

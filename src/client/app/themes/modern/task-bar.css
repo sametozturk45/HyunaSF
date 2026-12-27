@@ -1,5 +1,6 @@
 /* Görev çubuğu: ekranın alt ortasında 588 x 104. Ölçüler sabittir: soldaki fare düğmeleri (mouse-buttons.css) ve üstteki
-   sohbet (chat.css) buna göre durur. Kök ve kaplar fareyi tutmaz. */
+   sohbet (chat.css) buna göre durur. Kök ve kaplar fareyi tutmaz. Üst kutusundan taşan parça tıklanamaz: çubuğun yanındaki
+   düğmeler (menu) bu yüzden çubuğun gövdesinde değil kökte durur. */
 #task-bar { position: absolute; left: 0; right: 0; bottom: 8; direction: row; justify: center; pointer: none; }
 #bar-body { width: 588; height: 104; pointer: none; }
 
@@ -44,7 +45,8 @@
 #hp-gauge { image: "theme:modern/assets/orb-life.png"; }
 #sp-gauge { image: "theme:modern/assets/orb-spirit.png"; }
 
-#menu { position: absolute; left: 596; bottom: 24; direction: row; gap: 4; }
+/* Gövdenin 8 piksel sağında: ekranın ortasından 588 / 2 + 8. */
+#menu { position: absolute; left: 50%; bottom: 24; margin: 0 0 0 302; direction: row; gap: 4; pointer: none; }
 .menu-button { color: $bone; }
 .menu-button:hover { border-color: $bronze; color: $bone-bright; background: #3a2f28 #1e1815; }
 .menu-button:pressed { border-color: $ember; color: $ember; }

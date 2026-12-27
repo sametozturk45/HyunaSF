@@ -32,10 +32,10 @@ window#task-bar {
         }
         panel#life-orb.orb { image.orb-empty  panel#hp-gauge.orb-liquid  image.orb-bezel  tooltip "@TASKBAR_HP" }
         panel#spirit-orb.orb { image.orb-empty  panel#sp-gauge.orb-liquid  image.orb-bezel  tooltip "@TASKBAR_SP" }
-        panel#menu {
-            button#character-button.action.menu-button { text.key-tag.menu-key "C"  tooltip "@TASKBAR_CHARACTER" }
-            button#inventory-button.action.menu-button { text.key-tag.menu-key "I"  tooltip "@TASKBAR_INVENTORY" }
-        }
+    }
+    panel#menu {
+        button#character-button.action.menu-button { text.key-tag.menu-key "C"  tooltip "@TASKBAR_CHARACTER" }
+        button#inventory-button.action.menu-button { text.key-tag.menu-key "I"  tooltip "@TASKBAR_INVENTORY" }
     }
     tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
 }

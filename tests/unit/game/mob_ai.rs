@@ -9,7 +9,7 @@ fn player(vid: u32, map_index: i32, x: i32, y: i32, dead: bool) -> PlayerSnapsho
     if dead {
         vitals.take_damage(1_000);
     }
-    PlayerSnapshot { vid, map_index, x, y, walk: None, vitals, defender: crate::combat::DefenderProfile::new(0, 0) }
+    PlayerSnapshot { vid, map_index, x, y, walk: None, vitals, defender: crate::combat::DefenderProfile::new(0, 0), is_hidden: false }
 }
 
 #[test]
@@ -17,6 +17,16 @@ fn the_nearest_living_player_in_sight_on_the_same_map_is_chosen() {
     let players = [player(1, 1, 900, 0, false), player(2, 1, 300, 0, false), player(3, 1, 100, 0, true), player(4, 2, 50, 0, false)];
     assert_eq!(nearest_target(1, (0, 0), 1_000, &players).map(|player| player.vid), Some(2));
     assert_eq!(nearest_target(1, (0, 0), 200, &players).map(|player| player.vid), None, "everybody alive is out of sight");
+}
+
+#[test]
+fn a_hidden_player_is_not_noticed() {
+    let camouflaged = PlayerSnapshot { is_hidden: true, ..player(1, 1, 100, 0, false) };
+    let revived = player(2, 1, 200, 0, true);
+    revived.vitals.revive(100, std::time::Duration::from_secs(60));
+    let players = [camouflaged, revived, player(3, 1, 300, 0, false)];
+    assert_eq!(nearest_target(1, (0, 0), 1_000, &players).map(|player| player.vid), Some(3), "the nearer ones are hidden");
+    assert!(nearest_target(1, (0, 0), 1_000, &players[..2]).is_none());
 }
 
 #[test]

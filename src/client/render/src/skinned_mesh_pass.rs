@@ -192,7 +192,7 @@ impl SkinnedMeshPass {
             .iter()
             .zip(&palette.ranges)
             .map(|(draw, range)| {
-                let uniform = ObjectUniform::new(draw.model_matrix, draw.tint, draw.material.alpha_mode, *range);
+                let uniform = ObjectUniform::new(draw.model_matrix, draw.tint, draw.material.alpha_mode, *range).with_sun_glint(draw.catches_sun_glint);
                 draw.shine.map_or(uniform, |shine| uniform.with_shine(shine.power, shine.sphere_map_index.min(SPHERE_MAP_COUNT - 1)))
             })
             .collect();

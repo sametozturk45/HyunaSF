@@ -114,6 +114,11 @@ impl DataPaths {
         self.repository_root.join("tools/docker/config/db.conf")
     }
 
+    /// The values of this machine the compose stack is started with (never committed; holds secrets): `src/.env`.
+    pub fn environment_file(&self) -> PathBuf {
+        self.repository_root.join("src/.env")
+    }
+
     /// Quest sources and the compiled tree: `data/server/locale/quest`.
     pub fn quest_directory(&self) -> PathBuf {
         self.locale_directory().join("quest")

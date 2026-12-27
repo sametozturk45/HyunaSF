@@ -14,8 +14,9 @@
 
 use hyunasf_assets::formats::character::item_catalog::ItemEntry;
 use hyunasf_client::events::{ItemPlace, ItemProperties};
+use hyunasf_protocol::carried_cells::is_carried_cell;
 use hyunasf_protocol::generated::constants::{
-    DRAGON_SOUL_BOX_SIZE, DRAGON_SOUL_DECK_MAX_NUM, DRAGON_SOUL_EQUIP_SLOT_START, DRAGON_SOUL_GRADE_MAX, DRAGON_SOUL_INVENTORY, DRAGON_SOUL_STEP_MAX, DS_SLOT_MAX, INVENTORY, INVENTORY_MAX_NUM, ITEM_DS, ITEM_EXTRACT, ITEM_MATERIAL, ITEM_USE, LIMIT_REAL_TIME, LIMIT_REAL_TIME_START_FIRST_USE, LIMIT_TIMER_BASED_ON_WEAR, MATERIAL_DS_REFINE_BLESSED,
+    DRAGON_SOUL_BOX_SIZE, DRAGON_SOUL_DECK_MAX_NUM, DRAGON_SOUL_EQUIP_SLOT_END, DRAGON_SOUL_EQUIP_SLOT_START, DRAGON_SOUL_GRADE_MAX, DRAGON_SOUL_INVENTORY, DRAGON_SOUL_STEP_MAX, DS_SLOT_MAX, INVENTORY, ITEM_DS, ITEM_EXTRACT, ITEM_MATERIAL, ITEM_USE, LIMIT_REAL_TIME, LIMIT_REAL_TIME_START_FIRST_USE, LIMIT_TIMER_BASED_ON_WEAR, MATERIAL_DS_REFINE_BLESSED,
     MATERIAL_DS_REFINE_HOLLY, MATERIAL_DS_REFINE_NORMAL, USE_TIME_CHARGE_FIX, USE_TIME_CHARGE_PER,
 };
 
@@ -71,6 +72,11 @@ pub fn worn_stone_place(deck: usize, slot: usize) -> ItemPlace {
     ItemPlace { window: INVENTORY as u8, cell: FIRST_WORN_STONE_CELL + (deck * KIND_COUNT + slot) as u16 }
 }
 
+/// Whether `place` is a slot of one of the decks.
+pub fn is_worn_stone_place(place: ItemPlace) -> bool {
+    u32::from(place.window) == INVENTORY && (DRAGON_SOUL_EQUIP_SLOT_START..DRAGON_SOUL_EQUIP_SLOT_END).contains(&u32::from(place.cell))
+}
+
 /// The cell `cell` of the stone inventory.
 pub fn stone_inventory_place(cell: u16) -> ItemPlace {
     ItemPlace { window: DRAGON_SOUL_INVENTORY as u8, cell }
@@ -84,7 +90,7 @@ pub fn first_box_cell(kind: usize, grade: usize) -> u16 {
 /// Whether the item at `place` is carried: worn items and worn stones are not.
 pub fn is_carried(place: ItemPlace) -> bool {
     match u32::from(place.window) {
-        INVENTORY => u32::from(place.cell) < INVENTORY_MAX_NUM,
+        INVENTORY => is_carried_cell(place.cell),
         window => window == DRAGON_SOUL_INVENTORY,
     }
 }

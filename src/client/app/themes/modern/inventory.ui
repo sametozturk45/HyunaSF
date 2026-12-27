@@ -5,7 +5,7 @@ window#inventory.window {
     image.crest
     panel#header.header {
         button#special-inventory-button.icon-button { tooltip "Özel Envanter" }
-        button#sort-button.icon-button { tooltip "@ORGANIZE_ITEMS_BUTTON" }
+        button#sort-button.icon-button { tooltip "Otomatik düzenle" }
         text#title.window-title "@INVENTORY_TITLE"
         button#wiki-button.icon-button { tooltip "Wiki" }
         button#close.close-button { tooltip "@UI_CLOSE" }

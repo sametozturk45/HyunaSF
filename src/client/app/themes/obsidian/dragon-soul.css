@@ -1,5 +1,5 @@
 /* Ejderha taşı (obsidian): özel envanterin solunda, görev çubuğunun üstünde. Türler çantanın solunda iki sütundur. */
-#dragon-soul { right: 484; bottom: 96; width: 408; gap: 8; padding: 12 12 13 12; }
+#dragon-soul { right: 508; bottom: 96; width: 408; gap: 8; padding: 12 12 13 12; }
 #header { direction: row; justify: between; align: center; drag: window; min-height: 22; }
 #altar { height: 184; }
 #altar-crystal { position: absolute; left: 108; top: 8; width: 168; height: 168; image: "theme:obsidian/assets/alchemy-crystal.png"; pointer: none; }

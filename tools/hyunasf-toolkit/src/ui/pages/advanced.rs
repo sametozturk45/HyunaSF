@@ -13,7 +13,7 @@ use crate::invocation::{FormValues, build_arguments, command_line_text};
 use crate::runner;
 use crate::settings::Settings;
 use crate::ui::results::{ResultAction, ResultView};
-use crate::ui::theme::{Palette, spacing};
+use crate::ui::theme::spacing;
 use crate::ui::{command_list, form, widgets};
 
 /// How often the elapsed time of a running command is redrawn.
@@ -125,20 +125,26 @@ impl AdvancedPage {
 
     /// Draws the page; returns true when the settings changed and must be saved.
     pub fn show(&mut self, ui: &mut egui::Ui, settings: &mut Settings) -> bool {
-        let palette = Palette::of(ui);
         let mut settings_changed = false;
         widgets::page_header(ui, "Gelişmiş", "Komut satırı araçlarının tamamı. Soldan bir komut seç, alanları doldur ve çalıştır.");
         let clicked = egui::Panel::left("advanced_command_list")
             .resizable(true)
             .default_size(220.0)
-            .frame(widgets::card_frame(&palette).inner_margin(egui::Margin::same(12)))
-            .show(ui, |ui| command_list::show(ui, &self.tree, &self.selected))
+            .show_separator_line(false)
+            .frame(egui::Frame::NONE.inner_margin(egui::Margin { left: 3, right: 0, top: 3, bottom: spacing::LARGE as i8 }))
+            .show(ui, |ui| {
+                let list = widgets::stone_panel(ui, egui::Margin::same(12), |ui| {
+                    ui.set_min_size(ui.available_size());
+                    command_list::show(ui, &self.tree, &self.selected)
+                });
+                list.inner
+            })
             .inner;
         if let Some(path) = clicked {
             self.select(path, settings, &mut settings_changed);
         }
-        egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(egui::Margin { left: spacing::LARGE as i8, right: 0, top: 0, bottom: 0 })).show(ui, |ui| {
-            widgets::card_frame(&palette).show(ui, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::NONE.inner_margin(egui::Margin { left: spacing::LARGE as i8, right: 3, top: 3, bottom: spacing::LARGE as i8 })).show(ui, |ui| {
+            widgets::stone_panel(ui, egui::Margin::same(20), |ui| {
                 ui.set_min_size(ui.available_size());
                 self.show_command(ui, settings, &mut settings_changed);
             });

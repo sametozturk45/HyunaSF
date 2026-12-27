@@ -61,3 +61,46 @@ async fn an_item_of_another_job_is_refused_with_a_message() {
     client.send(&item_use(1, 6)).await;
     assert_eq!(read_chat(&mut client).await, (chat::CHAT_TYPE_INFO, 0, "[LS;1004]".to_string()));
 }
+
+#[tokio::test]
+async fn collecting_moves_a_costume_from_the_bag_onto_the_costume_pages_and_stores_it() {
+    use hyunasf_protocol::generated::constants::ITEM_COSTUME;
+    use hyunasf_protocol::generated::game_to_client::ItemDelDeprecated;
+    use hyunasf_protocol::generated::tables::ItemTable;
+    let (item_saves, mut saved_items) = tokio::sync::mpsc::unbounded_channel();
+    let (mut client, _task, _requests, context) = connect_recording(ServiceRole::GameChannelCore, None, None, Some(item_saves)).await;
+    // The item on carried cell 6 (see the fake db service) is a costume here.
+    let costume = ItemTable { vnum: 11, kind: ITEM_COSTUME as u8, size: 2, ..ItemTable::default() };
+    context.tables.publish(hyunasf_game_service::boot_tables::BootTables { items: [(11, costume)].into(), ..hyunasf_game_service::boot_tables::BootTables::default() });
+    enter_game(&mut client).await;
+
+    client.send(&chat_request(chat::CHAT_TYPE_TALKING, "/collect_special_items")).await;
+    let removed = ItemDelDeprecated::decode(&mut &client.read(<ItemDelDeprecated as WireCodec>::WIRE_SIZE).await[..]).unwrap();
+    assert_eq!((removed.cell.window_type, removed.cell.cell), (1, 6));
+    let moved = ItemSet::decode(&mut &client.read(<ItemSet as WireCodec>::WIRE_SIZE).await[..]).unwrap();
+    assert_eq!((moved.cell.window_type, moved.cell.cell, moved.vnum), (1, 1170, 11));
+    let stored = saved_items.recv().await.unwrap();
+    assert_eq!((stored.id, stored.window, stored.pos), (77, 1, 1170));
+}
+
+#[tokio::test]
+async fn the_sort_button_puts_the_bag_in_order_and_stores_it() {
+    use hyunasf_protocol::generated::game_to_client::ItemDelDeprecated;
+    use hyunasf_protocol::generated::tables::ItemTable;
+    let (item_saves, mut saved_items) = tokio::sync::mpsc::unbounded_channel();
+    let (mut client, _task, _requests, context) = connect_recording(ServiceRole::GameChannelCore, None, None, Some(item_saves)).await;
+    context.tables.publish(hyunasf_game_service::boot_tables::BootTables { items: [(11, ItemTable { vnum: 11, size: 2, ..ItemTable::default() })].into(), ..hyunasf_game_service::boot_tables::BootTables::default() });
+    enter_game(&mut client).await;
+
+    client.send(&chat_request(chat::CHAT_TYPE_TALKING, "/sort_extra_inventory 0 0")).await;
+    let removed = ItemDelDeprecated::decode(&mut &client.read(<ItemDelDeprecated as WireCodec>::WIRE_SIZE).await[..]).unwrap();
+    assert_eq!((removed.cell.window_type, removed.cell.cell), (1, 6));
+    let moved = ItemSet::decode(&mut &client.read(<ItemSet as WireCodec>::WIRE_SIZE).await[..]).unwrap();
+    assert_eq!((moved.cell.window_type, moved.cell.cell, moved.vnum), (1, 0, 11));
+    let stored = saved_items.recv().await.unwrap();
+    assert_eq!((stored.id, stored.window, stored.pos), (77, 1, 0));
+
+    // Again within ten seconds: the client is asked to wait.
+    client.send(&chat_request(chat::CHAT_TYPE_TALKING, "/sort_extra_inventory 0 0")).await;
+    assert_eq!(read_chat(&mut client).await, (chat::CHAT_TYPE_INFO, 0, "[LS;4025]".to_string()));
+}

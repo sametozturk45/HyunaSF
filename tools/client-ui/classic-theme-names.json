@@ -1,5 +1,5 @@
 {
-  "description": "Klasik tema üreticisinin ad tablosu (hyunasf-tools classic-theme --names). Elle düzenlenir. screens: döküm ekran adı -> { screen: dosya adı, source: aynı adlı betik birden çok döküm klasöründeyse hangisinden üretileceği (uiscript ya da locale/common/ui; yazılmazsa ikincisi geçerlidir), identifiers: üretilen kimlik -> yeni kimlik, additional_parts: [{ parent: (yeni) üst kimlik, kind, identifier, classes, text, under_siblings: true ise parça üst parçasının ilk çocuğu olur (kardeşlerinin altında çizilir) }], state_rules: [{ selector, declarations: özellik -> değer }] ekran mantığının parçalara verdiği sınıfların görünümü (ekranın stil dosyasının sonuna yazılır; seçiciler yeni kimlikleri kullanır), centered: true ise pencere betikteki konumu yerine ekranın ortasında açılır (orijinalde SetCenterPosition) }. Tabloda olmayan her şey üreticinin kuralıyla kalır; ekranda olmayan kaynak kimlik ya da çakışan yeni ad üretimi durdurur. Sözleşme: docs/client/ui.md, 'Kimlik sözleşmesi'.",
+  "description": "Klasik tema üreticisinin ad tablosu (hyunasf-tools classic-theme --names). Elle düzenlenir. screens: döküm ekran adı -> { screen: dosya adı, source: aynı adlı betik birden çok döküm klasöründeyse hangisinden üretileceği (uiscript ya da locale/common/ui; yazılmazsa ikincisi geçerlidir), identifiers: üretilen kimlik -> yeni kimlik, additional_parts: [{ parent: (yeni) üst kimlik, kind, identifier, classes, text, under_siblings: true ise parça üst parçasının ilk çocuğu olur (kardeşlerinin altında çizilir) }], state_rules: [{ selector, declarations: özellik -> değer }] ekran mantığının parçalara verdiği sınıfların görünümü (ekranın stil dosyasının sonuna yazılır; seçiciler yeni kimlikleri kullanır), tooltip_texts: (yeni) düğme kimliği -> betikteki ipucunun yerine geçen yazı, centered: true ise pencere betikteki konumu yerine ekranın ortasında açılır (orijinalde SetCenterPosition) }. Tabloda olmayan her şey üreticinin kuralıyla kalır; ekranda olmayan kaynak kimlik ya da çakışan yeni ad üretimi durdurur. Sözleşme: docs/client/ui.md, 'Kimlik sözleşmesi'.",
   "screens": {
     "inventorywindowex": {
       "screen": "inventory",
@@ -53,6 +53,9 @@
         "buffi-slot-ring-0": "buffi-ring-1",
         "buffi-slot-ring-1": "buffi-ring-2",
         "buffi-slot-ring-2": "buffi-ring-3"
+      },
+      "tooltip_texts": {
+        "sort-button": "Otomatik düzenle"
       },
       "additional_parts": [
         {
@@ -1222,6 +1225,26 @@
           "identifier": "category-changers"
         },
         {
+          "parent": "board-category",
+          "kind": "button",
+          "identifier": "category-costumes"
+        },
+        {
+          "parent": "category-costumes",
+          "kind": "tooltip",
+          "text": "Kostümler"
+        },
+        {
+          "parent": "board-category",
+          "kind": "button",
+          "identifier": "collect-button"
+        },
+        {
+          "parent": "collect-button",
+          "kind": "tooltip",
+          "text": "Envanterdeki eşyaları aktar"
+        },
+        {
           "parent": "board",
           "kind": "tooltip",
           "identifier": "item-tooltip",
@@ -1492,6 +1515,51 @@
           "selector": "#category-changers:pressed, #category-changers:selected",
           "declarations": {
             "image": "\"d:/ymir work/ui/game/special_storage/btn_bonus_4.png\""
+          }
+        },
+        {
+          "selector": "#category-costumes",
+          "declarations": {
+            "left": "45",
+            "top": "42",
+            "width": "31",
+            "height": "32",
+            "image": "\"d:/ymir work/ui/game/taskbar/costume_button_01.tga\""
+          }
+        },
+        {
+          "selector": "#category-costumes:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/taskbar/costume_button_02.tga\""
+          }
+        },
+        {
+          "selector": "#category-costumes:pressed, #category-costumes:selected",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/taskbar/costume_button_02.tga\"",
+            "color": "#ffc428"
+          }
+        },
+        {
+          "selector": "#collect-button",
+          "declarations": {
+            "left": "123",
+            "top": "48",
+            "width": "22",
+            "height": "20",
+            "image": "\"d:/ymir work/ui/game/special_storage/btn-stack-1.png\""
+          }
+        },
+        {
+          "selector": "#collect-button:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/special_storage/btn-stack-2.png\""
+          }
+        },
+        {
+          "selector": "#collect-button:pressed",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/special_storage/btn-stack-3.png\""
           }
         },
         {
@@ -2226,6 +2294,131 @@
           "declarations": {
             "left": "20",
             "top": "-2"
+          }
+        }
+      ]
+    },
+    "shopdialog": {
+      "screen": "shop",
+      "identifiers": {
+        "shop-dialog": "shop",
+        "title-name": "title",
+        "item-slot": "items"
+      },
+      "additional_parts": [
+        {
+          "parent": "board",
+          "kind": "tooltip",
+          "identifier": "item-tooltip",
+          "classes": [
+            "item-tooltip",
+            "thin-board"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "special-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "description"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "condition"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "normal"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "positive"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "rare-bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "negative"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "disabled"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-name"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "socket"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "gold-socket"
+          ]
+        }
+      ],
+      "state_rules": [
+        {
+          "selector": "#close-button, #middle-tab1, #middle-tab2, #small-tab1, #small-tab2, #small-tab3",
+          "declarations": {
+            "display": "none"
           }
         }
       ]

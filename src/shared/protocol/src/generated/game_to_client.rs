@@ -2167,7 +2167,10 @@ impl WireCodec for PVP {
     }
 }
 
-/// Wire layout of the C++ struct `packet_target` (14 bytes).
+/// Wire layout of the C++ struct `packet_target` (20 bytes).
+///
+/// Extended by HyunaSF: the fields marked as extensions are not in the legacy headers, so the legacy C++
+/// server and client do not understand this layout.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Target {
     /// C++ field `header`.
@@ -2180,6 +2183,8 @@ pub struct Target {
     pub min_hp: i32,
     /// C++ field `iMaxHP`.
     pub max_hp: i32,
+    /// HyunaSF extension field `bElements` (`tools/protocol-gen/extensions/target_elements.txt`).
+    pub elements: [u8; 6],
 }
 
 impl Default for Target {
@@ -2190,12 +2195,13 @@ impl Default for Target {
             hp_percent: Default::default(),
             min_hp: Default::default(),
             max_hp: Default::default(),
+            elements: std::array::from_fn::<_, 6, _>(|_| Default::default()),
         }
     }
 }
 
 impl WireCodec for Target {
-    const WIRE_SIZE: usize = <u8 as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <u8 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE;
+    const WIRE_SIZE: usize = <u8 as WireCodec>::WIRE_SIZE + <u32 as WireCodec>::WIRE_SIZE + <u8 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <i32 as WireCodec>::WIRE_SIZE + <[u8; 6] as WireCodec>::WIRE_SIZE;
 
     fn encode(&self, output: &mut impl BufMut) {
         self.header.encode(output);
@@ -2203,6 +2209,7 @@ impl WireCodec for Target {
         self.hp_percent.encode(output);
         self.min_hp.encode(output);
         self.max_hp.encode(output);
+        self.elements.encode(output);
     }
 
     fn decode(input: &mut impl Buf) -> Result<Self, WireError> {
@@ -2211,7 +2218,8 @@ impl WireCodec for Target {
         let hp_percent = WireCodec::decode(input)?;
         let min_hp = WireCodec::decode(input)?;
         let max_hp = WireCodec::decode(input)?;
-        Ok(Self { header, vid, hp_percent, min_hp, max_hp })
+        let elements = WireCodec::decode(input)?;
+        Ok(Self { header, vid, hp_percent, min_hp, max_hp, elements })
     }
 }
 

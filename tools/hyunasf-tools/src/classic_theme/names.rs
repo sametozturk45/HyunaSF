@@ -84,6 +84,9 @@ impl AdditionalPart {
 /// `state_rules`: (selector, declarations) the screen's style file gets after its parts' rules. They say what a class
 /// the screen's logic gives a part looks like (`#face.sura-male`). The selectors use the new ids.
 ///
+/// `tooltip_texts`: (new id, text) of the parts whose tooltip says something else than the script's: a text key the
+/// client's Turkish text file leaves in English, for instance. The part must have a tooltip of its own.
+///
 /// `source_folder`: the dump folder the screen comes from, for a script that lies in several of them while the old
 /// client opens another one than the usual rule picks (see [`super::collect_dump_files`]).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -94,10 +97,11 @@ pub struct ScreenNames {
     pub additional_parts: Vec<AdditionalPart>,
     pub centered: bool,
     pub state_rules: Vec<(String, Declarations)>,
+    pub tooltip_texts: Vec<(String, String)>,
 }
 
 impl ScreenNames {
-    const KNOWN_KEYS: [&'static str; 6] = ["additional_parts", "centered", "identifiers", "screen", "source", "state_rules"];
+    const KNOWN_KEYS: [&'static str; 7] = ["additional_parts", "centered", "identifiers", "screen", "source", "state_rules", "tooltip_texts"];
 
     /// The new id of a generated id (itself when the table does not rename it).
     pub fn renamed<'a>(&'a self, identifier: &'a str) -> &'a str {
@@ -179,6 +183,18 @@ impl NameTable {
         for state_rule in entry.get("state_rules").and_then(Value::as_array).into_iter().flatten() {
             state_rules.push(Self::state_rule(dump_name, state_rule)?);
         }
+        let mut tooltip_texts = Vec::new();
+        if let Some(value) = entry.get("tooltip_texts") {
+            let Some(texts) = value.as_object() else {
+                return error(format!("{dump_name}: `tooltip_texts` bir sözlük olmalı"));
+            };
+            for (identifier, text) in texts {
+                let Some(text) = text.as_str().filter(|text| !text.is_empty()) else {
+                    return error(format!("{dump_name}: `tooltip_texts` içinde `{identifier}` boş olmayan bir metin ister"));
+                };
+                tooltip_texts.push((identifier.clone(), text.to_string()));
+            }
+        }
         Ok(ScreenNames {
             screen_name: entry.get("screen").and_then(Value::as_str).map(str::to_string),
             source_folder,
@@ -186,6 +202,7 @@ impl NameTable {
             additional_parts: additions,
             centered,
             state_rules,
+            tooltip_texts,
         })
     }
 
@@ -287,7 +304,21 @@ fn center_on_screen(root: &mut Part, dump_name: &str) -> Result<(), NameTableErr
     Ok(())
 }
 
-/// Renames the ids of a translated screen and adds its additional parts. Returns (generated id, new id) of the ids the
+/// Replaces the script's tooltip texts the names table gives another text for.
+fn replace_tooltip_texts(root: &mut Part, names: &ScreenNames, dump_name: &str) -> Result<(), NameTableError> {
+    for (identifier, text) in &names.tooltip_texts {
+        let Some(part) = root.find_mut(identifier) else {
+            return error(format!("{dump_name}: `tooltip_texts` içindeki `{identifier}` ekranda yok"));
+        };
+        let Some(tooltip) = part.children.iter_mut().find(|child| child.kind == "tooltip" && child.text.is_some()) else {
+            return error(format!("{dump_name}: `tooltip_texts` içindeki `{identifier}` parçasının yazılı ipucu yok"));
+        };
+        tooltip.text = Some(text.clone());
+    }
+    Ok(())
+}
+
+/// Renames the ids of a translated screen, replaces tooltip texts and adds its additional parts. Returns (generated id, new id) of the ids the
 /// table renames.
 pub fn apply_screen_names(root: &mut Part, style: &mut ScreenStyle, names: &ScreenNames, dump_name: &str) -> Result<Vec<(String, String)>, NameTableError> {
     if names.centered {
@@ -319,6 +350,7 @@ pub fn apply_screen_names(root: &mut Part, style: &mut ScreenStyle, names: &Scre
             part.identifier = Some(names.renamed(identifier).to_string());
         }
     });
+    replace_tooltip_texts(root, names, dump_name)?;
     style.draggable_identifiers = style.draggable_identifiers.iter().map(|identifier| names.renamed(identifier).to_string()).collect();
     style.state_rules = names.state_rules.clone();
     let mut taken: Vec<String> = final_owner.into_iter().map(|(new, _)| new).collect();

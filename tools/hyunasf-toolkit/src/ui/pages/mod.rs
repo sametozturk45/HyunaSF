@@ -5,8 +5,11 @@ pub mod advanced;
 pub mod checks;
 pub mod home;
 pub mod items;
+pub mod logs;
 pub mod mobs;
+pub mod players;
 pub mod quests;
+pub mod server;
 
 use super::navigation::Page;
 
@@ -18,6 +21,12 @@ pub enum PageEvent {
     OpenItem(u32),
     /// Open the detail view of a mob.
     OpenMob(u32),
+    /// Open the page of a character.
+    OpenPlayer(u32),
+    /// Open the "give an item" window with this item chosen.
+    GiveItem(u32),
+    /// Open the window that writes an announcement.
+    WriteAnnouncement,
     /// Show a 3D model in the viewer.
     ShowModel { title: String, model_path: String },
     /// Start (or restart) the data checks.

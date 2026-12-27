@@ -5,7 +5,7 @@
 //! ([`super::money_screen`]), which opens and closes with this window.
 //!
 //! The window shows the items of the inventory window (`INVENTORY`): the carried ones in the bag, one page at a
-//! time, and the worn ones each in its own slot. The client numbers the worn items behind the carried cells
+//! time, and the worn ones each in its own slot. The client numbers the worn items behind the original carried cells
 //! (`c_Equipment_Start` = `INVENTORY_MAX_NUM`), which is how the server addresses them too. What the user does with
 //! an item comes back as an [`InventoryRequest`]; the screen itself changes nothing: the server answers with the
 //! items' new places.
@@ -13,7 +13,7 @@
 //! An item that is new to the character stands out (the slot part's `item-mark`) until the pointer has been on
 //! it; so does one that is switched on.
 //!
-//! The carried cells behind the bag's pages belong to the special inventory
+//! The other carried cells belong to the special inventory
 //! ([`super::special_inventory_screen`]), which the window's special inventory button opens. What the two windows have in
 //! common, and what the user's doings with items mean, is in [`super::item_cells`].
 
@@ -23,7 +23,7 @@ use hyunasf_ui::{CellAddress, InterfaceEvent, ScreenHandle, ScreenRole};
 
 use super::ThemedScreen;
 pub use super::item_cells::{InventoryAction, InventoryItem, InventoryRequest};
-use super::item_cells::{FIRST_WORN_CELL, ItemPart, ItemWindow, ItemWindows, ShownItems, mark_chosen};
+use super::item_cells::{ItemPart, ItemWindow, ItemWindows, ShownItems, is_worn_cell, mark_chosen};
 use crate::interface_host::InterfaceHost;
 use crate::interface_theme::ScreenContract;
 
@@ -45,6 +45,12 @@ const SPECIAL_INVENTORY_BUTTON_ID: &str = "special-inventory-button";
 const DRAGON_SOUL_BUTTON_ID: &str = "dragon-soul-button";
 /// Opens and closes the wiki window (`ClickWiki`). A theme may leave it out.
 const WIKI_BUTTON_ID: &str = "wiki-button";
+/// Has the server put the bag in order ([`SORT_COMMAND`]). A theme may leave it out.
+const SORT_BUTTON_ID: &str = "sort-button";
+/// What the sort button tells the server, as the old client's script does (`net.SendChatPacket`): the bag (page
+/// group 0), by kind (order 0). The items come back with the usual item packets; the rules are in
+/// `docs/game/phase4-game-service.md` "F4.30".
+pub const SORT_COMMAND: &str = "/sort_extra_inventory 0 0";
 /// Cells of one page of the bag, and how many carried cells the bag's pages have together; the ones behind them
 /// are the special inventory's.
 const BAG_PAGE_CELL_COUNT: u16 = INVENTORY_PAGE_SIZE as u16;
@@ -121,7 +127,7 @@ impl InventoryScreen {
 
     /// Whether `cell` of the inventory window is one this window shows: a cell of the bag or a worn item's.
     fn shows_cell(cell: u16) -> bool {
-        !(BAG_CELL_COUNT..FIRST_WORN_CELL).contains(&cell)
+        cell < BAG_CELL_COUNT || is_worn_cell(cell)
     }
 
     /// Shows the ones of `items` that lie in this window's cells, and no others.
@@ -172,6 +178,9 @@ impl InventoryScreen {
         }
         if id == WIKI_BUTTON_ID {
             return Some(InventoryRequest::ToggleWiki);
+        }
+        if id == SORT_BUTTON_ID {
+            return Some(InventoryRequest::SortBag);
         }
         if let Some(page) = BAG_PAGE_BUTTON_IDS.iter().position(|button_id| *button_id == id) {
             self.bag_page = page;

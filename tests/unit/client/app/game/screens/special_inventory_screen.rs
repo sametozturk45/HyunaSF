@@ -29,6 +29,8 @@ const THEME_NAMES: [&str; 2] = ["classic", "modern"];
 /// The first cell of the stones and of the changers, by the server's numbering.
 const FIRST_STONE_CELL: u16 = 360;
 const FIRST_CHANGER_CELL: u16 = 900;
+/// The first cell of the costumes, behind the worn items' cells.
+const FIRST_COSTUME_CELL: u16 = 1170;
 
 /// The special inventory of a theme of the repository, shown.
 fn special_inventory(theme_name: &str) -> (InterfaceHost, SpecialInventoryScreen) {
@@ -67,9 +69,10 @@ fn is_selected(host: &InterfaceHost, special_inventory: &SpecialInventoryScreen,
 #[test]
 fn the_categories_are_four_pages_each_one_after_the_other() {
     let first_cells = SpecialInventoryCategory::ALL.map(SpecialInventoryCategory::first_cell);
-    assert_eq!(first_cells, [180, 360, 540, 720, 900]);
-    assert_eq!(first_cells[4] + PAGE_COUNT as u16 * PAGE_CELL_COUNT, END_CELL, "the last category ends where the carried cells end");
-    assert!(SpecialInventoryScreen::shows_cell(180) && SpecialInventoryScreen::shows_cell(1079));
+    assert_eq!(first_cells, [180, 360, 540, 720, 900, FIRST_COSTUME_CELL]);
+    assert_eq!(first_cells[5] + PAGE_COUNT as u16 * PAGE_CELL_COUNT, END_CELL, "the last category ends where the carried cells end");
+    assert!([180, 1079, 1170, 1349].into_iter().all(SpecialInventoryScreen::shows_cell));
+    assert!(![1157, 1169, 1350].into_iter().any(SpecialInventoryScreen::shows_cell), "neither the worn items nor the unused cells before and behind the costumes");
     assert!(!SpecialInventoryScreen::shows_cell(179) && !SpecialInventoryScreen::shows_cell(1080), "the bag's cells and the worn items are the inventory window's");
 }
 
@@ -130,6 +133,70 @@ fn items_are_carried_between_the_bag_and_the_special_inventory() {
         assert_eq!(act(InterfaceEvent::ItemDroppedOutside { from: stone, count: None }), Some(InventoryRequest::ConfirmDrop { cell: page_start + 7, count: None }), "{theme_name}");
         // Without the special inventory its cells mean nothing.
         assert_eq!(ItemWindows::of_screens(Some(&inventory), None).request_of(&host, &InterfaceEvent::ItemUsed(changer)), None, "{theme_name}");
+    }
+}
+
+/// Whether the theme in use has the part `id`.
+fn has_part(host: &InterfaceHost, special_inventory: &SpecialInventoryScreen, id: &str) -> bool {
+    host.desktop.view(special_inventory.handle).unwrap().structure().find(id).is_some()
+}
+
+#[test]
+fn a_costume_of_the_costume_page_is_carried_and_not_worn() {
+    let (mut host, mut special_inventory) = special_inventory("modern");
+    let mut inventory = InventoryScreen::open(&mut host).unwrap();
+    inventory.toggle(&mut host);
+    click(&mut host, &mut special_inventory, "category-costumes");
+    click(&mut host, &mut special_inventory, "page-2");
+    assert_eq!(special_inventory.open_page(), (SpecialInventoryCategory::Costumes, 1));
+    let page_start = FIRST_COSTUME_CELL + 45;
+    // Worn (the costume's place on the body), on the costume page, and a stack in the last cell of all.
+    let worn_cell = 1080 + hyunasf_protocol::generated::constants::WEAR_COSTUME_BODY as u16;
+    let items = [item(worn_cell, "worn-costume", 1), item(page_start + 3, "costume", 1), item(1349, "last", 4)];
+    inventory.set_items(&mut host, &items);
+    special_inventory.set_items(&mut host, &items);
+    assert_eq!(shown(&mut host, &special_inventory, 3).map(|(icon, _)| icon), Some("icon/costume.tga".to_owned()));
+    let part_and_cell = |cell: u16| address(&host, special_inventory.handle, BAG_ID, usize::from(cell - FIRST_CELL));
+    let (costume, empty, last) = (part_and_cell(page_start + 3), part_and_cell(page_start + 20), part_and_cell(1349));
+    let (worn, bag_empty) = (address(&host, inventory.handle(), "costume-body", 0), address(&host, inventory.handle(), "bag", 20));
+    let windows = ItemWindows::of_screens(Some(&inventory), Some(&special_inventory));
+    let act = |event: InterfaceEvent| windows.request_of(&host, &event);
+    let asked = |action: InventoryAction| Some(InventoryRequest::Act(action));
+    assert_eq!(act(InterfaceEvent::ItemUsed(costume)), asked(InventoryAction::UseItem { cell: page_start + 3 }), "a secondary click wears it");
+    assert_eq!(act(InterfaceEvent::ItemMoved { from: costume, to: worn, count: None }), asked(InventoryAction::UseItem { cell: page_start + 3 }), "and so does putting it down on the worn one's slot");
+    assert_eq!(act(InterfaceEvent::ItemMoved { from: costume, to: empty, count: None }), asked(InventoryAction::MoveItem { from: page_start + 3, to: page_start + 20, count: 0 }));
+    assert_eq!(act(InterfaceEvent::ItemMoved { from: costume, to: bag_empty, count: None }), asked(InventoryAction::MoveItem { from: page_start + 3, to: 20, count: 0 }));
+    assert_eq!(act(InterfaceEvent::ItemMoved { from: worn, to: empty, count: None }), asked(InventoryAction::MoveItem { from: worn_cell, to: page_start + 20, count: 0 }), "a worn one is taken off onto the page");
+    assert_eq!(act(InterfaceEvent::ItemDroppedOutside { from: costume, count: None }), Some(InventoryRequest::ConfirmDrop { cell: page_start + 3, count: None }));
+    assert_eq!(act(InterfaceEvent::ItemDroppedOutside { from: worn, count: None }), Some(InventoryRequest::RefuseWornDrop));
+    assert_eq!(act(InterfaceEvent::ItemSplitRequested(last)), Some(InventoryRequest::AskStackPart { address: last, cell: 1349 }));
+}
+
+#[test]
+fn the_collect_button_asks_the_server_to_move_the_special_items() {
+    let (mut host, mut special_inventory) = special_inventory("modern");
+    let button = host.desktop.view(special_inventory.handle).unwrap().structure().find(COLLECT_BUTTON_ID).unwrap();
+    let screen = special_inventory.handle;
+    assert_eq!(special_inventory.handle_own_event(&mut host, &InterfaceEvent::ButtonClicked { screen, button }), Some(InventoryRequest::CollectSpecialItems));
+    assert_eq!(COLLECT_COMMAND, "/collect_special_items");
+    assert_eq!(special_inventory.open_page(), (SpecialInventoryCategory::Books, 0), "it turns no page");
+}
+
+#[test]
+fn a_theme_may_leave_out_the_parts_that_came_later() {
+    let required = SpecialInventoryScreen::contract().required_ids;
+    assert!(required.contains(&"category-changers") && !required.contains(&"category-costumes") && !required.contains(&COLLECT_BUTTON_ID));
+    // Whatever the theme has, the old categories work; and the costumes stay open when the theme changes to one without their button.
+    for theme_name in ThemeLibrary::discover().unwrap().theme_names() {
+        let (mut host, mut special_inventory) = special_inventory("modern");
+        click(&mut host, &mut special_inventory, "category-costumes");
+        special_inventory.set_items(&mut host, &[item(FIRST_COSTUME_CELL + 1, "costume", 1), item(182, "book", 1)]);
+        host.set_theme_directory(ThemeLibrary::discover().unwrap().theme_directory(&theme_name)).unwrap();
+        special_inventory.refresh(&mut host);
+        assert_eq!(shown(&mut host, &special_inventory, 1).map(|(icon, _)| icon), Some("icon/costume.tga".to_owned()), "{theme_name}");
+        assert!(!has_part(&host, &special_inventory, "category-costumes") || is_selected(&host, &special_inventory, "category-costumes"), "{theme_name}");
+        click(&mut host, &mut special_inventory, "category-books");
+        assert_eq!(shown(&mut host, &special_inventory, 2).map(|(icon, _)| icon), Some("icon/book.tga".to_owned()), "{theme_name}");
     }
 }
 

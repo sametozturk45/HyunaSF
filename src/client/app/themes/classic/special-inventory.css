@@ -1,5 +1,5 @@
 /* special-inventory, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
-   Kaynak: uiscript/custominventorywindow.py (tools/client-ui/generate-classic-theme.py).
+   Kaynak: uiscript/custominventorywindow.py (hyunasf-tools classic-theme).
    Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
 
 /* Basılıp sürüklenince pencereyi taşıyan parçalar (orijinalde `movable` + `attach`). */
@@ -41,4 +41,10 @@
 #category-changers { left: 8; top: 42; width: 31; height: 32; image: "d:/ymir work/ui/game/special_storage/btn_bonus_1.png"; }
 #category-changers:hover { image: "d:/ymir work/ui/game/special_storage/btn_bonus_2.png"; }
 #category-changers:pressed, #category-changers:selected { image: "d:/ymir work/ui/game/special_storage/btn_bonus_4.png"; }
+#category-costumes { left: 45; top: 42; width: 31; height: 32; image: "d:/ymir work/ui/game/taskbar/costume_button_01.tga"; }
+#category-costumes:hover { image: "d:/ymir work/ui/game/taskbar/costume_button_02.tga"; }
+#category-costumes:pressed, #category-costumes:selected { image: "d:/ymir work/ui/game/taskbar/costume_button_02.tga"; color: #ffc428; }
+#collect-button { left: 123; top: 48; width: 22; height: 20; image: "d:/ymir work/ui/game/special_storage/btn-stack-1.png"; }
+#collect-button:hover { image: "d:/ymir work/ui/game/special_storage/btn-stack-2.png"; }
+#collect-button:pressed { image: "d:/ymir work/ui/game/special_storage/btn-stack-3.png"; }
 #page-1 text, #page-2 text, #page-3 text, #page-4 text { left: 0; top: 0; width: 100%; height: 100%; text-align: center center; }

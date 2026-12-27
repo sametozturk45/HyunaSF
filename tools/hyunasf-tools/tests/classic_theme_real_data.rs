@@ -153,7 +153,7 @@ fn real_dump_reproduces_the_generated_theme_files_of_the_client() {
     let mut report = GenerationReport::default();
     let screens = generate(&dump_files, &mut PictureCatalogue::default(), &input, &mut report).unwrap();
     assert!(report.failed_screens.is_empty(), "{:?}", report.failed_screens);
-    for screen in ["area-map", "character", "dragon-soul", "dragon-soul-refine", "inventory", "item-count", "item-question", "mini-map", "popup", "question", "special-inventory", "task-bar"] {
+    for screen in ["area-map", "character", "dragon-soul", "dragon-soul-refine", "inventory", "item-count", "item-question", "mini-map", "popup", "question", "shop", "special-inventory", "task-bar"] {
         assert!(screens.iter().any(|name| name == screen), "{screen} not written");
     }
 
@@ -177,6 +177,19 @@ fn real_dump_reproduces_the_generated_theme_files_of_the_client() {
     let stones = std::fs::read_to_string(output_folder.join("dragon-soul.css")).unwrap();
     assert!(stones.contains("#dragon-soul { right: 175; bottom: 77; width: 287; height: 525; }"));
     assert!(stones.contains("#grade-6 {") && stones.contains("#stone-6 {") && stones.contains("#kind-6 {"));
+
+    assert!(inventory_structure.contains("button#sort-button { tooltip \"Otomatik düzenle\" }"));
+
+    // The shop of a non-player character: what the screen logic binds, the parts of the other shop kinds hidden.
+    let shop_structure = std::fs::read_to_string(output_folder.join("shop.ui")).unwrap();
+    let shop_style = std::fs::read_to_string(output_folder.join("shop.css")).unwrap();
+    for heading in ["window#shop {", "button#close.close-button", "text#title \"@SHOP_TITLE\"", "slots#items", "button#buy-button", "button#sell-button", "tooltip#item-tooltip.item-tooltip"] {
+        assert!(shop_structure.contains(heading), "{heading}");
+    }
+    assert!(shop_style.contains("#items { left: 12; top: 34; columns: 5; rows: 8; cell-size: 32;"));
+    assert!(shop_style.contains("#close-button, #middle-tab1, #middle-tab2, #small-tab1, #small-tab2, #small-tab3 { display: none; }"));
+    let tooltip_rows = |structure: &str| structure.lines().find(|line| line.contains("tooltip#item-tooltip")).map(|line| line.trim().to_string());
+    assert_eq!(tooltip_rows(&shop_structure), tooltip_rows(&inventory_structure));
 
     // Every generated file the client keeps must be what the generator writes today.
     let theme_folder = root.join("src/client/app/themes/classic");

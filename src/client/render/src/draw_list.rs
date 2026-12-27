@@ -156,6 +156,9 @@ pub struct SkinnedMeshDraw<'resources> {
     pub tint: [f32; 4],
     /// Set for polished equipment: its glossy parts mirror a sphere map.
     pub shine: Option<SurfaceShine>,
+    /// The glossy parts of the surface catch the sun's small, sharp glint, polished or not. The old client lets every
+    /// character catch it; what the game draws without it is up to the caller.
+    pub catches_sun_glint: bool,
 }
 
 /// How polished equipment shines (the old client's "specular" materials, `CGrannyMaterial::SetSpecularInfo`): where
@@ -172,7 +175,7 @@ pub struct SurfaceShine {
 impl<'resources> SkinnedMeshDraw<'resources> {
     /// The whole mesh in the pose `bone_matrices`, at the place `model_matrix` puts it.
     pub fn whole(mesh: &'resources GpuSkinnedMesh, material: &'resources MeshMaterial, bone_matrices: &'resources [BoneMatrix], model_matrix: Mat4) -> Self {
-        Self { mesh, index_range: 0..mesh.index_count(), material, bone_matrices, model_matrix, tint: MeshDraw::UNTINTED, shine: None }
+        Self { mesh, index_range: 0..mesh.index_count(), material, bone_matrices, model_matrix, tint: MeshDraw::UNTINTED, shine: None, catches_sun_glint: true }
     }
 }
 

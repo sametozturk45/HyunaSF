@@ -270,13 +270,20 @@ impl<'subject> TooltipWriter<'subject> {
 
     /// `__AppendAttributeInformation`: the bonuses added to this one item; the rare ones stand out. A sash gives
     /// only the share it absorbs (`absorption_percent`; 0 for everything).
+    ///
+    /// A gap sets them apart from the lines before them, which every item of the kind has (the user's wish,
+    /// 2026-12-27; the old client writes the two without one).
     fn added_bonuses(&mut self, absorption_percent: i64) {
+        let mut is_first = true;
         for (index, ItemAttribute { kind, value }) in self.properties.attributes.into_iter().enumerate() {
             if value == 0 {
                 continue;
             }
             let amount = values::absorbed_share(i64::from(value), absorption_percent);
             let Some(text) = self.bonus_text(kind, amount) else { continue };
+            if std::mem::take(&mut is_first) {
+                self.gap();
+            }
             let class = match (amount > 0, index >= FIRST_RARE_BONUS_INDEX) {
                 (true, true) => line_class::RARE_BONUS,
                 (true, false) => line_class::BONUS,

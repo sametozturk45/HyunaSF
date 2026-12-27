@@ -11,7 +11,7 @@
 
 use std::collections::HashSet;
 
-use hyunasf_protocol::generated::constants::INVENTORY_MAX_NUM;
+use hyunasf_protocol::carried_cells::WORN_CELLS;
 use hyunasf_ui::{CellAddress, InterfaceEvent, ScreenHandle, ScreenView, SlotItem, TooltipLine};
 
 use super::inventory_screen::InventoryScreen;
@@ -20,14 +20,20 @@ use super::special_inventory_screen::SpecialInventoryScreen;
 use crate::game::item_on_item::EffectOnItems;
 use crate::interface_host::InterfaceHost;
 
-/// The cell of the inventory window the worn items start at: the client numbers them behind the carried cells
-/// (`c_Equipment_Start`), which is how the server addresses them too.
-pub(super) const FIRST_WORN_CELL: u16 = INVENTORY_MAX_NUM as u16;
+/// The cell of the inventory window the worn items start at: the client numbers them behind the original carried cells
+/// (`c_Equipment_Start`), which is how the server addresses them too. They end before the costume pages, whose cells
+/// are carried ones again: ask [`is_worn_cell`], not whether a cell comes after this one.
+pub(super) const FIRST_WORN_CELL: u16 = WORN_CELLS.start as u16;
+
+/// Whether `cell` of the inventory window is one of something worn.
+pub fn is_worn_cell(cell: u16) -> bool {
+    WORN_CELLS.contains(&u32::from(cell))
+}
 
 /// An item of the inventory window as a window shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InventoryItem {
-    /// The cell of the inventory window it lies in (its top cell); worn items come after the carried cells.
+    /// The cell of the inventory window it lies in (its top cell); worn items have cells of their own.
     pub cell: u16,
     pub vnum: u32,
     pub icon_path: String,
@@ -75,6 +81,10 @@ pub enum InventoryRequest {
     AskStackPart { address: CellAddress, cell: u16 },
     /// A worn item was put down on the world; it cannot be thrown away while it is worn.
     RefuseWornDrop,
+    /// The server is to move everything of the bag that has a special page of its own there.
+    CollectSpecialItems,
+    /// The server is to put the items of the bag in order.
+    SortBag,
     /// The special inventory is to be shown when it is hidden and hidden when it is shown.
     ToggleSpecialInventory,
     /// The window of the dragon stones is to be shown when it is hidden and hidden when it is shown.
@@ -105,7 +115,7 @@ impl ItemPart {
     }
 
     fn is_worn(&self) -> bool {
-        self.first_cell >= FIRST_WORN_CELL
+        is_worn_cell(self.first_cell)
     }
 
     fn holds(&self, cell: u16) -> bool {

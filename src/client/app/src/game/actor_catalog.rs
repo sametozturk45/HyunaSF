@@ -7,11 +7,13 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use glam::Vec3;
 use hyunasf_assets::client_pack::PackCollection;
 use hyunasf_assets::formats::character::appearance::{AppearanceSource, CharacterAppearance, CharacterParts, WeaponAppearance, resolve_appearance};
 use hyunasf_assets::formats::character::item_catalog::{ItemCatalog, ItemEntry};
 use hyunasf_assets::formats::character::weapon_shine::{WEAPON_SHINE_PATH, WeaponShineTable};
-use hyunasf_assets::formats::motion::motion_data::{MotionData, MotionEventKind};
+use hyunasf_assets::formats::eter_pack_index::normalize_pack_path;
+use hyunasf_assets::formats::motion::motion_data::{MotionData, MotionEvent, MotionEventKind};
 use hyunasf_assets::formats::motion::motion_list::{MotionList, MotionRegistration};
 use hyunasf_assets::formats::motion::motion_names::{MotionMode, MotionName, motion_name};
 use hyunasf_assets::formats::motion::player_motion_table::{PlayerRace, player_combo_sequences, player_motion_registrations};
@@ -50,6 +52,57 @@ pub struct MotionLaunch {
     pub offset: [f32; 3],
 }
 
+/// Where the effect of a motion plays; the offsets are in the actor's space, in centimetres.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MotionEffectPlace {
+    /// It hangs beside this bone (an empty name: the actor's own place) and follows the actor.
+    OnActor { bone_name: Arc<str>, offset: Vec3 },
+    /// It stays where the actor stood when it began.
+    WhereActorStands { offset: Vec3 },
+    /// It stays where this bone was when it began; an actor without the bone does not show it.
+    WhereBoneIs { bone_name: Arc<str>, offset: Vec3 },
+    /// It is on whom the actor aims at, and follows it.
+    OnTarget { offset: Vec3 },
+    /// It stays where the actor aimed when it began.
+    WhereTargetIs { offset: Vec3 },
+}
+
+/// An effect a motion shows (an `Effect` or `EffectToTarget` event of its script).
+#[derive(Debug, Clone, PartialEq)]
+pub struct MotionEffect {
+    /// Seconds into the motion.
+    pub time_seconds: f32,
+    /// Pack path of the `.mse` file.
+    pub effect_file: Arc<str>,
+    pub place: MotionEffectPlace,
+}
+
+impl MotionEffect {
+    /// The effect of `event`; `None` for an event that shows none (`CActorInstance::ProcessMotionEventEffectEvent`,
+    /// `ProcessMotionEventEffectToTargetEvent`). What a fishing rod shows on the water is left out: nobody fishes yet.
+    fn of_event(event: &MotionEvent) -> Option<Self> {
+        let (effect_file, place) = match &event.kind {
+            MotionEventKind::Effect { effect_file, position, bone_name, is_attaching, is_following, is_independent } => {
+                let offset = Vec3::from(*position);
+                let place = match (is_independent, is_attaching, is_following) {
+                    (true, _, _) => MotionEffectPlace::WhereActorStands { offset },
+                    (false, true, false) => MotionEffectPlace::WhereBoneIs { bone_name: bone_name.as_str().into(), offset },
+                    (false, true, true) => MotionEffectPlace::OnActor { bone_name: bone_name.as_str().into(), offset },
+                    // The script names a bone here too, but the effect does not hang on it.
+                    (false, false, _) => MotionEffectPlace::OnActor { bone_name: "".into(), offset },
+                };
+                (effect_file, place)
+            }
+            MotionEventKind::EffectToTarget { effect_file, position, is_following, is_fishing_effect: false } => {
+                let offset = Vec3::from(*position);
+                (effect_file, if *is_following { MotionEffectPlace::OnTarget { offset } } else { MotionEffectPlace::WhereTargetIs { offset } })
+            }
+            _ => return None,
+        };
+        (!effect_file.is_empty()).then(|| Self { time_seconds: event.start_time, effect_file: normalize_pack_path(effect_file).into(), place })
+    }
+}
+
 /// One motion ready to play: the animation and what its script says about it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MotionClip {
@@ -67,6 +120,8 @@ pub struct MotionClip {
     pub shot_times_seconds: Vec<f32>,
     /// What flies at those times, in the same order.
     pub launches: Vec<MotionLaunch>,
+    /// The effects it shows, in the order of the script.
+    pub effects: Vec<MotionEffect>,
     /// For an attack: the most victims one swing hurts; `None` when the script sets no limit.
     pub hit_limit: Option<u32>,
     /// For a combo step: seconds into the motion from which the next step may start (`NextComboTime`).
@@ -92,10 +147,11 @@ impl MotionClip {
             .collect();
         launches.sort_by(|first, second| first.time_seconds.total_cmp(&second.time_seconds));
         let shot_times_seconds = launches.iter().map(|launch| launch.time_seconds).collect();
+        let effects = motion.events.iter().filter_map(MotionEffect::of_event).collect();
         let hit_limit = motion.attacking.as_ref().and_then(|attacking| u32::try_from(attacking.attack.hit_limit_count).ok()).filter(|limit| *limit > 0);
         let next_combo_time_seconds = motion.combo_input.as_ref().map(|combo_input| combo_input.next_combo_time);
         let script_loop = motion.loop_data.map_or(MotionLoop::NONE, |loop_data| MotionLoop::new(loop_data.start_time, loop_data.end_time, u32::try_from(loop_data.loop_count).unwrap_or(1)));
-        Self { animation_path: motion.animation_path(), duration_seconds: motion.duration, distance_per_cycle, hit_times_seconds, shot_times_seconds, launches, hit_limit, next_combo_time_seconds, script_loop }
+        Self { animation_path: motion.animation_path(), duration_seconds: motion.duration, distance_per_cycle, hit_times_seconds, shot_times_seconds, launches, effects, hit_limit, next_combo_time_seconds, script_loop }
     }
 
     /// The repeated part when whoever plays the motion asks for `pass_count` passes; 0 leaves it to the script

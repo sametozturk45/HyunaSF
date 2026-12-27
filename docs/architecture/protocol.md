@@ -111,6 +111,13 @@ yeni `tables::PlayerItemApplyRandom` (`kind: u8`, `value: i16`, `path: u8`; 4 ba
 | `tables::IShopData` | 79 | 91 |
 | `tables::SwitchbotUpdateItem` | 48 | 60 |
 
+`target_elements.txt` (seçili canavarın elementleri, F4.28, 2026-12-27): `packet_target` yapısında `iMaxHP`'den sonra
+`elements: [u8; 6]` (+6 bayt). Sıra elektrik, ateş, buz, rüzgâr, toprak, karanlık; değer 0..100, 0 = o elementi yok:
+
+| Yapı | Önce | Sonra |
+|---|---|---|
+| `game_to_client::Target` (`packet_target`, başlık 63) | 14 | 20 |
+
 Bu paketleri Wine altındaki özgün client okuyamaz (kabul edilmiş bedel, karar 5, kullanıcı, 2026-12-21). Rust
 client'ın çerçeveleme tablosu (`src/client/core/src/server_packets.rs`) yeni boyları taşır.
 

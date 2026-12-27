@@ -294,7 +294,7 @@ fn wire_sizes_match_original_layout() {
     assert_eq!(<crate::generated::game_to_client::PVP as WireCodec>::WIRE_SIZE, 10, "packet_pvp");
     assert_eq!(<crate::generated::client_to_game::UseSkill as WireCodec>::WIRE_SIZE, 9, "command_use_skill");
     assert_eq!(<crate::generated::client_to_game::Target as WireCodec>::WIRE_SIZE, 5, "command_target");
-    assert_eq!(<crate::generated::game_to_client::Target as WireCodec>::WIRE_SIZE, 14, "packet_target");
+    assert_eq!(<crate::generated::game_to_client::Target as WireCodec>::WIRE_SIZE, 20, "packet_target");
     assert_eq!(<crate::generated::game_to_client::TargetInfo as WireCodec>::WIRE_SIZE, 14, "packet_target_info");
     assert_eq!(<crate::generated::client_to_game::TargetInfoLoad as WireCodec>::WIRE_SIZE, 5, "packet_target_info_load");
     assert_eq!(<crate::generated::game_to_client::Warp as WireCodec>::WIRE_SIZE, 15, "packet_warp");

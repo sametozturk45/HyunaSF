@@ -13,6 +13,7 @@ use hyunasf_assets::formats::motion::player_motion_table::PlayerRace;
 
 use super::dragon_soul::deck_of_affect;
 use super::emotions::{MEETING_DELAY_SECONDS, MEETING_DISTANCE, MeetingForEmotion, ShownEmotion, meeting_place, motions_for_two, shown_emotion};
+use super::monster_elements::ElementStrengths;
 use super::player_movement::run_speed;
 use super::quest_log::QuestLog;
 use super::quick_slots::QuickSlotTable;
@@ -73,6 +74,12 @@ pub const AFFECT_FLAG_WORD_COUNT: usize = 2;
 pub mod affect_bit {
     /// The mark of a game master (`AFFECT_YMIR`), shown above the head.
     pub const GAME_MASTER: u32 = 0;
+    /// A game master who made itself invisible (`AFFECT_INVISIBILITY`).
+    pub const INVISIBLE: u32 = 1;
+    /// The camouflage of a ninja (`AFFECT_EUNHYEONG`, skill 34).
+    pub const CAMOUFLAGE: u32 = 18;
+    /// The moments after standing up again, when nobody may attack (`AFFECT_REVIVE_INVISIBILITY`).
+    pub const REVIVE_PROTECTION: u32 = 27;
 }
 
 /// The direction a character facing `degrees` looks along, in game world axes: 0 is +y, 90 is +x.
@@ -227,6 +234,11 @@ impl Actor {
         if self.flight_targets.len() > 1 { self.flight_targets.pop_front() } else { self.flight_targets.front().copied() }
     }
 
+    /// Whom or what the actor aims at now.
+    pub fn flight_target(&self) -> Option<FlightTarget> {
+        self.flight_targets.front().copied()
+    }
+
     /// Notes that the actor starts swinging `motion`; `pass_count` as in [`AttackCue`].
     fn begin_attack(&mut self, motion: AttackMotion, pass_count: u8) {
         let sequence = self.attack_cue.map_or(1, |cue| cue.sequence.wrapping_add(1));
@@ -376,6 +388,8 @@ pub struct TargetStatus {
     pub vid: u32,
     /// `None` until the server answers (it answers for monsters and stones only).
     pub health: Option<TargetHealth>,
+    /// How strong it is in every element; all zero until the server answers.
+    pub elements: ElementStrengths,
 }
 
 impl TargetStatus {
@@ -585,7 +599,7 @@ impl WorldState {
     /// Selects `vid` (`None`: nobody). Selecting the same one again keeps what is known about its health.
     pub fn select_target(&mut self, vid: Option<u32>) {
         if self.target.map(|target| target.vid) != vid {
-            self.target = vid.map(|vid| TargetStatus { vid, health: None });
+            self.target = vid.map(|vid| TargetStatus { vid, health: None, elements: ElementStrengths::default() });
         }
     }
 
@@ -746,9 +760,10 @@ impl WorldState {
                 }
             }
             ServerEvent::FlightAimed { shooter_vid, target_vid, x, y, is_further } => self.aim_flight(shooter_vid, FlightTarget { vid: target_vid, position: Vec2::new(x as f32, y as f32) }, is_further),
-            ServerEvent::TargetUpdated { vid, hit_points_percent, hit_points, maximum_hit_points } => {
+            ServerEvent::TargetUpdated { vid, hit_points_percent, hit_points, maximum_hit_points, elements } => {
                 if let Some(target) = self.target.as_mut().filter(|target| target.vid == vid) {
                     target.health = Some(TargetHealth { percent: hit_points_percent, hit_points, maximum_hit_points });
+                    target.elements = elements;
                 }
             }
             // Commands are not talk. The ones this client acts on: a character shows an emotion alone

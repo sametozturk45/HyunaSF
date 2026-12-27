@@ -168,7 +168,7 @@ fn build_shared_rules() -> Vec<SharedRule> {
         ]),
         rule(
             "item-tooltip",
-            "Eşya ipucu (uitooltip.py, ItemToolTip): ince tahta, en az 190 genişlik, ortalı satırlar, satır aralığı 17, gruplar arası 5 boşluk. Satır sınıflarını ekran mantığı verir (item_tooltip.rs), renkleri orijinaldeki sabitlerdir. Soket sınıfları resimli girdidir (paint.rs, tooltip_commands).",
+            "Eşya ipucu (uitooltip.py, ItemToolTip): ince tahta, en az 190 genişlik, ortalı satırlar, satır aralığı 17, gruplar arası 5 boşluk. Satır sınıflarını ekran mantığı verir (item_tooltip.rs), renkleri orijinaldeki sabitlerdir; yalnız eklenmiş efsunun iki rengi (bonus, rare-bonus) bilerek farklıdır, temel efsundan ayırt edilsin diye (kullanıcı isteği, 2026-12-27). Soket sınıfları resimli girdidir (paint.rs, tooltip_commands).",
             vec![
                 ".item-tooltip { min-width: 190; padding: 10 10 5 10; line-height: 17; gap: 5; text-align: center; background: #00000000; radius: 0; text-color: #c2c2c2; }".to_string(),
                 ".item-tooltip .title         { text-color: #f2e7c1; }".to_string(),
@@ -177,8 +177,10 @@ fn build_shared_rules() -> Vec<SharedRule> {
                 ".item-tooltip .condition     { text-color: #beb47d; }".to_string(),
                 ".item-tooltip .normal        { text-color: #c2c2c2; }".to_string(),
                 ".item-tooltip .positive      { text-color: #8ab98e; }".to_string(),
-                ".item-tooltip .bonus         { text-color: #b0dfb4; }".to_string(),
-                ".item-tooltip .rare-bonus    { text-color: #e1fae1; }".to_string(),
+                // Deliberately not the original's colors (user request, 2026-12-27): its #b0dfb4 and #e1fae1 are hard to
+                // tell from the green of the item's own bonuses. Every theme uses these two.
+                ".item-tooltip .bonus         { text-color: #8fb8ff; }".to_string(),
+                ".item-tooltip .rare-bonus    { text-color: #d3a4ff; }".to_string(),
                 ".item-tooltip .negative      { text-color: #e67976; }".to_string(),
                 ".item-tooltip .disabled      { text-color: #e67976; }".to_string(),
                 ".item-tooltip .look-title    { text-color: #a3b5d9; }".to_string(),

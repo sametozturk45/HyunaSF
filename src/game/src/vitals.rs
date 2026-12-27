@@ -50,12 +50,14 @@ pub struct Vitals {
     protected_until: Mutex<Option<Instant>>,
     /// When the character died, while it is dead.
     died_at: Mutex<Option<Instant>>,
+    /// When a monster last struck the character.
+    struck_at: Mutex<Option<Instant>>,
 }
 
 impl Vitals {
     pub fn new(hit_points: i64, max_hit_points: i64) -> Self {
         let hit_points = hit_points.clamp(0, max_hit_points);
-        Self { state: Mutex::new(VitalsSnapshot { hit_points, max_hit_points, dead: false }), protected_until: Mutex::new(None), died_at: Mutex::new(None) }
+        Self { state: Mutex::new(VitalsSnapshot { hit_points, max_hit_points, dead: false }), protected_until: Mutex::new(None), died_at: Mutex::new(None), struck_at: Mutex::new(None) }
     }
 
     pub fn snapshot(&self) -> VitalsSnapshot {
@@ -90,6 +92,21 @@ impl Vitals {
     /// Whether the character is within the protection that follows a revival.
     pub fn is_protected(&self) -> bool {
         self.protected_until.lock().expect("vitals poisoned").is_some_and(|until| Instant::now() < until)
+    }
+
+    /// The character gives up its protection (original `RemoveAffect(AFFECT_REVIVE_INVISIBLE)`). Whether there was one left.
+    pub fn end_protection(&self) -> bool {
+        self.protected_until.lock().expect("vitals poisoned").take().is_some_and(|until| Instant::now() < until)
+    }
+
+    /// Somebody struck the character, whether it hurt or not.
+    pub fn note_blow(&self) {
+        *self.struck_at.lock().expect("vitals poisoned") = Some(Instant::now());
+    }
+
+    /// How long ago somebody last struck the character.
+    pub fn time_since_blow(&self) -> Option<Duration> {
+        self.struck_at.lock().expect("vitals poisoned").map(|struck_at| struck_at.elapsed())
     }
 
     /// A hit. The character dies at zero hit points; a dead or protected character takes no damage (`None`).

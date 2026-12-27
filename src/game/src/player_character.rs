@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use hyunasf_protocol::generated::common_packets::AffectElement;
 use hyunasf_protocol::generated::game_to_client::{SpecialEffect, ChangeSkillGroup, CharacterAdd, CharacterAdditionalInfo, CharacterUpdate, MainCharacter, PointChange, Points, SkillLevel};
 use hyunasf_protocol::generated::headers::game_to_client;
-use hyunasf_protocol::generated::tables::{ItemPos, PlayerItem, PlayerSkill, PlayerTable};
+use hyunasf_protocol::generated::tables::{ItemPos, ItemTable, PlayerItem, PlayerSkill, PlayerTable};
 use hyunasf_protocol::management::{BiologistChange, BiologistMission, BiologistProgress, ItemEdit, ManagementFailure};
 use hyunasf_protocol::wire::WireCodec;
 
@@ -21,17 +21,21 @@ use crate::equipment::{self, Wearer};
 use crate::generated::experience_table::EXPERIENCE_TABLE;
 use crate::gm::GmLevel;
 use crate::affects::{Affect, AffectChange, AffectList};
+use crate::ailments::stops_natural_recovery;
 use crate::auto_recovery::{self, AutoRecoveryItem, AutoRecoveryKind};
 use crate::quest::player_quests::PlayerQuests;
+use crate::inventory_sorting::{self, SortedItem};
 use crate::inventory::{self, Inventory, ItemChange, Slot, WINDOW_DRAGON_SOUL, WINDOW_EQUIPMENT, WINDOW_INVENTORY};
 use crate::job::CharacterJob;
 use crate::mounts;
+use crate::natural_recovery::{self, Activity, Recoverer};
 use crate::world::PlayerProgress;
 use hyunasf_protocol::generated::constants::{INVENTORY_NORMAL_MAX_NUM, PLAYER_MAX_LEVEL_CONST};
 use crate::item_ids::ItemIdAllocator;
 use crate::item_use::{ItemUseRegistry, UseResult};
 use crate::point_types::*;
-use crate::skill_casting::{Fighter, SkillCaster, SkillEffect, SkillUsage, WeaponNumbers};
+use crate::special_inventory::SpecialInventoryKind;
+use crate::skill_casting::{Fighter, SkillCaster, SkillEffect, SkillUsage, WeaponNumbers, SKILL_EUNHYUNG};
 use crate::skills::{self, Learner, SkillPointPool, SkillUpRefusal};
 
 /// Original `CHAR_TYPE_PC`.
@@ -47,6 +51,9 @@ const AFFECT_GAME_MASTER_MARK: u32 = 1 << 0;
 /// Bit of `AFF_REVIVE_INVISIBLE` (original affect bit 28, stored from bit 0 on): the half invisible look of a
 /// character that was just revived.
 const AFFECT_REVIVE_INVISIBLE: u32 = 1 << 27;
+/// Bits of `AFF_INVISIBILITY` and `AFF_EUNHYUNG` (original affect bits 2 and 19): monsters do not notice who has one of
+/// them.
+const AFFECTS_HIDING_FROM_MONSTERS: u32 = 1 << 1 | 1 << 18;
 /// Original `PK_MODE_PROTECT`: the character cannot be attacked by players.
 const PK_MODE_PROTECT: u8 = 3;
 /// Characters below this level are protected from player attacks (original `PK_PROTECT_LEVEL`).
@@ -126,6 +133,8 @@ pub struct PlayerCharacter {
     gear: GearStats,
     /// Seconds the working dragon soul stones were worn since their time was last written down, by wear cell.
     pub(crate) stone_clocks: std::collections::BTreeMap<u16, i32>,
+    /// When the inventory was last sorted ([`Self::sort_inventory`]).
+    sorted_at: Option<Instant>,
 }
 
 /// Numbers of the worn gear the points of the character window depend on.
@@ -142,7 +151,7 @@ struct GearStats {
 
 impl PlayerCharacter {
     pub fn new(vid: u32, table: PlayerTable, empire: u8) -> Self {
-        let mut character = Self { vid, table, empire, play_time_checkpoint: Instant::now(), inventory: Inventory::default(), gm_level: GmLevel::PLAYER, vitals: Arc::new(Vitals::new(0, 1)), hit_point_recovery: 0, spell_point_recovery: 0, affects: AffectList::default(), quests: PlayerQuests::default(), skill_usage: SkillUsage::default(), active_pet_item: None, gear: GearStats::default(), stone_clocks: Default::default() };
+        let mut character = Self { vid, table, empire, play_time_checkpoint: Instant::now(), inventory: Inventory::default(), gm_level: GmLevel::PLAYER, vitals: Arc::new(Vitals::new(0, 1)), hit_point_recovery: 0, spell_point_recovery: 0, affects: AffectList::default(), quests: PlayerQuests::default(), skill_usage: SkillUsage::default(), active_pet_item: None, gear: GearStats::default(), stone_clocks: Default::default(), sorted_at: None };
         // A character saved with no hit points (or never played) starts with full health.
         let maximum = character.max_hit_points();
         let stored = i64::from(character.table.hp);
@@ -658,7 +667,7 @@ impl PlayerCharacter {
             POINT_IQ => &[POINT_IQ, POINT_MAX_SP, POINT_ATT_GRADE, POINT_MAGIC_ATT_GRADE, POINT_MAGIC_DEF_GRADE],
             POINT_HT => {
                 self.vitals.set_maximum(self.max_hit_points());
-                &[POINT_HT, POINT_MAX_HP, POINT_MAX_STAMINA, POINT_DEF_GRADE, POINT_CLIENT_DEF_GRADE, POINT_MAGIC_DEF_GRADE]
+                &[POINT_HT, POINT_MAX_HP, POINT_MAX_STAMINA, POINT_ATT_GRADE, POINT_DEF_GRADE, POINT_CLIENT_DEF_GRADE, POINT_MAGIC_DEF_GRADE]
             }
             point if BONUS_ONLY_POINTS.contains(&point) || ITEM_FIGHT_POINTS.contains(&point) => &[point],
             _ => &[],
@@ -723,10 +732,38 @@ impl PlayerCharacter {
         DEFAULT_SPEED + i64::from(self.total_bonus(point as u8))
     }
 
-    /// What a natural recovery of `amount` becomes with the regeneration bonus (original `recovery_event`,
-    /// `POINT_HP_REGEN` percent more).
-    pub fn with_hit_point_regeneration(&self, amount: i64) -> i64 {
-        amount + amount * i64::from(self.total_bonus(POINT_HP_REGEN as u8)) / 100
+    /// The hit points that come back on their own (see [`natural_recovery`]). Returns the packet that shows the new
+    /// value; `None` when nothing was gained.
+    pub fn recover_hit_points(&self, activity: Activity) -> Option<Vec<u8>> {
+        if stops_natural_recovery(self.affects.flag_bits()) {
+            return None;
+        }
+        let before = self.vitals.snapshot();
+        let gained = self.vitals.recover(natural_recovery::hit_points(before.max_hit_points, i64::from(self.total_bonus(POINT_HP_REGEN as u8)), activity));
+        (gained > 0).then(|| self.hit_points_change_packet(gained, before.hit_points + gained))
+    }
+
+    /// The spell points that come back on their own (see [`natural_recovery`]). Returns the packet that shows the new
+    /// value; `None` when nothing was gained.
+    pub fn recover_spell_points(&mut self, activity: Activity) -> Option<Vec<u8>> {
+        let vitals = self.vitals.snapshot();
+        let (current, max_spell_points) = (i64::from(self.table.sp), self.max_spell_points());
+        if vitals.dead || current >= max_spell_points || stops_natural_recovery(self.affects.flag_bits()) {
+            return None;
+        }
+        let recoverer = Recoverer {
+            job: self.job(),
+            skill_group: self.table.skill_group,
+            max_spell_points,
+            has_full_hit_points: vitals.hit_points >= vitals.max_hit_points,
+            regeneration_percent: i64::from(self.total_bonus(POINT_SP_REGEN as u8)),
+        };
+        let gained = natural_recovery::spell_points(&recoverer, activity).min(max_spell_points - current);
+        if gained <= 0 {
+            return None;
+        }
+        self.table.sp = (current + gained) as i32;
+        Some(self.point_change(POINT_SP, gained, i64::from(self.table.sp)))
     }
 
     /// The pools of the potions as point values, so the client can draw the pale part of the gauge that is still
@@ -860,7 +897,7 @@ impl PlayerCharacter {
             Some(old) => {
                 let size = inventory::item_size(old, tables);
                 let ignoring = [moved.id];
-                match [carried.1].into_iter().find(|cell| Self::may_lie_at(old, *cell, tables) && self.inventory.fits(*cell, size, &ignoring, tables)).or_else(|| self.inventory.first_free_cell(size, &ignoring, tables)) {
+                match [carried.1].into_iter().find(|cell| Self::may_lie_at(old, *cell, tables) && self.inventory.fits(*cell, size, &ignoring, tables)).or_else(|| self.free_cell_for_taken_off(old, &ignoring, tables)) {
                     Some(cell) => Some(cell),
                     None => return ItemChange::default(),
                 }
@@ -908,9 +945,10 @@ impl PlayerCharacter {
         let Some(mut item) = self.inventory.get(worn_slot).cloned() else { return ItemChange::default() };
         let size = inventory::item_size(&item, tables);
         let cell = match target {
-            // A worn item never goes straight onto a special page (original `MoveItem`, `@fixme22`).
-            Some(cell) => (crate::special_inventory::SpecialInventoryKind::of_cell(cell).is_none() && self.inventory.fits(cell, size, &[], tables)).then_some(cell),
-            None => self.inventory.first_free_cell(size, &[], tables),
+            // A costume may come off onto the costume pages; nothing else that is worn has special pages (the original
+            // keeps worn items off all of them: `MoveItem`, `@fixme22`).
+            Some(cell) => (Self::may_lie_at(&item, cell, tables) && self.inventory.fits(cell, size, &[], tables)).then_some(cell),
+            None => self.free_cell_for_taken_off(&item, &[], tables),
         };
         // The original says so when the item is to find a place by itself (`CanUnequipNow`).
         let Some(cell) = cell else { return ItemChange { info_line: target.is_none().then_some(NO_ROOM_LINE), ..ItemChange::default() } };
@@ -923,6 +961,87 @@ impl PlayerCharacter {
         self.inventory.put(item.clone());
         change.saves.push(item);
         self.finish_equipment_change(change, tables)
+    }
+
+    /// Where a worn item goes when it comes off by itself: a costume onto the costume pages, and onto the normal ones
+    /// when those are full (a character must always be able to undress); everything else onto the normal pages.
+    fn free_cell_for_taken_off(&self, item: &PlayerItem, ignoring: &[u32], tables: Option<&BootTables>) -> Option<u16> {
+        let size = inventory::item_size(item, tables);
+        let kind = tables.and_then(|tables| tables.item(item.vnum)).and_then(SpecialInventoryKind::of_item);
+        kind.and_then(|kind| kind.cells().find(|cell| self.inventory.fits(*cell, size, ignoring, tables))).or_else(|| self.inventory.first_free_cell(size, ignoring, tables))
+    }
+
+    /// Moves everything on the normal pages that has special pages onto those (the special inventory's button; HyunaSF's
+    /// own, the user's wish of 2026-12-27). A stack joins the stacks of its kind that lie there before it takes a cell of
+    /// its own. What finds no room stays where it is, and the player is told.
+    pub fn collect_special_items(&mut self, item_ids: &ItemIdAllocator, tables: Option<&BootTables>) -> ItemChange {
+        let mut change = ItemChange::default();
+        let kind_of = |item: &PlayerItem| tables.and_then(|tables| tables.item(item.vnum)).and_then(SpecialInventoryKind::of_item);
+        let misplaced: Vec<(u16, SpecialInventoryKind)> =
+            self.inventory.items_of_window(WINDOW_INVENTORY).filter(|item| item.pos < inventory::NORMAL_CELL_COUNT).filter_map(|item| Some((item.pos, kind_of(item)?))).collect();
+        for (cell, kind) in misplaced {
+            // Every step fills a stack or empties the cell, so this ends.
+            while let Some(item) = self.inventory.get((WINDOW_INVENTORY, cell)) {
+                let Some(target) = self.special_cell_for(item, kind, tables) else {
+                    change.info_line = Some(NO_ROOM_LINE);
+                    break;
+                };
+                let position = |cell| ItemPos { window_type: WINDOW_INVENTORY, cell };
+                let step = self.move_item(&position(cell), &position(target), 0, item_ids, tables);
+                if step.packets.is_empty() {
+                    break;
+                }
+                change.append(step);
+            }
+        }
+        change
+    }
+
+    /// Puts the items in the carried cells `cells` in order (original `SortInventory`; see [`crate::inventory_sorting`]).
+    /// The item of the pet that is out stays where it is, as in the original. The hotbar follows the items (the
+    /// original emptied its slots).
+    pub fn sort_inventory(&mut self, cells: std::ops::Range<u16>, now: Instant, tables: Option<&BootTables>) -> ItemChange {
+        if self.sorted_at.is_some_and(|sorted_at| now.saturating_duration_since(sorted_at) < inventory_sorting::SORT_REST) {
+            return ItemChange { info_line: Some(inventory_sorting::SORT_REST_LINE), ..ItemChange::default() };
+        }
+        let Some(tables) = tables.filter(|_| !self.vitals.is_dead()) else { return ItemChange::default() };
+        self.sorted_at = Some(now);
+        let (mut sorted, mut taken) = (Vec::new(), Vec::new());
+        for item in self.inventory.items_of_window(WINDOW_INVENTORY).filter(|item| cells.contains(&item.pos)) {
+            let size = inventory::item_size(item, Some(tables));
+            match tables.item(item.vnum).filter(|_| self.active_pet_item != Some(item.id)) {
+                Some(proto) => sorted.push(SortedItem { kind: proto.kind, sub_type: proto.sub_type, vnum: item.vnum, size, cell: item.pos }),
+                None => taken.extend((0..u16::from(size)).map(|row| item.pos + row * inventory::INVENTORY_COLUMNS)),
+            }
+        }
+        let Some(places) = inventory_sorting::arrange(&sorted, cells, &taken) else {
+            return ItemChange { info_line: Some(NO_ROOM_LINE), ..ItemChange::default() };
+        };
+        let moves: Vec<(u16, u16)> = places.into_iter().filter(|(old_cell, new_cell)| old_cell != new_cell).collect();
+        // Every moved item is taken up before the first one is laid down: they lie on each other's cells.
+        let lifted: Vec<PlayerItem> = moves.iter().filter_map(|(old_cell, new_cell)| Some(PlayerItem { pos: *new_cell, ..self.inventory.take((WINDOW_INVENTORY, *old_cell))? })).collect();
+        let mut change = ItemChange::default();
+        change.packets.extend(moves.iter().map(|(old_cell, _)| inventory::item_delete_packet((WINDOW_INVENTORY, *old_cell)).to_wire_bytes()));
+        for item in lifted {
+            change.packets.push(inventory::item_set_packet(&item, Some(tables)).to_wire_bytes());
+            self.inventory.put(item.clone());
+            change.saves.push(item);
+        }
+        change.packets.extend(crate::quickslots::sync_moved_items(&mut self.table.quickslot, &moves));
+        change
+    }
+
+    /// The cell of the pages of `kind` that takes `item`: a stack it can join, else the first one it fits on.
+    fn special_cell_for(&self, item: &PlayerItem, kind: SpecialInventoryKind, tables: Option<&BootTables>) -> Option<u16> {
+        let joins = |cell: &u16| self.inventory.item_at_top_cell(*cell).is_some_and(|other| other.count < STACK_LIMIT && Self::are_alike(item, other));
+        let stack = if Self::is_stackable(item, tables) { kind.cells().find(joins) } else { None };
+        stack.or_else(|| kind.cells().find(|cell| self.inventory.fits(*cell, inventory::item_size(item, tables), &[], tables)))
+    }
+
+    /// Whether two stacks may join: only those alike in everything do (potions with different values in their sockets
+    /// do not).
+    fn are_alike(item: &PlayerItem, other: &PlayerItem) -> bool {
+        other.vnum == item.vnum && other.sockets == item.sockets && other.attr == item.attr
     }
 
     /// Whether `item` may lie in the carried cell `cell`: the special pages take only their own kind of item
@@ -993,8 +1112,7 @@ impl PlayerCharacter {
         let in_the_way = self.inventory.item_at_top_cell(to).filter(|other| other.id != moved.id).cloned();
         let is_stackable = Self::is_stackable(&moved, tables);
         match &in_the_way {
-            // Only stacks that are alike in everything join (potions with different values in their sockets do not).
-            Some(other) if is_stackable && other.vnum == moved.vnum && other.sockets == moved.sockets && other.attr == moved.attr => return self.merge_stacks(moved, other.clone(), count, tables),
+            Some(other) if is_stackable && Self::are_alike(&moved, other) => return self.merge_stacks(moved, other.clone(), count, tables),
             None if is_stackable && count > 0 && count < moved.count => return self.split_stack(moved, to, count, item_ids, tables),
             _ => {}
         }
@@ -1122,12 +1240,18 @@ impl PlayerCharacter {
 
     /// What the worn items add to armor and weapon damage (original `ComputeBattlePoints`, the item part).
     fn worn_gear(&self, tables: Option<&BootTables>) -> GearStats {
-        use hyunasf_protocol::generated::constants::{ARMOR_BODY, ARMOR_FOOTS, ARMOR_HEAD, ARMOR_SHIELD, ITEM_ARMOR, ITEM_WEAPON};
+        use hyunasf_protocol::generated::constants::{ARMOR_BODY, ARMOR_FOOTS, ARMOR_GLOVE, ARMOR_HEAD, ARMOR_PENDANT, ARMOR_SHIELD, ITEM_ARMOR, ITEM_BELT, ITEM_WEAPON};
         let worn = |wear: u8| self.inventory.get((WINDOW_EQUIPMENT, u16::from(wear)));
+        // Talismans, gloves and belts count as in Owsap's `ComputeBattlePoints`; the original Nidavelir2 left them out.
+        let is_armor = |proto: &&ItemTable| match u32::from(proto.kind) {
+            ITEM_ARMOR => matches!(u32::from(proto.sub_type), ARMOR_BODY | ARMOR_HEAD | ARMOR_FOOTS | ARMOR_SHIELD | ARMOR_PENDANT | ARMOR_GLOVE),
+            ITEM_BELT => true,
+            _ => false,
+        };
         let armor = (0..equipment::WEAR_CELL_COUNT)
             .filter_map(&worn)
             .filter_map(|item| tables?.item(item.vnum))
-            .filter(|proto| u32::from(proto.kind) == ITEM_ARMOR && matches!(u32::from(proto.sub_type), ARMOR_BODY | ARMOR_HEAD | ARMOR_FOOTS | ARMOR_SHIELD))
+            .filter(is_armor)
             .map(|proto| proto.values[1] + 2 * proto.values[5])
             .sum();
         let weapon = worn(equipment::WEAR_WEAPON).and_then(|item| tables?.item(item.vnum)).filter(|proto| u32::from(proto.kind) == ITEM_WEAPON);
@@ -1151,7 +1275,7 @@ impl PlayerCharacter {
 
     /// The level, the stats and the weapon as an attacker, before any bonus.
     fn bare_attacker(&self, weapon: Option<WeaponStats>) -> AttackerProfile {
-        let on_foot = AttackerProfile::player(i32::from(self.table.level), self.strength(), self.dexterity(), self.intelligence(), self.job(), weapon);
+        let on_foot = AttackerProfile::player(i32::from(self.table.level), self.strength(), self.dexterity(), self.health(), self.intelligence(), self.job(), weapon);
         if self.is_riding() { on_foot.riding(self.strength()) } else { on_foot }
     }
 
@@ -1249,7 +1373,7 @@ impl PlayerCharacter {
         profile.slow_percent = self.total_bonus(POINT_SLOW_PCT as u8);
         profile.poison_percent = self.total_bonus(POINT_POISON_PCT as u8);
         profile.bleeding_percent = self.total_bonus(POINT_BLEEDING_PCT as u8);
-        // In the order of `combat::ELEMENT_RACE_FLAGS`.
+        // In the order of `combat::ELEMENT_*`.
         profile.element_bonuses = ElementPercents([POINT_ENCHANT_ELECT, POINT_ENCHANT_FIRE, POINT_ENCHANT_ICE, POINT_ENCHANT_WIND, POINT_ENCHANT_EARTH, POINT_ENCHANT_DARK].map(|point| self.total_bonus(point as u8)));
         profile.monster_bonus_percent = self.total_bonus(POINT_ATTBONUS_MONSTER as u8);
         profile.normal_hit_bonus_percent = self.total_bonus(POINT_NORMAL_HIT_DAMAGE_BONUS as u8);
@@ -1413,7 +1537,9 @@ impl PlayerCharacter {
             critical_percent: self.total_bonus(POINT_CRITICAL_PCT as u8),
             penetrate_percent: self.total_bonus(POINT_PENETRATE_PCT as u8),
             magic_attack_bonus_percent: self.total_bonus(POINT_MAGIC_ATT_BONUS_PER as u8) + self.total_bonus(POINT_MELEE_MAGIC_ATT_BONUS_PER as u8),
+            magic_attack_grade_bonus: self.total_bonus(POINT_MAGIC_ATT_GRADE_BONUS as u8),
             magic_resist_reduction_percent: self.magic_resist_reduction(),
+            is_camouflaged: self.has_affect(SKILL_EUNHYUNG),
             weapon,
         }
     }
@@ -2021,7 +2147,7 @@ impl PlayerCharacter {
     }
 
     /// What this character brings to defending itself (original `ComputeBattlePoints`): level plus constitution
-    /// over 1.25, plus the armor of the body, head, feet and shield (value 1 and twice the refine bonus).
+    /// over 1.25, plus the armor of the body, head, feet, shield, talisman, glove and belt (value 1 and twice the refine bonus).
     pub fn defender_profile(&self, tables: Option<&BootTables>) -> DefenderProfile {
         let armor = self.worn_gear(tables).armor;
         DefenderProfile {
@@ -2046,7 +2172,7 @@ impl PlayerCharacter {
                 bow: self.total_bonus(POINT_RESIST_BOW as u8),
             },
             magic_resist_percent: self.total_bonus(POINT_RESIST_MAGIC as u8),
-            // In the order of `combat::ELEMENT_RACE_FLAGS`.
+            // In the order of `combat::ELEMENT_*`.
             element_resists: ElementPercents([POINT_RESIST_ELEC, POINT_RESIST_FIRE, POINT_RESIST_ICE, POINT_RESIST_WIND, POINT_RESIST_EARTH, POINT_RESIST_DARK].map(|point| self.total_bonus(point as u8))),
             human_resist_percent: self.total_bonus(POINT_RESIST_HUMAN as u8),
             reflect_percent: self.total_bonus(POINT_REFLECT_MELEE as u8),
@@ -2171,6 +2297,18 @@ impl PlayerCharacter {
         let reviving = if self.vitals.is_protected() { AFFECT_REVIVE_INVISIBLE } else { 0 };
         let [low, high] = self.affects.flag_bits();
         [mark | reviving | low, high]
+    }
+
+    /// Whether monsters that look for somebody to attack miss this character: it is camouflaged or invisible. (The
+    /// protection after a revival hides it too; the world knows that one from the vitals.)
+    pub fn is_hidden_from_monsters(&self) -> bool {
+        self.affects.flag_bits()[0] & AFFECTS_HIDING_FROM_MONSTERS != 0
+    }
+
+    /// The character attacks, which ends its camouflage (original `OnMove(true)`). Returns the packets for the owner;
+    /// `None` when it was not camouflaged.
+    pub fn end_camouflage(&mut self) -> Option<Vec<Vec<u8>>> {
+        self.has_affect(SKILL_EUNHYUNG).then(|| self.remove_affects_of(SKILL_EUNHYUNG))
     }
 
     /// Who may attack the character: game masters and newcomers are protected.

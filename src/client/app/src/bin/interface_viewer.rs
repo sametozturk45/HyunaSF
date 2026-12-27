@@ -18,6 +18,7 @@
 //! * `usable=id:count`: locks the cells of a slot part from that one on (style `cell-lock`);
 //! * `carry=id:cell`: picks the item in that cell up (it follows the pointer);
 //! * `text=id:text`: shows a text in a part;
+//! * `class=id:name`: gives a part a class (the look the game's logic would choose);
 //! * `hide=id`: takes a part away (the pages of a window that are not the open one);
 //! * `row=list:template[:classes[:texts]]`: adds a row to a list part: a copy of the template with that first
 //!   class, with the classes `a,b` and the texts `part class=text;part class=text`;
@@ -39,7 +40,7 @@ use hyunasf_ui::{InterfaceSurface, ListRow, PointerButton, ScreenHandle, ScreenR
 const USAGE: &str = "kullanım: interface_viewer <tema klasörü> <ekran> <çıktı.png> [genişlik yükseklik [ölçek [kelime ...]]]
   kelimeler: selected=kimlik  disabled=kimlik  hover=kimlik  pressed=kimlik  pointer=x,y  text=kimlik:metin
              item=kimlik:hücre:yükseklik:ikon[:adet[:ipucu]]  carry=kimlik:hücre  mark=kimlik:hücre  rest=kimlik:hücre:pay  usable=kimlik:sayı
-             hide=kimlik  row=liste:şablon[:sınıf,sınıf[:parça=metin;parça=metin]]  scroll=liste:uzaklık";
+             hide=kimlik  class=kimlik:sınıf  row=liste:şablon[:sınıf,sınıf[:parça=metin;parça=metin]]  scroll=liste:uzaklık";
 /// The locale folder the `@KEY` texts are read from.
 const INTERFACE_LANGUAGE: &str = "tr";
 const DEFAULT_SURFACE_SIZE: (u32, u32) = (480, 640);
@@ -57,6 +58,8 @@ struct Staging {
     disabled: Vec<String>,
     texts: Vec<(String, String)>,
     hidden: Vec<String>,
+    /// (part, class)
+    classes: Vec<(String, String)>,
     /// (list part, row), in the order of the words.
     rows: Vec<(String, ListRow)>,
     /// (list part, theme pixels)
@@ -91,6 +94,10 @@ impl Staging {
                     staging.texts.push((id.to_owned(), text.to_owned()));
                 }
                 "hide" => staging.hidden.push(value.to_owned()),
+                "class" => {
+                    let (id, class) = value.split_once(':').ok_or_else(|| anyhow!("'class=kimlik:sınıf' bekleniyordu: '{word}'"))?;
+                    staging.classes.push((id.to_owned(), class.to_owned()));
+                }
                 "row" => {
                     let fields: Vec<&str> = value.splitn(4, ':').collect();
                     let [list, template, rest @ ..] = fields.as_slice() else { bail!("'row=liste:şablon[:sınıflar[:metinler]]' bekleniyordu: '{word}'") };
@@ -188,6 +195,7 @@ fn main() -> Result<()> {
         staging.disabled.iter().for_each(|id| view.set_disabled(id, true));
         staging.texts.iter().for_each(|(id, text)| view.set_text(id, text.clone()));
         staging.hidden.iter().for_each(|id| view.set_hidden(id, true));
+        staging.classes.iter().for_each(|(id, class)| view.set_class(id, class, true));
         let mut lists: Vec<&String> = staging.rows.iter().map(|(list, _)| list).collect();
         lists.sort();
         lists.dedup();

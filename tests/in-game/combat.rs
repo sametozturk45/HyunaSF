@@ -58,18 +58,18 @@ async fn what_the_onlooker_sees(bonuses: &[(u32, i32)]) -> (Vec<SpecialEffectKin
     (rays, damage, flag)
 }
 
-/// The attack by hand: grade 14, weapon 100, level part 2, rating 0.7067 - 0.0158, so 112 * 0.6909 + 2 = 79. The
-/// defense leaves 59 and the resistance half of it, 29.
+/// The attack by hand: grade 2 + (4 * 6 + 2 * 3) / 3 = 12, weapon 100, level part 2, rating 0.7067 - 0.0158, so
+/// 110 * 0.6909 + 2 = 77. The defense leaves 57 and the resistance half of it, 28.
 #[tokio::test]
 async fn a_plain_hit_meets_the_defense_and_the_resistance_and_has_no_rays() {
-    assert_eq!(what_the_onlooker_sees(&[]).await, (vec![], 29, DAMAGE_FLAG_NORMAL));
+    assert_eq!(what_the_onlooker_sees(&[]).await, (vec![], 28, DAMAGE_FLAG_NORMAL));
 }
 
 #[tokio::test]
 async fn everybody_in_sight_sees_that_a_hit_was_critical_and_penetrating() {
     let (rays, damage, flag) = what_the_onlooker_sees(&[(APPLY_CRITICAL_PCT, 100), (APPLY_PENETRATE_PCT, 100)]).await;
     assert_eq!(rays, [SpecialEffectKind::CriticalHit, SpecialEffectKind::PenetratingHit]);
-    assert_eq!((damage, flag), (29 * 2 + 20, DAMAGE_FLAG_NORMAL | DAMAGE_FLAG_CRITICAL | DAMAGE_FLAG_PENETRATE));
+    assert_eq!((damage, flag), (28 * 2 + 20, DAMAGE_FLAG_NORMAL | DAMAGE_FLAG_CRITICAL | DAMAGE_FLAG_PENETRATE));
 }
 
 /// The world does not beat on its own in this test: one beat by hand brings the first pain.

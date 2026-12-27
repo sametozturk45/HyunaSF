@@ -147,7 +147,8 @@ fn a_weapon_tells_its_level_power_bonuses_and_wearers() {
     properties.attributes[6] = ItemAttribute { kind: 250, value: 1 };
     let lines = written(&sword(), &properties, 30);
     assert_eq!(lines[0], ("Kılıç+9".to_owned(), "special-title"));
-    assert_eq!(lines[6..10], expected(&[("Max. HP +500", "bonus"), ("Güç +-3", "negative"), ("Güç +4", "rare-bonus"), ("UNKNOWN_TYPE[250] 1", "rare-bonus")]));
+    // A gap sets the added bonuses apart from the ones every item of the kind has (the user's wish, 2026-12-27).
+    assert_eq!(lines[5..11], expected(&[("Saldırı hızı +22%", "positive"), ("", "-"), ("Max. HP +500", "bonus"), ("Güç +-3", "negative"), ("Güç +4", "rare-bonus"), ("UNKNOWN_TYPE[250] 1", "rare-bonus")]));
 }
 
 /// A serpent sword: its three table bonuses are random ones (`APPLY_RANDOM` with the numbers of their groups).
@@ -171,10 +172,10 @@ fn the_rolled_random_bonuses_stand_in_for_the_random_rows_right_before_the_added
     properties.attributes[0] = ItemAttribute { kind: APPLY_MAX_HP as u8, value: 500 };
     let lines = written(&serpent_sword(), &properties, 30);
     let power = lines.iter().position(|(text, _)| text == "Saldırı 40 - 60").expect("the attack power line");
-    // Every rolled bonus keeps the random class whatever its sign, in the rows' order, and the added bonus follows.
+    // Every rolled bonus keeps the random class whatever its sign, in the rows' order, and the added bonus follows after a gap.
     assert_eq!(
-        lines[power + 1..power + 5],
-        expected(&[("Güç +-2", "random-bonus"), ("21 SungMa iradesi (STR)", "random-bonus"), ("+%7 Metin taşı karşısında güçlü", "random-bonus"), ("Max. HP +500", "bonus")])
+        lines[power + 1..power + 6],
+        expected(&[("Güç +-2", "random-bonus"), ("21 SungMa iradesi (STR)", "random-bonus"), ("+%7 Metin taşı karşısında güçlü", "random-bonus"), ("", "-"), ("Max. HP +500", "bonus")])
     );
 }
 
@@ -313,9 +314,9 @@ fn a_sash_gives_a_share_of_what_it_absorbed() {
     properties.attributes[0] = ItemAttribute { kind: APPLY_MAX_HP as u8, value: 500 };
     let lines = written_with(&sash, &properties, warrior(1), &tables);
     // 20% of the sword's 40 - 60 (+25), of its attack speed 22 and of the added 500 HP.
-    assert_eq!(lines[..4], expected(&[("Kuşak", "special-title"), ("Saldırı 13 - 17", "positive"), ("Saldırı hızı +4%", "positive"), ("Max. HP +100", "bonus")]));
+    assert_eq!(lines[..5], expected(&[("Kuşak", "special-title"), ("Saldırı 13 - 17", "positive"), ("Saldırı hızı +4%", "positive"), ("", "-"), ("Max. HP +100", "bonus")]));
     properties.sockets = [20, 0, 0, 0, 0, 0];
-    assert_eq!(written_with(&sash, &properties, warrior(1), &tables)[1], ("Max. HP +500".to_owned(), "bonus"));
+    assert_eq!(written_with(&sash, &properties, warrior(1), &tables)[2], ("Max. HP +500".to_owned(), "bonus"));
 }
 
 #[test]

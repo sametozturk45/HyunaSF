@@ -3,7 +3,7 @@ window#inventory.window {
     panel#header {
         text#title.window-title "@INVENTORY_TITLE"
         panel#header-buttons {
-            button#sort-button { tooltip "@ORGANIZE_ITEMS_BUTTON" }
+            button#sort-button { tooltip "Otomatik düzenle" }
             button#wiki-button { tooltip "Wiki" }
             button#close.close-button { tooltip "@UI_CLOSE" }
         }
@@ -50,5 +50,5 @@ window#inventory.window {
     panel#bag-well.well {
         slots#bag
     }
-    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
 }

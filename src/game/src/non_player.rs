@@ -20,6 +20,7 @@ use crate::combat::{AttackerProfile, DefenderProfile, ElementPercents, StrikeKin
 use crate::connection::MOVE_FUNCTION_WALK;
 use crate::map_regions::empire_of_map;
 use crate::mob_ai::{self, ATTACK_RANGE_TOLERANCE, DEFAULT_AGGRESSIVE_SIGHT_UNITS, DEFAULT_ATTACK_RANGE_UNITS, LEASH_DISTANCE_UNITS, MAXIMUM_CHASE_STEP_UNITS, REAIM_DISTANCE_UNITS, REAIM_INTERVAL_MS, TARGET_SCAN_INTERVAL_MS, WalkPath};
+use crate::mob_elements::MobElements;
 use crate::motion_data::{MobMotion, calculate_duration};
 use crate::spawn_planner::PlannedSpawn;
 use crate::spawn_rules::SpawnArea;
@@ -145,6 +146,8 @@ pub struct NonPlayer {
     /// Where it came from and what it is, for coming back after a death.
     pub(crate) spawn: PlannedSpawn,
     pub(crate) table: MobTable,
+    /// Its elements (`mob_elements.txt`); `None` for a monster without one.
+    pub(crate) elements: Option<MobElements>,
     pub(crate) life: Life,
     path: Option<WalkPath>,
     /// When the next wander may start (server milliseconds); `None` for mobs that stand still.
@@ -210,6 +213,7 @@ impl NonPlayer {
             stone_level: 0,
             spawn: spawn.clone(),
             table: table.clone(),
+            elements: None,
             life: Life::Alive,
             path: None,
             // Not all mobs start walking in the same instant.
@@ -348,10 +352,10 @@ impl NonPlayer {
         self.ailments.take_throbs(now_ms)
     }
 
-    /// `GC_TARGET`: the health bar of the mob.
+    /// `GC_TARGET`: the health bar of the mob and the power of its elements (a HyunaSF field; Owsap v6.2.6 `bElement`).
     pub fn target_packet(&self) -> Vec<u8> {
         let percent = self.health_percent();
-        Target { header: game_to_client::TARGET, vid: self.vid, hp_percent: percent as u8, min_hp: self.hit_points.min(i32::MAX as u32) as i32, max_hp: self.max_hit_points.min(i32::MAX as u32) as i32 }.to_wire_bytes()
+        Target { header: game_to_client::TARGET, vid: self.vid, hp_percent: percent as u8, min_hp: self.hit_points.min(i32::MAX as u32) as i32, max_hp: self.max_hit_points.min(i32::MAX as u32) as i32, elements: self.elements.unwrap_or_default().powers.0.map(|power| power.clamp(0, 100) as u8) }.to_wire_bytes()
     }
 
     pub fn health_percent(&self) -> u32 {
@@ -430,7 +434,7 @@ impl NonPlayer {
     /// What this monster's attacks are worth (original `CalcMeleeDamage` for NPCs).
     pub fn attacker_profile(&self) -> AttackerProfile {
         let blow = AttackerProfile::monster(i32::from(self.level), i32::from(self.table.str), self.dexterity, (self.table.damage_range[0] as i32, self.table.damage_range[1] as i32), self.table.dam_multiply);
-        AttackerProfile { race_flags: self.race_flags(), resists_reflection: self.table.immune_flag & IMMUNE_REFLECT != 0, ..blow }
+        AttackerProfile { mob_elements: self.elements.unwrap_or_default().powers, resists_reflection: self.table.immune_flag & IMMUNE_REFLECT != 0, ..blow }
     }
 
     /// How this monster's hits reach their victim (original `CHARACTER::Attack`, by the battle type). The original
@@ -457,8 +461,9 @@ impl NonPlayer {
             // A claw counts as a dagger (original `USE_MOB_CLAW_AS_DAGGER`).
             weapon_resists: WeaponResists { sword, two_handed, dagger, bell, fan, claw: dagger, bow },
             magic_resist_percent: magic,
-            // In the order of `combat::ELEMENT_RACE_FLAGS`; the table knows three of the elements.
-            element_resists: ElementPercents([electricity, fire, 0, wind, 0, 0]),
+            // The monster table knows three of the elements; the element table knows all of them.
+            element_resists: self.elements.map_or(ElementPercents([electricity, fire, 0, wind, 0, 0]), |elements| elements.resists),
+            mob_elements: self.elements.unwrap_or_default().powers,
             is_stun_immune: self.table.immune_flag & IMMUNE_STUN != 0,
             is_slow_immune: self.table.immune_flag & IMMUNE_SLOW != 0,
             is_stunned: self.is_stunned(),
@@ -496,7 +501,8 @@ impl NonPlayer {
                 Some(_) => None,
             };
             // A target that is dead or just stood up (half invisible) is not given up at once: the monster keeps
-            // it in mind for a while and fights on when it can be hurt again.
+            // it in mind for a while and fights on when it can be hurt again. A target that camouflages itself is no
+            // such case: who is chased already stays chased (original `StateBattle` does not ask for the camouflage).
             let hidden = players.iter().find(|player| player.vid == target_vid).is_some_and(|player| player.vitals.is_dead() || player.vitals.is_protected());
             let reason = if reason.is_none() && hidden {
                 let waiting_since = *self.waiting_since_ms.get_or_insert(now_ms);

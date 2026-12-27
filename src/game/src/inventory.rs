@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use bytes::Buf;
+use hyunasf_protocol::carried_cells::{WORN_CELLS, is_carried_cell};
 use hyunasf_protocol::generated::constants::{DRAGON_SOUL_INVENTORY, DRAGON_SOUL_INVENTORY_MAX_NUM};
 use hyunasf_protocol::generated::game_to_client::{ItemDelDeprecated, ItemSet};
 use hyunasf_protocol::generated::headers::game_to_client;
@@ -22,7 +23,8 @@ pub const WINDOW_EQUIPMENT: u8 = 2;
 /// The inventory of the dragon soul stones ([`crate::dragon_soul`]).
 pub const WINDOW_DRAGON_SOUL: u8 = DRAGON_SOUL_INVENTORY as u8;
 
-/// Cells of the carried inventory (original `INVENTORY_MAX_NUM`, extension pages included).
+/// Cells of the original's carried inventory (`INVENTORY_MAX_NUM`, its extension pages included). The worn cells follow
+/// them in the client's window, and the costume pages those ([`hyunasf_protocol::carried_cells`]).
 pub const INVENTORY_CELL_COUNT: u16 = 1080;
 
 /// The carried cells form pages of 5 columns and 9 rows (original `INVENTORY_PAGE_COLUMN` / `_SIZE`); an item
@@ -112,7 +114,7 @@ impl Inventory {
     pub fn fits(&self, base: u16, size: u8, ignoring: &[u32], tables: Option<&BootTables>) -> bool {
         let covered = self.covered_cells(ignoring, tables);
         (0..u16::from(size.max(1))).map(|row| base + row * INVENTORY_COLUMNS).all(|cell| {
-            cell < INVENTORY_CELL_COUNT && cell / INVENTORY_PAGE_SIZE == base / INVENTORY_PAGE_SIZE && !covered.contains(&cell)
+            is_carried_cell(cell) && cell / INVENTORY_PAGE_SIZE == base / INVENTORY_PAGE_SIZE && !covered.contains(&cell)
         })
     }
 
@@ -123,7 +125,7 @@ impl Inventory {
     }
 
     /// The first top cell where a newly arrived item like `proto` goes (original `GetEmptyInventory`): a book,
-    /// a stone, an upgrade item, a chest or a bonus changer onto the special pages of its kind, and nowhere else
+    /// a stone, an upgrade item, a chest, a bonus changer or a costume onto the special pages of its kind, and nowhere else
     /// when those are full (the original is built without `ENABLE_CAN_RECEIVE_INVITEM_`); everything else onto
     /// the normal pages.
     pub fn first_free_cell_for(&self, proto: &ItemTable, tables: Option<&BootTables>) -> Option<u16> {
@@ -234,11 +236,11 @@ pub fn client_cell(slot: Slot) -> ItemPos {
     }
 }
 
-/// Reverse of [`client_cell`]; `None` for windows this service does not handle.
+/// Reverse of [`client_cell`]; `None` for windows this service does not handle and cells no window has.
 pub fn slot_of_client_cell(cell: &ItemPos) -> Option<Slot> {
     match cell.window_type {
-        WINDOW_INVENTORY if cell.cell >= INVENTORY_CELL_COUNT => Some((WINDOW_EQUIPMENT, cell.cell - INVENTORY_CELL_COUNT)),
-        WINDOW_INVENTORY => Some((WINDOW_INVENTORY, cell.cell)),
+        WINDOW_INVENTORY if WORN_CELLS.contains(&u32::from(cell.cell)) => Some((WINDOW_EQUIPMENT, cell.cell - INVENTORY_CELL_COUNT)),
+        WINDOW_INVENTORY if is_carried_cell(cell.cell) => Some((WINDOW_INVENTORY, cell.cell)),
         WINDOW_DRAGON_SOUL if u32::from(cell.cell) < DRAGON_SOUL_INVENTORY_MAX_NUM => Some((WINDOW_DRAGON_SOUL, cell.cell)),
         _ => None,
     }

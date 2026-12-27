@@ -64,3 +64,17 @@ fn durations_combine_units() {
     assert_eq!(parse_duration_seconds("45"), Some(45));
     assert_eq!(parse_duration_seconds("5x"), None);
 }
+
+#[test]
+fn every_group_of_the_shipped_files_is_read_and_can_be_chosen() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/server/locale");
+    let read = |name: &str| String::from_utf8_lossy(&std::fs::read(folder.join(name)).unwrap()).into_owned();
+    let mut groups = MobGroups::default();
+    groups.parse_groups(&read("group.txt"));
+    groups.parse_group_groups(&read("group_group.txt"));
+    assert_eq!(groups.group_count(), 838);
+    // The leader has a name of two words.
+    assert_eq!(groups.members_of(171), Some(&[171, 171, 171][..]));
+    let missing: Vec<u32> = groups.group_groups.values().flatten().copied().filter(|group| groups.members_of(*group).is_none()).collect();
+    assert_eq!(missing, Vec::<u32>::new());
+}

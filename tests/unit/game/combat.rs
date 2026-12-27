@@ -3,26 +3,32 @@
 use super::*;
 
 fn assassin() -> AttackerProfile {
-    AttackerProfile::player(20, 20, 40, 5, CharacterJob::Assassin, Some(WeaponStats { minimum_damage: 10, maximum_damage: 20, refine_bonus: 0 }))
+    AttackerProfile::player(20, 20, 40, 20, 5, CharacterJob::Assassin, Some(WeaponStats { minimum_damage: 10, maximum_damage: 20, refine_bonus: 0 }))
 }
 
+/// The attack grade of the attackers here is given, so the expected numbers do not hang on the mix of a class.
+const ATTACK_GRADE: i32 = 93;
+
 fn with_weapon(weapon: WeaponStats) -> AttackerProfile {
-    AttackerProfile::player(20, 20, 40, 5, CharacterJob::Assassin, Some(weapon))
+    AttackerProfile { attack_grade: ATTACK_GRADE, ..AttackerProfile::player(20, 20, 40, 20, 5, CharacterJob::Assassin, Some(weapon)) }
 }
 
 #[test]
 fn the_attack_grade_follows_the_class() {
-    assert_eq!(assassin().attack_grade, 40 + (80 + 80) / 3);
-    assert_eq!(AttackerProfile::player(20, 20, 40, 5, CharacterJob::Warrior, None).attack_grade, 40 + 40);
-    assert_eq!(AttackerProfile::player(20, 20, 40, 5, CharacterJob::Shaman, None).attack_grade, 40 + (80 + 10) / 3);
+    let grade = |job| AttackerProfile::player(20, 20, 40, 30, 5, job, None).attack_grade;
+    assert_eq!(grade(CharacterJob::Warrior), 40 + (4 * 20 + 2 * 40) / 3);
+    assert_eq!(grade(CharacterJob::Sura), grade(CharacterJob::Warrior));
+    assert_eq!(grade(CharacterJob::Assassin), 40 + (5 * 40 + 20) / 3);
+    assert_eq!(grade(CharacterJob::Shaman), 40 + (5 * 5 + 40) / 3);
+    assert_eq!(grade(CharacterJob::Wolfman), 40 + (7 * 40 + 2 * 30) / 3);
     assert_eq!(AttackerProfile::monster(10, 8, 5, (1, 2), 1.0).attack_grade, 20 + 16);
 }
 
 #[test]
 fn a_rider_strikes_at_least_as_hard_as_its_strength_alone() {
-    let shaman = AttackerProfile::player(20, 20, 40, 5, CharacterJob::Shaman, None);
+    let shaman = AttackerProfile::player(20, 20, 40, 20, 5, CharacterJob::Shaman, None);
     assert_eq!(shaman.riding(20).attack_grade, 40 + 40, "twice the strength beats the mix with little intelligence");
-    let assassin = AttackerProfile::player(20, 20, 40, 5, CharacterJob::Assassin, None);
+    let assassin = AttackerProfile::player(20, 20, 40, 20, 5, CharacterJob::Assassin, None);
     assert_eq!(assassin.riding(20).attack_grade, assassin.attack_grade, "a better mix stays");
 }
 
@@ -62,7 +68,7 @@ fn a_monster_multiplier_scales_its_damage() {
 #[test]
 fn fists_still_hurt_a_little() {
     let victim = DefenderProfile::new(0, 5);
-    let unarmed = AttackerProfile::player(20, 20, 40, 5, CharacterJob::Assassin, None);
+    let unarmed = AttackerProfile::player(20, 20, 40, 20, 5, CharacterJob::Assassin, None);
     assert!(melee_damage(&unarmed, &victim, &mut fastrand::Rng::with_seed(3)) >= 1);
 }
 
@@ -100,17 +106,17 @@ fn bonuses_against_monsters_raise_the_attack_before_the_defense_and_only_the_fir
 }
 
 /// The case the user reported (2026-12-06): a level 120 assassin with the snake dagger +15 on the monster 2493.
-/// The window shows 1843-1949, but a third of the stat and weapon part misses and the monster's defense of
+/// The window showed 1843-1949 then, but a third of the stat and weapon part misses and the monster's defense of
 /// 1103 comes off: the hits are far below the window's number, like in the original.
 #[test]
 fn a_strong_dagger_on_a_monster_with_a_high_defense_hits_far_below_the_number_of_the_window() {
     let mut random = fastrand::Rng::with_seed(1);
-    let mut assassin = AttackerProfile::player(120, 90, 104, 90, CharacterJob::Assassin, Some(WeaponStats { minimum_damage: 145, maximum_damage: 198, refine_bonus: 562 }));
+    let mut assassin = AttackerProfile::player(120, 90, 104, 20, 90, CharacterJob::Assassin, Some(WeaponStats { minimum_damage: 145, maximum_damage: 198, refine_bonus: 562 }));
     assassin.monster_bonus_percent = 10;
     let monster = DefenderProfile::monster(114, 97 + 76 + 930, 0);
     for _ in 0..200 {
         let damage = melee_damage(&assassin, &monster, &mut random);
-        assert!((765..=848).contains(&damage), "{damage}");
+        assert!((776..=858).contains(&damage), "{damage}");
     }
 }
 
@@ -301,20 +307,58 @@ fn a_stun_needs_a_victim_that_can_be_stunned_and_a_blocked_hit_stuns_too() {
 }
 
 #[test]
-fn elements_raise_the_attack_on_a_monster_and_are_resisted_by_a_player() {
-    let mut random = fastrand::Rng::with_seed(1);
-    let mut fiery = steady();
-    fiery.element_bonuses.0[ELEMENT_FIRE] = 50;
-    let burning = DefenderProfile::monster(10, VICTIM_DEFENSE, RACE_FLAG_ATT_FIRE);
-    // 223 * 30 * 50 / 10000 = 33 more.
-    assert_eq!(melee_damage(&fiery, &burning, &mut random), 123 + 33);
-    assert_eq!(melee_damage(&fiery, &DefenderProfile::monster(10, VICTIM_DEFENSE, RACE_FLAG_ATT_ICE), &mut random), 123);
+fn power_in_an_element_counts_against_the_power_of_the_monster() {
+    let monster = |element: usize, power: i32| {
+        let mut monster = DefenderProfile::monster(10, 0, 0);
+        monster.mob_elements.0[element] = power;
+        monster
+    };
+    let attack = |element: usize, power: i32, monster: &DefenderProfile| {
+        let mut attacker = steady();
+        attacker.element_bonuses.0[element] = power;
+        with_attack_bonuses(1_000, &attacker, monster)
+    };
+    // A hundred percent and half the difference: 1000 * (100 + (power - 90) / 2) / 100 more. The same for every
+    // element, ice too (Owsap has another rule for ice; the user's decision of 2026-12-27).
+    for element in 0..ELEMENT_COUNT {
+        let strong = monster(element, 90);
+        assert_eq!([0, 90, 100, 200].map(|power| attack(element, power, &strong)), [1_550, 2_000, 2_050, 2_550], "element {element}");
+    }
+    let strong = monster(ELEMENT_FIRE, 90);
+    assert_eq!(attack(ELEMENT_WIND, 200, &strong), 1_550, "the power of another element does not help");
+    assert_eq!(attack(ELEMENT_FIRE, 200, &monster(ELEMENT_FIRE, 0)), 1_000, "nor does any on a monster without elements");
+    // Every element of a monster counts, each on top of the one before.
+    let mut both = strong;
+    both.mob_elements.0[ELEMENT_WIND] = 90;
+    assert_eq!(attack(ELEMENT_FIRE, 90, &both), 3_100, "1000 -> 2000 -> 3100");
+    // The bonus against all monsters comes after the elements.
+    let slayer = AttackerProfile { monster_bonus_percent: 10, ..steady() };
+    assert_eq!(with_attack_bonuses(1_000, &slayer, &strong), 1_705);
+}
 
+#[test]
+fn a_player_resists_the_first_element_of_a_monster() {
     let mut warded = victim();
-    warded.element_resists.0[ELEMENT_FIRE] = 50;
-    assert_eq!(melee_damage(&AttackerProfile { race_flags: RACE_FLAG_ATT_FIRE, ..steady() }, &warded, &mut random), 123 - 33);
+    warded.element_resists.0[ELEMENT_FIRE] = 40;
+    let mut dragon = AttackerProfile::monster(10, 8, 5, (1, 2), 1.0);
+    assert_eq!(with_attack_bonuses(1_000, &dragon, &warded), 1_000);
+    dragon.mob_elements.0[ELEMENT_FIRE] = 1;
+    assert_eq!(with_attack_bonuses(1_000, &dragon, &warded), 700, "three quarters of 40 percent, however weak the element");
+    dragon.mob_elements.0[ELEMENT_ELECTRICITY] = 1;
+    assert_eq!(with_attack_bonuses(1_000, &dragon, &warded), 1_000, "only the first element is asked");
+
     // 223 * 90 / 100 = 200.
+    let mut random = fastrand::Rng::with_seed(1);
     assert_eq!(melee_damage(&steady(), &DefenderProfile { human_resist_percent: 10, ..victim() }, &mut random), 100);
+}
+
+#[test]
+fn a_penetration_above_a_hundred_percent_adds_damage() {
+    let sure = |percent: i32| SkillBlow { damage: 500, critical_percent: 0, penetrate_percent: percent, bonus_percent: 0 };
+    let mut random = fastrand::Rng::with_seed(1);
+    assert_eq!(skill_hit(&sure(390), &victim(), &mut random).damage, 600, "500 + 100");
+    // 590 percent are 150 in a skill: 600 * 50 / 200 = 150 more.
+    assert_eq!(skill_hit(&sure(590), &victim(), &mut random).damage, 750);
 }
 
 #[test]
@@ -326,7 +370,7 @@ fn only_a_part_of_the_chances_counts_in_a_skill_hit() {
     let blow = SkillBlow { damage: 500, critical_percent: SURE, penetrate_percent: SURE, bonus_percent: 10 };
     let mut random = fastrand::Rng::with_seed(1);
     let hit = skill_hit(&blow, &victim(), &mut random);
-    assert_eq!((hit.damage, hit.is_critical(), hit.is_penetrating()), (1_210, true, true), "(500 * 2 + 100) * 110 / 100");
+    assert_eq!((hit.damage, hit.is_critical(), hit.is_penetrating()), (935, true, true), "(500 * 150 / 100 + 100) * 110 / 100");
     let stubborn = DefenderProfile { critical_resist_percent: 100, penetrate_resist_percent: 100, skill_resist_percent: 20, ..victim() };
     assert_eq!(skill_hit(&blow, &stubborn, &mut random), HitOutcome::plain(440), "500 * 110 / 100 * 80 / 100");
     assert_eq!(skill_hit(&SkillBlow { damage: -30, critical_percent: 0, penetrate_percent: 0, bonus_percent: 0 }, &victim(), &mut random).damage, 0, "a hit never heals");

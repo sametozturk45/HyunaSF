@@ -20,7 +20,7 @@ use hyunasf_crypto::CipherRole;
 use hyunasf_protocol::db_frame::DbFrame;
 use hyunasf_protocol::generated::client_to_game::{Empire as ClientEmpire, Chat as ClientChat, Handshake as ClientHandshake, ItemMove, ItemUse, ItemUseToItem, DragonSoulRefine as ClientDragonSoulRefine, Login2, Attack as ClientAttack, UseSkill as ClientUseSkill, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, ItemDestroy, ItemDrop, ItemDrop2, ItemPickup as ClientItemPickup, Target as ClientTarget, Move as ClientMove, Login3, OnClick, PlayerCreate, PlayerDelete, PlayerSelect, GiveItem, QuestInputString, Refine as ClientRefine, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, ScriptSelectItem, SellRenewal};
 use hyunasf_protocol::generated::common_packets::{AffectElement, KeyAgreement, KeyAgreementCompleted};
-use hyunasf_protocol::generated::constants::{DS_SUB_HEADER_OPEN, DS_SUB_HEADER_REFINE_FAIL_INVALID_MATERIAL, ITEM_ANTIFLAG_DROP, EMPIRE_MAX_NUM, PHASE_AUTH, PHASE_CLOSE, PHASE_GAME, PHASE_HANDSHAKE, PHASE_LOADING, PHASE_LOGIN, PHASE_SELECT, PLAYER_PER_ACCOUNT};
+use hyunasf_protocol::generated::constants::{DS_SUB_HEADER_OPEN, DS_SUB_HEADER_REFINE_FAIL_INVALID_MATERIAL, ITEM_ANTIFLAG_DROP, EMPIRE_MAX_NUM, FUNC_ATTACK, FUNC_COMBO, FUNC_SKILL, PHASE_AUTH, PHASE_CLOSE, PHASE_GAME, PHASE_HANDSHAKE, PHASE_LOADING, PHASE_LOGIN, PHASE_SELECT, PLAYER_PER_ACCOUNT};
 use hyunasf_protocol::generated::db_to_game::CreateSuccess;
 use hyunasf_protocol::generated::game_to_client::{FlyTargeting as ServerFlyTargeting, AuthSuccess, Channel, Move as ServerMove, Warp, CreateFailure, Empire, Handshake as ServerHandshake, LoginFailure, LoginSuccess, Phase, PlayerCreateSuccess, Time};
 use hyunasf_protocol::generated::game_to_db::{AddAffect, AuthLogin, LoginByKey, RemoveAffect};
@@ -50,6 +50,7 @@ use crate::gm::GmLevel;
 use crate::inventory::{self, Inventory, ItemChange};
 use crate::companions::{CompanionKind, SummonedCompanion};
 use crate::mob_ai::WalkPath;
+use crate::natural_recovery::{ActivityClock, RECOVERY_INTERVAL};
 use crate::population::{self, CompanionOwner, KillReport};
 use crate::quest::context::QuestItem;
 use crate::quest::host::QuestCommand;
@@ -67,9 +68,6 @@ pub const HANDSHAKE_RETRY_LIMIT: u32 = 32;
 const MAX_CLOCK_BIAS_MS: i32 = 50;
 /// `FUNC_MOVE`: the step of a walk (the other move functions are attacks and skills).
 pub const MOVE_FUNCTION_WALK: u8 = 1;
-/// How often a character recovers hit points on its own, and the share of its maximum it gets back each time.
-const HIT_POINT_RECOVERY_INTERVAL: std::time::Duration = std::time::Duration::from_secs(3);
-const HIT_POINT_RECOVERY_PERCENT: i64 = 2;
 /// How far (world units, on each axis) from a monster a melee hit still counts.
 /// A script answer above this number means "next" instead of an entry of a choice (original `CInputMain::ScriptAnswer`).
 const QUEST_NEXT_ANSWER: u8 = 250;
@@ -146,7 +144,7 @@ pub struct ClientConnection<S> {
     exit_timer: Option<tokio::time::Interval>,
     /// Fires every [`SAVE_INTERVAL`] while the character is in the game.
     save_timer: Option<tokio::time::Interval>,
-    /// Natural hit point recovery while in the game.
+    /// Natural recovery of hit points and spell points while in the game.
     recovery_timer: Option<tokio::time::Interval>,
     /// When the protection after a revival ends and the character looks normal again.
     revive_deadline: Option<tokio::time::Instant>,
@@ -175,6 +173,8 @@ pub struct ClientConnection<S> {
     affects_handed_over: bool,
     /// Client time of the last step (the pace of a walk comes from the time between steps).
     last_move_time: Option<u32>,
+    /// When the character last attacked and moved: how fast its spell points come back depends on it.
+    activity: ActivityClock,
     /// The pet that follows the character.
     pet: Option<SummonedCompanion>,
     /// The worn mount that walks beside the character: its mob number and the animal (none when the mob table has no such
@@ -230,6 +230,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             quest_link: None,
             quest_tasks: None,
             last_move_time: None,
+            activity: ActivityClock::default(),
             pet: None,
             walking_mount: None,
             reporting: Default::default(),
@@ -1124,7 +1125,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             self.quest_link = Some(PlayerLink::new(character.player_id(), tasks));
             self.quest_tasks = Some(received);
         }
-        let mut recovery_timer = tokio::time::interval_at(tokio::time::Instant::now() + HIT_POINT_RECOVERY_INTERVAL, HIT_POINT_RECOVERY_INTERVAL);
+        let mut recovery_timer = tokio::time::interval_at(tokio::time::Instant::now() + RECOVERY_INTERVAL, RECOVERY_INTERVAL);
         recovery_timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         self.recovery_timer = Some(recovery_timer);
         let mut potion_timer = tokio::time::interval(std::time::Duration::from_secs(1));
@@ -1202,6 +1203,20 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             0
         };
         self.last_move_time = Some(movement.time);
+        let function = u32::from(movement.func);
+        let has_new_place = (movement.x, movement.y) != (old_x, old_y);
+        let now = tokio::time::Instant::now();
+        if movement.func != MOVE_FUNCTION_WALK {
+            self.activity.stopped(now);
+        }
+        if has_new_place || function & FUNC_SKILL != 0 {
+            self.activity.moved(now, std::time::Duration::from_millis(u64::from(duration)));
+        }
+        // Swinging the weapon is an attack, whether it hits somebody or not.
+        if matches!(function, FUNC_ATTACK | FUNC_COMBO) {
+            self.after_own_attack().await?;
+        }
+        let Some(character) = &self.character else { return Ok(()) };
         if let Some(member) = &self.world_member {
             let step = ServerMove {
                 header: game_to_client::MOVE,
@@ -1488,8 +1503,31 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         self.plain_hit_landed(report, &gains).await
     }
 
+    /// The character attacks (original `OnMove(true)`): its camouflage and the protection after its revival are over, and
+    /// everybody in sight sees it again.
+    async fn after_own_attack(&mut self) -> Result<(), StreamError> {
+        self.activity.attacked(tokio::time::Instant::now());
+        let was_protected = self.end_revive_protection();
+        let Some(packets) = self.character.as_mut().and_then(PlayerCharacter::end_camouflage) else {
+            return if was_protected { self.send_look_update().await } else { Ok(()) };
+        };
+        for packet in packets {
+            self.stream.send(&packet).await?;
+        }
+        self.after_affects_changed().await
+    }
+
+    /// The protection after a revival ends before its time (original `RemoveAffect(AFFECT_REVIVE_INVISIBLE)`). Whether
+    /// there was one: the look has to be sent again then.
+    fn end_revive_protection(&mut self) -> bool {
+        let was_protected = self.character.as_ref().is_some_and(|character| character.vitals.end_protection());
+        // A timer that still waits means the others see the old look, even when the time ran out this very moment.
+        self.revive_deadline.take().is_some() || was_protected
+    }
+
     /// What the attacker gets to know of its plain hit, and what it gets out of it.
     async fn plain_hit_landed(&mut self, report: population::HitReport, gains: &[HitGain]) -> Result<(), StreamError> {
+        self.after_own_attack().await?;
         self.take_hit_gains(gains).await?;
         self.stream.send(&report.target_packet).await?;
         if let Some(kill) = report.kill {
@@ -1527,6 +1565,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             }
             return self.after_affects_changed().await;
         }
+        // Whoever uses a skill gives up the protection after its revival, even when the skill turns out to be too expensive
+        // or still cools down (original `UseSkill`). Before the payment: a skill paid with hit points has to hurt.
+        if self.end_revive_protection() {
+            self.send_look_update().await?;
+        }
+        let Some(character) = &mut self.character else { return Ok(()) };
         let caster = character.skill_caster(request.vnum, tables.as_deref());
         let cost = skill_casting::cast_cost(skill, &caster, &mut self.random);
         let affordable = if cost.pays_with_hit_points { caster.hit_points > i64::from(cost.amount) } else { caster.spell_points >= i64::from(cost.amount) };
@@ -1547,6 +1591,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         if let Some(packet) = payment {
             self.stream.send(&packet).await?;
         }
+        // Before the effects of the skill: a camouflage that is cast now has to stay.
+        if skill_casting::casting_is_an_attack(skill) {
+            self.after_own_attack().await?;
+        }
+        let Some(character) = &self.character else { return Ok(()) };
         if skill.flag & skill_casting::FLAG_ATTACK == 0 {
             // Buffs, heals and the like act at once (original `ComputeSkill` right in `UseSkill`), on the
             // character itself or, when aimed at another player, on that one.
@@ -1744,12 +1793,17 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 let distance_units = population.position_of(victim_vid).map_or(0, |place| crate::mob_ai::distance((attacker_position.0, attacker_position.1), place) as i32);
                 let victim = SkillVictim { defender, is_main_target: victim_vid == main_target, distance_units };
                 let hit = skill_casting::attack_skill_hit(skill, &caster, fighter.as_ref(), &victim, &mut self.random);
+                if hit.is_forceful {
+                    self.context.world.broadcast_around(player_vid, crate::combat::critical_rays_packet(player_vid));
+                }
                 if let Some(report) = population.hit(&self.context.world, victim_vid, player_vid, &hit, now, || self.context.next_vid()) {
                     reports.push((victim_vid, report));
                 }
             }
             reports
         };
+        // After the hits: the ones out of the camouflage are harder.
+        self.after_own_attack().await?;
         for (victim_vid, report) in reports {
             if victim_vid == target_vid {
                 self.stream.send(&report.target_packet).await?;
@@ -1761,14 +1815,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         Ok(())
     }
 
-    /// Natural recovery (original `CHARACTER::StartRecoveryEvent`, simplified): a share of the maximum every few
-    /// seconds; the client learns the new value.
+    /// Natural recovery (original `recovery_event`): spell points, then hit points, both by what the character was
+    /// doing; the client learns the new values.
     async fn on_recovery_tick(&mut self) -> Result<(), StreamError> {
-        let Some(character) = &self.character else { return Ok(()) };
-        let snapshot = character.vitals.snapshot();
-        let added = character.vitals.recover(character.with_hit_point_regeneration((snapshot.max_hit_points * HIT_POINT_RECOVERY_PERCENT / 100).max(1)));
-        if added > 0 {
-            let packet = character.hit_points_change_packet(added, snapshot.hit_points + added);
+        let Some(character) = &mut self.character else { return Ok(()) };
+        let activity = self.activity.activity(tokio::time::Instant::now(), character.vitals.time_since_blow());
+        // Before the hit points: a wounded character that stands still gets fewer spell points.
+        if let Some(packet) = character.recover_spell_points(activity) {
+            self.stream.send(&packet).await?;
+        }
+        if let Some(packet) = character.recover_hit_points(activity) {
             self.stream.send(&packet).await?;
         }
         Ok(())
@@ -2033,6 +2089,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// Runs a chat command of the command registry; a command that does not exist, or needs more power than the
     /// character has, answers with the same line.
     async fn run_command(&mut self, command: &str) -> Result<(), StreamError> {
+        if self.soul_refine_open && self.context.commands.moves_items(command) {
+            return self.send_info(dragon_soul::REFINE_WINDOW_OPEN_LINE).await;
+        }
         let tables = self.context.tables.current();
         let Some(character) = &mut self.character else { return Ok(()) };
         let (level, before) = (character.gm_level(), Holdings::of(character));
@@ -2144,6 +2203,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     async fn send_look_update(&mut self) -> Result<(), StreamError> {
         let Some(character) = &self.character else { return Ok(()) };
         let update = character.update_packet().to_wire_bytes();
+        // Monsters go by the look as well: they do not notice who is camouflaged.
+        self.context.world.update_hidden(character.vid(), character.is_hidden_from_monsters());
         if let Some(member) = &self.world_member {
             member.appearance_changed(&update, character.appearance_packets());
         }

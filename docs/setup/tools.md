@@ -46,6 +46,10 @@ tools/hyunasf-tools/src/
   uiscript_dump/          client yerleşim betikleri -> nötr JSON (uiscript-dump; içinde küçük Python yorumlayıcısı)
   classic_theme/          uiscript dökümü -> klasik tema dosyaları (classic-theme; generate-classic-theme.py portu)
   game_data/              ilişki dizini: düşürme, doğma, sandık, üretim, yükseltme, efsun, dükkan, görev eşyaları
+  stack_environment.rs    yığının bu makinedeki ayarları (src/.env): yayımlanan portlar, yönetim kanalının anahtarı
+  management/             çalışan oyunun yönetimi (manage): yönetim kanalı (channel), değişikliğin hangi yoldan yapılacağı
+                          (changes) ve veritabanı yolu (direct, audit, placement), oyun kayıtları (event_logs, game_logs),
+                          servis durumu ve günlüğü (stack, server_log), kim oyunda (presence)
   proto/                  proto araçlarının mantığı (listeleme, doğrulama, dışa/içe aktarma, fark); proto/loader.rs G/Ç
 tests/                    gerçek veriyle entegrasyon testleri (veri yoksa sessizce geçer)
 ```
@@ -515,7 +519,7 @@ $ hyunasf-tools protocol-gen --write         # başlıklar ya da üretici kurall
   (`[declare after <yapı>]`, `[fields <yapı> after <alan>]` bölümleri; C++ gövdesi). Üretici bunları başlıkların kendi
   çalışma kopyasına ekler, sonra clang'ı çalıştırır; yerleşim, sabit ve golden doğrulaması eklenenleri de kapsar.
   Hedef yapı ya da çapa alan bulunamazsa, birden çok kez geçerse ya da ekleme etkin olmayan bir `#ifdef` dalına
-  düşerse üretim dosya:satırla durur. Biçim ve bugünkü tanımlar (rastgele temel efsun, AR4): `docs/architecture/protocol.md`
+  düşerse üretim dosya:satırla durur. Biçim ve bugünkü tanımlar (rastgele temel efsun, AR4; hedefin elementleri, F4.28): `docs/architecture/protocol.md`
   "Ek tanımlar". Bir tanım dosyası değişince `protocol-gen --write` ile yeniden üretilir ve bütün workspace derlenir:
   yapıyı alan alan kuran sunucu / client kodu yeni alanı ister, client'ın çerçeveleme tablosunda sabit boylar vardır.
 - Eski çağrı da çalışır: `cargo run -p hyunasf-protocol-gen -- <src/Server> <çıktı> <test çıktısı>` (`src/` içinden).
@@ -666,6 +670,19 @@ $ hyunasf-tools pack model "d:/ymir work/monster/wolf/wolf.gr2"
 - Anahtarlar tek modülde durur (`client_pack/keys.rs`); hiçbir çıktıya, günlüğe ya da belgeye yazılmaz.
 - Paketler tembel açılır: başlangıçta sadece `Index` okunur, bir paketin dizini ilk kullanımda, bütün dizinler ilk yol
   aramasında (paralel) okunur; veri dosyalarından sadece istenen dosyanın baytları okunur.
+
+### `hyunasf_ui` paketini yenilemek
+
+`tools/client-ui/pack/` altındaki dosyalar (betik, Türkçe metin, demircinin dokusu) pakete olduğu gibi girer; `ymir work/...`
+klasörü pakette `d:/ymir work/...` olur. Paketi henüz araç değil, `tools/install-client-ui-pack.sh` (Wine + PackMakerLite) yazar.
+
+1. Değiştirmeden önce: `hyunasf-tools pack list --format json > ../build/tmp/before.json`.
+2. `tools/install-client-ui-pack.sh` paketi kurup özgün client'ın klasörüne koyar. `HYUNASF_CLIENT_DIR` ile geçici bir klasör
+   verilirse (içinde `pack/PackMakerLite.exe`, `.json` ve `Index`) gerçek client'a dokunmadan denenir.
+3. Çıkan `hyunasf_ui.nid` / `.nidx` depodaki `data/client/pack/` kopyasının yerine geçer. Client açıkken üzerine yazma; yanına
+   kopyalayıp `mv` ile değiştir (açık client eski dosyayı okumayı sürdürür, yenisini yeniden başlayınca görür).
+4. Listeyi yeniden al ve iki listeyi karşılaştır: `overridden` değeri `false` olan kopya okunandır. Yalnız eklenen yolların kazananı
+   değişmiş olmalıdır (yukarıdaki tuzak).
 
 ### Varlık tabloları (eşya / canavar -> simge / model)
 
@@ -883,10 +900,11 @@ sözleşmedir (`docs/client/ui.md`, "Kimlik sözleşmesi"); tablo elle düzenlen
 | `source` | Aynı adlı betik iki klasörde de varsa hangisinden üretileceği: `uiscript` ya da `locale/common/ui` (yazılmazsa ikincisi). Client'ın hangisini açtığı pencerenin Python sınıfındaki `LoadScriptFile` satırından okunur; ilk kullanan `dragonsoulwindow` |
 | `identifiers` | Üretilen kimlik -> yeni kimlik. Tabloda olmayan her kimlik üreticinin kuralıyla kalır |
 | `additional_parts` | Betikte olmayan, ekran mantığının istediği parçalar: `parent` (yeni adıyla üst parça), `kind`, isteğe bağlı `identifier`, `classes`, `text`. Üst parçanın son alt parçası olarak eklenir |
+| `tooltip_texts` | (Yeni) kimlik -> o parçanın betikteki ipucunun yerine geçen yazı (`{ "sort-button": "Otomatik düzenle" }`). Betikteki metin anahtarının Türkçesi yoksa kullanılır; parçanın yazılı bir ipucu olmalı |
 | `centered` | `true`: pencere betikteki konumu yerine ekranın ortasında açılır (orijinalde pencerenin Python sınıfı `SetCenterPosition` çağırır, döküm bunu görmez); eni ve boyu sabit olmalı. Soru / bilgi pencereleri böyledir |
 
 Üretim şu durumlarda hata verir ve hiçbir dosya yazmaz: tablodaki ekran dökümde yok, `source` klasöründe o ekran yok, tablodaki kaynak kimlik ekranda
-yok, yeni ad başka bir kimlikle çakışıyor, iki ekran aynı dosya adına düşüyor, ek parçanın üst parçası yok ya da
+yok, `tooltip_texts` kimliği ekranda yok ya da yazılı ipucu taşımıyor, yeni ad başka bir kimlikle çakışıyor, iki ekran aynı dosya adına düşüyor, ek parçanın üst parçası yok ya da
 kimliği zaten var, bilinmeyen anahtar / geçersiz ad.
 
 ```
@@ -978,10 +996,79 @@ Tablolardaki ad alanı 24 bayttır; alanı dolduran bir ad `itemdesc.txt` içind
 kullanılır. Gösterilen ad sırası: tercih edilen dil, İngilizce, sunucunun isim dosyası, iç ad. Tablo anahtarları
 `client_pack/keys.rs` içinde kalır, hiçbir çıktıya yazılmaz.
 
+## `manage` (oyun ve oyuncu yönetimi)
+
+Çalışan oyuna bakar ve karakterlere dokunur. Değişiklikleri, açıksa **yönetim kanalından** çalışan sunucuya yaptırır
+(`docs/architecture/management-channel.md`); okuduklarını veritabanından alır. Bağlantı bilgisi `tools/docker/config/db.conf`
+ve `src/.env` içindedir (`MARIADB_HOST_PORT`, `MANAGEMENT_HOST_PORT`, `MANAGEMENT_KEY`); parola ve anahtar hiçbir çıktıda
+görünmez. Servislerin durumu ve günlüğü `docker` komutundan okunur.
+
+| Alt komut | Ne yapar |
+|---|---|
+| `server` | Servisler (çalışıyor mu, ne zaman başladı, kaç kez yeniden başladı), yönetim kanalı açık mı, nüfus, oranlar, yetkililer |
+| `online` | Şu an oyundaki karakterler: hesap, kanal, çekirdek, harita (kanal gerekir) |
+| `players [METİN] [--online]` | Karakter listesi: ad, hesap ya da lonca ile arama |
+| `player <KARAKTER>` | Bir karakterin değerleri ve üstündeki / deposundaki bütün eşyalar |
+| `logs [TABLO] [--character --text --type --days --limit]` | Oyun kayıtları (`hyn_log` ve eski sunucunun `srv1_log`'u); tablosuz: tablolar ve kayıt sayıları |
+| `server-log [SERVİS] [--level --text --limit]` | Çalışan servislerin yazdıkları |
+| `give-item <KARAKTER> <VNUM> [--count --bonus TÜR=DEĞER --stone]` | Karaktere yeni bir eşya verir |
+| `remove-item`, `set-money --yang / --won` | Eşya silme, para |
+| `edit-item <KARAKTER> <EŞYA_NO> [--count --bonus \| --no-bonus --stone]` | Var olan eşyanın adedini, efsunlarını ya da taşlarını değiştirir; verilmeyen özellik olduğu gibi kalır |
+| `change-cash <KARAKTER> --add N \| --set N` | Hesaba EP (nesne market parası) ekler, düşer ya da miktarını belirler |
+| `set-biologist <KARAKTER> [--mission --collected --end-wait]` | Biyolog görevlerindeki yeri |
+| `account-status block\|open` | Hesap engeli; bir sonraki girişte uygulanır, oyundakini atmaz |
+| `kick <KARAKTER>` | Karakteri kaydedip oyundan atar (kanal gerekir) |
+| `announce <METİN>` | Bütün kanallarda oyundaki herkese bir satır duyuru (kanal gerekir) |
+
+```sh
+hyunasf-tools manage give-item Anna 19 --bonus MAX_HP=2000           # yalnız gösterir
+hyunasf-tools manage give-item Anna 19 --bonus MAX_HP=2000 --write   # yapar
+```
+
+```
+iKaze: verildi (yönetim kanalı): 5 x Red Potion (S) (27001), eşya no 50000046
+```
+
+Değiştiren komutlar `--write` verilmeden hiçbir şey yapmaz, ne yapacaklarını gösterir.
+
+**Değişikliği kim yapar?** Araç her değişiklikte kanala bakar; sonuç hangi yoldan gittiğini söyler (JSON'da `route`:
+`channel` / `database`):
+
+| Kanal | Ne olur |
+|---|---|
+| **Açık** | Çalışan sunucu yapar. Oyundaki karakter hemen görür. Sunucunun reddettiği iş veritabanından denenmez |
+| **Kapalı** (`MANAGEMENT_KEY` yok ya da 32 karakterden kısa, portu dinleyen yok) | Aşağıdaki korumayla veritabanına yazılır; `kick`, `announce` ve `online` çalışmaz. Komut kanalın neden kapalı olduğunu söyler |
+| **Var ama konuşulamıyor** (anahtar farklı, başka sürüm, bağlantı hemen kapandı) | Hiçbir şey yazılmaz: arkasında açık kanallı bir sunucu olabilir |
+
+- Sunucu yanıtı zamanında gelmezse ya da bağlantı işin ortasında koparsa sonuç **bilinmiyordur**: araç işi yinelemez, önce
+  karaktere bakılmasını söyler.
+- **Veritabanı yolunun koruması:** db servisi oyundaki (ve çıkalı ≈10 dakika olmamış) hesabın satırlarını bellekte tutar ve
+  sonra üstüne yazar. Var olan satırı değiştiren işler (para, eşya silme) bu sürede reddedilir. Yeni eşya satırı
+  güvenlidir, ama ancak oyundan çıkıp ≈11 dakika sonra girince görünür. Bu yolla verilen eşyanın numarası
+  `hyunasf_protocol::item_id_space::TOOL_ITEM_IDS` aralığındandır; sunucu o aralıktan numara vermez.
+- **Hesap engeli, EP, depo eşyası silme, eşya düzenleme ve biyolog** kanalda yoktur, her zaman veritabanından yapılır. Depo
+  eşyası silme, eşya düzenleme ve biyolog aynı korumayla, yalnız hesap oyunda değilken yapılır; kanal açıksa hesabın oyunda olup
+  olmadığı ayrıca sunucuya sorulur. Bunların oyundaki karaktere de uygulanması `docs/progress/tools-requests.md`'de istendi.
+- **EP** (`account.cash`) her an değiştirilebilir: hiçbir servis bellekte tutmaz. Sınır 0 - 2 000 000 000. Nesne market oyun
+  çekirdeğine henüz taşınmadı, bu yüzden EP şimdilik oyunda görünmez.
+- **Eşya düzenleme** yeni eşyanın kurallarını kullanır (yığın en çok 200, 7 efsun, yalnız taş takılır). Yuva sayısı eşya tablosundaki
+  ile eşyanın kendi dolu yuvalarından büyük olanıdır.
+- **Biyolog** (`player.biolog_*`, `biolog_missions`): başka göreve geçince teslim sayısı ve bekleme sıfırlanır (orijinal
+  `ResetMission`). Teslim sayısı gerekenin en çok bir eksiği olabilir; tam sayıya ulaşmış görev orijinalde hiç tamamlanamaz.
+  Atlanan görevlerin kalıcı bonusları verilmez. Sistem oyun çekirdeğine henüz taşınmadı: ilerleme saklanır, oyunda etkisi yoktur.
+- **İz:** kanaldan geçen işi sunucu, veritabanına doğrudan yapılanı araç `hyn_log.management_action` tablosuna yazar
+  (reddedilenler dahil, her iş bir kez). `hyn_log` kurulu değilse başarılı değişiklikler eski `srv1_log.log` tablosuna
+  `TOOLKIT_*` adıyla düşer.
+- **Kayıtlar:** `game_event`, `chat_message` ve `management_action` bugünkü sunucunun, ötekiler eski C++ sunucusunun
+  tablolarıdır; saatler UTC. `--type` (ör. `ITEM_DROP`) ve `--days` yalnız yeni tablolarda işe yarar. Yalnız metin aranırsa son 7
+  güne bakılır, çünkü metin aramasının dizini yoktur. `hyn_log` kurulu değilse komut bunu ve kurulum komutunu yazar.
+- Yazma testleri (`tests/management_database.rs`) yalnız `HYUNASF_TEST_DB_PORT` ile gösterilen geçici veritabanında koşar,
+  3306'yı reddeder. Çıkış kodları: 0 başarılı, 2 hata (karakter yok, sınır dışı değer, sunucunun ya da korumanın reddettiği iş).
+
 ## HyunaSF ToolKit (arayüz)
 
 `hyunasf-toolkit`, sunucu verilerine son kullanıcı gözüyle bakan masaüstü uygulamasıdır: eşya ve canavar galerileri
-(simgeler ve 3D modellerle), görevler, tek tıkla veri denetimi; ayrıca komut satırı araçlarının tamamı "Gelişmiş"
+(simgeler ve 3D modellerle), görevler, tek tıkla veri denetimi, oyun ve oyuncu yönetimi; ayrıca komut satırı araçlarının tamamı "Gelişmiş"
 sayfasında. Kaynak: `tools/hyunasf-toolkit/` (workspace üyesi). Sadece Rust: `eframe`/`egui` (glow çizici, Wayland +
 X11); pencere sistemi kütüphaneleri çalışma anında yüklenir, derlemede C derlenmez
 (`CC=/bin/false CXX=/bin/false cargo check -p hyunasf-toolkit` başarılıdır).
@@ -995,16 +1082,31 @@ cargo build --release -p hyunasf-toolkit
 Pencerenin uygulama kimliği (Wayland `app_id` / X11 sınıfı) `hyunasf-toolkit`'tir; simge
 `tools/hyunasf-toolkit/assets/hyunasf-toolkit.svg`. Yazı tipi Inter'dir (SIL OFL, `assets/fonts/`), programa gömülüdür.
 
+### Görünüm
+
+Arayüz oyunun `modern` temasının dilindedir: düz siyah zemin (temanın taş dokusu kullanıcı isteğiyle kullanılmaz, 2026-12-25), bronz köşe ve çizgiler, kan kırmızısı seçim, keskin köşeler.
+Renkler temanın `common.css` dosyasından, süsler `assets/` resimlerinden **derlerken** okunur (`ui/theme.rs`,
+`ui/ornaments.rs`); tema değişirse ToolKit yeniden derlenince onu izler. Açık tema aynı süslerin parşömen üstündeki hâlidir.
+Gezinme üst çubuktadır; dar pencerede sekmeler simgeye iner.
+
 ### Sayfalar
 
 | Sayfa | İçerik |
 |---|---|
-| **Ana sayfa** | Eşya / canavar / görev sayıları ve veri sağlığı kutuları (yeşil / sarı / kırmızı), eşya ve canavarlarda hızlı arama, son bakılanlar |
+| **Ana sayfa** | Sunucu ve oyuncu kutuları, eşya / canavar / görev sayıları ve veri sağlığı kutuları (yeşil / sarı / kırmızı), eşya ve canavarlarda hızlı arama, son bakılanlar |
+| **Sunucu** | Servislerin ve yönetim kanalının durumu, nüfus, oyundaki karakterler (kanal kapalıysa yalnız bağlı hesaplar), yetkililer, oranlar; 15 saniyede bir yenilenir. İş: **Duyuru yap** |
+| **Oyuncular** | Karakter listesi (arama; Hepsi / Oyunda / Yetkili / Engelli). Karakter sayfası: *Genel* (değerler, hesap), *Eşyalar* (oyundaki gibi giyilenler / kostüm / simya, çanta I-IV, depo ve özel çanta sayfaları, seçili eşyanın efsun ve taşları; **Düzenle**: adet, efsun, taş), *Geçmiş* (oyun kayıtları), *Biyolog* (görevler, ilerleme; **Düzenle**). İşler: **Eşya ver**, **Parayı değiştir**, **EP ver**, **Hesabı engelle**, **Oyundan at**, eşyayı **Sil** |
+| **Günlükler** | *Oyun kayıtları* (tablo, olay türü ve dönem seçimi, arama; karakter ve eşya bağlantıları; yeni günlük veritabanı kurulu değilse uyarı ve eski kayıtlar) ve *Canlı sunucu günlüğü* (servis, önem ve metin süzgeci) |
 | **Eşyalar** | Simgeli galeri (≈11 600 eşya; sadece ekrandaki kartlar çizilir), isim / numara araması, tür ve alt tür süzgeçleri, sıralama. Karta tıklayınca ayrıntı: büyük simge, okunur özellikler (saldırı değeri, gereken seviye, fiyat, bonuslar, kullanabilen sınıflar, yükseltme zinciri), katlanır **Teknik ayrıntılar** (ham sütunlar) ve modeli varsa **3D modeli göster** |
 | **Canavarlar** | Aynı düzen: tür ve güç (rank) süzgeçleri; ayrıntıda can, hasar, tecrübe, Yang, özellik rozetleri, 3D model |
 | **Görevler** | Her görev için adımlar, ilgili karakterler (canavar sayfasına bağlantı), tetikleyiciler; üstte "görevlerin ihtiyaç duyduğu sunucu işlevleri" ilerleme çubuğu ve eksik işlevler |
 | **Denetimler** | **Verileri denetle**: `proto validate` ve `quest-inspect check` ile aynı denetimler; alan başına durum, hata / uyarı / not sayıları, aynı şeyi söyleyen bulgular gruplanmış, ayrıntılar açılır |
 | **Gelişmiş** | Otomatik üretilen komut çalıştırıcı (aşağıda) |
+
+**Yönetim** `manage` komutlarının kurallarını kullanır (yukarıda). Yönetim kanalı açıkken oyundaki karakterde de her iş
+yapılır ve hemen görünür; kapalıyken oyundaki karakterde para ve silme düğmeleri kapalıdır, nedeni üzerine gelince yazar. Depo
+eşyası hesap oyundayken hiçbir zaman silinmez; eşya ve biyolog düzenleme de yalnız oyuncu oyunda değilken açıktır. Sunucunun yaptığı
+ama veritabanına henüz yazmadığı para ve silme değişikliklerini sayfa hemen gösterir (`catalog/pending.rs`). Silme ve engel onay ister. Eşya sayfasındaki **Bir oyuncuya ver** aynı pencereyi o eşyayla açar.
 
 **Ayrıntı sayfaları** iki sekmelidir: *Genel* ve *Çeviriler* (17 dildeki ad, her biri kopyalanabilir). Genel sekmesi
 ilişki dizinini gösterir; eşya ya da canavar adı geçen her satır o kaydın sayfasını açar:
@@ -1031,19 +1133,19 @@ bulunur. Filtreler ve panelin açık olması ayar dosyasında saklanır. Mantık
 yalnızca filtre, arama ya da veri değişince yeniden hesaplanır.
 
 **Arama ve gezinme.** Arama Türkçe harfleri ayırmaz ("kilic" → "Kılıç") ve bütün dillerdeki adlarda arar. `Ctrl+K` her
-yerde arama penceresini açar (eşya, canavar, görev; ↑ ↓ ve Enter). `Alt+←` / `Alt+→` ve farenin yan düğmeleri geri /
-ileri gider; sol menünün üstünde aynı düğmeler vardır. Açılan pencereler `Esc` ile, × ile ya da karartılmış arka plana
+yerde arama penceresini açar (eşya, canavar, oyuncu, görev; ↑ ↓ ve Enter). `Alt+←` / `Alt+→` ve farenin yan düğmeleri geri /
+ileri gider; üst çubukta aynı düğmeler vardır. Açılan pencereler `Esc` ile, × ile ya da karartılmış arka plana
 tıklanarak kapanır. Tıklanabilen her şeyin üzerine gelme, basılı, klavye odağı (Tab; Enter / boşluk) ve devre dışı
 görünümü tek yerden gelir (`ui/widgets.rs`: `Interaction`).
 
-Sol menü simge + etiketlidir ve daraltılabilir; açık sayfanın simgesine tekrar tıklamak ayrıntıdan galeriye döner.
+Üst çubukta açık sayfanın sekmesine tekrar tıklamak ayrıntıdan galeriye döner.
 Veriler açılışta arka planda yüklenir (ilk kare hemen gelir, sayfalar yüklenene kadar iskelet gösterir). Dostça
 sayfalar veriyi `hyunasf-tools` kütüphanesinden doğrudan okur (`proto`, `quest`, `client_assets` modülleri).
 
 Kod düzeni: saf mantık `src/catalog/` (kayıtlar, Türkçe etiketler, arama / sıralama, `filters` filtre modeli,
-`localized` dil uygulama, `relations` şans / fiyat metinleri, görev özeti, denetim özeti), `src/gallery_layout.rs`
+`localized` dil uygulama, `players`, `gift`, `item_edit` ve `pending` yönetim sayfaları, `relations` şans / fiyat metinleri, görev özeti, denetim özeti), `src/gallery_layout.rs`
 (sanal ızgara hesabı), `src/navigation_history.rs` (geri / ileri), `src/orbit_camera.rs` (kamera matrisleri); çizen her
-şey `src/client/ui/` (`theme`, `widgets`, `icons`, `navigation`, `filter_panel`, `relations`, `translations`,
+şey `src/ui/` (`theme`, `ornaments`, `widgets`, `management` (yükleme ve değişiklikler), `item_slots`, `item_form`, `gift_dialog`, `character_windows`, `icons`, `navigation`, `filter_panel`, `relations`, `translations`,
 `search_palette`, `pages/*`, `asset_service`, `model_viewer`).
 
 ### Simgeler ve 3D görüntüleyici
@@ -1083,10 +1185,10 @@ Komut, kütüphane üzerinden aynı süreçte ve arka plan iş parçacığında 
 
 ### Ayarlar
 
-Sol alttaki **Ayarlar**: tercih edilen dil (varsayılan Türkçe; eşya ve canavar adları ile eşya açıklamaları bu dilde
+Üst çubuğun sağındaki **Ayarlar**: tercih edilen dil (varsayılan Türkçe; eşya ve canavar adları ile eşya açıklamaları bu dilde
 gösterilir, değişiklik anında uygulanır), depo kökü (boşsa komut satırı programı gibi bulunulan klasörden yukarı doğru aranır, bulunamazsa
 derlemedeki depo kullanılır; değişince veriler yeniden yüklenir), tema (Koyu / Açık / Sistem; masaüstü açıkça açık tema
-istemedikçe koyu), hatırlanan argümanlar. Ayarlar, son açık sayfa, menünün daraltılmış olması, son bakılanlar ve her
+istemedikçe koyu), hatırlanan argümanlar. Ayarlar, son açık sayfa, son bakılanlar ve her
 komutun son argümanları `$XDG_CONFIG_HOME/hyunasf-toolkit/settings.json` dosyasında (yoksa
 `~/.config/hyunasf-toolkit/settings.json`) saklanır. Adı parola / token olan argümanlar ekranda gizlenir ve dosyaya
 yazılmaz; `db-diff` parolayı zaten `db.conf`'tan okur ve hiçbir çıktıda göstermez.
@@ -1095,8 +1197,8 @@ Duman testi için ortam değişkenleri:
 
 | Değişken | Etkisi |
 |---|---|
-| `HYUNASF_TOOLKIT_START_PAGE` | Açılış sayfası: `home`, `items`, `mobs`, `quests`, `checks` (denetimi de başlatır), `advanced`, `item:<vnum>`, `mob:<vnum>`, `model:item:<vnum>`, `model:mob:<vnum>` |
-| `HYUNASF_TOOLKIT_START_TAB` | Ayrıntı sayfasının açılış sekmesi (0 = Genel, 1 = Çeviriler) |
+| `HYUNASF_TOOLKIT_START_PAGE` | Açılış sayfası: `home`, `server`, `players`, `logs`, `items`, `mobs`, `quests`, `checks` (denetimi de başlatır), `advanced`, `player:<id>`, `player:<id>:cash` / `:biologist` / `:item:<eşya no>` (o pencere açık), `gift:<vnum>` (eşya verme penceresi), `announce` (duyuru penceresi), `item:<vnum>`, `mob:<vnum>`, `model:item:<vnum>`, `model:mob:<vnum>` |
+| `HYUNASF_TOOLKIT_START_TAB` | Ayrıntı sayfasının açılış sekmesi (0 = Genel, 1 = Çeviriler; oyuncuda 1 = Eşyalar, 2 = Geçmiş, 3 = Biyolog; günlüklerde 1 = Canlı) |
 | `HYUNASF_TOOLKIT_OPEN_SETTINGS=1` / `HYUNASF_TOOLKIT_OPEN_SEARCH=1` | Açılışta Ayarlar / arama penceresi açık gelir |
 | `HYUNASF_TOOLKIT_RUN_AT_START=1` | Gelişmiş sayfasındaki son komutu hatırlanan argümanlarıyla hemen çalıştırır |
 | `HYUNASF_TOOLKIT_APP_ID` | Uygulama kimliğini değiştirir (test örneğini pencere kurallarıyla ayrı bir çalışma alanına almak için) |

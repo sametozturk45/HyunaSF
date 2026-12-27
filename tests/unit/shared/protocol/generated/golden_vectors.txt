@@ -287,7 +287,7 @@ game_to_client::DuelStart 111e00
 game_to_client::PVP 111e0000002b00000038
 client_to_game::UseSkill 111e0000002b000000
 client_to_game::Target 111e000000
-game_to_client::Target 111e0000002b3800000045000000
+game_to_client::Target 111e0000002b380000004500000011365b80a5ca
 game_to_client::TargetInfo 111e0000002b0000003800000045
 client_to_game::TargetInfoLoad 111e000000
 game_to_client::Warp 111e0000002b000000380000004500

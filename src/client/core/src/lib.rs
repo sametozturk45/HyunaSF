@@ -16,4 +16,5 @@ pub mod quest_notice;
 pub mod quest_script;
 pub mod server_packets;
 pub mod session;
+pub mod shop;
 pub mod transport;

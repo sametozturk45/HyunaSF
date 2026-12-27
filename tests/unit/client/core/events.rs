@@ -21,8 +21,8 @@ fn chat_text_is_cut_from_the_variable_part() {
 
 #[test]
 fn target_and_death_packets_are_decoded() {
-    let target = Target { header: header::TARGET, vid: 7, hp_percent: 40, min_hp: 4, max_hp: 10 }.to_wire_bytes();
-    assert_eq!(decode_server_packet(Bytes::from(target)).unwrap(), ServerEvent::TargetUpdated { vid: 7, hit_points_percent: 40, hit_points: 4, maximum_hit_points: 10 });
+    let target = Target { header: header::TARGET, vid: 7, hp_percent: 40, min_hp: 4, max_hp: 10, elements: [0, 1, 90, 0, 0, 5] }.to_wire_bytes();
+    assert_eq!(decode_server_packet(Bytes::from(target)).unwrap(), ServerEvent::TargetUpdated { vid: 7, hit_points_percent: 40, hit_points: 4, maximum_hit_points: 10, elements: [0, 1, 90, 0, 0, 5] });
     let dead = Dead { header: header::DEAD, vid: 7 }.to_wire_bytes();
     assert_eq!(decode_server_packet(Bytes::from(dead)).unwrap(), ServerEvent::Died { vid: 7 });
     let damage = DamageInfo { header: header::DAMAGE_INFO, vid: 7, flag: 1, damage: 35 }.to_wire_bytes();

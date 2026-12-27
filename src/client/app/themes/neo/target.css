@@ -14,3 +14,14 @@
 #emotion-allow-button { image: "d:/ymir work/ui/ingame/btn_emo_normal.tga"; }
 #emotion-allow-button:hover { image: "d:/ymir work/ui/ingame/btn_emo_over.tga"; }
 #emotion-allow-button:pressed { image: "d:/ymir work/ui/ingame/btn_emo_down.tga"; }
+
+/* Canavarın elementleri, güçlüden zayıfa: can yazılarının altında ortalı oyuk bir yuva. Satır gizlenince yer tutmaz.
+   Yuva ve simgeler fareyi alır: elementin adı ipucunda yazar (metni mantık verir). */
+#element-icons { align-self: center; direction: row; gap: 4; padding: 3 5; background: $surface-inset; radius: 3; border-color: $stroke; }
+#element-icons image { width: 28; height: 28; }
+#element-icons .electricity { image: "d:/ymir work/ui/game/12zi/element/elect.sub"; }
+#element-icons .fire { image: "d:/ymir work/ui/game/12zi/element/fire.sub"; }
+#element-icons .ice { image: "d:/ymir work/ui/game/12zi/element/ice.sub"; }
+#element-icons .wind { image: "d:/ymir work/ui/game/12zi/element/wind.sub"; }
+#element-icons .earth { image: "d:/ymir work/ui/game/12zi/element/earth.sub"; }
+#element-icons .darkness { image: "d:/ymir work/ui/game/12zi/element/dark.sub"; }

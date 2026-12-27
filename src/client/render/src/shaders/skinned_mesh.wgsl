@@ -20,8 +20,9 @@ const CHARACTER_FLATNESS: f32 = 0.35;
 
 // What the glossy part of a character's surface adds to its texture color before the light is multiplied in
 // (`ShadowMap.hlsl`). `gloss` is the texture's alpha: only values strictly between 0 and 1 count as a gloss mask.
-// Polished equipment (`object.shine.x` above zero) mirrors its sphere map, which slides with time; every glossy
-// surface outside shadow catches a small, sharp glint of the sun.
+// Polished equipment (`object.shine.x` above zero) mirrors its sphere map, which slides with time; outside shadow a
+// glossy surface catches a small, sharp glint of the sun. Deliberately not as in the old client, where every character
+// catches it: what the game draws with `object.shine.z` at zero (monsters and people that are no players) does not.
 fn character_gloss(gloss: f32, normal: vec3<f32>, to_camera: vec3<f32>, shadow: f32) -> vec3<f32> {
     if (gloss <= 0.0 || gloss >= 1.0) {
         return vec3<f32>(0.0);
@@ -39,7 +40,7 @@ fn character_gloss(gloss: f32, normal: vec3<f32>, to_camera: vec3<f32>, shadow: 
         let facing = pow(clamp(dot(normal, to_camera), 0.0, 1.0), 0.1);
         added += mirrored.rgb * (facing * mirrored.a * (shine_power - 0.33) * 2.0);
     }
-    if (shadow < 0.3) {
+    if (object.shine.z > 0.0 && shadow < 0.3) {
         let halfway = normalize(frame.character_direction_to_light.xyz + to_camera);
         added += frame.character_highlight.rgb * HIGHLIGHT_WARM_TINT * (pow(max(dot(normal, halfway), 0.0), 100.0) * 6.0);
     }

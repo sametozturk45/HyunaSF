@@ -16,7 +16,7 @@ use hyunasf_ui::{CellAddress, InterfaceEvent, ScreenHandle, ScreenRole};
 use super::ThemedScreen;
 use super::alchemy_items::AlchemyItems;
 use super::item_cells::{ItemPart, ShownItems, mark_chosen};
-use crate::game::dragon_soul::{AlchemyRole, BOX_CELL_COUNT, DEACTIVATE_COMMAND, DECK_COUNT, FIRST_WORN_STONE_CELL, GRADE_COUNT, KIND_COUNT, STONE_INVENTORY_CELL_COUNT, activate_line, first_box_cell, stone_inventory_place, worn_stone_place};
+use crate::game::dragon_soul::{AlchemyRole, BOX_CELL_COUNT, DEACTIVATE_COMMAND, DECK_COUNT, GRADE_COUNT, KIND_COUNT, STONE_INVENTORY_CELL_COUNT, activate_line, first_box_cell, is_worn_stone_place, stone_inventory_place, worn_stone_place};
 use crate::interface_host::InterfaceHost;
 use crate::interface_theme::ScreenContract;
 
@@ -128,7 +128,7 @@ impl DragonSoulScreen {
     pub fn set_items(&mut self, host: &mut InterfaceHost, items: &AlchemyItems) {
         let stones_in = |holds: &dyn Fn(ItemPlace) -> bool| items.iter().filter(|item| matches!(item.role, AlchemyRole::Stone { .. }) && holds(item.place)).map(|item| item.shown.clone()).collect::<Vec<_>>();
         let has_changed = self.stones.set(stones_in(&|place| u32::from(place.window) == DRAGON_SOUL_INVENTORY));
-        let have_worn_changed = self.worn_stones.set(stones_in(&|place| u32::from(place.window) == INVENTORY && place.cell >= FIRST_WORN_STONE_CELL));
+        let have_worn_changed = self.worn_stones.set(stones_in(&is_worn_stone_place));
         let expired_places = items.iter().filter(|item| matches!(item.role, AlchemyRole::Stone { has_time_left: false, .. })).map(|item| item.place).collect();
         let have_expired_changed = self.expired_places != expired_places;
         self.expired_places = expired_places;
@@ -226,13 +226,12 @@ impl DragonSoulScreen {
     /// What an item put down on a cell of this window means. `from` is where it came from.
     fn request_of_move(&self, from: ItemPlace, to: ItemPlace, items: &AlchemyItems) -> Option<DragonSoulRequest> {
         let is_bag = |place: ItemPlace| u32::from(place.window) == DRAGON_SOUL_INVENTORY;
-        let is_worn = |place: ItemPlace| u32::from(place.window) == INVENTORY && place.cell >= FIRST_WORN_STONE_CELL;
         let is_free = items.at(to).is_none();
         match items.role_at(from) {
             AlchemyRole::StoneTool if !is_free => Some(DragonSoulRequest::UseItemOnItem { from, to }),
-            AlchemyRole::Stone { .. } if is_worn(from) && is_bag(to) => Some(DragonSoulRequest::AskToTakeOff { from, to }),
+            AlchemyRole::Stone { .. } if is_worn_stone_place(from) && is_bag(to) => Some(DragonSoulRequest::AskToTakeOff { from, to }),
             AlchemyRole::Stone { .. } if is_bag(from) && is_bag(to) && is_free => Some(DragonSoulRequest::MoveItem { from, to }),
-            AlchemyRole::Stone { stone, has_time_left } if is_bag(from) && is_worn(to) && is_free => Some(if !has_time_left {
+            AlchemyRole::Stone { stone, has_time_left } if is_bag(from) && is_worn_stone_place(to) && is_free => Some(if !has_time_left {
                 DragonSoulRequest::Tell { text_key: EXPIRED_KEY }
             } else if stone.worn_place(self.deck) != to {
                 DragonSoulRequest::Tell { text_key: WRONG_SLOT_KEY }

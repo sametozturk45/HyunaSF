@@ -1,9 +1,13 @@
 //! The special pages of the carried inventory: the cells behind the normal pages, sorted into kinds that each
 //! take only their own items (original `ENABLE_INVENTORY_EXTEND`: `TItemPos::IsBookInventory` and its like in
 //! `length.h`, `CItem::IsItemBook` and its like in `item.cpp`, the checks in `CHARACTER::MoveItem`).
+//!
+//! The costume pages are HyunaSF's own (the user's wish of 2026-12-27); their cells lie behind the worn ones
+//! ([`hyunasf_protocol::carried_cells`]).
 
+use hyunasf_protocol::carried_cells::INVENTORY_COSTUME_START;
 use hyunasf_protocol::generated::constants::{
-    INVENTORY_BOOK_START, INVENTORY_CHEST_START, INVENTORY_MAX_NUM, INVENTORY_SPECIAL_PAGE_NUM, INVENTORY_STONE_START, INVENTORY_SWITCHER_START, INVENTORY_UPGRADE_START, ITEM_GIFTBOX, ITEM_MATERIAL, ITEM_METIN, ITEM_SKILLBOOK, ITEM_USE,
+    INVENTORY_BOOK_START, INVENTORY_CHEST_START, INVENTORY_SPECIAL_PAGE_NUM, INVENTORY_STONE_START, INVENTORY_SWITCHER_START, INVENTORY_UPGRADE_START, ITEM_COSTUME, ITEM_GIFTBOX, ITEM_MATERIAL, ITEM_METIN, ITEM_SKILLBOOK, ITEM_USE,
     MATERIAL_LEATHER, METIN_NORMAL, USE_ADD_ATTRIBUTE, USE_ADD_ATTRIBUTE2, USE_CHANGE_ATTRIBUTE, USE_CHANGE_COSTUME_ATTR, USE_RESET_COSTUME_ATTR,
 };
 use hyunasf_protocol::generated::tables::ItemTable;
@@ -26,10 +30,12 @@ pub enum SpecialInventoryKind {
     Chests,
     /// The items that add and change the bonuses of an item (the original's "switcher" pages).
     BonusChangers,
+    /// Everything worn over the gear: clothes, hair, mounts, sashes and weapon costumes.
+    Costumes,
 }
 
 impl SpecialInventoryKind {
-    pub const ALL: [Self; 5] = [Self::Books, Self::Stones, Self::UpgradeItems, Self::Chests, Self::BonusChangers];
+    pub const ALL: [Self; 6] = [Self::Books, Self::Stones, Self::UpgradeItems, Self::Chests, Self::BonusChangers, Self::Costumes];
 
     /// The carried cell the kind's first page starts at; its pages end `INVENTORY_SPECIAL_PAGE_NUM` cells later.
     pub fn first_cell(self) -> u16 {
@@ -39,15 +45,13 @@ impl SpecialInventoryKind {
             Self::UpgradeItems => INVENTORY_UPGRADE_START,
             Self::Chests => INVENTORY_CHEST_START,
             Self::BonusChangers => INVENTORY_SWITCHER_START,
+            Self::Costumes => INVENTORY_COSTUME_START,
         }) as u16
     }
 
     /// The kind whose pages hold the carried cell `cell`; `None` for a cell of the normal pages (and for one
     /// the inventory does not have).
     pub fn of_cell(cell: u16) -> Option<Self> {
-        if u32::from(cell) >= INVENTORY_MAX_NUM {
-            return None;
-        }
         Self::ALL.into_iter().find(|kind| kind.cells().contains(&cell))
     }
 
@@ -70,6 +74,7 @@ impl SpecialInventoryKind {
             Self::UpgradeItems => (kind == ITEM_MATERIAL && sub_type == MATERIAL_LEATHER) || UPGRADE_ITEM_VNUMS.contains(&proto.vnum),
             Self::Chests => kind == ITEM_GIFTBOX || CHEST_VNUMS.contains(&proto.vnum),
             Self::BonusChangers => kind == ITEM_USE && [USE_CHANGE_ATTRIBUTE, USE_ADD_ATTRIBUTE, USE_ADD_ATTRIBUTE2, USE_RESET_COSTUME_ATTR, USE_CHANGE_COSTUME_ATTR].contains(&sub_type),
+            Self::Costumes => kind == ITEM_COSTUME,
         }
     }
 }

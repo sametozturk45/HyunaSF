@@ -20,11 +20,9 @@ use sqlx::Row;
 
 use super::catalog::{ItemCatalog, ItemFacts};
 use crate::context::DataPaths;
+use crate::management::database::DatabaseAddress;
 use crate::proto::database_client::DatabaseTarget;
 
-/// Where the compose stack publishes the database on this machine.
-pub const DEFAULT_DATABASE_HOST: &str = "127.0.0.1";
-pub const DEFAULT_DATABASE_PORT: u16 = 3306;
 /// The set columns of `item_attr`, as `load_item_attr_table` lists them.
 const ATTRIBUTE_SET_COLUMNS: [&str; 10] = ["weapon", "body", "wrist", "foots", "neck", "head", "shield", "ear", "pendant", "glove"];
 /// Materials a `refine_proto` row can hold (`vnum0..4`, `count0..4`).
@@ -126,7 +124,8 @@ impl DatabaseTables {
 
     /// Connects like `proto db-diff` and reads every table. Blocks; fails with a message that carries no secret.
     pub fn load(paths: &DataPaths) -> Result<Self> {
-        let target = DatabaseTarget::from_config(&paths.database_config_file(), DEFAULT_DATABASE_HOST, DEFAULT_DATABASE_PORT)?;
+        let address = DatabaseAddress::of_stack(paths)?;
+        let target = DatabaseTarget::from_config(&address.config_file, &address.host, address.port)?;
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
         runtime.block_on(Self::load_from(&target))
     }

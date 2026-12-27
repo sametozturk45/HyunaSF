@@ -4,6 +4,7 @@ use hyunasf_assets::formats::interface_texts::InterfaceTexts;
 use hyunasf_ui::{ContentMeasurer, InterfaceSurface, TooltipLine};
 
 use super::*;
+use crate::game::screens::item_cells::FIRST_WORN_CELL;
 use crate::game::item_on_item::EffectOnItems;
 use crate::game::screens::item_use_question::ItemUseQuestionKind;
 use crate::interface_theme::ThemeLibrary;
@@ -236,6 +237,18 @@ fn the_wiki_button_asks_for_the_wiki_window() {
 }
 
 #[test]
+fn the_sort_button_asks_the_server_to_put_the_bag_in_order() {
+    for theme_name in ThemeLibrary::discover().unwrap().theme_names() {
+        let mut host = InterfaceHost::new(ThemeLibrary::discover().unwrap().theme_directory(&theme_name), InterfaceTexts::default());
+        let mut inventory = InventoryScreen::open(&mut host).unwrap();
+        // A theme may leave the button out.
+        let Some(button) = host.desktop.view(inventory.handle).unwrap().structure().find(SORT_BUTTON_ID) else { continue };
+        assert_eq!(inventory.handle_event(&mut host, &InterfaceEvent::ButtonClicked { screen: inventory.handle, button }), Some(InventoryRequest::SortBag), "{theme_name}");
+    }
+    assert_eq!(SORT_COMMAND, "/sort_extra_inventory 0 0", "the bag, by kind");
+}
+
+#[test]
 fn the_dragon_stones_have_a_button_in_the_inventory() {
     for theme_name in ["classic", "modern"] {
         let mut host = InterfaceHost::new(ThemeLibrary::discover().unwrap().theme_directory(theme_name), InterfaceTexts::default());
@@ -243,4 +256,10 @@ fn the_dragon_stones_have_a_button_in_the_inventory() {
         let button = host.desktop.view(inventory.handle).unwrap().structure().find(DRAGON_SOUL_BUTTON_ID).unwrap();
         assert_eq!(inventory.handle_event(&mut host, &InterfaceEvent::ButtonClicked { screen: inventory.handle, button }), Some(InventoryRequest::ToggleDragonSoul), "{theme_name}");
     }
+}
+
+#[test]
+fn the_window_shows_the_bag_and_what_is_worn_and_no_special_page() {
+    assert!([0, 179, 1080, 1157].into_iter().all(InventoryScreen::shows_cell));
+    assert!(![180, 1079, 1158, 1170, 1349].into_iter().any(InventoryScreen::shows_cell), "the costume pages lie behind the worn items and are the special inventory's");
 }

@@ -695,6 +695,29 @@ fn a_centered_screen_opens_in_the_middle_whatever_its_script_says() {
 }
 
 #[test]
+fn the_table_can_replace_the_text_of_a_tooltip() {
+    let pictures = catalogue(vec![]);
+    let window = json!({"name": "InventoryWindow", "x": 0, "y": 0, "width": 200, "height": 100, "children": [
+        {"name": "SortButton", "type": "button", "x": 0, "y": 0, "tooltip_text": "Organize"},
+        {"name": "OtherButton", "type": "button", "x": 9, "y": 0, "tooltip_text": "Other"},
+        {"name": "PlainButton", "type": "button", "x": 18, "y": 0}]});
+    let apply = |entry: Value| {
+        let (mut root, mut translator) = translate(&pictures, &window, "inventorywindow");
+        let mut style = translator.take_style();
+        apply_screen_names(&mut root, &mut style, &table(entry)?.for_screen("inventorywindow"), "inventorywindow").map(|_| root)
+    };
+    // The table speaks of the parts by their new ids.
+    let root = apply(json!({"identifiers": {"sort-button": "sort"}, "tooltip_texts": {"sort": "Düzenle"}})).unwrap();
+    let text = render_structure(&root, "inventory", "x");
+    assert!(text.contains("button#sort { tooltip \"Düzenle\" }"), "{text}");
+    assert!(text.contains("button#other-button { tooltip \"Other\" }"), "{text}");
+    assert!(error_of(apply(json!({"tooltip_texts": {"nowhere": "a"}}))).contains("`nowhere` ekranda yok"));
+    assert!(error_of(apply(json!({"tooltip_texts": {"plain-button": "a"}}))).contains("`plain-button` parçasının yazılı ipucu yok"));
+    assert!(error_of(table(json!({"tooltip_texts": {"sort-button": ""}}))).contains("boş olmayan bir metin"));
+    assert!(error_of(table(json!({"tooltip_texts": ["sort-button"]}))).contains("`tooltip_texts` bir sözlük"));
+}
+
+#[test]
 fn state_rules_follow_the_rules_of_the_parts() {
     let (root, style, _) = apply(json!({"identifiers": {"equipment-slot-0": "body"}, "state_rules": [
         {"selector": "#body.worn-out", "declarations": {"left": "12", "image": "\"a.tga\""}}]}))

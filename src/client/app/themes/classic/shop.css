@@ -1,0 +1,27 @@
+/* shop, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: uiscript/shopdialog.py (hyunasf-tools classic-theme).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* Basılıp sürüklenince pencereyi taşıyan parçalar (orijinalde `movable` + `attach`). */
+#shop, #board, #title-bar { drag: window; }
+
+/* --- shop --- */
+
+#shop { top: 10; right: 216; width: 184; height: 328; }
+#board { left: 0; top: 0; width: 184; height: 328; }
+#title-bar { left: 8; top: 8; width: 169; }
+#title { left: 84; top: 4; width: 0; text-align: center; }
+#items { left: 12; top: 34; columns: 5; rows: 8; cell-size: 32; image: "d:/ymir work/ui/public/Slot_Base.sub"; image-fit: tile; }
+#buy-button { left: 21; top: 295; }
+#sell-button { left: 104; top: 295; }
+#close-button { left: 48; top: 295; image: "d:/ymir work/ui/public/large_button_01.sub"; }
+#close-button:hover { image: "d:/ymir work/ui/public/large_button_02.sub"; }
+#close-button:pressed { image: "d:/ymir work/ui/public/large_button_03.sub"; }
+#middle-tab1 { left: 21; top: 295; }
+#middle-tab2 { left: 104; top: 295; }
+#small-tab1 { left: 21; top: 295; }
+#small-tab2 { left: 71; top: 295; }
+#small-tab3 { left: 120; top: 295; }
+
+/* Ekran mantığının parçalara verdiği sınıflar (orijinalde Python başka resim yükler ya da parçayı taşır). */
+#close-button, #middle-tab1, #middle-tab2, #small-tab1, #small-tab2, #small-tab3 { display: none; }

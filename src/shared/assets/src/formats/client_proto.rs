@@ -79,6 +79,8 @@ const ITEM_ANTI_FLAGS_OFFSET: usize = ITEM_SUB_TYPE_OFFSET + 3;
 /// `dwFlags` and `dwWearFlags` are the two words after the anti flags.
 const ITEM_FLAGS_OFFSET: usize = ITEM_ANTI_FLAGS_OFFSET + WORD_SIZE;
 const ITEM_WEAR_FLAGS_OFFSET: usize = ITEM_FLAGS_OFFSET + WORD_SIZE;
+/// `dwISellItemPrice`, after `dwImmuneFlag` and `dwIBuyItemPrice`.
+const ITEM_SELL_PRICE_OFFSET: usize = ITEM_WEAR_FLAGS_OFFSET + 3 * WORD_SIZE;
 /// `aLimits` and `aApplies` (a type byte and a 4 byte value each) lie after the six flag and price words that
 /// follow the anti flags, and end where the values begin.
 const ITEM_LIMITS_OFFSET: usize = ITEM_ANTI_FLAGS_OFFSET + 6 * WORD_SIZE;
@@ -240,6 +242,7 @@ impl<'table> ClientItemRecord<'table> {
             anti_flags: read_u32(self.bytes, ITEM_ANTI_FLAGS_OFFSET).expect("record size was validated"),
             flags: read_u32(self.bytes, ITEM_FLAGS_OFFSET).expect("record size was validated"),
             wear_flags: read_u32(self.bytes, ITEM_WEAR_FLAGS_OFFSET).expect("record size was validated"),
+            sell_price: read_u32(self.bytes, ITEM_SELL_PRICE_OFFSET).expect("record size was validated"),
             limits: std::array::from_fn(|index| typed_value(ITEM_LIMITS_OFFSET + index * ITEM_TYPED_VALUE_SIZE)),
             applies: std::array::from_fn(|index| typed_value(ITEM_APPLIES_OFFSET + index * ITEM_TYPED_VALUE_SIZE)),
             values,
@@ -282,6 +285,8 @@ pub struct ClientItemDetails {
     pub flags: u32,
     /// `dwWearFlags` (`WEARABLE_*`): where the item is worn; for a stone, into what it can be set.
     pub wear_flags: u32,
+    /// `dwISellItemPrice`: what a shopkeeper's offer is worked out from (the offer itself is a share of it).
+    pub sell_price: u32,
     /// `aLimits`: what the character needs to use the item (`LIMIT_*`).
     pub limits: [ItemTypedValue; ITEM_LIMIT_COUNT],
     /// `aApplies`: the bonuses every item of this vnum has (`APPLY_*`).
@@ -451,6 +456,7 @@ pub mod test_support {
         record[ITEM_ANTI_FLAGS_OFFSET..][..WORD_SIZE].copy_from_slice(&details.anti_flags.to_le_bytes());
         record[ITEM_FLAGS_OFFSET..][..WORD_SIZE].copy_from_slice(&details.flags.to_le_bytes());
         record[ITEM_WEAR_FLAGS_OFFSET..][..WORD_SIZE].copy_from_slice(&details.wear_flags.to_le_bytes());
+        record[ITEM_SELL_PRICE_OFFSET..][..WORD_SIZE].copy_from_slice(&details.sell_price.to_le_bytes());
         let typed_values = details.limits.iter().enumerate().map(|(index, limit)| (ITEM_LIMITS_OFFSET + index * ITEM_TYPED_VALUE_SIZE, limit)).chain(details.applies.iter().enumerate().map(|(index, apply)| (ITEM_APPLIES_OFFSET + index * ITEM_TYPED_VALUE_SIZE, apply)));
         for (offset, typed_value) in typed_values {
             record[offset] = typed_value.kind;

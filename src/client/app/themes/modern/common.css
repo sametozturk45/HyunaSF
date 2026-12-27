@@ -108,8 +108,10 @@ tooltip { left: 0; top: 22; padding: 6 10; background: #0d0a09f7; border-color: 
 .item-tooltip .special-title { font-size: 14; text-color: #f0b45c; }
 .item-tooltip .description, .item-tooltip .normal { text-color: #c9bfb0; }
 .item-tooltip .condition { text-color: #c7a26a; }
-.item-tooltip .positive, .item-tooltip .bonus { text-color: #9ccf8e; }
-.item-tooltip .rare-bonus { text-color: #c8ecb4; }
+/* Temel efsun yeşil, eşyaya eklenen mavi, nadir (6. ve 7.) mor: bütün temalarda ortak (kullanıcı isteği, 2026-12-27). */
+.item-tooltip .positive { text-color: #9ccf8e; }
+.item-tooltip .bonus { text-color: #8fb8ff; }
+.item-tooltip .rare-bonus { text-color: #d3a4ff; }
 /* Yılan / Yohara eşyalarının rastgele temel efsunu; renk Owsap'taki sabit (APPLY_RANDOM_TEXT_COLOR). */
 .item-tooltip .random-bonus { text-color: #7af6d4; }
 .item-tooltip .negative, .item-tooltip .disabled { text-color: #ef7362; }

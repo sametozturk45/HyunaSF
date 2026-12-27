@@ -1,6 +1,7 @@
 //! Wire protocol definitions shared between the db, auth and game services.
 //!
 //! * [`apply_types`]: the item apply types added to the original list (Owsap numbers).
+//! * [`carried_cells`]: the inventory cells HyunaSF adds (the costume pages).
 //! * [`db_frame`]: framing of the game/auth <-> db link.
 //! * [`game_events`]: what a game core reports to the db service for the log database (HyunaSF).
 //! * [`management`]: interventions in the running game, between tools, the db service and the cores (HyunaSF).
@@ -12,6 +13,7 @@
 
 pub mod apply_types;
 pub mod battle_codes;
+pub mod carried_cells;
 pub mod db_frame;
 pub mod game_events;
 pub mod generated;

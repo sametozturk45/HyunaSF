@@ -1,20 +1,25 @@
 //! The special inventory: the carried cells behind the bag's pages, where books, stones, upgrade items, chests
-//! and bonus changers are kept apart from everything else.
+//! bonus changers and costumes are kept apart from everything else.
 //!
 //! This is the old client's `CustomInventoryWindow` (`uiextendinventory.py`). The cells are sorted into
 //! categories of four pages each; the window shows one page of one category at a time and remembers the page
 //! each category was left at. The items are items of the inventory window like the bag's: what the user does with
 //! them, and carrying them between this window and the bag, is the business of [`super::item_cells`].
 //!
+//! Two things are HyunaSF's own (the user's decisions of 2026-12-27): the costumes' category, whose cells lie behind the
+//! worn ones (`hyunasf_protocol::carried_cells`), and the button that has the server move everything of the bag that
+//! belongs here.
+//!
 //! Not here: the storeroom and the item shop storage, which the old client shows as two more categories of this
 //! window; sorting and stacking; the mouse wheel turning the pages.
 
 use anyhow::Result;
-use hyunasf_protocol::generated::constants::{INVENTORY_BOOK_START, INVENTORY_CHEST_START, INVENTORY_MAX_NUM, INVENTORY_PAGE_SIZE, INVENTORY_SPECIAL_PAGE_COUNT, INVENTORY_STONE_START, INVENTORY_SWITCHER_START, INVENTORY_UPGRADE_START};
+use hyunasf_protocol::carried_cells::{INVENTORY_COSTUME_END, INVENTORY_COSTUME_START, is_carried_cell};
+use hyunasf_protocol::generated::constants::{INVENTORY_BOOK_START, INVENTORY_CHEST_START, INVENTORY_PAGE_SIZE, INVENTORY_SPECIAL_PAGE_COUNT, INVENTORY_STONE_START, INVENTORY_SWITCHER_START, INVENTORY_UPGRADE_START};
 use hyunasf_ui::{CellAddress, InterfaceEvent, ScreenHandle, ScreenRole};
 
 use super::ThemedScreen;
-use super::item_cells::{InventoryItem, ItemPart, ItemWindow, ItemWindows, ShownItems, mark_chosen};
+use super::item_cells::{InventoryItem, InventoryRequest, ItemPart, ItemWindow, ItemWindows, ShownItems, mark_chosen};
 use crate::interface_host::InterfaceHost;
 use crate::interface_theme::ScreenContract;
 
@@ -24,11 +29,16 @@ pub const SCREEN_NAME: &str = "special-inventory";
 const BAG_ID: &str = "bag";
 /// The buttons that choose the page of the open category, first page first.
 const PAGE_BUTTON_IDS: [&str; PAGE_COUNT] = ["page-1", "page-2", "page-3", "page-4"];
-/// Pages of a category, cells of a page, and the cells of the inventory window this window shows.
+/// Has the server move everything of the bag that belongs here ([`COLLECT_COMMAND`]). A theme may leave it out.
+const COLLECT_BUTTON_ID: &str = "collect-button";
+/// The chat command the collect button stands for. Which items move, and where to, is the server's business.
+pub const COLLECT_COMMAND: &str = "/collect_special_items";
+/// Pages of a category, cells of a page, and the cells of the inventory window from the first one this window shows to
+/// the one behind its last. The worn items' cells lie in between and are not this window's.
 const PAGE_COUNT: usize = INVENTORY_SPECIAL_PAGE_COUNT as usize;
 const PAGE_CELL_COUNT: u16 = INVENTORY_PAGE_SIZE as u16;
 const FIRST_CELL: u16 = INVENTORY_BOOK_START as u16;
-const END_CELL: u16 = INVENTORY_MAX_NUM as u16;
+const END_CELL: u16 = INVENTORY_COSTUME_END as u16;
 
 /// What a category of the special inventory keeps.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,11 +48,12 @@ pub enum SpecialInventoryCategory {
     UpgradeItems,
     Chests,
     Changers,
+    Costumes,
 }
 
 impl SpecialInventoryCategory {
     /// In the order of their buttons, which is the order of their cells.
-    pub const ALL: [Self; 5] = [Self::Books, Self::Stones, Self::UpgradeItems, Self::Chests, Self::Changers];
+    pub const ALL: [Self; 6] = [Self::Books, Self::Stones, Self::UpgradeItems, Self::Chests, Self::Changers, Self::Costumes];
 
     /// The cell of the inventory window the category's first page starts at.
     fn first_cell(self) -> u16 {
@@ -52,6 +63,7 @@ impl SpecialInventoryCategory {
             Self::UpgradeItems => INVENTORY_UPGRADE_START,
             Self::Chests => INVENTORY_CHEST_START,
             Self::Changers => INVENTORY_SWITCHER_START,
+            Self::Costumes => INVENTORY_COSTUME_START,
         }) as u16
     }
 
@@ -63,7 +75,14 @@ impl SpecialInventoryCategory {
             Self::UpgradeItems => "category-upgrade-items",
             Self::Chests => "category-chests",
             Self::Changers => "category-changers",
+            Self::Costumes => "category-costumes",
         }
+    }
+
+    /// Whether a theme has to have the category's button. The costumes came later: a theme without their button still
+    /// shows the other categories.
+    fn is_required(self) -> bool {
+        self != Self::Costumes
     }
 
     fn index(self) -> usize {
@@ -82,7 +101,7 @@ pub struct SpecialInventoryScreen {
 impl SpecialInventoryScreen {
     /// What a theme has to give this screen.
     pub fn contract() -> ScreenContract {
-        ScreenContract { screen_name: SCREEN_NAME, required_ids: PAGE_BUTTON_IDS.into_iter().chain(SpecialInventoryCategory::ALL.map(SpecialInventoryCategory::button_id)).chain([BAG_ID]).collect() }
+        ScreenContract { screen_name: SCREEN_NAME, required_ids: PAGE_BUTTON_IDS.into_iter().chain(SpecialInventoryCategory::ALL.into_iter().filter(|category| category.is_required()).map(SpecialInventoryCategory::button_id)).chain([BAG_ID]).collect() }
     }
 
     /// Reads the screen from the theme in use; it starts hidden, on the first page of the books.
@@ -111,7 +130,7 @@ impl SpecialInventoryScreen {
 
     /// Whether `cell` of the inventory window is one this window shows.
     fn shows_cell(cell: u16) -> bool {
-        (FIRST_CELL..END_CELL).contains(&cell)
+        cell >= FIRST_CELL && is_carried_cell(cell)
     }
 
     /// Shows the ones of `items` that lie in this window's cells, and no others.
@@ -139,21 +158,20 @@ impl SpecialInventoryScreen {
 
     /// Acts on what the user did with the window itself: a category button opens that category at the page it
     /// was left at, a page button turns to that page of the open category. Events of other screens and what was
-    /// done with items are left alone.
-    pub fn handle_own_event(&mut self, host: &mut InterfaceHost, event: &InterfaceEvent) {
-        let InterfaceEvent::ButtonClicked { screen, button } = event else { return };
-        if *screen != self.handle {
-            return;
+    /// done with items are left alone. Returns what has to happen for it, if anything.
+    pub fn handle_own_event(&mut self, host: &mut InterfaceHost, event: &InterfaceEvent) -> Option<InventoryRequest> {
+        let InterfaceEvent::ButtonClicked { screen, button } = event else { return None };
+        let id = host.desktop.view((*screen == self.handle).then_some(self.handle)?).and_then(|view| view.id_of(*button)).map(str::to_owned)?;
+        if id == COLLECT_BUTTON_ID {
+            return Some(InventoryRequest::CollectSpecialItems);
         }
-        let Some(id) = host.desktop.view(self.handle).and_then(|view| view.id_of(*button)).map(str::to_owned) else { return };
         if let Some(category) = SpecialInventoryCategory::ALL.into_iter().find(|category| category.button_id() == id) {
             self.category = category;
-        } else if let Some(page) = PAGE_BUTTON_IDS.iter().position(|button_id| *button_id == id) {
-            self.page_of_category[self.category.index()] = page;
         } else {
-            return;
+            self.page_of_category[self.category.index()] = PAGE_BUTTON_IDS.iter().position(|button_id| *button_id == id)?;
         }
         self.refresh(host);
+        None
     }
 }
 
@@ -162,7 +180,9 @@ impl ItemWindow for SpecialInventoryScreen {
         self.handle
     }
 
-    /// The cells of all categories, open at the open page of the open category.
+    /// The cells of all categories, open at the open page of the open category. It is one part, so that a carried item is
+    /// still known after another category was opened. The worn items' cells inside its range are never seen: no page
+    /// starts there, and [`Self::shows_cell`] keeps their items out.
     fn item_parts(&self) -> Vec<ItemPart> {
         let (category, page) = self.open_page();
         vec![ItemPart { id: BAG_ID, first_cell: FIRST_CELL, cell_count: END_CELL - FIRST_CELL, first_shown_cell: category.first_cell() + page as u16 * PAGE_CELL_COUNT }]

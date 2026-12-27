@@ -363,13 +363,17 @@ eklenmiş efsunlar (6. ve 7. `rare-bonus`), giyebilen sınıflar ve cinsiyet.
 | `description` / `condition` | açıklama / özet | `#c2c2c2` / `#beb47d` |
 | `normal` | şart, giyebilenler | `#c2c2c2` |
 | `positive` / `negative` | yararlı / zararlı değer | `#8ab98e` / `#e67976` |
-| `bonus` / `rare-bonus` | eklenmiş efsun / nadir efsun | `#b0dfb4` / `#e1fae1` |
+| `bonus` / `rare-bonus` | eklenmiş efsun / nadir efsun; bütün temalarda aynı iki renk. Orijinalden bilinçli sapma (kullanıcı isteği, 2026-12-27): oradaki `#b0dfb4` / `#e1fae1` temel efsunun yeşilinden zor ayrılıyordu | `#8fb8ff` / `#d3a4ff` |
 | `random-bonus` | rastgele temel efsun (Yılan / Yohara eşyaları, AR5); eksi değerde de aynı renk | `#7af6d4` (Owsap'taki sabit; klasikte henüz yok, bkz. AR5) |
 | `disabled` | karşılanmayan şart; giyilemeyen eşyanın her satırı | `#e67976` |
 | `look-title` / `look-name` | görünüm değiştirme başlığı / o eşyanın adı | `#a3b5d9` / `#c6d874` |
 | `socket` / `gold-socket` | soket girdisi (çerçeve resmi `metin_slot_silver.sub` / `metin_slot_gold.sub`) | `#c2c2c2` |
 | `game-master-vnum` / `game-master-kind` / `game-master-sockets` | yalnız GM'nin gördüğü VNUM / TYPE / SOCKET satırları | `#f863ff` / `#00cfb6` / `#00b6d6` (klasikte henüz yok, bkz. U8i) |
 
+* **Efsun renkleri (kullanıcı isteği, 2026-12-27):** klasik dışındaki temalarda temel efsun yeşil, sonradan eklenen (`bonus`)
+  `#8fb8ff` mavi, nadir (`rare-bonus`) `#d3a4ff` mor, rastgele temel (`random-bonus`) `#7af6d4`. `neo` ve `obsidian`da `common.css`
+  ayırır (temel: `#8fdbab` / `#82d9a4`). İki temanın envanter, özel envanter ve görev çubuğu ipuçlarında `random-bonus` ile
+  `game-master-*` satır şablonları eksikti (o satırlar düz renkte çiziliyordu); eklendi.
 * Bonus metinleri: `app/src/game/item_bonus_texts.rs` (orijinaldeki `AFFECT_DICT`, 111 satır: `APPLY_*` ->
   `locale_game.txt` anahtarı). Projenin eklediği efsunlar (`hyunasf_protocol::apply_types`: metin taşına karşı güç, isabet,
   SungMa) `ADDED_BONUS_TEXT_KEYS` içinde, `locale_game.txt`'nin zaten taşıdığı resmi anahtarlarla (`TOOLTIP_ATTBONUS_STONE`,
@@ -484,7 +488,7 @@ Kaynak: `uiextendinventory.py` (`CustomInventoryWindow`: `__LoadWindow`, `Select
 `__InventoryLocalSlotPosToGlobalSlotPos`), `uiscript/custominventorywindow.py`. Ekran `special-inventory`
 (`game/screens/special_inventory_screen.rs`), `Window` rolünde.
 
-* **Ne gösterir:** çantanın arkasındaki taşınan hücreler, beş kategoride, kategori başına 4 sayfa x 45 hücre:
+* **Ne gösterir:** çantanın arkasındaki taşınan hücreler, altı kategoride, kategori başına 4 sayfa x 45 hücre:
   kitaplar 180, taşlar 360, yükseltme eşyaları 540, sandıklar 720, efsun nesneleri 900
   (`SpecialInventoryCategory`, sınırlar `INVENTORY_BOOK_START` ...). Pencere bir kategorinin bir sayfasını gösterir;
   her kategori bırakıldığı sayfayı hatırlar.
@@ -524,8 +528,27 @@ Kaynak: `uiextendinventory.py` (`CustomInventoryWindow`: `__LoadWindow`, `Select
   (`set_items(&[InventoryItem])`).
 * **Temalar:** klasik üretilmiş (ad tablosunda `custominventorywindow` -> `special-inventory`; sayfa ve kategori
   düğmeleri orijinalde Python'da kurulduğu için `additional_parts`, yerleri ve resimleri `state_rules`; pencere
-  orijinaldeki gibi 34 piksel uzatılır), modern elle yazılmış (envanterin solunda), `neo` geçici (modern temanın
-  yapısı; görünümü Arayüz Tasarımcısı'nda).
+  orijinaldeki gibi 34 piksel uzatılır), modern elle yazılmış (envanterin solunda), `neo` ve `obsidian` kendi
+  tasarımlarıyla.
+* **`neo` ve `obsidian`: kostüm kategorisi ve aktarma düğmesi (2026-12-27, F4.29).** Altıncı kategori düğmesi
+  `category-costumes` ötekilerle aynı satırdadır, simgesi temanın kendi çizimidir
+  (`assets/icon-cat-costumes-{normal,hover,selected}.png`). `collect-button` ("Envanterden aktar") sekmelerden ayrı, çantanın
+  altında tam genişlikte bir eylem düğmesidir. Altı düğme sığsın diye pencere genişledi (`neo` 214 -> 222, `obsidian`
+  224 -> 248); soldaki iki simya penceresi aradaki boşluk kadar sola kaydı, 1280 genişlikte dördü yine yan yana sığar.
+* **Klasik: kostüm kategorisi ve aktarma düğmesi (2026-12-27).** `category-costumes` ikinci satırda, resmi görev çubuğunun kostüm
+  düğmesidir (`ui/game/taskbar/costume_button_01/02.tga`, 32 x 32); `special_storage/btn_costume_*` adına rağmen sandık çizimidir
+  ve sandıklarda kalır. Kıyafetli düğmenin altın çerçeveli hâli olmadığı için seçili görünümü `color` ile verilen altın tonudur.
+  `collect-button` ikinci satırın sağında, `special_storage/btn-stack-{1,2,3}.png`.
+* **Kostümler (U12, 2026-12-27, kullanıcı kararı; HyunaSF'ye özgü, sunucu F4.29):** altıncı kategori
+  (`SpecialInventoryCategory::Costumes`, düğme `category-costumes`), hücreler 1170-1349
+  (`hyunasf_protocol::carried_cells`; client'ta yeniden tanımlanmaz). Bu hücreler giyili ve kemer hücrelerinin (1080-1157)
+  **arkasındadır**: "1080'den büyükse giyilidir" artık yanlıştır, `item_cells::is_worn_cell` / `carried_cells::is_carried_cell`
+  sorulur. Kostüm sayfasındaki eşya taşınan eşyadır: sağ tık giyer, sürüklenir, dünyaya bırakılınca atma sorusu gelir;
+  giyili kostüm doğrudan sayfaya sürüklenebilir. `bag` hâlâ tek parçadır (180'den 1350'ye); aradaki giyili hücrelere hiçbir
+  sayfa açılmaz.
+* **Aktarma düğmesi (U12, 2026-12-27, kullanıcı kararı):** `collect-button` (ipucu "Envanterdeki eşyaları aktar") sohbet komutu
+  `/collect_special_items` gönderir (`COLLECT_COMMAND`, `InventoryRequest::CollectSpecialItems`). Neyin nereye gideceği
+  sunucunun kuralıdır; client yalnız gelen eşya paketlerini gösterir.
 * **Yok:** depo ve nesne market deposu (orijinalde aynı pencerenin iki kategorisi daha), sıralama / yığma
   düğmeleri (klasikte gizli), fare tekerleğiyle sayfa çevirme, hızlı erişim çubuğuna özel envanterden eşya
   (slot hücreyi tek baytla tutar; orijinalde de böyle).
@@ -605,6 +628,41 @@ Modern envanterde düğme başlıkta, çarpının solundadır.
 uzun metin sığar), pano 16 satır alır, fazlası kayar. Envanter düğmesi iki temada da başlıkta, sıralama düğmesiyle çarpının
 arasındadır: `neo` özgün `inv_wiki_00..02.png` resimlerini, `obsidian` kendi `assets/icon-wiki-{normal,hover,pressed}.png`
 çizimini kullanır. `neo`da başlık çizgisi `.heading-line` ejderha taşı ekranından `common.css`'e taşındı.
+
+## Dükkân penceresi: temalar (2026-12-27)
+
+Ekran `shop` (NPC dükkânı), kaynak `uiscript/shopdialog.py` (184 x 328). Kimlikler "Kimlik sözleşmesi"nde. Al ve Sat, açılıp kapanan
+kiplerdir; açık olanı mantık `:selected` yapar.
+
+* **`neo` ve `obsidian` (Arayüz Tasarımcısı):** 5 x 8 hücre (32 piksel, 2 aralık), altında yan yana iki kip düğmesi. `neo`da açık kip
+  alırken kızıl, satarken bronz; `obsidian`da altın düğme ve ışıma. Pencere envanterin hemen solunda açılır, üstüne binmez: `neo`da
+  üst, `obsidian`da alt kenarları hizalıdır. Bu yer özel envanterin de açılış yeridir; ikisi birlikte açıksa üst üste gelir,
+  sürükleyerek ayrılır.
+* `slots` parçası kendi `padding`ini hücrelere uygulamaz: çevresinde çerçeve ya da karo zemin isteyen ızgara bir kutuya konur
+  (`items-frame`, `items-tiles`).
+* `inventory` ekranında `sort-button` ipucu bu iki temada "Otomatik düzenle" oldu.
+
+## Dükkân: mantık (U13, 2026-12-27)
+
+Satıcıya tıklanınca sunucu `GC_SHOP` (38) yollar; pencere açılır, envanter kapalıysa onunla birlikte açılır.
+
+| Parça | Yer |
+|---|---|
+| Paket çözücü (`ShopNotice`: `Opened`, `Closed`, `Bought`, `Refused`) | `client/core/src/shop.rs`, `ServerEvent::ShopNoticed` |
+| İstekler: `send_shop_buy`, `send_shop_sell` (`SELL_RENEWAL`, 228), `send_shop_end` | `client/core/src/session.rs` |
+| Fiyat, hata satırı, uzaklaşma (saf) | `app/src/game/shop.rs` |
+| Pencere, soru | `screens/shop_screen.rs`, `screens/shop_question.rs` |
+
+* **Satın alma:** "Satın Al" kipinde sol tık ya da her zaman sağ tık. Mantık adı, adedi ve fiyatı söyleyip sorar. Fiyat, kalemin ipucunun altındadır.
+* **Satma:** "Sat" kipinde çantadaki eşyaya tık ya da eşyayı dükkânın üstüne sürüklemek. Her satış sorulur (kullanıcı isteği; özgün client ucuz
+  eşyayı sormadan satar). Dükkân açıkken çantadaki eşyanın ipucu satış fiyatıyla başlar: `item_proto` satış fiyatının beşte biri. Giyili eşya ve
+  satılamayan eşya (`ANTI_SELL`) reddedilir.
+* **Kapanış:** sunucu, client `END` diyene kadar dükkânı açık sayar ve yenisini yollamaz. Düğme, `Esc`, 10 metreden (eksen başına 1000 birim) fazla
+  uzaklaşma ve ekranın okunamaması `END` yollar. Işınlanma ve oturum sonunda pencere yalnız kapanır.
+* **Sunucunun reddi** (para yetmez, çanta dolu, tükendi, geçersiz yer) bilgi penceresinde özgün metniyle çıkar.
+* **Kit:** `Desktop::let_go_of_carried_item` eklendi: al / sat kipinde tıklanan eşya imlece alınmaz.
+* **Özgünden farklar:** imleç görünümü değişmez, açık kip düğmenin `:selected` hâlidir; fiyat tek renktedir (`condition`; özgünde üç ton); `Ctrl` ile
+  hızlı satış, sekmeli dükkânlar ve oyuncu dükkânları yok; ejderha taşı satılmaz (sunucu yalnız envanterden alır).
 
 ## Modern tema ve ayar dosyası (U7)
 
@@ -1030,6 +1088,18 @@ kurduğu için klasik tema dosyaları (`themes/classic/target.*`) **elle yazılm
   ve toplam canı da taşır (`ServerEvent::TargetUpdated` -> `TargetHealth`), `hp-amount` bunu `HP: 1.250/4.000`
   biçiminde yazar. Can bilinince kök parça `with-health` sınıfını alır: klasik temada ad ortadan sola geçer
   (orijinaldeki gibi).
+* **Elementler** (`element-icons` içinde `element-icon-1..6`, hepsi isteğe bağlı; F4.28, 2026-12-27, kullanıcı kararı). Canavarın
+  gücü 0'dan büyük her elementi için bir simge, güçlüden zayıfa (`monster_elements.rs`; eşit güçte paketteki sırası sonra gelen
+  öne geçer, başvurudaki gibi); elementsizde ve oyuncuda satır gizlidir. Kaynak Owsap v6.2.6 `uitarget.py` (`ShowElementImg`), veri
+  `GC_TARGET` paketinin `elements` alanı: canavar seçilince ve her vuruşta gelir. Mantık simgeye elementin sınıfını verir
+  (`electricity` `fire` `ice` `wind` `earth` `darkness`), resmi tema seçer (`ui/game/12zi/element/*.sub`, 39 x 39). Klasikte tahtanın
+  altında, 0,8 ölçekle, 32 piksel arayla; modernde can yazılarının altında ortalı. `neo` ve
+  `obsidian`da (2026-12-27) aynı yerde, simge sayısı kadar genişleyen bir yuvanın içinde, 28 piksel (`neo` oyuk ve bronz kenarlıklı,
+  `obsidian` ortak `.well` camı); satır gizlenince tahta eski boyuna döner. Önizleme: `class=element-icon-1:ice`.
+  Üzerine gelince elementin adı çıkar (U12, 2026-12-27): `element-tooltip-1..6`, metin arayüz metinlerinden
+  (`SUNGMAHEE_GATE_MAP_ELEMENT_*`: Şimşek, Ateş, Buz, Rüzgar, Toprak, Karanlık), anahtar yoksa `MonsterElement::display_name`.
+  Bu iki temada her simgenin içinde elementin adı için `element-tooltip-1..6` ipucu parçası var (2026-12-27; metni mantık yazar, boşken
+  kutu çizilmez); yuva ve simgeler bu yüzden fareyi alır.
 * **Kapatma düğmesi** (`close-button`): hedefi bırakır (`TargetRequest::ClearTarget`; `Esc` ile aynı).
 * **Duygu izni düğmesi** (`emotion-allow-button`, isteğe bağlı; U8d-1b): yalnız başka bir oyuncu seçiliyken görünür
   (`ShownTarget::can_allow_emotion`), tıklanınca `/emotion_allow <vid>` gider (`TargetRequest::AllowEmotion`,
@@ -1040,7 +1110,7 @@ kurduğu için klasik tema dosyaları (`themes/classic/target.*`) **elle yazılm
 * **Başsız doğrulama.** Çıktı satırı `hedef tahtası: <ad satırı> · can %N (kalan / toplam)`; `--attack` ile bir
   canavar seçilir. Tema önizleme: `interface_viewer <tema> target out.png 520 90 1 "text=name:..."`.
 * **Yok / bilinen farklar:** seçili oyuncunun düğmeleri (fısıltı, ticaret, düello, grup, lonca...; o sistemlerin
-  hiçbiri yok), canavar bilgi penceresi ve düğmesi, element resmi, oyuncu adında imparatorluk (client gördüğü
+  hiçbiri yok), canavar bilgi penceresi ve düğmesi, oyuncu adında imparatorluk (client gördüğü
   oyuncuların imparatorluğunu tutmuyor), yazı dış çizgisi, klasik tahtanın ortalanmış zemin resmi (`Board_bg.tga`;
   biçim resmi soldan kırpamıyor). Hata ayıklama yazısındaki `Hedef:` satırı ve canavarın başının üstündeki `%N`
   yazısı kaldırıldı (yerlerini tahta aldı; ikincisi kullanıcı kararı, 2026-12-06).
@@ -1154,7 +1224,8 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
       Araç: `interface_viewer <tema klasörü> <ekran> <çıktı.png> [en boy [ölçek [kelime ...]]]`; kelimeler
       `selected=` `disabled=` `hover=` `pressed=` `pointer=x,y` `text=kimlik:metin`
       `item=kimlik:hücre:yükseklik:ikon[:adet[:ipucu]]` `carry=kimlik:hücre`; 2026-12-14'ten beri ayrıca
-      `hide=kimlik` `row=liste:şablon[:sınıf,sınıf[:parça=metin;parça=metin]]` `scroll=liste:uzaklık`.
+      `hide=kimlik` `row=liste:şablon[:sınıf,sınıf[:parça=metin;parça=metin]]` `scroll=liste:uzaklık`; 2026-12-27'den beri
+      `class=kimlik:sınıf`.
       Doğrulama: 32 birim testi (`hyunasf-ui`), `interface_viewer` çıktıları (çerçeve, sekme, eşya, ipucu, taşınan
       eşya, 1x ve 2x), başsız oyun görüntüsü (`--inventory`). **Doğrulanmadı:** gerçek pencerede fare (taşıma,
       tıklamanın dünyaya geçmemesi `game_client.rs` içindeki bağlantıyla; mantığı `desktop.rs` testlerinde).
@@ -1418,12 +1489,36 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
         `neo`, `obsidian` dosyaları ve envanter düğmeleri (2026-12-23, Arayüz Tasarımcısı): sözleşme testi yeşil, önizleme
         1x / 1,5x / 2x ve kayan uzun liste, başsız canlı koşuda düğme açtı; `neo`da ikinci tıklama, `obsidian`da `Esc` kapattı,
         0 uyarı. **Doğrulanmadı:** gerçek pencerede; kaydırma çubuğunun fareyle sürüklenmesi (bugünkü 15 satır sığıyor).
+  - [x] **U11 Hedefin elementleri** (2026-12-27, kullanıcı kararı; F4.28): ayrıntı "Hedef tahtası". Doğrulama: birim testleri (kural
+        bilerek bozuldu, testler yakaladı), clippy sıfır uyarı, önizleme 1x / 2x, başsız canlı koşu (401 rüzgâr klasikte, 1101 buz
+        modernde, 301 simgesiz), 0 uyarı. `neo` ve `obsidian` aynı gün eklendi (Arayüz Tasarımcısı): önizleme 0 / 1 / 2 / 6 simgeyle 1x / 1,5x / 2x,
+        başsız canlı koşu (401 iki temada, 1101 ve 301 `obsidian`da), 0 uyarı; element birim testleri bu iki temayı henüz sınamıyor.
+        **Doğrulanmadı:** gerçek pencerede; canlıda birden çok elementli canavar ve seçili oyuncu (yalnız testte ve önizlemede).
+  - [x] **U12 Kostüm kategorisi, aktarma düğmesi, element ipucu, modern `C` / `I` düğmeleri** (2026-12-27, kullanıcı isteği; sunucu
+        F4.29). Ayrıntı: "Özel envanter", "Hedef tahtası", "Kimlik sözleşmesi". Doğrulama: `cargo test --workspace` 2537 geçti / 70
+        atlandı (kurallar bilerek bozuldu, testler yakaladı), clippy sıfır uyarı, önizleme 1x / 2x; başsız canlı koşu (modern, 0
+        uyarı): iki düğme pencerelerini açtı; aktarma 18 kostümü 1170+ hücrelere taşıdı ve yeniden girişte yerindeydiler; sağ tıkla
+        giyme (eskisi boşalan hücreye), çıkarma, giyili saçı sayfaya sürükleme, dünyaya bırakınca atma sorusu; 1101 seçilince simgenin altında "Buz" ipucu.
+        **Doğrulanmadı:** gerçek pencerede fare; yer kalmayınca gelen `[LS;1130]` satırı; canlıda rüzgâr ipucu (401 iki koşuda da seçilemedi, yakında başka canavar vardı); kostümü gerçekten yere atma.
+        **Klasik tema** (2026-12-27, Tool Developer; ad tablosu `custominventorywindow`): `category-costumes` ve `collect-button` eklendi,
+        ikisi de `board-category` kutusunun içinde. Doğrulama: önizleme 1x / 2x, başsız canlı koşuda kostüm sayfası tıklanarak açıldı ve
+        aktarma düğmesinin ipucu çıktı, 0 uyarı. **Doğrulanmadı:** gerçek pencerede; klasikte aktarma düğmesine canlıda tıklama.
+  - [x] **Dükkân görünümü, efsun renkleri, düzenleme ipucu: `neo` ve `obsidian`** (2026-12-27, Arayüz Tasarımcısı). Ayrıntı "Dükkân
+        penceresi: temalar" ve "Eşya ipucu". Doğrulama: önizleme 1x / 1,5x / 2x (dolu, seçili, basılı, devre dışı, uzun başlık; envanterle yan yana 1280 x 720), 0 uyarı; renkler ipucu
+        zemininde önizlendi; `cargo test -p hyunasf-app` 526 yeşil; başsız canlı koşuda envanter iki temada 0 uyarı, `neo`da temel efsun yeşil ve
+        GM satırları renkli. **Doğrulanmadı:** `shop` canlıda (ekran mantığı henüz yok, sözleşme testi de bu yüzden `shop`a bakmıyor);
+        mavi ve mor satır canlıda (bakılan eşyalarda eklenmiş efsun yoktu); gerçek pencerede fare.
 - [x] **U7b Modern tema baştan** (2026-12-22, Arayüz Tasarımcısı): 15 ekran + `assets/`, bkz. "Modern tema ve ayar dosyası (U7)".
         Doğrulama: sözleşme testi yeşil; önizleme 1x / 1,5x / 2x; başsız canlı koşu 1x / 1,5x / 2x, 0 uyarı (enerji küresinin
         alttan boşalması dahil). Göstergenin yalnız enini ölçtüğü için kırmızıya dönen
         `the_gauges_are_as_full_as_the_characters_points` artık alanı (en x boy) ölçüyor: dolma yönü temanın seçimidir
         (2026-12-22, Client Geliştirici). `hyunasf-app` 407 test yeşil, clippy sıfır uyarı.
         **Doğrulanmadı:** gerçek pencerede fare, sürükleme, sohbetin boy tutamağı.
+- [x] **U13 Dükkân, düzenleme düğmesi, efsun ayrımı** (2026-12-27, Client Geliştirici): "Dükkân: mantık (U13)"; envanterdeki `sort-button`
+      `/sort_extra_inventory 0 0` yollar; eklenen efsunların ilk satırından önce boşluk (bütün temalarda) ve `modern`de ortak renkler.
+      Doğrulama: birim testleri, `tests/in-game/shop.rs` (tipli olaylarla), başsız canlı koşu: 24 kalem, satın alma (5.760 yang), satma (72.000
+      yang), `Esc` ve uzaklaşınca kapanma, yeniden açılma, çantanın dizilmesi, mavi efsun satırları.
+      **Doğrulanmadı:** gerçek pencere; sürükleyerek satma; ret pencereleri canlıda.
 
 Paralel (tool-developer-nu0s):
 
@@ -1433,7 +1528,7 @@ Paralel (tool-developer-nu0s):
       ekranı + `common.css` dosyasını `build/classic-theme/` altına yazıyor (127 temiz, 9'unda eksik resim uyarısı);
       ad tablosu `tools/client-ui/classic-theme-names.json`; not `docs/progress/agent-notes/ui-classic-theme.md`
       (sayfa tabloları dahil), rapor `build/classic-theme/_report.md`. **Canlı temada üretilmiş dosyalar:**
-      `src/client/app/themes/classic/common.css`, `inventory.ui`, `inventory.css`, `task-bar.*`, `character.*`, `item-question.*`, `item-count.*`, `question.*`, `popup.*`, `mini-map.*`, `area-map.*`, `special-inventory.*`, `quest-dialog.*`, `dragon-soul.*`, `dragon-soul-refine.*` (elle düzenlenmez; üretici yeniden
+      `src/client/app/themes/classic/common.css`, `inventory.ui`, `inventory.css`, `task-bar.*`, `character.*`, `item-question.*`, `item-count.*`, `question.*`, `popup.*`, `mini-map.*`, `area-map.*`, `special-inventory.*`, `quest-dialog.*`, `dragon-soul.*`, `dragon-soul-refine.*`, `shop.*` (elle düzenlenmez; üretici yeniden
       çalıştırılıp kopyalanır). Diğer ekranlar, ekran mantıkları yazıldıkça alınır.
       **Karar (kullanıcı, 2026-12-02):** envanter, client'ın gerçekten açtığı genişletilmiş düzenden
       (`InventoryWindowEx.py`) üretilir; ad tablosunda `inventorywindowex` -> `inventory`. Sade düzen
@@ -1458,11 +1553,22 @@ tablosunun ek parçası); kostüm `costume-body` `costume-hair` `costume-mount`
 `costume-sash` `costume-weapon`; parıltı `shining-weapon-1..3` `shining-armor-1..2`; buffi `buffi-body` `buffi-head`
 `buffi-weapon` `buffi-sash` `buffi-ring-1..3`. Bütün eşya slotları sözleşmededir (eksik olan tema reddedilir).
 
+`sort-button` ipucu klasikte "Otomatik düzenle"dir (ad tablosunun `tooltip_texts` alanı): betikteki `ORGANIZE_ITEMS_BUTTON`
+anahtarı Türkçe metin dosyasında İngilizcedir (2026-12-27).
+
+Dükkân (`shop`, kaynak `shopdialog`, klasikte üretilmiş, 2026-12-27): `items` (5 x 8 hücre), `buy-button`, `sell-button`
+(orijinalde basılı kalan düğmeler; seçili olan `:selected`), `close`, `title`, `item-tooltip` (eşya ipucunun sınıfları).
+Klasikte betiğin öbür kiplerinin parçaları da dosyadadır ama gizlidir (`display: none`), mantık onları kullanmaz:
+`close-button` (oyuncunun kendi pazarı), `middle-tab1..2`, `small-tab1..3` (sekmeli dükkân).
+
 Özel envanter (`special-inventory`, kaynak `custominventorywindow`, klasikte üretilmiş): `bag` (5 x 9 hücre), sayfa
 düğmeleri `page-1..4`, kategori düğmeleri `category-books` `category-stones` `category-upgrade-items`
-`category-chests` `category-changers`; bunlar sözleşmededir. Seçili sayfa ve kategori `:selected` olur. İpucu parçası
+`category-chests` `category-changers`; bunlar sözleşmededir. İsteğe bağlı: `category-costumes` ve `collect-button`. Seçili sayfa ve kategori `:selected` olur. İpucu parçası
 `item-tooltip` (eşya ipucunun sınıfları). Envanterdeki `special-inventory-button` (isteğe bağlı) bu pencereyi
 açıp kapatır (2026-12-18'e kadar `mall-button` açıyordu; o artık bir şey yapmaz).
+
+Dükkân (`shop`, kaynak `shopdialog`): kök `shop`, `title`, `close`, `items` (5 x 8 hücre), `buy-button` ve `sell-button` (açık kip
+`:selected`), `item-tooltip` (eşya ipucunun sınıfları).
 
 Ejderha taşı (`dragon-soul`, kaynak `dragonsoulwindow`): tür düğmeleri `kind-1..6`, sınıf düğmeleri `grade-1..6`, `bag`
 (8 x 4 hücre), yuvalar `stone-1..6`, deste düğmeleri `deck-1..2`, `activate-button` zorunlu; açık olan tür, sınıf ve
@@ -1472,6 +1578,9 @@ deste ile çalışan destede `activate-button` `:selected` olur. İsteğe bağl�
 Arındırma (`dragon-soul-refine`, kaynak `dragonsoulrefinewindow`): `grade-mode` `step-mode` `strength-mode` (seçili olan
 `:selected`), `materials` (5 x 3 hücre; `cell-lock` ve `item-dim`), `result` (tek hücre), `fee` (yazı), `refine-button`
 zorunlu; `automatic-button` (çalışırken `:selected`), `close`, `item-tooltip` isteğe bağlı.
+
+Dükkân (`shop`, kaynak `shopdialog`; `modern`de elle yazılmış): `items` (5 x 8 hücre), `buy-button`, `sell-button` (açık olan kip `:selected`)
+zorunlu; `title`, `close`, `item-tooltip` (eşya ipucunun sınıfları) isteğe bağlı.
 
 Wiki (`wiki`, elle yazılmış): liste `shortcut-list`, satır şablonu `shortcut` (`keys` ve `action-text` sınıflı iki yazı)
 zorunlu; başlık "Kısayol Tuşları" temanın kendi yazısıdır. İsteğe bağlı: `close`, `shortcut-scroll-bar` ve `-handle` `-up`
@@ -1494,7 +1603,9 @@ Fare düğmeleri (`mouse-buttons`, elle yazılmış): `left-mouse-button`, `righ
 `automatic-attack`, `camera`); seçili seçenek `:selected` olur.
 
 Hedef tahtası (`target`, elle yazılmış): kök `target-board` (can bilinince `with-health` sınıfı), `name`,
-`close-button` zorunlu; `hp-gauge-board`, `hp-gauge`, `hp-percent`, `hp-amount`, `emotion-allow-button` isteğe bağlı. Görev çubuğunda
+`close-button` zorunlu; `hp-gauge-board`, `hp-gauge`, `hp-percent`, `hp-amount`, `emotion-allow-button`, `element-icons`, `element-icon-1..6` ve
+içlerindeki `element-tooltip-1..6` (tür `tooltip`, metnini mantık yazar) isteğe bağlı.
+Mantık görünen her `element-icon-N` parçasına bir element sınıfı verir (`electricity` `fire` `ice` `wind` `earth` `darkness`). Görev çubuğunda
 isteğe bağlı tecrübe göstergeleri: `exp-gauge-01` ... `exp-gauge-04`.
 
 **Para paneli (kullanıcı tasarımı, 2026-12-02).** Yang ve won envanterin içinde değil, ekranın sağ altında ayrı bir
@@ -1508,7 +1619,9 @@ Kimlikler: `money`, `cheque`. Won miktarı `POINT_CHEQUE` (145) ile gelir.
 
 Görev çubuğu (`task-bar`, kaynak `taskbar`, üretilmiş): slot parçaları `quick-slot-1` `quick-slot-2` (dörder hücre),
 `quick-page-up-button` `quick-page-down-button`, `quick-page-number` (yazısı sayfa numarası, sınıfı `page-1`..`page-4`),
-`character-button`, `inventory-button`; bunlar sözleşmededir. Temanın bırakabilecekleri: göstergeler `hp-gauge`
+`character-button`, `inventory-button`; bunlar sözleşmededir. **Üst kutusundan taşan parça tıklanamaz** (`ScreenView::hit_test`; kökün
+kutusu sayılmaz): çubuğun yanına konan düğme gövdenin değil kökün çocuğu olmalıdır (modernde 2026-12-27'ye kadar bu yüzden
+tıklanmıyordu; her temanın gösterdiği düğme bir testle denetlenir). Temanın bırakabilecekleri: göstergeler `hp-gauge`
 `sp-gauge` (doluluk payını mantık verir), hep gizli tutulanlar `rampage-gauge` `rampage-gauge2`
 `hp-recovery-gauge-bar` `sp-recovery-gauge-bar` `exp-gauge-01..04`. İpucu parçası kökte `item-tooltip` (eşya ipucunun
 sınıfları). Klasik temada ad tablosunun `state_rules` girdileri: tuş resimleri `slot-1..8` fareyi tutmaz, sayfa

@@ -1,10 +1,12 @@
 //! Unit tests of `src/client/app/src/game/screens/task_bar_screen.rs`; compiled into that module as its `tests` child.
 
 use hyunasf_assets::formats::interface_texts::InterfaceTexts;
-use hyunasf_ui::{ContentMeasurer, InterfaceSurface};
+use hyunasf_ui::{ContentMeasurer, InterfaceSurface, PointerButton};
 
 use super::*;
+use crate::game::mouse_controls::MouseActions;
 use crate::game::screens::inventory_screen::InventoryScreen;
+use crate::game::screens::mouse_buttons_screen::MouseButtonsScreen;
 use crate::interface_theme::ThemeLibrary;
 
 /// Sizes for texts and pictures without a renderer: enough for parts to get places.
@@ -203,5 +205,35 @@ fn the_experience_gauges_are_as_full_as_the_way_to_the_next_level() {
         let half_size = size_of(&mut host, &task_bar, "exp-gauge-02");
         assert!(half_size > full_size * 0.4 && half_size < full_size * 0.6, "{theme_name}: {half_size} of {full_size}");
         assert_eq!((size_of(&mut host, &task_bar, "exp-gauge-03"), size_of(&mut host, &task_bar, "exp-gauge-04")), (0.0, 0.0), "{theme_name}");
+    }
+}
+
+#[test]
+fn the_window_buttons_are_reached_by_the_pointer_in_every_theme() {
+    for theme_name in ThemeLibrary::discover().unwrap().theme_names() {
+        for (viewport_size, scale) in [([1280.0, 800.0], 1.0), ([1601.0, 1080.0], 1.0), ([1920.0, 1080.0], 1.5)] {
+            let (mut host, mut task_bar) = task_bar(&theme_name);
+            // The mouse buttons are a screen of their own beside the bar: neither may take the other's clicks.
+            let mouse_buttons = MouseButtonsScreen::open(&mut host, MouseActions::default()).unwrap();
+            mouse_buttons.refresh(&mut host);
+            host.desktop.layout(InterfaceSurface { viewport_size, scale }, &RoughSizes);
+            for (button_id, request) in [("character-button", TaskBarRequest::ToggleCharacter), ("inventory-button", TaskBarRequest::ToggleInventory)] {
+                let view = host.desktop.view(task_bar.handle).unwrap();
+                let button = view.structure().find(button_id).unwrap();
+                let rectangle = view.rectangle(button);
+                // A theme may leave the buttons unseen (`neo` does: the keys open the windows), but not these two.
+                if rectangle.width == 0.0 {
+                    assert!(!THEME_NAMES.contains(&theme_name.as_str()), "{theme_name}: {button_id} is not shown");
+                    continue;
+                }
+                let middle = [rectangle.left + rectangle.width * 0.5, rectangle.top + rectangle.height * 0.5];
+                assert_eq!(view.hit_test(middle).map(|hit| hit.element), Some(button), "{theme_name}: {button_id} at {middle:?} of {viewport_size:?}, scale {scale}");
+                host.desktop.pointer_moved(Some(middle));
+                host.desktop.pointer_button_changed(PointerButton::Primary, true);
+                host.desktop.pointer_button_changed(PointerButton::Primary, false);
+                let requests: Vec<_> = host.desktop.take_events().iter().filter_map(|event| task_bar.handle_event(&mut host, event)).collect();
+                assert_eq!(requests, [request], "{theme_name}: {button_id}, {viewport_size:?}, scale {scale}");
+            }
+        }
     }
 }

@@ -350,6 +350,7 @@ fn run_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
     println!("hızlı erişim: {}", client.quick_slot_summary());
     println!("hedef tahtası: {}", client.target_board_summary());
     println!("ejderha taşları: {}", client.dragon_soul_summary());
+    println!("dükkân: {}", client.shop_summary());
     println!("sohbet: {}", client.chat_summary());
     println!("fare: {}", client.mouse_summary());
     println!("mini harita: {}", client.mini_map_summary());

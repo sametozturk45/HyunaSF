@@ -12,17 +12,22 @@ use hyunasf_tools::localization::LanguageCode;
 
 use super::asset_service::AssetService;
 use super::loadable::Loadable;
+use super::management::Management;
 use super::model_viewer::ModelViewer;
 use super::navigation::{self, HistoryState, NavigationAction, Page};
 use super::search_palette::SearchPalette;
 use super::pages::PageEvent;
+use super::ornaments;
 use super::relations::Relations;
 use super::pages::advanced::AdvancedPage;
 use super::pages::checks::ChecksPage;
 use super::pages::home::{HomeData, HomePage};
 use super::pages::items::ItemsPage;
+use super::pages::logs::LogsPage;
 use super::pages::mobs::MobsPage;
+use super::pages::players::{PlayerWindow, PlayersPage};
 use super::pages::quests::QuestsPage;
+use super::pages::server::ServerPage;
 use super::settings_window::{self, SettingsStatus};
 use super::theme::{self, Palette, spacing};
 use crate::catalog::checks::CheckSummary;
@@ -36,8 +41,8 @@ use crate::settings::{RecentEntry, RecentKind, Settings, ThemeChoice};
 
 /// When set, the advanced page's command is run right away with its remembered arguments (smoke tests).
 const RUN_AT_START_VARIABLE: &str = "HYUNASF_TOOLKIT_RUN_AT_START";
-/// Opens a page at start instead of the last one: a page key (`items`, `mobs`, `quests`, `checks`, `advanced`,
-/// `home`), `item:<vnum>`, `mob:<vnum>`, or `model:item:<vnum>` / `model:mob:<vnum>` (smoke tests, screenshots).
+/// Opens a page at start instead of the last one: a page key (`home`, `server`, `players`, `logs`, `items`,
+/// `mobs`, `quests`, `checks`, `advanced`), `player:<id>`, `player:<id>:cash`, `player:<id>:biologist`, `player:<id>:item:<item id>` (the window that changes it), `gift:<vnum>`, `announce`, `item:<vnum>`, `mob:<vnum>`, or `model:item:<vnum>` / `model:mob:<vnum>` (smoke tests, screenshots).
 const START_PAGE_VARIABLE: &str = "HYUNASF_TOOLKIT_START_PAGE";
 
 /// Opens the detail pages on this tab (a number, 0 = the first; smoke tests, screenshots).
@@ -59,6 +64,13 @@ pub struct Location {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartRequest {
     Page(Page),
+    Player(u32),
+    /// The "give an item" window with an item chosen.
+    Gift(u32),
+    /// A character's page with one of its windows open.
+    PlayerWindow(u32, PlayerWindow),
+    /// The window that writes an announcement.
+    Announcement,
     Item { vnum: u32, show_model: bool },
     Mob { vnum: u32, show_model: bool },
 }
@@ -71,8 +83,12 @@ impl StartRequest {
             rest => (false, rest),
         };
         match parts {
+            ["player", id] if !show_model => Some(Self::Player(id.parse().ok()?)),
+            ["player", id, window @ ..] if !show_model => Some(Self::PlayerWindow(id.parse().ok()?, PlayerWindow::parse(window)?)),
+            ["gift", vnum] if !show_model => Some(Self::Gift(vnum.parse().ok()?)),
             ["item", vnum] => Some(Self::Item { vnum: vnum.parse().ok()?, show_model }),
             ["mob", vnum] => Some(Self::Mob { vnum: vnum.parse().ok()?, show_model }),
+            ["announce"] if !show_model => Some(Self::Announcement),
             [key] if !show_model => Page::from_key(key).map(Self::Page),
             _ => None,
         }
@@ -100,7 +116,12 @@ pub struct ToolkitApp {
     /// `None` until the user (or the start request) runs the checks.
     checks: Option<Loadable<CheckSummary>>,
     assets: AssetService,
+    /// The running game: characters, services, changes.
+    management: Management,
     home_page: HomePage,
+    server_page: ServerPage,
+    players_page: PlayersPage,
+    logs_page: LogsPage,
     items_page: ItemsPage,
     mobs_page: MobsPage,
     quests_page: QuestsPage,
@@ -120,6 +141,7 @@ pub struct ToolkitApp {
 impl ToolkitApp {
     pub fn new(ctx: &egui::Context, settings_file: Option<PathBuf>) -> Self {
         theme::install_fonts(ctx);
+        let ornaments_problem = ornaments::install(ctx).err().map(|error| format!("tema resimleri okunamadı: {error:#}"));
         let settings = settings_file.as_deref().map(Settings::load).unwrap_or_default();
         let resolved_repository = runner::resolve_repository(settings.repository_override());
         let paths = DataPaths::new(&resolved_repository.0);
@@ -133,13 +155,17 @@ impl ToolkitApp {
             quests: load_quests(ctx, &paths),
             checks: None,
             assets: AssetService::start(&paths, ctx),
+            management: Management::new(paths),
             settings,
             settings_file,
-            save_error: None,
+            save_error: ornaments_problem,
             settings_window_open: false,
             applied_dark_mode: None,
             resolved_repository,
             home_page: HomePage::default(),
+            server_page: ServerPage,
+            players_page: PlayersPage::default(),
+            logs_page: LogsPage::default(),
             items_page: ItemsPage::default(),
             mobs_page: MobsPage::default(),
             quests_page: QuestsPage::default(),
@@ -159,6 +185,8 @@ impl ToolkitApp {
         if let Some(tab) = std::env::var(START_TAB_VARIABLE).ok().and_then(|tab| tab.parse().ok()) {
             app.items_page.detail_tab = tab;
             app.mobs_page.detail_tab = tab;
+            app.players_page.detail_tab = tab;
+            app.logs_page.tab = tab;
         }
         app.settings_window_open = std::env::var_os(START_SETTINGS_VARIABLE).is_some();
         if let Some(request) = std::env::var(START_PAGE_VARIABLE).ok().as_deref().and_then(StartRequest::parse) {
@@ -182,6 +210,23 @@ impl ToolkitApp {
                 if *page == Page::Checks {
                     self.run_checks(ctx);
                 }
+            }
+            StartRequest::Player(id) => {
+                self.page = Page::Players;
+                self.players_page.selected = Some(*id);
+            }
+            StartRequest::PlayerWindow(id, window) => {
+                self.page = Page::Players;
+                self.players_page.selected = Some(*id);
+                self.players_page.requested_window = Some(*window);
+            }
+            StartRequest::Gift(vnum) => {
+                self.page = Page::Players;
+                self.players_page.open_gift(None, Some(*vnum));
+            }
+            StartRequest::Announcement => {
+                self.page = Page::Server;
+                self.players_page.open_announcement();
             }
             StartRequest::Item { vnum, show_model } => {
                 self.page = Page::Items;
@@ -214,7 +259,7 @@ impl ToolkitApp {
                 None => return,
                 Some(path) => path.map(|path| (format!("Canavar {vnum}"), path.to_string())),
             },
-            Some(StartRequest::Page(_)) => None,
+            Some(StartRequest::Page(_) | StartRequest::Player(_) | StartRequest::PlayerWindow(..) | StartRequest::Gift(_) | StartRequest::Announcement) => None,
         };
         self.pending_model_request = None;
         self.requested_model = model;
@@ -225,6 +270,7 @@ impl ToolkitApp {
         let detail = match self.page {
             Page::Items => self.items_page.selected,
             Page::Mobs => self.mobs_page.selected,
+            Page::Players => self.players_page.selected,
             _ => None,
         };
         Location { page: self.page, detail }
@@ -235,6 +281,7 @@ impl ToolkitApp {
         match location.page {
             Page::Items => self.items_page.selected = location.detail,
             Page::Mobs => self.mobs_page.selected = location.detail,
+            Page::Players => self.players_page.selected = location.detail,
             _ => {}
         }
         self.open_page(location.page);
@@ -261,10 +308,16 @@ impl ToolkitApp {
     }
 
     fn show_search_palette(&mut self, ctx: &egui::Context) {
-        let chosen = self.search_palette.show(ctx, self.catalog.ready().map(Arc::as_ref), self.quests.ready(), &mut self.assets);
+        if self.search_palette.open {
+            self.management.keep_overview_fresh(ctx);
+        }
+        let overview = self.management.overview.value().cloned();
+        let characters = overview.as_ref().map_or(&[][..], |overview| overview.characters());
+        let chosen = self.search_palette.show(ctx, self.catalog.ready().map(Arc::as_ref), self.quests.ready(), characters, &mut self.assets);
         match chosen {
             Some(SearchHit::Item(vnum)) => self.handle_event(ctx, PageEvent::OpenItem(vnum)),
             Some(SearchHit::Mob(vnum)) => self.handle_event(ctx, PageEvent::OpenMob(vnum)),
+            Some(SearchHit::Player(id)) => self.handle_event(ctx, PageEvent::OpenPlayer(id)),
             Some(SearchHit::Quest(name)) => {
                 self.quests_page.search_text = name;
                 self.open_page(Page::Quests);
@@ -344,6 +397,7 @@ impl ToolkitApp {
         self.quests = load_quests(ctx, &paths);
         self.checks = None;
         self.assets = AssetService::start(&paths, ctx);
+        self.management = Management::new(paths);
     }
 
     fn handle_event(&mut self, ctx: &egui::Context, event: PageEvent) {
@@ -363,6 +417,12 @@ impl ToolkitApp {
                 self.settings.last_page = Page::Mobs.key().to_string();
                 self.save_settings();
             }
+            PageEvent::OpenPlayer(id) => {
+                self.players_page.selected = Some(id);
+                self.open_page(Page::Players);
+            }
+            PageEvent::GiveItem(vnum) => self.players_page.open_gift(self.players_page.selected, Some(vnum)),
+            PageEvent::WriteAnnouncement => self.players_page.open_announcement(),
             PageEvent::ShowModel { title, model_path } => self.requested_model = Some((title, model_path)),
             PageEvent::RunChecks => self.run_checks(ctx),
             PageEvent::RetryDatabase => self.database = load_database(ctx, &self.paths()),
@@ -374,9 +434,13 @@ impl ToolkitApp {
         let relations = Relations { index: &self.game_data, database: &self.database, sets: self.relation_sets.as_ref() };
         match self.page {
             Page::Home => {
-                let data = HomeData { catalog: &self.catalog, quests: &self.quests, checks: self.checks.as_ref(), recent_entries: &self.settings.recent_entries };
+                self.management.keep_overview_fresh(&ui.ctx().clone());
+                let data = HomeData { catalog: &self.catalog, quests: &self.quests, checks: self.checks.as_ref(), recent_entries: &self.settings.recent_entries, overview: self.management.overview.value().map(Arc::as_ref), overview_problem: self.management.overview.problem() };
                 self.home_page.show(ui, &data, &mut self.assets)
             }
+            Page::Server => self.server_page.show(ui, &mut self.management),
+            Page::Players => self.players_page.show(ui, &mut self.management, catalog, &mut self.assets),
+            Page::Logs => self.logs_page.show(ui, self.management.paths(), catalog.map(Arc::as_ref)),
             Page::Items => self.items_page.show(ui, catalog, &relations, &mut self.assets),
             Page::Mobs => self.mobs_page.show(ui, catalog, &relations, &mut self.assets),
             Page::Quests => self.quests_page.show(ui, &self.quests, catalog),
@@ -462,23 +526,24 @@ impl eframe::App for ToolkitApp {
             checks.poll();
         }
         self.assets.poll(&ctx);
+        self.management.poll(&ctx);
         self.advanced_page.poll(&ctx);
         self.resolve_pending_model_request();
         self.handle_shortcuts(&ctx);
 
         let palette = Palette::of(ui);
-        let collapsed = self.settings.navigation_collapsed;
-        let navigation_width = ctx.animate_value_with_time(egui::Id::unique("navigation_width"), if collapsed { navigation::COLLAPSED_WIDTH } else { navigation::EXPANDED_WIDTH }, 0.16);
-        let navigation_frame = egui::Frame::new().fill(palette.sidebar).inner_margin(egui::Margin::symmetric(spacing::MEDIUM as i8, 0));
+        // The bar is a slab across the top of the window.
+        let window = ui.max_rect();
+        ui.painter().rect_filled(window, 0.0, palette.background);
         let version = self.advanced_page.program_version().to_string();
         let history_state = HistoryState { can_go_back: self.history.can_go_back(), can_go_forward: self.history.can_go_forward() };
-        let action = egui::Panel::left("navigation")
-            .resizable(false)
-            .exact_size(navigation_width)
-            .show_separator_line(false)
-            .frame(navigation_frame)
-            .show(ui, |ui| navigation::show(ui, self.page, navigation_width < (navigation::COLLAPSED_WIDTH + navigation::EXPANDED_WIDTH) / 2.0, &version, history_state))
-            .inner;
+        let bar = egui::Panel::top("navigation").resizable(false).exact_size(navigation::HEIGHT).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
+            let rect = ui.max_rect();
+            ui.painter().add(ornaments::gradient(rect, palette.stone));
+            ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, egui::Stroke::new(1.0, palette.border));
+            navigation::show(ui, self.page, &version, history_state)
+        });
+        let action = bar.inner;
         match action {
             Some(NavigationAction::Open(page)) => {
                 // Clicking the page that is already open returns from a detail view to its gallery.
@@ -486,6 +551,7 @@ impl eframe::App for ToolkitApp {
                     match page {
                         Page::Items => self.items_page.selected = None,
                         Page::Mobs => self.mobs_page.selected = None,
+                        Page::Players => self.players_page.selected = None,
                         _ => {}
                     }
                 }
@@ -503,20 +569,17 @@ impl eframe::App for ToolkitApp {
                 }
             }
             Some(NavigationAction::OpenSearch) => self.search_palette.open(),
-            Some(NavigationAction::ToggleCollapsed) => {
-                self.settings.navigation_collapsed = !collapsed;
-                self.save_settings();
-            }
             None => {}
         }
 
-        let page_frame = egui::Frame::new().fill(palette.background).inner_margin(egui::Margin { left: spacing::GIANT as i8, right: spacing::HUGE as i8, top: 28, bottom: 0 });
+        let page_frame = egui::Frame::new().inner_margin(egui::Margin { left: spacing::HUGE as i8, right: spacing::LARGE as i8, top: 18, bottom: 0 });
         let event = egui::CentralPanel::default().frame(page_frame).show(ui, |ui| self.show_page(ui)).inner;
         if let Some(event) = event {
             self.handle_event(&ctx, event);
         }
         self.remember_filters(&ctx);
         self.show_search_palette(&ctx);
+        self.players_page.show_dialogs(&ctx, &mut self.management, self.catalog.ready(), &mut self.assets);
         let location = self.location();
         self.history.visit(location);
         self.show_settings_window(&ctx);
@@ -533,6 +596,11 @@ mod tests {
         assert_eq!(StartRequest::parse("items"), Some(StartRequest::Page(Page::Items)));
         assert_eq!(StartRequest::parse("item:19"), Some(StartRequest::Item { vnum: 19, show_model: false }));
         assert_eq!(StartRequest::parse("model:mob:101"), Some(StartRequest::Mob { vnum: 101, show_model: true }));
+        assert_eq!(StartRequest::parse("player:7"), Some(StartRequest::Player(7)));
+        assert_eq!(StartRequest::parse("player:7:item:12"), Some(StartRequest::PlayerWindow(7, PlayerWindow::Item(12))));
+        assert_eq!(StartRequest::parse("player:7:nothing"), None);
+        assert_eq!(StartRequest::parse("gift:19"), Some(StartRequest::Gift(19)));
+        assert_eq!(StartRequest::parse("model:player:7"), None);
         assert_eq!(StartRequest::parse("model:items"), None);
         assert_eq!(StartRequest::parse("item:abc"), None);
         assert_eq!(StartRequest::parse(""), None);

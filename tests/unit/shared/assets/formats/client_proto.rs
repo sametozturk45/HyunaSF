@@ -25,7 +25,7 @@ fn item_table_round_trips_in_both_variants() {
 
 #[test]
 fn item_details_are_read_from_the_156_byte_layout_only() {
-    let details = ClientItemDetails { item_type: 2, sub_type: 0, size: 2, anti_flags: 0x0004_0001, flags: 0x0000_4005, wear_flags: 0x0000_0001, limits: [ItemTypedValue { kind: 1, value: 61 }, ItemTypedValue::default()], applies: [ItemTypedValue { kind: 1, value: 500 }, ItemTypedValue::default(), ItemTypedValue { kind: 9, value: -3 }], values: [0, 12, 0, 7, -1, 100_000], specular: 60 };
+    let details = ClientItemDetails { item_type: 2, sub_type: 0, size: 2, anti_flags: 0x0004_0001, flags: 0x0000_4005, wear_flags: 0x0000_0001, sell_price: 70_000, limits: [ItemTypedValue { kind: 1, value: 61 }, ItemTypedValue::default()], applies: [ItemTypedValue { kind: 1, value: 500 }, ItemTypedValue::default(), ItemTypedValue { kind: 9, value: -3 }], values: [0, 12, 0, 7, -1, 100_000], specular: 60 };
     let table = ClientItemTable::decode(&item_proto_file(&[detailed_item_record(11_299, 0, b"armor", details)], 156, &TEST_KEY, LZO_MAGIC), &TEST_KEY).unwrap();
     assert_eq!(table.records().next().unwrap().details(), Some(details));
     let gf_table = ClientItemTable::decode(&item_proto_file(&[item_record(1, 0, b"a", b"b", 199)], 199, &TEST_KEY, SNAPPY_MAGIC), &TEST_KEY).unwrap();

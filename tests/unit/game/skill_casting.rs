@@ -24,7 +24,9 @@ fn caster() -> SkillCaster {
         critical_percent: 0,
         penetrate_percent: 0,
         magic_attack_bonus_percent: 0,
+        magic_attack_grade_bonus: 0,
         magic_resist_reduction_percent: 0,
+        is_camouflaged: false,
         weapon: Some(WeaponNumbers { sub_type: 0, physical: (20, 20), magical: (10, 10), refine_bonus: 0 }),
     }
 }
@@ -108,7 +110,7 @@ fn hits_after_the_cooldown_window_are_refused() {
 #[test]
 fn damage_follows_the_formula_and_the_defense() {
     let skill = damage_skill();
-    let melee = AttackerProfile::player(30, 40, 30, 20, crate::job::CharacterJob::Warrior, None);
+    let melee = AttackerProfile::player(30, 40, 30, 20, 20, crate::job::CharacterJob::Warrior, None);
     let mut random = fastrand::Rng::with_seed(7);
     let soft = attack_skill_hit(&skill, &caster(), Some(&Fighter::Melee(melee)), &victim(0, true), &mut random).damage;
     let armored = attack_skill_hit(&skill, &caster(), Some(&Fighter::Melee(melee)), &victim(50, true), &mut random).damage;
@@ -119,7 +121,7 @@ fn damage_follows_the_formula_and_the_defense() {
 #[test]
 fn the_ones_around_the_main_target_take_a_share() {
     let skill = damage_skill();
-    let melee = AttackerProfile::player(30, 40, 30, 20, crate::job::CharacterJob::Warrior, None);
+    let melee = AttackerProfile::player(30, 40, 30, 20, 20, crate::job::CharacterJob::Warrior, None);
     let main = attack_skill_hit(&skill, &caster(), Some(&Fighter::Melee(melee)), &victim(0, true), &mut fastrand::Rng::with_seed(3)).damage;
     let around = attack_skill_hit(&skill, &caster(), Some(&Fighter::Melee(melee)), &victim(0, false), &mut fastrand::Rng::with_seed(3)).damage;
     assert!(around < main && around > 0);
@@ -135,9 +137,29 @@ fn a_formula_that_gives_no_damage_still_chips() {
 #[test]
 fn the_dagger_skills_hit_harder_with_a_dagger() {
     let dagger = Some(WeaponNumbers { sub_type: WEAPON_DAGGER, physical: (1, 1), magical: (1, 1), refine_bonus: 0 });
-    assert_eq!(weapon_adjustment(SKILL_AMSEOP, dagger), 1.5);
-    assert_eq!(weapon_adjustment(SKILL_AMSEOP, None), 1.0);
-    assert_eq!(weapon_adjustment(SKILL_GONGDAB, dagger), 1.0);
+    assert_eq!(damage_adjustment(SKILL_AMSEOP, dagger, false), 1.5);
+    assert_eq!(damage_adjustment(SKILL_AMSEOP, None, false), 1.0);
+    assert_eq!(damage_adjustment(SKILL_GONGDAB, dagger, false), 1.0);
+}
+
+#[test]
+fn only_the_ambush_hits_harder_out_of_the_camouflage() {
+    let dagger = Some(WeaponNumbers { sub_type: WEAPON_DAGGER, physical: (1, 1), magical: (1, 1), refine_bonus: 0 });
+    assert_eq!(damage_adjustment(SKILL_AMSEOP, dagger, true), 2.0);
+    assert_eq!(damage_adjustment(SKILL_AMSEOP, None, true), 1.5);
+    assert_eq!(damage_adjustment(SKILL_GUNGSIN, dagger, true), 1.35);
+    // The hit itself takes it from the caster.
+    let ambush = SkillTable { vnum: SKILL_AMSEOP, point_poly: FixedCString::from_text("-1000"), ..damage_skill() };
+    let damage = |is_camouflaged| attack_skill_hit(&ambush, &SkillCaster { is_camouflaged, ..caster() }, None, &victim(0, true), &mut fastrand::Rng::with_seed(3)).damage;
+    assert_eq!(damage(true), damage(false) * 3 / 2);
+}
+
+#[test]
+fn a_curse_is_an_attack_when_it_is_cast_and_an_attack_skill_when_it_hits() {
+    let skill = |flag, skill_attr_type| SkillTable { flag, skill_attr_type, ..SkillTable::default() };
+    assert!(casting_is_an_attack(&skill(0, ATTRIBUTE_MAGIC)));
+    assert!(!casting_is_an_attack(&skill(FLAG_SELF_ONLY, ATTRIBUTE_NORMAL)), "a buff");
+    assert!(!casting_is_an_attack(&skill(FLAG_ATTACK, ATTRIBUTE_MELEE)));
 }
 
 fn buff_skill() -> SkillTable {
@@ -201,7 +223,7 @@ fn damage_of(skill: &SkillTable, caster: &SkillCaster, defender: DefenderProfile
 #[test]
 fn the_defense_comes_off_a_melee_skill_once() {
     let skill = SkillTable { point_poly: FixedCString::from_text("-atk"), ..damage_skill() };
-    let melee = AttackerProfile::player(30, 40, 30, 20, crate::job::CharacterJob::Warrior, None);
+    let melee = AttackerProfile::player(30, 40, 30, 20, 20, crate::job::CharacterJob::Warrior, None);
     let target = victim(50, true);
     let mut random = fastrand::Rng::with_seed(1);
     let attack = combat::undefended_melee_damage(&melee, &target.defender, &mut random);
@@ -230,6 +252,28 @@ fn each_kind_of_skill_meets_its_own_resistance() {
 }
 
 #[test]
+fn a_bonus_of_the_magic_attack_raises_magic_hits_more_than_in_proportion() {
+    let with_bonus = |bonus: i32| damage_of(&thousand(ATTRIBUTE_MAGIC, 0), &SkillCaster { magic_attack_grade_bonus: bonus, ..caster() }, DefenderProfile::new(10, 0));
+    // 1000 * bonus / 100 / 100 * (bonus / 10 - 2.5), rounded.
+    assert_eq!([0, 25, 100, 200].map(with_bonus), [1_000, 1_000, 1_075, 1_350]);
+    let melee = SkillCaster { magic_attack_grade_bonus: 200, ..caster() };
+    assert_eq!(damage_of(&thousand(ATTRIBUTE_MELEE, 0), &melee, DefenderProfile::new(10, 0)), 1_000);
+}
+
+#[test]
+fn two_wolfman_skills_strike_with_twice_their_force_one_time_in_five() {
+    let mut random = fastrand::Rng::with_seed(1);
+    let mut forceful = |vnum: u32| {
+        let skill = SkillTable { vnum, ..thousand(ATTRIBUTE_MELEE, 0) };
+        let hits: Vec<_> = (0..1_000).map(|_| attack_skill_hit(&skill, &caster(), None, &victim(0, true), &mut random)).collect();
+        assert!(hits.iter().all(|hit| hit.damage == if hit.is_forceful { 2_000 } else { 1_000 } && !hit.is_critical()));
+        hits.iter().filter(|hit| hit.is_forceful).count()
+    };
+    assert!([SKILL_CHAYEOL, SKILL_GONGDAB].into_iter().all(|vnum| (150..250).contains(&forceful(vnum))));
+    assert_eq!(forceful(5), 0);
+}
+
+#[test]
 fn the_elements_of_a_skill_meet_the_resistances_of_a_monster() {
     let mut monster = DefenderProfile::monster(10, 0, 0);
     monster.element_resists.0[combat::ELEMENT_FIRE] = 40;
@@ -244,7 +288,7 @@ fn skills_are_critical_and_penetrate_after_the_defense() {
     let target = SkillVictim { defender: DefenderProfile::new(10, 100), is_main_target: true, distance_units: 0 };
     let mut random = fastrand::Rng::with_seed(1);
     let hit = attack_skill_hit(&thousand(ATTRIBUTE_MELEE, 0), &lucky, None, &target, &mut random);
-    assert_eq!((hit.damage, hit.is_critical(), hit.is_penetrating()), (1_900, true, true), "(1000 - 100) * 2 + 100");
+    assert_eq!((hit.damage, hit.is_critical(), hit.is_penetrating()), (1_450, true, true), "(1000 - 100) * 150 / 100 + 100");
     let typeless = attack_skill_hit(&thousand(0, 0), &lucky, None, &target, &mut random);
     assert_eq!(typeless, HitOutcome::plain(1_000), "a skill of no damage type is never critical");
 }
@@ -268,7 +312,7 @@ fn a_skill_gives_the_ailment_of_its_flag_by_its_second_formulas() {
 /// An archer whose arrows always do 239 to a victim without dexterity (see the tests of `combat`).
 fn archer() -> Archer {
     let bow = combat::WeaponStats { minimum_damage: 100, maximum_damage: 100, refine_bonus: 0 };
-    let attacker = AttackerProfile { arrow_damage: 10, ..AttackerProfile::player(20, 20, 40, 5, crate::job::CharacterJob::Assassin, Some(bow)) };
+    let attacker = AttackerProfile { arrow_damage: 10, attack_grade: 93, ..AttackerProfile::player(20, 20, 40, 20, 5, crate::job::CharacterJob::Assassin, Some(bow)) };
     Archer { attacker, shoots_from_quiver: false, reach_bonus_meters: 0 }
 }
 

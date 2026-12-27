@@ -3,6 +3,12 @@
 use super::*;
 
 #[test]
+fn a_shop_request_carries_the_cell_behind_its_kind() {
+    assert_eq!(shop_packet(SHOP_SUBHEADER_CG_BUY, &[BOUGHT_COUNT, 7]), [50, 1, 0, 1, 7]);
+    assert_eq!(shop_packet(SHOP_SUBHEADER_CG_END, &[]), [50, 0, 0]);
+}
+
+#[test]
 fn a_refining_request_names_every_cell_of_the_window() {
     let mut cells = [None; DRAGON_SOUL_REFINE_CELL_COUNT];
     cells[1] = Some(ItemPlace { window: 5, cell: 0x0102 });

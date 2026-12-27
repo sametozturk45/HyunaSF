@@ -2,9 +2,9 @@
 //!
 //! Each function drives one connection that already finished the handshake ([`crate::handshake`]).
 
-use hyunasf_protocol::generated::client_to_game::{Attack as ClientAttack, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, UseSkill as ClientUseSkill, Chat as ClientChat, DragonSoulRefine, Empire as ClientEmpire, EnterGame, ItemDestroy, ItemDrop2, ItemMove, ItemPickup, ItemUse, ItemUseToItem, Login2, Login3, Move as ClientMove, OnClick, PlayerCreate, PlayerSelect, QuestInputString, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, Target as ClientTarget};
+use hyunasf_protocol::generated::client_to_game::{Attack as ClientAttack, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, UseSkill as ClientUseSkill, Chat as ClientChat, DragonSoulRefine, Empire as ClientEmpire, EnterGame, ItemDestroy, ItemDrop2, ItemMove, ItemPickup, ItemUse, ItemUseToItem, Login2, Login3, Move as ClientMove, OnClick, PlayerCreate, PlayerSelect, QuestInputString, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, SellRenewal, Shop as ClientShop, Target as ClientTarget};
 use hyunasf_protocol::generated::headers::game_to_client as server_header;
-use hyunasf_protocol::generated::constants::{DRAGON_SOUL_REFINE_GRID_SIZE, DS_SUB_HEADER_CLOSE, DS_SUB_HEADER_DO_REFINE_GRADE, DS_SUB_HEADER_DO_REFINE_STEP, DS_SUB_HEADER_DO_REFINE_STRENGTH, INVENTORY, PHASE_AUTH, PHASE_GAME, PHASE_LOADING, PHASE_LOGIN};
+use hyunasf_protocol::generated::constants::{DRAGON_SOUL_REFINE_GRID_SIZE, DS_SUB_HEADER_CLOSE, DS_SUB_HEADER_DO_REFINE_GRADE, DS_SUB_HEADER_DO_REFINE_STEP, DS_SUB_HEADER_DO_REFINE_STRENGTH, INVENTORY, PHASE_AUTH, PHASE_GAME, PHASE_LOADING, PHASE_LOGIN, SHOP_SUBHEADER_CG_BUY, SHOP_SUBHEADER_CG_END};
 use hyunasf_protocol::generated::headers::client_to_game as header;
 use hyunasf_protocol::wire::{FixedCString, WireCodec};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -33,6 +33,17 @@ const EMPTY_REFINE_CELL: ItemPlace = ItemPlace { window: INVENTORY as u8, cell: 
 fn dragon_soul_refine_packet(sub_type: u8, cells: [Option<ItemPlace>; DRAGON_SOUL_REFINE_CELL_COUNT]) -> Vec<u8> {
     let item_grid = cells.map(|place| place.unwrap_or(EMPTY_REFINE_CELL).to_wire());
     DragonSoulRefine { header: header::DRAGON_SOUL_REFINE, sub_type, item_grid }.to_wire_bytes()
+}
+
+/// The number the old client writes before the cell of a bought item; the server does not look at it (a cell of a shop is
+/// always bought whole).
+const BOUGHT_COUNT: u8 = 1;
+
+/// The request `subheader` of a shop with the bytes that belong to it.
+fn shop_packet(subheader: u32, body: &[u8]) -> Vec<u8> {
+    let mut packet = ClientShop { header: header::SHOP, subheader: subheader as i16 }.to_wire_bytes();
+    packet.extend_from_slice(body);
+    packet
 }
 
 /// What of dragon stones is refined.
@@ -276,6 +287,23 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ServerConnection<S> {
     /// Game phase: the player closed the refining window (the server keeps other item actions back while it is open).
     pub async fn send_dragon_soul_refine_close(&mut self) -> ClientResult<()> {
         self.send(&dragon_soul_refine_packet(DS_SUB_HEADER_CLOSE as u8, [None; DRAGON_SOUL_REFINE_CELL_COUNT])).await
+    }
+
+    /// Game phase: buys what lies in the cell `cell` of the open shop (`SendShopBuyPacket`). The server answers with the
+    /// item and the new points, or says why not.
+    pub async fn send_shop_buy(&mut self, cell: u8) -> ClientResult<()> {
+        self.send(&shop_packet(SHOP_SUBHEADER_CG_BUY, &[BOUGHT_COUNT, cell])).await
+    }
+
+    /// Game phase: sells `count` of the item in the cell `cell` of the inventory window to a shopkeeper
+    /// (`SendShopSellPacketNew`; the extended inventory has a packet of its own because its cells need 16 bits).
+    pub async fn send_shop_sell(&mut self, cell: u16, count: u16) -> ClientResult<()> {
+        self.send(&SellRenewal { header: header::SELL_RENEWAL, slot: cell, count: i16::try_from(count).unwrap_or(i16::MAX) }.to_wire_bytes()).await
+    }
+
+    /// Game phase: the player left the shop (`SendShopEndPacket`). Until it is told so the server opens no other shop.
+    pub async fn send_shop_end(&mut self) -> ClientResult<()> {
+        self.send(&shop_packet(SHOP_SUBHEADER_CG_END, &[])).await
     }
 
     /// Game phase: throws `count` of the item at `place` onto the ground at the character's feet, where anybody

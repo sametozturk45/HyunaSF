@@ -4,6 +4,7 @@
 //! character; the registry finds it by name. The exit commands (`/logout`, ...) are handled by `chat.rs`.
 
 use std::collections::HashMap;
+use std::time::Instant;
 
 use hyunasf_protocol::game_events::EventCounterpart;
 use hyunasf_protocol::generated::constants::{ITEM_FLAG_STACKABLE, PLAYER_MAX_LEVEL_CONST};
@@ -17,6 +18,7 @@ use crate::emotions::{self, EmotionActor, EmotionKind, EmotionRefusal, EmotionSt
 use crate::equipment;
 use crate::gm::GmLevel;
 use crate::inventory::ItemChange;
+use crate::inventory_sorting;
 
 use crate::item_ids::ItemIdAllocator;
 use crate::map_regions::MapRegions;
@@ -90,6 +92,11 @@ pub trait GameCommand: Send + Sync {
     /// The lowest game master level that may use the command.
     fn minimum_level(&self) -> GmLevel;
     fn usage(&self) -> &'static str;
+    /// Whether the command moves carried items: refused while a window that works on them is open (original
+    /// `CanHandleItem`).
+    fn moves_items(&self) -> bool {
+        false
+    }
     fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome;
 }
 
@@ -124,6 +131,8 @@ impl CommandRegistry {
         commands.insert("emotion_allow", Box::new(AllowEmotion));
         commands.insert("dragon_soul", Box::new(DragonSoulDeck));
         commands.insert("ds_list", Box::new(ListDragonSouls));
+        commands.insert("collect_special_items", Box::new(CollectSpecialItems));
+        commands.insert("sort_extra_inventory", Box::new(SortInventory));
         commands.insert("ride", Box::new(Ride));
         commands.insert("unmount", Box::new(Unmount));
         Self { commands }
@@ -143,6 +152,11 @@ impl CommandRegistry {
     /// Whether the command line is one of the commands only game masters have (their use is recorded).
     pub fn is_for_game_masters(&self, line: &str) -> bool {
         line.split_whitespace().next().and_then(|name| self.commands.get(name)).is_some_and(|command| command.minimum_level() > GmLevel::PLAYER)
+    }
+
+    /// Whether the command line is a command that moves carried items ([`GameCommand::moves_items`]).
+    pub fn moves_items(&self, line: &str) -> bool {
+        line.split_whitespace().next().and_then(|name| self.commands.get(name)).is_some_and(|command| command.moves_items())
     }
 }
 
@@ -567,6 +581,50 @@ impl GameCommand for DragonSoulDeck {
             Some('d') => context.character.deactivate_decks(tables),
             _ => return CommandOutcome::default(),
         };
+        CommandOutcome { item_change: Some(change), ..CommandOutcome::default() }
+    }
+}
+
+/// `/collect_special_items`: moves the books, stones, costumes and the like from the bag onto their special pages (HyunaSF's
+/// own; the button of the special inventory window sends it).
+struct CollectSpecialItems;
+
+impl GameCommand for CollectSpecialItems {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: collect_special_items"
+    }
+
+    fn run(&self, context: &mut CommandContext, _arguments: &[&str]) -> CommandOutcome {
+        CommandOutcome { item_change: Some(context.character.collect_special_items(context.item_ids, context.tables)), ..CommandOutcome::default() }
+    }
+}
+
+/// `/sort_extra_inventory <pages> <order>`: puts the items of the bag (pages 0) or of special pages in order (original
+/// `do_sort_extra_inventory`; the "arrange automatically" button of the inventory window sends `0 0`).
+struct SortInventory;
+
+impl GameCommand for SortInventory {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: sort_extra_inventory <pages> <order>"
+    }
+
+    fn moves_items(&self) -> bool {
+        true
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        // The original says nothing when one is missing. There is only one order.
+        let [pages, order, ..] = arguments else { return CommandOutcome::default() };
+        let (Ok(pages), Ok(inventory_sorting::SORT_BY_TYPE)) = (pages.parse::<u8>(), order.parse::<u8>()) else { return CommandOutcome::default() };
+        let change = context.character.sort_inventory(inventory_sorting::cells_of_type(pages), Instant::now(), context.tables);
         CommandOutcome { item_change: Some(change), ..CommandOutcome::default() }
     }
 }

@@ -53,11 +53,12 @@ pub fn distance(from: (i32, i32), to: (i32, i32)) -> f32 {
     (((to.0 - from.0) as f32).powi(2) + ((to.1 - from.1) as f32).powi(2)).sqrt()
 }
 
-/// The nearest living player on the same map within `sight` units.
+/// The nearest living player on the same map within `sight` units (original `FuncFindMobVictim`). Nobody notices a player
+/// who just stood up, is camouflaged or is invisible.
 pub fn nearest_target(map_index: i32, position: (i32, i32), sight: i32, players: &[PlayerSnapshot]) -> Option<&PlayerSnapshot> {
     players
         .iter()
-        .filter(|player| player.map_index == map_index && !player.vitals.is_dead() && !player.vitals.is_protected())
+        .filter(|player| player.map_index == map_index && !player.vitals.is_dead() && !player.vitals.is_protected() && !player.is_hidden)
         .map(|player| (distance(position, (player.x, player.y)), player))
         .filter(|(player_distance, _)| *player_distance <= sight as f32)
         .min_by(|(first, _), (second, _)| first.total_cmp(second))

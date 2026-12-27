@@ -1,0 +1,11 @@
+# Element powers of the selected monster (GC_TARGET, header 63): docs/game/phase4-game-service.md, F4.28.
+#
+# The target window shows which elements the selected monster has. The server fills the powers from mob_elements.txt
+# (src/game/src/mob_elements.rs) in NonPlayer::target_packet. Owsap v6.2.6 sends the same field at the end of the same
+# packet (`bElement[6]`). The legacy Wine client cannot read the widened packet; accepted by the user for widened
+# packets on 2026-12-21 (decision 5 of docs/plans/apply-random.md).
+#
+# Format: tools/protocol-gen/src/extensions.rs; docs/architecture/protocol.md, section "header extensions".
+
+[fields packet_target after iMaxHP]
+	BYTE	bElements[6];	// power 0..100 (0 = not that element): electricity, fire, ice, wind, earth, dark

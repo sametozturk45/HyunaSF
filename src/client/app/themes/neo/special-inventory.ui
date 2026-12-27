@@ -10,6 +10,7 @@ window#special-inventory.window {
         button#category-upgrade-items { tooltip "Yükseltme eşyaları" }
         button#category-chests { tooltip "Sandıklar" }
         button#category-changers { tooltip "Efsun nesneleri" }
+        button#category-costumes { tooltip "Kostümler" }
     }
     panel#page-tabs {
         button#page-1.tab { text "I" tooltip "Sayfa I" }
@@ -18,5 +19,8 @@ window#special-inventory.window {
         button#page-4.tab { text "IV" tooltip "Sayfa IV" }
     }
     slots#bag
-    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+    panel#actions {
+        button#collect-button.chip { text "Envanterden aktar" tooltip "Envanterdeki eşyaları aktar" }
+    }
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
 }

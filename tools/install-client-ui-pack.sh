@@ -1,13 +1,18 @@
 #!/usr/bin/env bash
-# Adds a pack (hyunasf_ui) with HyunaSF's replacements of client scripts, listed FIRST in pack/Index so it wins
-# over the original scripts in root.nid (the patch packs of the client work the same way).
+# Adds a pack (hyunasf_ui) with HyunaSF's replacements of client files (scripts, texts, textures), listed near the
+# top of pack/Index. The order of the Index does not decide alone which copy of a file the client reads: after a
+# change compare the winners (docs/setup/tools.md, "hyunasf_ui paketini yenilemek").
 #
 #   tools/install-client-ui-pack.sh            build the pack and register it in pack/Index
 #   tools/install-client-ui-pack.sh --restore  remove the pack and its Index entry
 #
 # Files (tools/client-ui/pack/, laid out like the pack): uirestart.py - the restart dialog of a dead character, its
 # buttons count down like the server demands; locale/tr/*_ex.txt - the texts the Turkish locale lacks (the client
-# aborts at start when scripts need a text that its locale files do not have; the missing ones come from English).
+# aborts at start when scripts need a text that its locale files do not have; the missing ones come from English);
+# ymir work/npc/blacksmith/*.dds - the blacksmith's texture without the forge light painted on the skin ("ymir work/"
+# is found as "d:/ymir work/" in the pack).
+#
+# The Rust client reads its own copy: data/client/pack/hyunasf_ui.{nid,nidx} has to be renewed from the built pack.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "$0")/.." && pwd)"

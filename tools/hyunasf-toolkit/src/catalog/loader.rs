@@ -2,6 +2,7 @@
 //! `hyunasf_tools` library, and hands back the pure models of this module. Everything here blocks; the interface
 //! calls it from background threads.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -16,13 +17,15 @@ use hyunasf_tools::proto::kind::ProtoKind;
 use hyunasf_tools::proto::loader::read_proto_files;
 use hyunasf_tools::proto::validation::{ProtoSources, validate_proto};
 use hyunasf_tools::quest::consistency::check_consistency;
-use hyunasf_tools::quest::loader::{analyse_scripts, read_library_scripts, read_object_tree, read_quest_function_list, read_quest_npc_list, server_functions};
+use hyunasf_tools::quest::contents::{QuestContents, build_quest_contents};
+use hyunasf_tools::quest::loader::{analyse_scripts, read_library_scripts, read_object_tree, read_quest_function_list, read_quest_npc_list, read_quest_source_texts, server_functions};
 use hyunasf_tools::quest::lua_runtime::StandardLibrary;
 use hyunasf_tools::quest::natives::build_native_usage;
 use hyunasf_tools::quest::object_tree::QuestTree;
+use hyunasf_tools::quest::texts::QuestTexts;
 
 use super::checks::{CheckSection, CheckSummary};
-use super::quests::{QuestOverview, build_function_progress, build_quest_summaries};
+use super::quests::{QuestDetail, QuestOverview, build_function_progress, build_quest_summaries, describe_quests};
 use super::localized::{localize_items, localize_mobs};
 use super::records::{ItemRecord, MobRecord, build_item_records, build_mob_records};
 
@@ -90,7 +93,8 @@ pub fn load_catalog(paths: &DataPaths, language: LanguageCode) -> Result<Catalog
     Ok(catalog)
 }
 
-pub fn load_quest_overview(paths: &DataPaths) -> Result<QuestOverview> {
+/// Reads the quests with their texts in `language`.
+pub fn load_quest_overview(paths: &DataPaths, language: LanguageCode) -> Result<QuestOverview> {
     let directory = paths.quest_directory();
     let object_files = read_object_tree(&directory).context("görev dosyaları okunamadı")?;
     let tree = QuestTree::build(&object_files);
@@ -100,7 +104,13 @@ pub fn load_quest_overview(paths: &DataPaths) -> Result<QuestOverview> {
     let (scripts, _scan_failures) = analyse_scripts(&object_files, &library_files);
     let standard_library = StandardLibrary::new();
     let usage = build_native_usage(&scripts, &listed_natives, &server_functions(), &|name| standard_library.provides(name));
-    Ok(QuestOverview { quests: build_quest_summaries(&tree, &npc_list), functions: build_function_progress(&usage) })
+    let texts = QuestTexts::load(paths, language);
+    let mut contents: BTreeMap<String, QuestContents> = texts.with_source(|source| build_quest_contents(&tree, &object_files, source)).into_iter().map(|contents| (contents.name.clone(), contents)).collect();
+    let mut sources = read_quest_source_texts(&directory).unwrap_or_default();
+    let mut quests = build_quest_summaries(&tree, &npc_list);
+    let details: Vec<QuestDetail> = quests.iter().map(|quest| QuestDetail::new(contents.remove(&quest.name).unwrap_or_default(), sources.remove(&quest.name))).collect();
+    describe_quests(&mut quests, &details);
+    Ok(QuestOverview { quests, details, text_problems: texts.problems, functions: build_function_progress(&usage) })
 }
 
 fn proto_issues(paths: &DataPaths, kind: ProtoKind) -> Result<Vec<Issue>> {

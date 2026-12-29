@@ -8,6 +8,7 @@ pub mod items;
 pub mod logs;
 pub mod mobs;
 pub mod players;
+pub mod quest_detail;
 pub mod quests;
 pub mod server;
 
@@ -21,6 +22,8 @@ pub enum PageEvent {
     OpenItem(u32),
     /// Open the detail view of a mob.
     OpenMob(u32),
+    /// Open the page of a quest.
+    OpenQuest(String),
     /// Open the page of a character.
     OpenPlayer(u32),
     /// Open the "give an item" window with this item chosen.

@@ -35,6 +35,8 @@ mod results;
 mod search_palette;
 mod settings_window;
 mod table;
+#[cfg(test)]
+mod test_input;
 mod theme;
 mod translations;
 mod widgets;

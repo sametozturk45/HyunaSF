@@ -349,6 +349,53 @@ pub fn dropdown(ui: &mut egui::Ui, id_salt: impl egui::AsIdSalt, selected_text: 
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
 }
 
+/// A [`dropdown`] with a search field at its top. `choices` gives the values and their labels for what was typed; `Enter`
+/// takes the first one. Returns the value that was chosen.
+pub fn search_dropdown<Value: Copy + PartialEq>(ui: &mut egui::Ui, id_salt: impl egui::AsIdSalt, selected_text: &str, width: f32, hint: &str, current: Option<Value>, choices: impl FnOnce(&str) -> Vec<(Value, String)>) -> Option<Value> {
+    let id_salt = egui::IdSalt::new(id_salt);
+    let text_id = ui.make_persistent_id(id_salt).with("searched_text");
+    let mut chosen = None;
+    let opened = egui::ComboBox::from_id_salt(id_salt)
+        .selected_text(RichText::new(selected_text).font(theme::medium(text_size::SMALL)))
+        .width(width)
+        .height(420.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |ui| {
+            // Kept only while the list is open, so it opens with an empty field.
+            let known_text = ui.data(|data| data.get_temp::<String>(text_id));
+            let has_just_opened = known_text.is_none();
+            let mut text = known_text.unwrap_or_default();
+            let field = search_field(ui, &mut text, hint, ui.available_width().max(width));
+            if has_just_opened {
+                field.request_focus();
+            }
+            let choices = choices(&text);
+            if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
+                chosen = choices.first().map(|(value, _)| *value);
+            }
+            ui.add_space(spacing::TINY);
+            if choices.is_empty() {
+                ui.label(RichText::new("Eşleşen yok.").color(Palette::of(ui).text_muted));
+            }
+            egui::ScrollArea::vertical().max_height(340.0).show(ui, |ui| {
+                for (value, label) in &choices {
+                    if dropdown_choice(ui, label, current == Some(*value)) {
+                        chosen = Some(*value);
+                    }
+                }
+            });
+            ui.data_mut(|data| data.insert_temp(text_id, text));
+            if chosen.is_some() {
+                ui.close();
+            }
+        });
+    if opened.inner.is_none() || chosen.is_some() {
+        ui.data_mut(|data| data.remove::<String>(text_id));
+    }
+    opened.response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    chosen
+}
+
 /// One row of an opened [`dropdown`]; returns true when it was chosen.
 pub fn dropdown_choice(ui: &mut egui::Ui, text: &str, selected: bool) -> bool {
     ui.selectable_label(selected, text).on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -794,4 +841,48 @@ pub fn clipped_text(ui: &egui::Ui, text: &str, font: egui::FontId, color: Color3
     job.wrap.break_anywhere = false;
     job.wrap.overflow_character = Some('…');
     ui.painter().layout_job(job)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::test_input::TestScreen;
+
+    const NAMES: [&str; 3] = ["Hyuna", "Devriye", "Nemo"];
+
+    /// One frame with the list; returns what was chosen and where the closed list is.
+    fn frame(screen: &TestScreen, events: Vec<egui::Event>) -> (Option<usize>, egui::Rect) {
+        let mut result = (None, egui::Rect::NOTHING);
+        screen.frame(events, |ui| {
+            let chosen = search_dropdown(ui, "characters", "Karakter seç", 300.0, "Ara…", None, |text| NAMES.iter().enumerate().filter(|(_, name)| name.to_lowercase().contains(text)).map(|(index, name)| (index, (*name).to_string())).collect());
+            result = (chosen, ui.min_rect());
+        });
+        result
+    }
+
+    #[test]
+    fn typing_narrows_the_list_and_enter_takes_the_first() {
+        let screen = TestScreen::new();
+        let place = frame(&screen, Vec::new()).1.center();
+        frame(&screen, TestScreen::click(place));
+        frame(&screen, Vec::new());
+        assert_eq!(frame(&screen, vec![egui::Event::Text("nem".to_string())]).0, None);
+        assert_eq!(frame(&screen, TestScreen::press(egui::Key::Enter)).0, Some(2));
+        // Closed: typing no longer reaches it, and it opens with an empty field.
+        assert_eq!(frame(&screen, vec![egui::Event::Text("x".to_string())]).0, None);
+        frame(&screen, TestScreen::click(place));
+        frame(&screen, Vec::new());
+        assert_eq!(frame(&screen, TestScreen::press(egui::Key::Enter)).0, Some(0));
+    }
+
+    #[test]
+    fn a_row_can_be_clicked() {
+        let screen = TestScreen::new();
+        let closed = frame(&screen, Vec::new()).1;
+        frame(&screen, TestScreen::click(closed.center()));
+        frame(&screen, Vec::new());
+        // Below the search field; which row it is depends on the row height only.
+        let chosen = frame(&screen, TestScreen::click(closed.center() + Vec2::new(0.0, 95.0))).0;
+        assert!(chosen.is_some());
+    }
 }

@@ -112,6 +112,36 @@ yardımcılar  : get_rest_count, is_completed
   ...
 ```
 
+### `quest-inspect show <QUEST> [--language tr]`
+
+Görevin **içi**: adım adım hangi olayda ne söylendiği, hangi seçeneklerin çıktığı, ne alınıp ne verildiği ve hangi adıma
+geçildiği. Metinler oyuncunun gördüğü sözlerdir: `translate.lua` ve `quest/locale.lua` anahtarları sunucunun Lua
+yorumlayıcısıyla okunur, `[LC;n]` numaraları client paketindeki `locale/<dil>/locale_quest.txt` ile çevrilir (dilde yoksa
+İngilizce).
+
+```
+$ hyunasf-tools quest-inspect show pony_buy
+quest pony_buy
+
+adım start
+
+  [chat] 20349
+  menü: At sürmek istiyorum.
+  koşul: horse.get_grade() == 0
+    eğer pc.level <= 24:
+        ## Seyis:
+        At sürebilmek için en az seviye 25 olmalısın.
+        Bence, önce daha iyi olmaya gayret etmelisin.
+  ...
+```
+
+- Adımlar oyuncunun geçtiği sıradadır: `start` ve onun götürdükleri, sonra hiçbir yerden gidilmeyenler, en sonda `__COMPLETE__`.
+- Aynı işi yapan karakterler ve olaylar tek satırda birleşir. Haritadaki işaretin olayları `target.click`, `target.die`,
+  `target.arrive` diye görünür.
+- `‹...›` içindeki parça görev çalışırken hesaplanır. Görevin kendi kayıtları (`pc.setqf`, zamanlayıcılar, ...) yazılmaz; tamamı
+  kaynak dosyadadır.
+- Gerçek veride 68 görevin hepsi sorunsuz okunur; bunu `tests/quest_inspect_real_data.rs` sınar. Olmayan görev adı: çıkış kodu 2.
+
 ### `quest-inspect npcs [KLASÖR|VNUM]`
 
 NPC klasörleri, vnum'ları (`questnpc.txt`'ten), **sunucunun klasörü yükleyip yüklemediği**, olaylar ve quest'ler.
@@ -838,7 +868,7 @@ cargo test -p hyunasf-tools classic_theme                                  # tes
 ```
 136 ekran + common.css yazıldı -> build/classic-theme
 yardımcı parça: 224 kabartma çizgisi, 3 kutu çerçevesi, 6 dolgu
-karşılığı olmayan türde parça: 95, bulunamayan resim: 18
+karşılığı olmayan türde parça: 81, bulunamayan resim: 18
 rapor: build/classic-theme/_report.md
 ```
 
@@ -1111,11 +1141,11 @@ pikselden dar pencerede dar, genişte geniş açılır.
 |---|---|
 | **Ana sayfa** | Sunucu ve oyuncu kutuları, eşya / canavar / görev sayıları ve veri sağlığı kutuları (yeşil / sarı / kırmızı), eşya ve canavarlarda hızlı arama, son bakılanlar |
 | **Sunucu** | Servislerin ve yönetim kanalının durumu, nüfus, oyundaki karakterler (kanal kapalıysa yalnız bağlı hesaplar), yetkililer, oranlar; 15 saniyede bir yenilenir. İş: **Duyuru yap** |
-| **Oyuncular** | Karakter listesi (arama; Hepsi / Oyunda / Yetkili / Engelli). Karakter sayfası: *Genel* (değerler, hesap), *Eşyalar* (oyundaki gibi giyilenler / kostüm / simya, çanta I-IV, depo ve özel çanta sayfaları, seçili eşyanın efsun ve taşları; **Düzenle**: adet, efsun, taş), *Geçmiş* (oyun kayıtları), *Biyolog* (görevler, ilerleme; **Düzenle**). İşler: **Eşya ver**, **Parayı değiştir**, **EP ver**, **Hesabı engelle**, **Oyundan at**, eşyayı **Sil** |
+| **Oyuncular** | Karakter listesi (arama; Hepsi / Oyunda / Yetkili / Engelli). Karakter sayfası: *Genel* (değerler, hesap), *Eşyalar* (oyundaki gibi giyilenler / kostüm / simya, çanta I-IV, depo ve özel çanta sayfaları, seçili eşyanın efsun ve taşları; **Düzenle**: adet, efsun, taş), *Geçmiş* (oyun kayıtları), *Biyolog* (görevler, ilerleme; **Düzenle**). İşler: **Eşya ver** (karakter listesi aranabilir: ad, hesap, lonca; Enter ilkini seçer), **Parayı değiştir**, **EP ver**, **Hesabı engelle**, **Oyundan at**, eşyayı **Sil** |
 | **Günlükler** | *Oyun kayıtları* (tablo, olay türü ve dönem seçimi, arama; karakter ve eşya bağlantıları; yeni günlük veritabanı kurulu değilse uyarı ve eski kayıtlar) ve *Canlı sunucu günlüğü* (servis, önem ve metin süzgeci) |
 | **Eşyalar** | Simgeli galeri (≈11 600 eşya; sadece ekrandaki kartlar çizilir), isim / numara araması, tür ve alt tür süzgeçleri, sıralama. Karta tıklayınca ayrıntı: büyük simge, okunur özellikler (saldırı değeri, gereken seviye, fiyat, bonuslar, kullanabilen sınıflar, yükseltme zinciri), katlanır **Teknik ayrıntılar** (ham sütunlar) ve modeli varsa **3D modeli göster** |
 | **Canavarlar** | Aynı düzen: tür ve güç (rank) süzgeçleri; ayrıntıda can, hasar, tecrübe, Yang, özellik rozetleri, 3D model |
-| **Görevler** | Her görev için adımlar, ilgili karakterler (canavar sayfasına bağlantı), tetikleyiciler; üstte "görevlerin ihtiyaç duyduğu sunucu işlevleri" ilerleme çubuğu ve eksik işlevler |
+| **Görevler** | Her görev için adımlar, ilgili karakterler (canavar sayfasına bağlantı), tetikleyiciler; üstte "görevlerin ihtiyaç duyduğu sunucu işlevleri" ilerleme çubuğu ve eksik işlevler. Arama görevin oyundaki yazılarında da arar. Karta tıklayınca görevin sayfası açılır: istediği ve verdiği eşyalar, *Adımlar* (konuşmalar, seçenekler, koşullar, alınan / verilen, sonraki adıma bağlantı; `quest-inspect show` ile aynı okuyucu), *Betik* (yazarın `.quest` dosyası, satır numaralı, kopyalanabilir) |
 | **Denetimler** | **Verileri denetle**: `proto validate` ve `quest-inspect check` ile aynı denetimler; alan başına durum, hata / uyarı / not sayıları, aynı şeyi söyleyen bulgular gruplanmış, ayrıntılar açılır |
 | **Gelişmiş** | Otomatik üretilen komut çalıştırıcı (aşağıda) |
 
@@ -1213,7 +1243,7 @@ Duman testi için ortam değişkenleri:
 
 | Değişken | Etkisi |
 |---|---|
-| `HYUNASF_TOOLKIT_START_PAGE` | Açılış sayfası: `home`, `server`, `players`, `logs`, `items`, `mobs`, `quests`, `checks` (denetimi de başlatır), `advanced`, `player:<id>`, `player:<id>:cash` / `:biologist` / `:item:<eşya no>` (o pencere açık), `gift:<vnum>` (eşya verme penceresi), `announce` (duyuru penceresi), `item:<vnum>`, `mob:<vnum>`, `model:item:<vnum>`, `model:mob:<vnum>` |
+| `HYUNASF_TOOLKIT_START_PAGE` | Açılış sayfası: `home`, `server`, `players`, `logs`, `items`, `mobs`, `quests`, `checks` (denetimi de başlatır), `advanced`, `player:<id>`, `player:<id>:cash` / `:biologist` / `:item:<eşya no>` (o pencere açık), `gift:<vnum>` (eşya verme penceresi), `announce` (duyuru penceresi), `item:<vnum>`, `mob:<vnum>`, `quest:<ad>`, `model:item:<vnum>`, `model:mob:<vnum>` |
 | `HYUNASF_TOOLKIT_START_TAB` | Ayrıntı sayfasının açılış sekmesi (0 = Genel, 1 = Çeviriler; oyuncuda 1 = Eşyalar, 2 = Geçmiş, 3 = Biyolog; günlüklerde 1 = Canlı) |
 | `HYUNASF_TOOLKIT_OPEN_SETTINGS=1` / `HYUNASF_TOOLKIT_OPEN_SEARCH=1` | Açılışta Ayarlar / arama penceresi açık gelir |
 | `HYUNASF_TOOLKIT_RUN_AT_START=1` | Gelişmiş sayfasındaki son komutu hatırlanan argümanlarıyla hemen çalıştırır |

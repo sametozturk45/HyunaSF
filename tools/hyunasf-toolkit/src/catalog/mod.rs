@@ -19,6 +19,7 @@ pub mod localized;
 pub mod pending;
 pub mod players;
 pub mod query;
+pub mod quest_words;
 pub mod quests;
 pub mod records;
 pub mod relations;

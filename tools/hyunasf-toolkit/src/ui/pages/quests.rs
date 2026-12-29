@@ -6,8 +6,12 @@ use std::sync::Arc;
 use eframe::egui::{self, RichText};
 
 use super::PageEvent;
+use super::quest_detail::QuestDetailView;
 use crate::catalog::loader::Catalog;
+use crate::catalog::query::fold_for_search;
+use crate::catalog::quest_words::step_label;
 use crate::catalog::quests::{QuestOverview, QuestSummary, event_label};
+use crate::ui::asset_service::AssetService;
 use crate::ui::loadable::Loadable;
 use crate::ui::theme::{self, Palette, spacing, text_size};
 use crate::ui::widgets::{self, Tone};
@@ -19,20 +23,37 @@ const MISSING_PREVIEW: usize = 12;
 pub struct QuestsPage {
     pub search_text: String,
     show_all_missing: bool,
-}
-
-/// The step names quest authors use, in words.
-fn state_label(state: &str) -> String {
-    match state {
-        "start" => "Başlangıç".to_string(),
-        "__COMPLETE__" => "Tamamlandı".to_string(),
-        "__GIVEUP__" => "Vazgeçildi".to_string(),
-        other => other.replace('_', " "),
-    }
+    /// The open quest.
+    selected: Option<QuestDetailView>,
+    /// Tab of the open quest: steps or script.
+    pub detail_tab: usize,
 }
 
 impl QuestsPage {
-    pub fn show(&mut self, ui: &mut egui::Ui, quests: &Loadable<QuestOverview>, catalog: Option<&Arc<Catalog>>) -> Option<PageEvent> {
+    pub fn open(&mut self, name: String) {
+        if self.selected.as_ref().is_none_or(|view| view.name != name) {
+            self.selected = Some(QuestDetailView::new(name));
+        }
+    }
+
+    pub fn close(&mut self) {
+        self.selected = None;
+    }
+
+    /// The open quest as its position in the list (for the history).
+    pub fn selected_position(&self, quests: Option<&QuestOverview>) -> Option<u32> {
+        let name = &self.selected.as_ref()?.name;
+        quests?.quests.iter().position(|quest| &quest.name == name).and_then(|position| u32::try_from(position).ok())
+    }
+
+    pub fn select_position(&mut self, quests: Option<&QuestOverview>, position: Option<u32>) {
+        match position.and_then(|position| quests?.quests.get(position as usize)) {
+            Some(quest) => self.open(quest.name.clone()),
+            None => self.close(),
+        }
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, quests: &Loadable<QuestOverview>, catalog: Option<&Arc<Catalog>>, assets: &mut AssetService) -> Option<PageEvent> {
         let palette = Palette::of(ui);
         let overview = match quests {
             Loadable::Ready(overview) => overview,
@@ -47,10 +68,21 @@ impl QuestsPage {
                 return None;
             }
         };
+        if let Some(view) = &mut self.selected {
+            if let Some(position) = overview.quests.iter().position(|quest| quest.name == view.name) {
+                let (event, keep_open) = view.show(ui, overview, position, catalog.map(Arc::as_ref), assets, &mut self.detail_tab);
+                if !keep_open {
+                    self.selected = None;
+                }
+                return event;
+            }
+            // The quest is not in the tree (any more).
+            self.selected = None;
+        }
         let mut event = None;
         egui::ScrollArea::vertical().id_salt("quests_scroll").auto_shrink(false).show(ui, |ui| {
             ui.set_width(ui.available_width() - spacing::MEDIUM);
-            widgets::page_header(ui, "Görevler", &format!("Sunucudaki {} görev, ilgili karakterler ve adımlarıyla.", overview.quests.len()));
+            widgets::page_header(ui, "Görevler", &format!("Sunucudaki {} görev, ilgili karakterler ve adımlarıyla. İçini görmek için birine tıkla.", overview.quests.len()));
 
             // Progress: what the quests need from the server.
             let functions = &overview.functions;
@@ -83,12 +115,12 @@ impl QuestsPage {
             ui.add_space(spacing::HUGE);
 
             ui.horizontal(|ui| {
-                widgets::search_field(ui, &mut self.search_text, "Görev ara…", ui.available_width().min(480.0));
+                widgets::search_field(ui, &mut self.search_text, "Görev adı ya da oyundaki yazısı…", ui.available_width().min(480.0));
             });
             ui.add_space(spacing::MEDIUM);
 
-            let needle = self.search_text.trim().to_lowercase();
-            let matching: Vec<&QuestSummary> = overview.quests.iter().filter(|quest| needle.is_empty() || quest.name.to_lowercase().contains(&needle)).collect();
+            let needle = fold_for_search(self.search_text.trim());
+            let matching: Vec<&QuestSummary> = overview.quests.iter().filter(|quest| needle.is_empty() || quest.search_text.contains(&needle)).collect();
             if matching.is_empty() {
                 widgets::empty_state(ui, "Eşleşen görev yok", "Aramayı değiştirmeyi dene.");
             }
@@ -114,20 +146,36 @@ impl QuestsPage {
 }
 
 fn quest_card(ui: &mut egui::Ui, quest: &QuestSummary, catalog: Option<&Arc<Catalog>>) -> Option<PageEvent> {
+    let mut event = None;
+    // The whole card opens the quest; the links on it come first.
+    let card = ui.scope_builder(egui::UiBuilder::new().id_salt(("quest_card", &quest.name)).sense(egui::Sense::click()), |ui| {
+        let is_hovered = ui.response().contains_pointer();
+        event = quest_card_contents(ui, quest, catalog, is_hovered);
+    });
+    if card.response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && event.is_none() {
+        event = Some(PageEvent::OpenQuest(quest.name.clone()));
+    }
+    event
+}
+
+fn quest_card_contents(ui: &mut egui::Ui, quest: &QuestSummary, catalog: Option<&Arc<Catalog>>, is_hovered: bool) -> Option<PageEvent> {
     let palette = Palette::of(ui);
     let mut event = None;
     widgets::card(ui, |ui| {
         ui.set_min_height(132.0);
         ui.horizontal(|ui| {
-            ui.label(RichText::new(quest.name.replace('_', " ").trim()).font(theme::semibold(text_size::SECTION_TITLE)).color(palette.text));
+            ui.label(RichText::new(quest.name.replace('_', " ").trim()).font(theme::semibold(text_size::SECTION_TITLE)).color(if is_hovered { palette.accent } else { palette.text }));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.label(RichText::new(format!("{} adım", quest.states.len())).font(theme::regular(text_size::SMALL)).color(palette.text_faint));
             });
         });
+        if let Some(subject) = &quest.subject {
+            ui.label(RichText::new(format!("“{subject}”")).font(theme::regular(text_size::SMALL)).color(palette.text_muted));
+        }
         ui.add_space(spacing::TINY);
         ui.horizontal_wrapped(|ui| {
             for state in quest.states.iter().take(8) {
-                widgets::badge(ui, &state_label(state), if state == "start" { Tone::Accent } else { Tone::Neutral });
+                widgets::badge(ui, &step_label(state), if state == "start" { Tone::Accent } else { Tone::Neutral });
             }
             if quest.states.len() > 8 {
                 ui.label(RichText::new(format!("+{}", quest.states.len() - 8)).color(palette.text_faint));
@@ -161,11 +209,19 @@ fn quest_card(ui: &mut egui::Ui, quest: &QuestSummary, catalog: Option<&Arc<Cata
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::test_input::TestScreen;
 
     #[test]
-    fn state_names_are_readable() {
-        assert_eq!(state_label("start"), "Başlangıç");
-        assert_eq!(state_label("__COMPLETE__"), "Tamamlandı");
-        assert_eq!(state_label("go_to_disciple"), "go to disciple");
+    fn a_click_on_a_card_opens_the_quest() {
+        let screen = TestScreen::new();
+        let quest = QuestSummary { name: "pony_buy".to_string(), states: vec!["start".to_string()], ..QuestSummary::default() };
+        let mut card = egui::Rect::NOTHING;
+        screen.frame(Vec::new(), |ui| {
+            assert!(quest_card(ui, &quest, None).is_none());
+            card = ui.min_rect();
+        });
+        let mut event = None;
+        screen.frame(TestScreen::click(card.center()), |ui| event = quest_card(ui, &quest, None).or(event.take()));
+        assert!(matches!(event, Some(PageEvent::OpenQuest(name)) if name == "pony_buy"));
     }
 }

@@ -4,12 +4,14 @@
 //! * `summary`  – counts of quests, scripts, NPC folders and events;
 //! * `quests`   – every quest with its states and the NPC / event folders it hooks into;
 //! * `npcs`     – every NPC folder, its vnum, whether the server loads it and its quests;
+//! * `show`     – what happens in one quest, step by step, with the texts the player sees;
 //! * `check`    – consistency of the tree with `questnpc.txt` and the server's loading rules;
 //! * `natives`  – functions the scripts call, by use count, with the Rust server's written / missing status.
 
 mod check;
 mod listing;
 mod natives;
+mod show;
 mod summary;
 
 use std::path::PathBuf;
@@ -32,6 +34,7 @@ fn sub_commands() -> Vec<Box<dyn ToolCommand>> {
         Box::new(summary::SummaryCommand),
         Box::new(listing::QuestListCommand),
         Box::new(listing::NpcListCommand),
+        Box::new(show::ShowCommand),
         Box::new(check::CheckCommand),
         Box::new(natives::NativesCommand),
     ]

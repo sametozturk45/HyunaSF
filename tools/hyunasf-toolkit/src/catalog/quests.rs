@@ -5,8 +5,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use hyunasf_tools::formats::quest_npc_list::QuestNpcList;
+use hyunasf_tools::quest::contents::{QuestAction, QuestContents};
+use hyunasf_tools::quest::loader::QuestSourceText;
 use hyunasf_tools::quest::natives::{NativeCategory, NativeUsageTable};
 use hyunasf_tools::quest::object_tree::QuestTree;
+
+use super::query::fold_for_search;
+use super::quest_words::plain_text;
 
 /// A character or object a quest is attached to.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -16,7 +21,7 @@ pub struct QuestTarget {
     pub vnum: Option<u32>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct QuestSummary {
     pub name: String,
     /// Steps of the quest in the order of their numbers (`start` first).
@@ -24,6 +29,74 @@ pub struct QuestSummary {
     pub targets: Vec<QuestTarget>,
     pub events: Vec<String>,
     pub script_count: usize,
+    /// What the player sees of it first: its entry in the list of quests, or the line in a character's menu.
+    pub subject: Option<String>,
+    /// The name and every such text, folded for the search.
+    pub search_text: String,
+}
+
+/// What the page of one quest shows.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct QuestDetail {
+    pub contents: QuestContents,
+    /// Items the quest takes from the player, and items it gives.
+    pub wanted_items: BTreeSet<u32>,
+    pub given_items: BTreeSet<u32>,
+    /// The author's file; `None` when no listed source defines the quest.
+    pub source: Option<QuestSourceText>,
+}
+
+fn collect_items(actions: &[QuestAction], detail: &mut QuestDetail) {
+    for action in actions {
+        match action {
+            QuestAction::GiveItem { vnum: Some(vnum), .. } => {
+                detail.given_items.insert(*vnum);
+            }
+            QuestAction::TakeItem { vnum: Some(vnum), .. } => {
+                detail.wanted_items.insert(*vnum);
+            }
+            QuestAction::Branches { branches } => branches.iter().for_each(|branch| collect_items(&branch.actions, detail)),
+            _ => {}
+        }
+    }
+}
+
+impl QuestDetail {
+    pub fn new(contents: QuestContents, source: Option<QuestSourceText>) -> Self {
+        let mut detail = Self { source, ..Self::default() };
+        contents.steps.iter().flat_map(|step| &step.handlers).for_each(|handler| collect_items(&handler.actions, &mut detail));
+        detail.contents = contents;
+        detail
+    }
+
+    /// The texts a player knows the quest by: list entries first, then menu lines.
+    fn subjects(&self) -> Vec<String> {
+        fn letters(actions: &[QuestAction], found: &mut Vec<String>) {
+            for action in actions {
+                match action {
+                    QuestAction::Letter { text } => found.push(plain_text(text)),
+                    QuestAction::Branches { branches } => branches.iter().for_each(|branch| letters(&branch.actions, found)),
+                    _ => {}
+                }
+            }
+        }
+        let handlers = || self.contents.steps.iter().flat_map(|step| &step.handlers);
+        let mut found = Vec::new();
+        handlers().for_each(|handler| letters(&handler.actions, &mut found));
+        found.extend(handlers().filter_map(|handler| handler.menu_text.as_ref()).map(plain_text));
+        found
+    }
+}
+
+/// Adds to the summaries what the contents tell. `details` is in the order of `quests`.
+pub fn describe_quests(quests: &mut [QuestSummary], details: &[QuestDetail]) {
+    for (quest, detail) in quests.iter_mut().zip(details) {
+        let subjects = detail.subjects();
+        // A text with a computed part says little by itself.
+        quest.subject = subjects.iter().find(|subject| !subject.contains('‹')).map(|subject| subject.replace('\n', " "));
+        quest.search_text = fold_for_search(&format!("{} {} {}", quest.name, quest.name.replace('_', " "), subjects.join(" ")));
+        quest.states = detail.contents.steps.iter().map(|step| step.name.clone()).collect();
+    }
 }
 
 /// A function the quests call that the server does not provide yet.
@@ -54,6 +127,10 @@ impl FunctionProgress {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct QuestOverview {
     pub quests: Vec<QuestSummary>,
+    /// One per quest, in the same order.
+    pub details: Vec<QuestDetail>,
+    /// Sources of the texts that could not be read, in words.
+    pub text_problems: Vec<String>,
     pub functions: FunctionProgress,
 }
 
@@ -76,6 +153,9 @@ pub fn event_label(event: &str) -> String {
         "leave" => "Durumdan çıkış",
         "take" => "Eşya verme",
         "target" => "Hedef",
+        "target.click" => "İşaretli hedefe tıklama",
+        "target.die" => "İşaretli hedefin ölmesi",
+        "target.arrive" => "İşaretli yere varma",
         "party_kill" => "Grupla öldürme",
         "unmount" => "Binekten inme",
         "pick" => "Yerden alma",
@@ -114,6 +194,8 @@ pub fn build_quest_summaries(tree: &QuestTree, npc_list: &QuestNpcList) -> Vec<Q
                 targets: quest.targets.into_iter().collect(),
                 events: quest.events.into_iter().collect(),
                 script_count: quest.script_count,
+                subject: None,
+                search_text: fold_for_search(name),
             }
         })
         .collect()
@@ -154,6 +236,24 @@ mod tests {
         assert_eq!(ring.script_count, 3);
         assert!(ring.targets.contains(&QuestTarget { folder: "guard".to_string(), vnum: Some(11000) }));
         assert!(ring.targets.contains(&QuestTarget { folder: "394".to_string(), vnum: Some(394) }));
+    }
+
+    #[test]
+    fn a_quest_is_described_by_what_the_player_sees() {
+        let files = [
+            file("state/ring", "ring={[\"start\"]=0,[\"go\"]=5}"),
+            file("9006/chat/ring.start.0.arg", "\"Yüzük\""),
+            file("9006/chat/ring.start.0.script", "pc . remove_item ( 30032 , 1 ) set_state ( \"go\" )"),
+            file("notarget/letter/ring.go", "send_letter ( count .. \"x\" ) if a then send_letter ( \"Isigi bul\" ) pc . give_item2 ( 27001 , 5 ) end"),
+        ];
+        let tree = QuestTree::build(&files);
+        let mut quests = build_quest_summaries(&tree, &QuestNpcList::default());
+        let source = hyunasf_tools::quest::contents::QuestTextSource { value_of: &|_| None, translate: &|line| line.to_string() };
+        let details: Vec<QuestDetail> = hyunasf_tools::quest::contents::build_quest_contents(&tree, &files, &source).into_iter().map(|contents| QuestDetail::new(contents, None)).collect();
+        describe_quests(&mut quests, &details);
+        assert_eq!(quests[0].subject.as_deref(), Some("Isigi bul"));
+        assert!(quests[0].search_text.contains("isigi bul"));
+        assert_eq!((details[0].wanted_items.clone(), details[0].given_items.clone()), (BTreeSet::from([30032]), BTreeSet::from([27001])));
     }
 
     #[test]

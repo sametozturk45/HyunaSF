@@ -4,7 +4,7 @@
 //! Files are read as bytes: the original data is latin1 / cp1252, and the analyses only need ASCII names. The list of
 //! written server functions comes from the server crate (see [`server_functions`]).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -13,6 +13,7 @@ use super::compiler::QuestSource;
 use super::lua_syntax::tokenize_script;
 use super::natives::{AnalysedScript, ScriptOrigin, ServerFunctions, collect_symbols};
 use super::object_tree::SourceFile;
+use crate::formats::code_page::CodePage;
 use crate::formats::quest_function_list::parse_quest_function_list;
 use crate::formats::quest_list::{QuestListEntry, parse_quest_list};
 use crate::formats::quest_npc_list::QuestNpcList;
@@ -106,6 +107,37 @@ pub fn read_quest_sources(quest_directory: &Path, list_paths: &[String]) -> Resu
         .collect()
 }
 
+/// The author's source file of a quest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestSourceText {
+    /// Path in `quest_list`, relative to the quest folder.
+    pub list_path: String,
+    pub text: String,
+}
+
+/// The source files `quest_list` names, by the quests they define (`quest <name> begin`). A file that cannot be read is
+/// left out: the compiled tree is what the server runs, the source is only there to be read.
+pub fn read_quest_source_texts(quest_directory: &Path) -> Result<BTreeMap<String, QuestSourceText>> {
+    let mut texts = BTreeMap::new();
+    for entry in read_quest_list(quest_directory)? {
+        let Ok(content) = std::fs::read(quest_directory.join(&entry.path)) else { continue };
+        let text = String::from_utf8(content).unwrap_or_else(|error| CodePage::for_language_code("tr").decode(error.as_bytes()));
+        for name in quest_names_of(&text) {
+            texts.entry(name.to_string()).or_insert_with(|| QuestSourceText { list_path: entry.path.clone(), text: text.clone() });
+        }
+    }
+    Ok(texts)
+}
+
+/// The names in the `quest <name> begin` lines of a source.
+fn quest_names_of(text: &str) -> impl Iterator<Item = &str> {
+    text.trim_start_matches('\u{feff}').lines().filter_map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next()? == "quest").then_some(())?;
+        words.next()
+    })
+}
+
 /// The quest functions the Rust server registers, asked from the server crate itself (no source scanning).
 pub fn server_functions() -> ServerFunctions {
     ServerFunctions { written: hyunasf_game_service::quest::api::written_function_names().into_iter().collect() }
@@ -141,6 +173,12 @@ pub fn analyse_scripts(object_files: &[SourceFile], library_files: &[SourceFile]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quests_are_named_by_their_first_lines() {
+        let text = "\u{feff}quest first begin\n  state start begin\n  -- quest not_this\n  end\nend\nquest\tsecond begin\nquestion x\nquest";
+        assert_eq!(quest_names_of(text).collect::<Vec<_>>(), ["first", "second"]);
+    }
 
     #[test]
     fn object_scripts_belong_to_their_quest() {

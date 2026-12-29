@@ -1,18 +1,22 @@
 //! `quest-inspect` against the quest folder (`data/server/locale/quest`). Every test returns early when the
 //! data is not present, so the suite stays green on machines without the legacy files.
 
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::Command;
 
 use hyunasf_tools::context::DataPaths;
 use hyunasf_tools::issues::Severity;
+use hyunasf_tools::localization::LanguageCode;
 use hyunasf_tools::quest::consistency::check_consistency;
+use hyunasf_tools::quest::contents::{QuestAction, build_quest_contents};
 use hyunasf_tools::quest::loader::{
-    analyse_scripts, read_library_scripts, read_object_tree, read_quest_function_list, read_quest_npc_list, server_functions,
+    analyse_scripts, read_library_scripts, read_object_tree, read_quest_function_list, read_quest_npc_list, read_quest_source_texts, server_functions,
 };
 use hyunasf_tools::quest::lua_runtime::StandardLibrary;
 use hyunasf_tools::quest::natives::{NativeCategory, build_native_usage};
 use hyunasf_tools::quest::object_tree::QuestTree;
+use hyunasf_tools::quest::texts::QuestTexts;
 
 fn repository() -> DataPaths {
     DataPaths::new(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."))
@@ -103,4 +107,30 @@ fn check_exits_with_problem_code_when_errors_exist() {
         .output()
         .unwrap();
     assert_eq!(output.status.code(), Some(1), "{}", String::from_utf8_lossy(&output.stdout));
+}
+
+#[test]
+fn every_quest_can_be_read_with_its_words() {
+    let Some(directory) = quest_directory() else { return };
+    if !repository().client_pack_directory().is_dir() {
+        return;
+    }
+    let files = read_object_tree(&directory).unwrap();
+    let tree = QuestTree::build(&files);
+    let texts = QuestTexts::load(&repository(), LanguageCode::from_code("tr").unwrap());
+    assert!(texts.problems.is_empty(), "{:?}", texts.problems);
+    let quests = texts.with_source(|source| build_quest_contents(&tree, &files, source));
+    assert_eq!(quests.iter().map(|quest| quest.name.as_str()).collect::<BTreeSet<_>>(), tree.quest_names().iter().map(|name| name.as_ref()).collect::<BTreeSet<&str>>());
+    for quest in &quests {
+        assert!(quest.problems.is_empty(), "{}: {:?}", quest.name, quest.problems);
+        assert_eq!(quest.steps[0].name, "start", "{}", quest.name);
+        assert!(!format!("{quest:?}").contains("[LC;"), "{}: a text was not translated", quest.name);
+    }
+    let pony = quests.iter().find(|quest| quest.name == "pony_buy").unwrap();
+    let said = format!("{pony:?}");
+    assert!(said.contains("At s\u{fc}rmek istiyorum.") && pony.steps.iter().flat_map(|step| &step.handlers).any(|handler| handler.actions.iter().any(|action| matches!(action, QuestAction::Branches { .. }))), "{said}");
+
+    let sources = read_quest_source_texts(&directory).unwrap();
+    let without_source: Vec<&str> = quests.iter().map(|quest| quest.name.as_str()).filter(|name| !sources.contains_key(*name)).collect();
+    assert!(without_source.is_empty(), "{without_source:?}");
 }

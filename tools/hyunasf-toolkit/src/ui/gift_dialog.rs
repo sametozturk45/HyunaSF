@@ -13,6 +13,7 @@ use super::widgets::{self, Interaction, Tone};
 use crate::catalog::gift::{BonusChoice, GiftForm, accepts_bonuses, maximum_count, socket_count};
 use crate::catalog::labels::item_type_label;
 use crate::catalog::loader::Catalog;
+use crate::catalog::players::{PlayerFilter, filter_players};
 use crate::catalog::query::{ItemQuery, SearchText, filter_items};
 
 const ROW_HEIGHT: f32 = 46.0;
@@ -111,13 +112,13 @@ impl GiftDialog {
                 ui.set_width(ui.available_width() - spacing::MEDIUM);
                 field_label(ui, "Kime");
                 let receiver = characters.iter().find(|character| Some(character.id) == self.form.character_id);
-                widgets::dropdown(ui, "gift_character", receiver.map_or("Karakter seç", |character| character.name.as_str()), 240.0, |ui| {
-                    for character in characters {
-                        if widgets::dropdown_choice(ui, &format!("{}  ·  Seviye {}", character.name, character.level), Some(character.id) == self.form.character_id) {
-                            self.form.character_id = Some(character.id);
-                        }
-                    }
+                let shown = receiver.map_or("Karakter seç", |character| character.name.as_str());
+                let chosen = widgets::search_dropdown(ui, "gift_character", shown, 300.0, "Karakter, hesap, lonca…", self.form.character_id, |text| {
+                    filter_players(characters, text, PlayerFilter::All).into_iter().map(|position| &characters[position]).map(|character| (character.id, format!("{}  ·  Seviye {}", character.name, character.level))).collect()
                 });
+                if chosen.is_some() {
+                    self.form.character_id = chosen;
+                }
                 ui.add_space(spacing::SMALL);
                 widgets::divider(ui);
 

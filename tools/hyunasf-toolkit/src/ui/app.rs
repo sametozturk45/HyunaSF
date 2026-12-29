@@ -42,7 +42,7 @@ use crate::settings::{RecentEntry, RecentKind, Settings, ThemeChoice};
 /// When set, the advanced page's command is run right away with its remembered arguments (smoke tests).
 const RUN_AT_START_VARIABLE: &str = "HYUNASF_TOOLKIT_RUN_AT_START";
 /// Opens a page at start instead of the last one: a page key (`home`, `server`, `players`, `logs`, `items`,
-/// `mobs`, `quests`, `checks`, `advanced`), `player:<id>`, `player:<id>:cash`, `player:<id>:biologist`, `player:<id>:item:<item id>` (the window that changes it), `gift:<vnum>`, `announce`, `item:<vnum>`, `mob:<vnum>`, or `model:item:<vnum>` / `model:mob:<vnum>` (smoke tests, screenshots).
+/// `mobs`, `quests`, `checks`, `advanced`), `player:<id>`, `player:<id>:cash`, `player:<id>:biologist`, `player:<id>:item:<item id>` (the window that changes it), `gift:<vnum>`, `announce`, `item:<vnum>`, `mob:<vnum>`, `quest:<name>`, or `model:item:<vnum>` / `model:mob:<vnum>` (smoke tests, screenshots).
 const START_PAGE_VARIABLE: &str = "HYUNASF_TOOLKIT_START_PAGE";
 
 /// Opens the detail pages on this tab (a number, 0 = the first; smoke tests, screenshots).
@@ -53,7 +53,7 @@ const START_SETTINGS_VARIABLE: &str = "HYUNASF_TOOLKIT_OPEN_SETTINGS";
 /// When set, the global search palette is open at start (screenshots).
 const START_SEARCH_VARIABLE: &str = "HYUNASF_TOOLKIT_OPEN_SEARCH";
 
-/// A place the history can return to: a page, or the detail view of one of its records.
+/// A place the history can return to: a page, or the detail view of one of its records (a quest by its position).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Location {
     pub page: Page,
@@ -73,6 +73,7 @@ pub enum StartRequest {
     Announcement,
     Item { vnum: u32, show_model: bool },
     Mob { vnum: u32, show_model: bool },
+    Quest(String),
 }
 
 impl StartRequest {
@@ -88,6 +89,7 @@ impl StartRequest {
             ["gift", vnum] if !show_model => Some(Self::Gift(vnum.parse().ok()?)),
             ["item", vnum] => Some(Self::Item { vnum: vnum.parse().ok()?, show_model }),
             ["mob", vnum] => Some(Self::Mob { vnum: vnum.parse().ok()?, show_model }),
+            ["quest", name] if !show_model => Some(Self::Quest((*name).to_string())),
             ["announce"] if !show_model => Some(Self::Announcement),
             [key] if !show_model => Page::from_key(key).map(Self::Page),
             _ => None,
@@ -152,7 +154,7 @@ impl ToolkitApp {
             game_data: load_game_data(ctx, &paths),
             database: load_database(ctx, &paths),
             relation_sets: None,
-            quests: load_quests(ctx, &paths),
+            quests: load_quests(ctx, &paths, settings.preferred_language()),
             checks: None,
             assets: AssetService::start(&paths, ctx),
             management: Management::new(paths),
@@ -187,6 +189,7 @@ impl ToolkitApp {
             app.mobs_page.detail_tab = tab;
             app.players_page.detail_tab = tab;
             app.logs_page.tab = tab;
+            app.quests_page.detail_tab = tab;
         }
         app.settings_window_open = std::env::var_os(START_SETTINGS_VARIABLE).is_some();
         if let Some(request) = std::env::var(START_PAGE_VARIABLE).ok().as_deref().and_then(StartRequest::parse) {
@@ -224,6 +227,10 @@ impl ToolkitApp {
                 self.page = Page::Players;
                 self.players_page.open_gift(None, Some(*vnum));
             }
+            StartRequest::Quest(name) => {
+                self.page = Page::Quests;
+                self.quests_page.open(name.clone());
+            }
             StartRequest::Announcement => {
                 self.page = Page::Server;
                 self.players_page.open_announcement();
@@ -259,7 +266,7 @@ impl ToolkitApp {
                 None => return,
                 Some(path) => path.map(|path| (format!("Canavar {vnum}"), path.to_string())),
             },
-            Some(StartRequest::Page(_) | StartRequest::Player(_) | StartRequest::PlayerWindow(..) | StartRequest::Gift(_) | StartRequest::Announcement) => None,
+            Some(StartRequest::Page(_) | StartRequest::Player(_) | StartRequest::PlayerWindow(..) | StartRequest::Gift(_) | StartRequest::Quest(_) | StartRequest::Announcement) => None,
         };
         self.pending_model_request = None;
         self.requested_model = model;
@@ -271,6 +278,7 @@ impl ToolkitApp {
             Page::Items => self.items_page.selected,
             Page::Mobs => self.mobs_page.selected,
             Page::Players => self.players_page.selected,
+            Page::Quests => self.quests_page.selected_position(self.quests.ready()),
             _ => None,
         };
         Location { page: self.page, detail }
@@ -282,6 +290,7 @@ impl ToolkitApp {
             Page::Items => self.items_page.selected = location.detail,
             Page::Mobs => self.mobs_page.selected = location.detail,
             Page::Players => self.players_page.selected = location.detail,
+            Page::Quests => self.quests_page.select_position(self.quests.ready(), location.detail),
             _ => {}
         }
         self.open_page(location.page);
@@ -332,10 +341,7 @@ impl ToolkitApp {
             Some(SearchHit::Item(vnum)) => self.handle_event(ctx, PageEvent::OpenItem(vnum)),
             Some(SearchHit::Mob(vnum)) => self.handle_event(ctx, PageEvent::OpenMob(vnum)),
             Some(SearchHit::Player(id)) => self.handle_event(ctx, PageEvent::OpenPlayer(id)),
-            Some(SearchHit::Quest(name)) => {
-                self.quests_page.search_text = name;
-                self.open_page(Page::Quests);
-            }
+            Some(SearchHit::Quest(name)) => self.handle_event(ctx, PageEvent::OpenQuest(name)),
             None => {}
         }
     }
@@ -374,6 +380,8 @@ impl ToolkitApp {
             Some(catalog) => self.catalog = Loadable::Ready(Arc::new(catalog.with_language(language))),
             None => self.catalog = load_catalog(ctx, &self.paths(), language),
         }
+        // Their texts are read in one language only.
+        self.quests = load_quests(ctx, &self.paths(), language);
     }
 
     /// Remembers the gallery filters once the user let go of the control that changed them.
@@ -408,7 +416,7 @@ impl ToolkitApp {
         self.game_data = load_game_data(ctx, &paths);
         self.database = load_database(ctx, &paths);
         self.relation_sets = None;
-        self.quests = load_quests(ctx, &paths);
+        self.quests = load_quests(ctx, &paths, self.settings.preferred_language());
         self.checks = None;
         self.assets = AssetService::start(&paths, ctx);
         self.management = Management::new(paths);
@@ -435,6 +443,10 @@ impl ToolkitApp {
                 self.players_page.selected = Some(id);
                 self.open_page(Page::Players);
             }
+            PageEvent::OpenQuest(name) => {
+                self.quests_page.open(name);
+                self.open_page(Page::Quests);
+            }
             PageEvent::GiveItem(vnum) => self.players_page.open_gift(self.players_page.selected, Some(vnum)),
             PageEvent::WriteAnnouncement => self.players_page.open_announcement(),
             PageEvent::ShowModel { title, model_path } => self.requested_model = Some((title, model_path)),
@@ -457,7 +469,7 @@ impl ToolkitApp {
             Page::Logs => self.logs_page.show(ui, self.management.paths(), catalog.map(Arc::as_ref)),
             Page::Items => self.items_page.show(ui, catalog, &relations, &mut self.assets),
             Page::Mobs => self.mobs_page.show(ui, catalog, &relations, &mut self.assets),
-            Page::Quests => self.quests_page.show(ui, &self.quests, catalog),
+            Page::Quests => self.quests_page.show(ui, &self.quests, catalog, &mut self.assets),
             Page::Checks => self.checks_page.show(ui, self.checks.as_ref()),
             Page::Advanced => {
                 if self.advanced_page.show(ui, &mut self.settings) {
@@ -518,9 +530,9 @@ fn load_database(ctx: &egui::Context, paths: &DataPaths) -> Loadable<Arc<Databas
     Loadable::spawn(ctx, move || DatabaseTables::load(&paths).map(Arc::new))
 }
 
-fn load_quests(ctx: &egui::Context, paths: &DataPaths) -> Loadable<QuestOverview> {
+fn load_quests(ctx: &egui::Context, paths: &DataPaths, language: LanguageCode) -> Loadable<QuestOverview> {
     let paths = paths.clone();
-    Loadable::spawn(ctx, move || loader::load_quest_overview(&paths))
+    Loadable::spawn(ctx, move || loader::load_quest_overview(&paths, language))
 }
 
 impl eframe::App for ToolkitApp {
@@ -574,6 +586,7 @@ impl eframe::App for ToolkitApp {
                         Page::Items => self.items_page.selected = None,
                         Page::Mobs => self.mobs_page.selected = None,
                         Page::Players => self.players_page.selected = None,
+                        Page::Quests => self.quests_page.close(),
                         _ => {}
                     }
                 }
@@ -623,6 +636,7 @@ mod tests {
         assert_eq!(StartRequest::parse("player:7:item:12"), Some(StartRequest::PlayerWindow(7, PlayerWindow::Item(12))));
         assert_eq!(StartRequest::parse("player:7:nothing"), None);
         assert_eq!(StartRequest::parse("gift:19"), Some(StartRequest::Gift(19)));
+        assert_eq!(StartRequest::parse("quest:pony_buy"), Some(StartRequest::Quest("pony_buy".to_string())));
         assert_eq!(StartRequest::parse("model:player:7"), None);
         assert_eq!(StartRequest::parse("model:items"), None);
         assert_eq!(StartRequest::parse("item:abc"), None);

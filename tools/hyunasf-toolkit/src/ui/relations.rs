@@ -3,14 +3,14 @@
 //! an item or a mob opens that record's detail page.
 //!
 //! The data is `hyunasf_tools::game_data` (file based index + database tables). Chances are shown only where the
-//! Rust server defines them (mob drops); numbers of files the server does not read yet are labelled
+//! Rust server defines them (mob drops, chests); numbers of files the server does not read yet are labelled
 //! "dosyadaki değer". The database part can be missing: its sections then show a notice with a retry button.
 
 use std::sync::Arc;
 
 use eframe::egui::{self, Align2, CornerRadius, Rect, RichText, Sense, Vec2};
-use hyunasf_tools::formats::special_item_group::{SpecialItemGroup, SpecialItemGroupTarget};
 use hyunasf_tools::game_data::GameDataIndex;
+use hyunasf_tools::game_data::chests::{Chest, ChestContentKind};
 use hyunasf_tools::game_data::database::{DatabaseTables, PossibleBonus, attribute_set_of};
 use hyunasf_tools::game_data::drops::{DropGroupKind, MobDrop};
 use hyunasf_tools::game_data::quest_items::QuestItemRole;
@@ -25,7 +25,7 @@ use crate::catalog::filters::RelationSets;
 use crate::catalog::labels::{grouped_number, mob_rank_label};
 use crate::catalog::loader::Catalog;
 use crate::catalog::records::{ItemRecord, MobRecord};
-use crate::catalog::relations::{chance_as_kills, chance_text, database_apply_label, is_boss_rank, map_label, yang_text};
+use crate::catalog::relations::{chance_as_kills, chance_as_openings, chance_text, chest_choice_text, database_apply_label, is_boss_rank, map_label, yang_text};
 
 /// What was said in Turkish when the database does not answer.
 const DATABASE_UNREACHABLE: &str = "Veritabanına ulaşılamadı; yükseltme, efsun ve dükkan bilgisi gösterilemiyor.";
@@ -34,6 +34,8 @@ const VISIBLE_ROWS: usize = 8;
 const ROW_HEIGHT: f32 = 50.0;
 const DROP_CHANCE_NOTE: &str = "Şanslar, canavarla aynı seviyedeki bir oyuncu için ve öldürme başınadır. Seviye farkı şansı değiştirir (sunucunun düşürme kuralları).";
 const FILE_VALUE_NOTE: &str = "Sunucunun yeni sürümü bu dosyayı henüz okumadığı için sayılar yorumlanmadan, dosyada yazdığı gibi gösterilir.";
+
+const KEY_BOX_NOTE: &str = "Bu kutu anahtarla açılır. Sunucunun yeni sürümü anahtarlı kutuları henüz açmıyor; içindekiler ve şanslar dosyadaki gruba göredir.";
 
 /// The relation data the pages draw from; either part may still be loading or missing.
 pub struct Relations<'a> {
@@ -206,80 +208,61 @@ fn grid_cell(ui: &mut egui::Ui, size: Vec2, tooltip: &str, top: &str, bottom: &s
     interaction.finish(response).on_hover_text(tooltip).clicked()
 }
 
-/// The contents of a chest group as an icon grid.
-fn chest_grid(ui: &mut egui::Ui, catalog: &Catalog, assets: &mut super::asset_service::AssetService, group: &SpecialItemGroup, event: &mut Option<PageEvent>) {
+/// The contents of a chest as an icon grid.
+fn chest_grid(ui: &mut egui::Ui, catalog: &Catalog, assets: &mut super::asset_service::AssetService, chest: &Chest, event: &mut Option<PageEvent>) {
     let palette = Palette::of(ui);
+    let cell_size = egui::vec2(92.0, 112.0);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(spacing::SMALL, spacing::SMALL);
-        for row in &group.rows {
-            let count = row.count.map(|count| format!("x{}", grouped_number(count))).unwrap_or_default();
-            let value = row.raw_value.map(|value| format!("değer {value}")).unwrap_or_default();
-            match &row.target {
-                SpecialItemGroupTarget::Item { vnum } => {
-                    let item = catalog.item(*vnum);
-                    let name = item.map_or_else(|| format!("Bilinmeyen eşya #{vnum}"), |item| item.name.clone());
-                    let tooltip = format!("{name}\n{count}  ·  dosyadaki değer: {}", row.raw_value.map_or_else(|| "-".to_string(), |value| value.to_string()));
-                    if grid_cell(ui, egui::vec2(92.0, 112.0), &tooltip, &count, &value, |ui, area| match item {
+        for row in &chest.rows {
+            let chance = chance_text(row.chance_percent);
+            let openings = chance_as_openings(row.chance_percent).map(|openings| format!(" ({openings})")).unwrap_or_default();
+            match row.kind {
+                ChestContentKind::Item => {
+                    let item = catalog.item(row.vnum);
+                    let name = item.map_or_else(|| format!("Bilinmeyen eşya #{}", row.vnum), |item| item.name.clone());
+                    let count = format!("x{}", grouped_number(i64::from(row.count)));
+                    if grid_cell(ui, cell_size, &format!("{name}\n{count}  ·  şans {chance}{openings}"), &count, &chance, |ui, area| match item {
                         Some(item) => paint_item_icon(ui, area, item, assets, 1.6),
                         None => {
                             ui.painter().text(area.center(), Align2::CENTER_CENTER, "?", theme::semibold(22.0), palette.text_faint);
                         }
                     }) && item.is_some()
                     {
-                        *event = Some(PageEvent::OpenItem(*vnum));
+                        *event = Some(PageEvent::OpenItem(row.vnum));
                     }
                 }
-                SpecialItemGroupTarget::Named { name } => {
-                    let label = match name.to_lowercase().as_str() {
-                        "exp" => "Tecrübe",
-                        "mob" => "Canavar çıkar",
-                        "gold" | "elk" => "Yang",
-                        "slow" => "Yavaşlatma",
-                        "drain_hp" => "Can kaybı",
-                        "poison" => "Zehir",
-                        "group" => "Canavar grubu",
-                        _ => name.as_str(),
-                    };
-                    let amount = row.count.map(grouped_number).unwrap_or_default();
-                    let opens_mob = name.eq_ignore_ascii_case("mob").then(|| row.count.and_then(|vnum| u32::try_from(vnum).ok())).flatten().filter(|vnum| catalog.mob(*vnum).is_some());
-                    let tooltip = match opens_mob.and_then(|vnum| catalog.mob(vnum)) {
-                        Some(mob) => format!("{label}: {}", mob.name),
-                        None => format!("{label}: {amount}"),
-                    };
-                    if grid_cell(ui, egui::vec2(92.0, 112.0), &tooltip, &amount, &value, |ui, area| {
-                        ui.painter().text(area.center(), Align2::CENTER_CENTER, label, theme::medium(text_size::TINY), palette.text_muted);
-                    }) && let Some(vnum) = opens_mob
+                ChestContentKind::Monster => {
+                    let mob = catalog.mob(row.vnum);
+                    let name = mob.map_or_else(|| format!("Bilinmeyen canavar #{}", row.vnum), |mob| mob.name.clone());
+                    if grid_cell(ui, cell_size, &format!("{name}\nCanavar çıkar  ·  şans {chance}{openings}"), "Canavar", &chance, |ui, area| {
+                        if let Some(mob) = mob {
+                            paint_emblem(ui, Rect::from_center_size(area.center(), Vec2::splat(44.0)), mob);
+                        }
+                    }) && mob.is_some()
                     {
-                        *event = Some(PageEvent::OpenMob(vnum));
+                        *event = Some(PageEvent::OpenMob(row.vnum));
                     }
-                }
-                SpecialItemGroupTarget::Number { value: number } => {
-                    grid_cell(ui, egui::vec2(92.0, 112.0), "Bu satır bir eşya değil, bir sayı çifti.", &number.to_string(), &value, |_, _| {});
                 }
             }
         }
     });
 }
 
-/// "Sandık içeriği", when the item opens a group.
+/// "Sandık içeriği", when the item is a chest with known contents.
 fn chest_card(ui: &mut egui::Ui, catalog: &Catalog, index: &GameDataIndex, item: &ItemRecord, assets: &mut super::asset_service::AssetService, event: &mut Option<PageEvent>) {
-    let groups = index.chest_contents(item.vnum);
-    if groups.is_empty() {
-        return;
-    }
+    let Some(chest) = index.chests.get(item.vnum) else { return };
     ui.add_space(spacing::LARGE);
     widgets::card(ui, |ui| {
         widgets::section_title(ui, "Sandık içeriği");
-        note(ui, "Bu eşya açıldığında aşağıdakilerden çıkar. Bir kutuya tıklayınca o eşyanın sayfası açılır.");
-        for group in groups {
+        let are_all_certain = chest.rows.iter().all(|row| row.chance_percent >= 100.0);
+        note(ui, &format!("{} Bir kutuya tıklayınca onun sayfası açılır.", chest_choice_text(chest.choice, are_all_certain)));
+        if !chest.is_opened_by_server {
             ui.add_space(spacing::SMALL);
-            if let Some(group_type) = &group.group_type {
-                widgets::badge(ui, &format!("Grup türü: {group_type}"), Tone::Neutral).on_hover_text("special_item_group.txt dosyasındaki Type satırı.");
-            }
-            chest_grid(ui, catalog, assets, group, event);
+            widgets::notice(ui, Tone::Neutral, KEY_BOX_NOTE);
         }
         ui.add_space(spacing::SMALL);
-        note(ui, &format!("\"değer\" dosyadaki sayıdır, yüzde değildir. {FILE_VALUE_NOTE}"));
+        chest_grid(ui, catalog, assets, chest, event);
     });
 }
 
@@ -308,16 +291,16 @@ fn sources_card(ui: &mut egui::Ui, catalog: &Catalog, relations: &Relations<'_>,
             note(ui, DROP_CHANCE_NOTE);
         }
 
-        let chests: Vec<_> = index.groups_containing(item.vnum).into_iter().filter(|(group, _)| catalog.item(group.vnum).is_some()).collect();
+        let mut chests = index.chests.holding(index.items.canonical_vnum(item.vnum));
+        chests.sort_by(|(_, left), (_, right)| right.chance_percent.total_cmp(&left.chance_percent));
         if !chests.is_empty() {
             any = true;
             sub_heading(ui, "Sandıklardan çıkar", chests.len());
             let limit = RowLimit::new(ui, ("chests", item.vnum), chests.len());
-            for (group, row_position) in &chests[..limit.shown()] {
-                let row = &group.rows[*row_position];
-                let count = row.count.map(|count| format!("{} adet", grouped_number(count))).unwrap_or_default();
-                let value = row.raw_value.map(|value| value.to_string()).unwrap_or_else(|| "-".to_string());
-                if let Some(opened) = item_row(ui, catalog, assets, group.vnum, &count, Trailing { text: &value, caption: "dosyadaki değer" }) {
+            for (chest, row) in &chests[..limit.shown()] {
+                let count = format!("{} adet", grouped_number(i64::from(row.count)));
+                let openings = chance_as_openings(row.chance_percent).unwrap_or_default();
+                if let Some(opened) = item_row(ui, catalog, assets, chest.vnum, &count, Trailing { text: &chance_text(row.chance_percent), caption: &openings }) {
                     *event = Some(opened);
                 }
             }

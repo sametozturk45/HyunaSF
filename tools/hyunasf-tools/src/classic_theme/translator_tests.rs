@@ -718,6 +718,29 @@ fn the_table_can_replace_the_text_of_a_tooltip() {
 }
 
 #[test]
+fn the_table_can_replace_the_text_of_a_part() {
+    let pictures = catalogue(vec![]);
+    let window = json!({"name": "ExchangeDialog", "x": 0, "y": 0, "width": 200, "height": 100, "children": [
+        {"name": "GemLabel", "type": "text", "x": 0, "y": 0, "text": "Gaya"},
+        {"name": "OtherLabel", "type": "text", "x": 0, "y": 20, "text": "Other"},
+        {"name": "PlainButton", "type": "button", "x": 18, "y": 0}]});
+    let apply = |entry: Value| {
+        let (mut root, mut translator) = translate(&pictures, &window, "inventorywindow");
+        let mut style = translator.take_style();
+        apply_screen_names(&mut root, &mut style, &table(entry)?.for_screen("inventorywindow"), "inventorywindow").map(|_| root)
+    };
+    // The table speaks of the parts by their new ids.
+    let root = apply(json!({"identifiers": {"gem-label": "gem"}, "texts": {"gem": "@GEM_SYSTEM_NAME"}})).unwrap();
+    let text = render_structure(&root, "trade", "x");
+    assert!(text.contains("text#gem \"@GEM_SYSTEM_NAME\""), "{text}");
+    assert!(text.contains("text#other-label \"Other\""), "{text}");
+    assert!(error_of(apply(json!({"texts": {"nowhere": "a"}}))).contains("`nowhere` ekranda yok"));
+    assert!(error_of(apply(json!({"texts": {"plain-button": "a"}}))).contains("`plain-button` parçasının kendi yazısı yok"));
+    assert!(error_of(table(json!({"texts": {"gem": ""}}))).contains("`texts` içinde `gem` boş olmayan bir metin"));
+    assert!(error_of(table(json!({"texts": ["gem"]}))).contains("`texts` bir sözlük"));
+}
+
+#[test]
 fn state_rules_follow_the_rules_of_the_parts() {
     let (root, style, _) = apply(json!({"identifiers": {"equipment-slot-0": "body"}, "state_rules": [
         {"selector": "#body.worn-out", "declarations": {"left": "12", "image": "\"a.tga\""}}]}))

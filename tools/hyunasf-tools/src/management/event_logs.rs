@@ -37,7 +37,7 @@ pub struct EventTable {
 const NONE: &str = "NULL";
 const ITEM_AND_MONEY: [&str; 4] = ["l.item_vnum", "l.item_count", "l.gold_change", "l.cheque_change"];
 
-/// The codes of `game_event.event_type`; the ones for trades and player shops are reserved until the server has them.
+/// The codes of `game_event.event_type`; the ones for player shops are reserved until the server has them.
 const EVENT_KINDS: &[(&str, &str)] = &[
     ("LOGIN", "Giriş"),
     ("LOGOUT", "Çıkış"),
@@ -54,6 +54,9 @@ const EVENT_KINDS: &[(&str, &str)] = &[
     ("NPC_SHOP_SELL", "Dükkâna sattı"),
     ("PLAYER_SHOP_BUY", "Oyuncudan satın aldı"),
     ("PLAYER_SHOP_SELL", "Oyuncuya sattı"),
+    ("SAFEBOX_PUT", "Depoya koydu"),
+    ("SAFEBOX_GET", "Depodan aldı"),
+    ("MALL_GET", "Nesne marketten aldı"),
     ("REFINE_SUCCESS", "Yükseltme tuttu"),
     ("REFINE_FAIL", "Yükseltme tutmadı"),
     ("ATTRIBUTE_ADD_SUCCESS", "Efsun eklendi"),

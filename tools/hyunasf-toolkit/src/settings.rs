@@ -46,6 +46,8 @@ pub struct Settings {
     pub item_filters: ItemFilters,
     pub mob_filters: MobFilters,
     pub filter_panel_open: Option<bool>,
+    /// Whether the menu on the left shows the page names (`None`: decided by the window's width).
+    pub menu_expanded: Option<bool>,
     /// The items and mobs opened last, newest first.
     pub recent_entries: Vec<RecentEntry>,
 }
@@ -156,6 +158,7 @@ mod tests {
             item_filters: ItemFilters { level: Some((30, 75)), classes: [CharacterClass::Ninja].into(), droppable: TriState::Yes, ..ItemFilters::default() },
             mob_filters: MobFilters { ranks: ["BOSS".to_string()].into(), ..MobFilters::default() },
             filter_panel_open: Some(false),
+            menu_expanded: Some(false),
         };
         settings.save(&file).unwrap();
         assert_eq!(Settings::load(&file), settings);

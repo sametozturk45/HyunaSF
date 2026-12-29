@@ -307,6 +307,17 @@ pub fn paint_tab(ui: &egui::Ui, rect: Rect, interaction: &Interaction, selection
     lerp_color(lerp_color(palette.text_muted, palette.text, interaction.hover), palette.text_bright, selection)
 }
 
+/// Paints an entry of the vertical menu: [`paint_tab`]'s colours with the ember line at the left edge. Returns the colour
+/// of its icon and label.
+pub fn paint_menu_entry(ui: &egui::Ui, rect: Rect, interaction: &Interaction, selection: f32) -> Color32 {
+    let palette = Palette::of(ui);
+    ui.painter().rect_filled(rect, 0.0, palette.ornament.gamma_multiply(0.12 * interaction.hover * (1.0 - selection)));
+    ui.painter().rect_filled(rect, 0.0, palette.primary.rest.top.gamma_multiply((0.45 * selection).max(0.35 * interaction.press)));
+    ui.painter().rect_filled(Rect::from_min_size(rect.min, egui::vec2(3.0, rect.height())), 0.0, palette.ember.gamma_multiply(selection));
+    interaction.paint_focus_ring(ui, rect.shrink(3.0));
+    lerp_color(lerp_color(palette.text_muted, palette.text, interaction.hover), palette.text_bright, selection)
+}
+
 /// A row of tabs with an underline under the selected one; returns true when the selection changed.
 pub fn tab_bar(ui: &mut egui::Ui, labels: &[&str], selected: &mut usize) -> bool {
     let palette = Palette::of(ui);

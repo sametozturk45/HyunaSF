@@ -1,5 +1,5 @@
-//! Checks of `special_item_group.txt` (chest contents, attribute sets of special items). The Rust server does not
-//! read the file yet; the rules are the original's (`ITEM_MANAGER::ReadSpecialDropItemFile`,
+//! Checks of `special_item_group.txt` (chest contents, attribute sets of special items). The Rust server reads the
+//! chests of the file (`hyunasf_game_service::treasure_chests`); the rules here are the original's (`ITEM_MANAGER::ReadSpecialDropItemFile`,
 //! `game/src/item_manager_read_tables.cpp:115`):
 //! * every group needs `Vnum` (otherwise the original refuses to boot); a second group with the same vnum is ignored;
 //! * `Type attr` rows are `<n> <apply type> <value>` with an apply name the server knows ([`APPLY_TYPE_SCRIPT_NAMES`]);

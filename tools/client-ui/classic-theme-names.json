@@ -1,5 +1,5 @@
 {
-  "description": "Klasik tema üreticisinin ad tablosu (hyunasf-tools classic-theme --names). Elle düzenlenir. screens: döküm ekran adı -> { screen: dosya adı, source: aynı adlı betik birden çok döküm klasöründeyse hangisinden üretileceği (uiscript ya da locale/common/ui; yazılmazsa ikincisi geçerlidir), identifiers: üretilen kimlik -> yeni kimlik, additional_parts: [{ parent: (yeni) üst kimlik, kind, identifier, classes, text, under_siblings: true ise parça üst parçasının ilk çocuğu olur (kardeşlerinin altında çizilir) }], state_rules: [{ selector, declarations: özellik -> değer }] ekran mantığının parçalara verdiği sınıfların görünümü (ekranın stil dosyasının sonuna yazılır; seçiciler yeni kimlikleri kullanır), tooltip_texts: (yeni) düğme kimliği -> betikteki ipucunun yerine geçen yazı, centered: true ise pencere betikteki konumu yerine ekranın ortasında açılır (orijinalde SetCenterPosition) }. Tabloda olmayan her şey üreticinin kuralıyla kalır; ekranda olmayan kaynak kimlik ya da çakışan yeni ad üretimi durdurur. Sözleşme: docs/client/ui.md, 'Kimlik sözleşmesi'.",
+  "description": "Klasik tema üreticisinin ad tablosu (hyunasf-tools classic-theme --names). Elle düzenlenir. screens: döküm ekran adı -> { screen: dosya adı, source: aynı adlı betik birden çok döküm klasöründeyse hangisinden üretileceği (uiscript ya da locale/common/ui; yazılmazsa ikincisi geçerlidir), identifiers: üretilen kimlik -> yeni kimlik, additional_parts: [{ parent: (yeni) üst kimlik, kind, identifier, classes, text, under_siblings: true ise parça üst parçasının ilk çocuğu olur (kardeşlerinin altında çizilir) }], state_rules: [{ selector, declarations: özellik -> değer }] ekran mantığının parçalara verdiği sınıfların görünümü (ekranın stil dosyasının sonuna yazılır; seçiciler yeni kimlikleri kullanır), tooltip_texts: (yeni) düğme kimliği -> betikteki ipucunun yerine geçen yazı, texts: (yeni) kimlik -> parçanın betikteki kendi yazısının yerine geçen yazı, centered: true ise pencere betikteki konumu yerine ekranın ortasında açılır (orijinalde SetCenterPosition) }. Tabloda olmayan her şey üreticinin kuralıyla kalır; ekranda olmayan kaynak kimlik ya da çakışan yeni ad üretimi durdurur. Sözleşme: docs/client/ui.md, 'Kimlik sözleşmesi'.",
   "screens": {
     "inventorywindowex": {
       "screen": "inventory",
@@ -2422,6 +2422,576 @@
           }
         }
       ]
+    },
+    "whisperdialog": {
+      "screen": "whisper",
+      "identifiers": {
+        "whisper-dialog": "whisper-window",
+        "titlename": "partner-name",
+        "titlename-edit": "address-input",
+        "gamemastermark": "game-master-mark",
+        "acceptbutton": "address-accept",
+        "minimizebutton": "minimize-button",
+        "closebutton": "close-button",
+        "scrollbar": "whisper-scroll-bar",
+        "scrollbar-handle": "whisper-scroll-bar-handle",
+        "scrollbar-up": "whisper-scroll-bar-up",
+        "scrollbar-down": "whisper-scroll-bar-down",
+        "editbar": "edit-bar",
+        "chatline": "whisper-input",
+        "sendbutton": "whisper-send"
+      },
+      "additional_parts": [
+        {
+          "parent": "board",
+          "kind": "list",
+          "identifier": "whisper-lines"
+        },
+        {
+          "parent": "whisper-lines",
+          "kind": "text",
+          "identifier": "whisper-line",
+          "classes": [
+            "line"
+          ]
+        },
+        {
+          "parent": "board",
+          "kind": "panel",
+          "identifier": "whisper-grip"
+        }
+      ],
+      "state_rules": [
+        {
+          "selector": "#whisper-window",
+          "declarations": {
+            "width": "auto",
+            "height": "auto"
+          }
+        },
+        {
+          "selector": "#board",
+          "declarations": {
+            "width": "100%",
+            "height": "100%"
+          }
+        },
+        {
+          "selector": "#ignorebutton, #reportviolentwhisperbutton",
+          "declarations": {
+            "display": "none"
+          }
+        },
+        {
+          "selector": "#minimize-button",
+          "declarations": {
+            "left": "100%",
+            "margin": "0 0 0 -42"
+          }
+        },
+        {
+          "selector": "#close-button",
+          "declarations": {
+            "left": "100%",
+            "margin": "0 0 0 -24"
+          }
+        },
+        {
+          "selector": "#whisper-lines",
+          "declarations": {
+            "left": "20",
+            "top": "36",
+            "right": "30",
+            "bottom": "64"
+          }
+        },
+        {
+          "selector": "#whisper-lines .line",
+          "declarations": {
+            "position": "flow",
+            "text-wrap": "wrap",
+            "line-height": "15"
+          }
+        },
+        {
+          "selector": "#whisper-scroll-bar",
+          "declarations": {
+            "left": "100%",
+            "bottom": "65",
+            "height": "auto",
+            "margin": "0 0 0 -25"
+          }
+        },
+        {
+          "selector": "#edit-bar",
+          "declarations": {
+            "top": "auto",
+            "right": "8",
+            "bottom": "10",
+            "width": "auto"
+          }
+        },
+        {
+          "selector": "#whisper-input",
+          "declarations": {
+            "right": "67",
+            "width": "auto",
+            "text-wrap": "wrap",
+            "line-height": "13"
+          }
+        },
+        {
+          "selector": "#whisper-send",
+          "declarations": {
+            "left": "100%",
+            "margin": "0 0 0 -62"
+          }
+        },
+        {
+          "selector": "#whisper-grip",
+          "declarations": {
+            "right": "0",
+            "bottom": "0",
+            "width": "20",
+            "height": "20",
+            "drag": "part"
+          }
+        }
+      ]
+    },
+    "exchangedialog_new": {
+      "screen": "trade",
+      "identifiers": {
+        "exchange-dialog": "trade",
+        "title-name": "title",
+        "owner-slot": "own-items",
+        "owner-money": "own-gold-button",
+        "owner-money-value": "own-gold",
+        "owner-cheque": "own-cheque-button",
+        "owner-cheque-value": "own-cheque",
+        "owner-gem": "own-gem-button",
+        "owner-gem-value": "own-gem",
+        "owner-accept-light": "own-accept-light",
+        "target-slot": "partner-items",
+        "target-money-value": "partner-gold",
+        "target-cheque-value": "partner-cheque",
+        "target-gem-value": "partner-gem",
+        "target-accept-light": "partner-accept-light",
+        "owner-accept-button": "accept-button"
+      },
+      "centered": true,
+      "texts": {
+        "str-owner-gem": "@GEM_SYSTEM_NAME",
+        "str-target-gem": "@GEM_SYSTEM_NAME"
+      },
+      "additional_parts": [
+        {
+          "parent": "board",
+          "kind": "tooltip",
+          "identifier": "item-tooltip",
+          "classes": [
+            "item-tooltip",
+            "thin-board"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "special-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "description"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "condition"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "normal"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "positive"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "rare-bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "negative"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "disabled"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-name"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "socket"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "gold-socket"
+          ]
+        }
+      ],
+      "state_rules": [
+        {
+          "selector": "#own-accept-light, #partner-accept-light",
+          "declarations": {
+            "pointer": "none"
+          }
+        },
+        {
+          "selector": "#own-accept-light:selected, #partner-accept-light:selected",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/accept_button_on.sub\""
+          }
+        },
+        {
+          "selector": "#accept-button:disabled",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/public/small_button_03.sub\""
+          }
+        }
+      ]
+    },
+    "safeboxwindow": {
+      "screen": "storage",
+      "identifiers": {
+        "safebox-window": "storage-window",
+        "title-name": "title",
+        "exit-button": "close-button"
+      },
+      "additional_parts": [
+        {
+          "parent": "board",
+          "kind": "slots",
+          "identifier": "items"
+        },
+        {
+          "parent": "board",
+          "kind": "button",
+          "identifier": "page-1"
+        },
+        {
+          "parent": "page-1",
+          "kind": "text",
+          "classes": [
+            "button-label"
+          ],
+          "text": "I"
+        },
+        {
+          "parent": "board",
+          "kind": "button",
+          "identifier": "page-2"
+        },
+        {
+          "parent": "page-2",
+          "kind": "text",
+          "classes": [
+            "button-label"
+          ],
+          "text": "II"
+        },
+        {
+          "parent": "board",
+          "kind": "button",
+          "identifier": "page-3"
+        },
+        {
+          "parent": "page-3",
+          "kind": "text",
+          "classes": [
+            "button-label"
+          ],
+          "text": "III"
+        },
+        {
+          "parent": "board",
+          "kind": "tooltip",
+          "identifier": "item-tooltip",
+          "classes": [
+            "item-tooltip",
+            "thin-board"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "special-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "description"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "condition"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "normal"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "positive"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "rare-bonus"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "negative"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "disabled"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-title"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "look-name"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "socket"
+          ]
+        },
+        {
+          "parent": "item-tooltip",
+          "kind": "text",
+          "classes": [
+            "gold-socket"
+          ]
+        }
+      ],
+      "state_rules": [
+        {
+          "selector": "#storage-window, #board",
+          "declarations": {
+            "height": "418"
+          }
+        },
+        {
+          "selector": "#storage-window.mall",
+          "declarations": {
+            "left": "284"
+          }
+        },
+        {
+          "selector": "#items",
+          "declarations": {
+            "left": "8",
+            "top": "35",
+            "columns": "5",
+            "rows": "9",
+            "cell-size": "32",
+            "image": "\"d:/ymir work/ui/public/Slot_Base.sub\"",
+            "image-fit": "tile"
+          }
+        },
+        {
+          "selector": "#page-1, #page-2, #page-3",
+          "declarations": {
+            "top": "335",
+            "image": "\"d:/ymir work/ui/game/windows/tab_button_middle_01.sub\""
+          }
+        },
+        {
+          "selector": "#page-1:hover, #page-2:hover, #page-3:hover",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/tab_button_middle_02.sub\""
+          }
+        },
+        {
+          "selector": "#page-1:pressed, #page-1:selected, #page-2:pressed, #page-2:selected, #page-3:pressed, #page-3:selected",
+          "declarations": {
+            "image": "\"d:/ymir work/ui/game/windows/tab_button_middle_03.sub\""
+          }
+        },
+        {
+          "selector": "#page-1",
+          "declarations": {
+            "left": "10"
+          }
+        },
+        {
+          "selector": "#page-2",
+          "declarations": {
+            "left": "62"
+          }
+        },
+        {
+          "selector": "#page-3",
+          "declarations": {
+            "left": "114"
+          }
+        },
+        {
+          "selector": "#change-password-button",
+          "declarations": {
+            "top": "360"
+          }
+        },
+        {
+          "selector": "#close-button",
+          "declarations": {
+            "top": "381"
+          }
+        }
+      ]
+    },
+    "passworddialog": {
+      "screen": "storage-password",
+      "identifiers": {
+        "title-name": "title",
+        "password-value": "password",
+        "desc1": "description",
+        "accept-button": "accept",
+        "cancel-button": "cancel"
+      },
+      "centered": true,
+      "texts": {
+        "title": "Depo Şifresi"
+      },
+      "state_rules": [
+        {
+          "selector": "#description",
+          "declarations": {
+            "left": "8",
+            "width": "234",
+            "text-wrap": "wrap",
+            "line-height": "12"
+          }
+        },
+        {
+          "selector": "#desc2",
+          "declarations": {
+            "display": "none"
+          }
+        }
+      ]
+    },
+    "changepassworddialog": {
+      "screen": "storage-password-change",
+      "identifiers": {
+        "title-name": "title",
+        "old-password-value": "old-password",
+        "new-password-value": "new-password",
+        "new-password-check-value": "new-password-again",
+        "accept-button": "accept",
+        "cancel-button": "cancel"
+      },
+      "centered": true
     }
   }
 }

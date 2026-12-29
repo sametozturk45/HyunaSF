@@ -7,13 +7,15 @@
 //! | spawns, mob groups  | `map/<map>/{regen,npc,boss,stone}.txt`, `group*.txt` | `hyunasf_game_service::spawn_rules` ([`spawns`])   |
 //! | quest items         | `quest/object/**`                                  | the scripts themselves ([`quest_items`])            |
 //! | upgrades, bonuses, shops | database                                      | `src/db/src/repository/boot.rs` ([`database`])      |
-//! | chests, crafting, blends, fishing | `special_item_group.txt`, `cube.txt`, `blend.txt`, `fishing.txt` | nothing yet: the Rust server does not read them, so their numbers are passed on as file values |
+//! | chests              | `special_item_group.txt`                           | `hyunasf_game_service::treasure_chests` ([`chests`]) |
+//! | crafting, blends, fishing | `cube.txt`, `blend.txt`, `fishing.txt` | nothing yet: the Rust server does not read them, so their numbers are passed on as file values |
 //!
 //! [`GameDataIndex::load`] reads the files (never the database) and never fails as a whole: a source that cannot be
 //! read is listed in [`GameDataIndex::load_problems`] and contributes nothing. The database part is
 //! [`database::DatabaseTables`], loaded separately so a program can retry it.
 
 pub mod catalog;
+pub mod chests;
 pub mod database;
 pub mod drops;
 pub mod quest_items;
@@ -37,6 +39,7 @@ use crate::proto::kind::ProtoKind;
 use crate::proto::loader::read_proto_files;
 use crate::quest::loader::read_object_tree;
 use catalog::{ItemCatalog, MobCatalog};
+use chests::ChestIndex;
 use drops::DropIndex;
 use quest_items::QuestItemIndex;
 use spawns::{SPAWN_FILES, SpawnIndex, parse_map_index};
@@ -48,24 +51,18 @@ pub struct SourceProblem {
     pub message: String,
 }
 
-/// A chest group that holds an item: the group and the row.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ChestReference {
-    /// Position in [`GameDataIndex::special_item_groups`].
-    pub group_position: usize,
-    pub row_position: usize,
-}
-
 #[derive(Debug, Clone, Default)]
 pub struct GameDataIndex {
     pub items: ItemCatalog,
     pub mobs: MobCatalog,
     pub drops: DropIndex,
+    pub chests: ChestIndex,
     pub spawns: SpawnIndex,
     pub quest_items: QuestItemIndex,
     special_item_groups: Vec<SpecialItemGroup>,
     groups_by_vnum: BTreeMap<u32, Vec<usize>>,
-    groups_by_content: BTreeMap<u32, Vec<ChestReference>>,
+    /// Item vnum -> positions of the groups that name it.
+    groups_by_content: BTreeMap<u32, BTreeSet<usize>>,
     cube_recipes: Vec<CubeRecipe>,
     recipes_by_reward: BTreeMap<u32, Vec<usize>>,
     recipes_by_material: BTreeMap<u32, Vec<usize>>,
@@ -122,6 +119,7 @@ impl GameDataIndex {
         };
 
         let mut index = Self::build(items, mobs, &texts);
+        problems.extend(index.chests.skipped_rows.iter().map(|row| SourceProblem { source: "special_item_group.txt".to_string(), message: row.clone() }));
         index.load_problems = problems;
         index.spawns = load_spawns(&locale.join("map"), &group_text, &group_group_text, &mut index.load_problems);
         match read_object_tree(&paths.quest_directory()) {
@@ -141,15 +139,14 @@ impl GameDataIndex {
             items.vnum_by_name(&bytes)
         };
         let drops = DropIndex::parse(&texts.mob_drops, &texts.etc_drops, &resolve_item, &mobs);
+        let chests = ChestIndex::parse(&texts.special_item_groups, &resolve_item, &items);
         let special_item_groups = parse_special_item_groups(&texts.special_item_groups).groups;
         let mut groups_by_vnum: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
-        let mut groups_by_content: BTreeMap<u32, Vec<ChestReference>> = BTreeMap::new();
+        let mut groups_by_content: BTreeMap<u32, BTreeSet<usize>> = BTreeMap::new();
         for (group_position, group) in special_item_groups.iter().enumerate() {
             groups_by_vnum.entry(group.vnum).or_default().push(group_position);
-            for (row_position, row) in group.rows.iter().enumerate() {
-                if let Some(vnum) = row.item_vnum() {
-                    groups_by_content.entry(items.canonical_vnum(vnum)).or_default().push(ChestReference { group_position, row_position });
-                }
+            for vnum in group.rows.iter().filter_map(|row| row.item_vnum()) {
+                groups_by_content.entry(items.canonical_vnum(vnum)).or_default().insert(group_position);
             }
         }
         let cube_recipes = parse_cube_recipes(&texts.cube).recipes;
@@ -167,6 +164,7 @@ impl GameDataIndex {
             items,
             mobs,
             drops,
+            chests,
             special_item_groups,
             groups_by_vnum,
             groups_by_content,
@@ -187,15 +185,15 @@ impl GameDataIndex {
         &self.special_item_groups
     }
 
-    /// The groups an item opens: the groups whose `Vnum` is the item's vnum (that is how the data ties a chest to
-    /// its contents).
-    pub fn chest_contents(&self, item_vnum: u32) -> Vec<&SpecialItemGroup> {
+    /// The groups of `special_item_group.txt` with this number, as the file wrote them. Whether the item is a chest and
+    /// what comes out of it is in [`Self::chests`].
+    pub fn groups_numbered(&self, item_vnum: u32) -> Vec<&SpecialItemGroup> {
         self.groups_by_vnum.get(&item_vnum).into_iter().flatten().map(|position| &self.special_item_groups[*position]).collect()
     }
 
-    /// The groups that hold `item_vnum`, with the row.
-    pub fn groups_containing(&self, item_vnum: u32) -> Vec<(&SpecialItemGroup, usize)> {
-        self.groups_by_content.get(&self.items.canonical_vnum(item_vnum)).into_iter().flatten().map(|reference| (&self.special_item_groups[reference.group_position], reference.row_position)).collect()
+    /// The groups of `special_item_group.txt` that name `item_vnum`, chests or not.
+    pub fn groups_containing(&self, item_vnum: u32) -> Vec<&SpecialItemGroup> {
+        self.groups_by_content.get(&self.items.canonical_vnum(item_vnum)).into_iter().flatten().map(|position| &self.special_item_groups[*position]).collect()
     }
 
     pub fn cube_recipes(&self) -> &[CubeRecipe] {
@@ -224,14 +222,14 @@ impl GameDataIndex {
         self.drops.dropped_item_vnums().collect()
     }
 
-    /// Items that are in at least one group of an item that exists (a chest).
+    /// Items that are in at least one chest.
     pub fn chest_content_item_vnums(&self) -> BTreeSet<u32> {
-        self.groups_by_content.iter().filter(|(_, references)| references.iter().any(|reference| self.items.contains(self.special_item_groups[reference.group_position].vnum))).map(|(vnum, _)| *vnum).collect()
+        self.chests.content_item_vnums().collect()
     }
 
-    /// Items that open a group.
+    /// Items that are chests with known contents.
     pub fn chest_item_vnums(&self) -> BTreeSet<u32> {
-        self.groups_by_vnum.keys().copied().filter(|vnum| self.items.contains(*vnum)).collect()
+        self.chests.iter().map(|chest| chest.vnum).collect()
     }
 
     /// Items a cube recipe makes.
@@ -294,12 +292,16 @@ fn load_spawns(map_directory: &Path, group_text: &str, group_group_text: &str, p
 
 #[cfg(test)]
 mod tests {
+    use hyunasf_protocol::generated::constants::ITEM_GIFTBOX;
+    use hyunasf_protocol::generated::tables::ItemTable;
+
     use super::catalog::test_support::{item, mob};
     use super::*;
 
     #[test]
     fn file_relations_are_indexed_both_ways() {
-        let items = ItemCatalog::from_tables(&[item(50006, 0, "chest", 0, 0), item(27001, 0, "potion", 0, 0), item(19, 0, "sword", 0, 0), item(30001, 0, "ore", 0, 0)]);
+        let chest = ItemTable { kind: ITEM_GIFTBOX as u8, ..item(50006, 0, "chest", 0, 0) };
+        let items = ItemCatalog::from_tables(&[chest, item(27001, 0, "potion", 0, 0), item(19, 0, "sword", 0, 0), item(30001, 0, "ore", 0, 0)]);
         let mobs = MobCatalog::from_tables(&[mob(101, 0)]);
         let texts = GameDataTexts {
             mob_drops: "Group a\n{\n\tMob\t101\n\tType\tdrop\n\t1\tpotion\t1\t40\n}\n".to_string(),
@@ -310,9 +312,12 @@ mod tests {
         let index = GameDataIndex::build(items, mobs, &texts);
         // The drop row names the item by its internal name.
         assert_eq!(index.drops.of_mob(101)[0].item_vnum, 27001);
-        assert_eq!(index.chest_contents(50006)[0].rows.len(), 2);
-        let (group, row) = index.groups_containing(27001)[0];
-        assert_eq!((group.vnum, group.rows[row].count), (50006, Some(5)));
+        // The file has two rows; the server does not know what `exp` is and leaves that one out.
+        assert_eq!(index.groups_numbered(50006)[0].rows.len(), 2);
+        assert_eq!((index.chests.get(50006).unwrap().rows.len(), index.chests.skipped_rows.len()), (1, 1));
+        assert_eq!(index.groups_containing(27001)[0].vnum, 50006);
+        let (chest, row) = index.chests.holding(27001)[0];
+        assert_eq!((chest.vnum, row.count, row.chance_percent), (50006, 5, 100.0));
         assert_eq!(index.chest_item_vnums(), BTreeSet::from([50006]));
         // Group 99999 is not an item, so its content is not "from a chest".
         assert_eq!(index.chest_content_item_vnums(), BTreeSet::from([27001]));

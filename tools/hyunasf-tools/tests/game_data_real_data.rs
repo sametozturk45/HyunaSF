@@ -3,6 +3,7 @@
 
 use hyunasf_tools::context::DataPaths;
 use hyunasf_tools::game_data::GameDataIndex;
+use hyunasf_tools::game_data::chests::ChestChoice;
 use hyunasf_tools::game_data::database::{DatabaseTables, attribute_set_of};
 
 fn load() -> Option<(DataPaths, GameDataIndex)> {
@@ -41,6 +42,23 @@ fn files_are_indexed_with_plausible_relations() {
     let dropped = *index.droppable_item_vnums().iter().next().unwrap();
     let source = index.drops.of_item(dropped)[0];
     assert!(index.drops.of_mob(source.mob_vnum).iter().any(|drop| drop.item_vnum == dropped));
+}
+
+#[test]
+fn every_chest_has_chances_that_add_up() {
+    let Some((_, index)) = load() else { return };
+    assert!(index.chests.len() > 200, "{}", index.chests.len());
+    for chest in index.chests.iter() {
+        assert!(!chest.rows.is_empty(), "{chest:?}");
+        assert!(chest.rows.iter().all(|row| row.chance_percent > 0.0 && row.chance_percent <= 100.0), "{chest:?}");
+        if chest.choice == ChestChoice::OneRow {
+            let total: f64 = chest.rows.iter().map(|row| row.chance_percent).sum();
+            assert!((total - 100.0).abs() < 1e-6, "{}: {total}", chest.vnum);
+        }
+    }
+    // The box that needs a key is not opened by the server yet; an armor whose number an old group carries is no chest.
+    assert!(!index.chests.get(50012).unwrap().is_opened_by_server);
+    assert!(index.chests.get(10000).is_none() && !index.groups_numbered(10000).is_empty());
 }
 
 #[test]

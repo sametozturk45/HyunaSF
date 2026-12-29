@@ -3,7 +3,7 @@
 //! * `item <vnum>` – where an item comes from and what it is used for;
 //! * `mob <vnum>` – what a mob drops and where it spawns.
 //!
-//! Numbers of the files the Rust server does not read yet (chests, crafting, blends, fishing) are printed as file
+//! Numbers of the files the Rust server does not read yet (crafting, blends, fishing) are printed as file
 //! values, without a percent sign.
 
 use std::io::{self, Write};
@@ -16,6 +16,7 @@ use super::{CommandOutcome, ToolCommand};
 use crate::context::ToolContext;
 use crate::formats::cube_recipes::CubeRecipe;
 use crate::formats::special_item_group::{SpecialItemGroup, SpecialItemGroupTarget};
+use crate::game_data::chests::{Chest, ChestChoice, ChestContentKind, ChestRow};
 use crate::game_data::database::{DatabaseTables, PossibleBonus, RefineStep, ShopOffer, attribute_set_of};
 use crate::game_data::drops::MobDrop;
 use crate::game_data::quest_items::{QuestItemReference, QuestTrigger};
@@ -58,6 +59,27 @@ fn write_drops(output: &mut dyn Write, drops: &[MobDrop], first_column: &str, fi
     table.write_to(output)
 }
 
+fn write_chest(output: &mut dyn Write, chest: &Chest) -> io::Result<()> {
+    let choice = match chest.choice {
+        ChestChoice::OneRow => "biri çıkar",
+        ChestChoice::EachRow => "her biri ayrı ayrı çıkabilir",
+    };
+    writeln!(output, "sandık açılınca ({choice}):")?;
+    if !chest.is_opened_by_server {
+        writeln!(output, "(anahtarla açılan kutu; sunucu bunu henüz açmıyor)")?;
+    }
+    let mut table = TextTable::new(["içerik", "adet", "şans", "dosyadaki değer"]);
+    for row in &chest.rows {
+        let content = match row.kind {
+            ChestContentKind::Item => row.vnum.to_string(),
+            ChestContentKind::Monster => format!("canavar {}", row.vnum),
+        };
+        table.add_row([content, row.count.to_string(), percent(row.chance_percent), row.server_value.to_string()]);
+    }
+    table.write_to(output)
+}
+
+/// A group as the file wrote it, for the groups that are no chest.
 fn write_group(output: &mut dyn Write, group: &SpecialItemGroup) -> io::Result<()> {
     writeln!(output, "grup {} ({}), tür: {}", group.vnum, group.name, group.group_type.as_deref().unwrap_or("-"))?;
     let mut table = TextTable::new(["#", "içerik", "adet", "dosyadaki değer"]);
@@ -122,11 +144,26 @@ impl Report for SummaryReport {
     }
 }
 
+/// A chest an item comes out of.
+#[derive(Serialize)]
+struct ChestSource<'index> {
+    chest_vnum: u32,
+    choice: ChestChoice,
+    is_opened_by_server: bool,
+    #[serde(flatten)]
+    row: &'index ChestRow,
+}
+
 #[derive(Serialize)]
 struct ItemReport<'index> {
     vnum: u32,
     dropped_by: Vec<&'index MobDrop>,
+    /// What comes out when the item is a chest.
+    chest: Option<&'index Chest>,
+    in_chests: Vec<ChestSource<'index>>,
+    /// The groups of `special_item_group.txt` that name the item, as the file wrote them (chests or not).
     in_groups: Vec<&'index SpecialItemGroup>,
+    /// The groups with the number of the item, as the file wrote them (chests or not).
     opens_groups: Vec<&'index SpecialItemGroup>,
     crafted_by: Vec<&'index CubeRecipe>,
     material_of: Vec<&'index CubeRecipe>,
@@ -148,12 +185,26 @@ impl Report for ItemReport<'_> {
             let drops: Vec<MobDrop> = self.dropped_by.iter().map(|drop| (*drop).clone()).collect();
             write_drops(output, &drops, "canavar", |drop| drop.mob_vnum)?;
         }
-        if !self.in_groups.is_empty() {
-            writeln!(output, "\niçinde bulunduğu gruplar: {}", self.in_groups.iter().map(|group| group.vnum.to_string()).collect::<Vec<_>>().join(", "))?;
+        if !self.in_chests.is_empty() {
+            writeln!(output, "\niçinden çıktığı sandıklar:")?;
+            let mut table = TextTable::new(["sandık", "adet", "şans"]);
+            for source in &self.in_chests {
+                table.add_row([source.chest_vnum.to_string(), source.row.count.to_string(), percent(source.row.chance_percent)]);
+            }
+            table.write_to(output)?;
         }
-        for group in &self.opens_groups {
-            writeln!(output, "\naçınca çıkanlar:")?;
-            write_group(output, group)?;
+        let other_groups: Vec<String> = self.in_groups.iter().filter(|group| !self.in_chests.iter().any(|source| source.chest_vnum == group.vnum)).map(|group| group.vnum.to_string()).collect();
+        if !other_groups.is_empty() {
+            writeln!(output, "\nadının geçtiği, ama oyunda ondan çıkmadığı gruplar: {}", other_groups.join(", "))?;
+        }
+        if let Some(chest) = self.chest {
+            writeln!(output)?;
+            write_chest(output, chest)?;
+        } else {
+            for group in &self.opens_groups {
+                writeln!(output, "\naynı numaralı grup (eşya sandık değil, sayılar dosyadaki gibi):")?;
+                write_group(output, group)?;
+            }
         }
         if !self.crafted_by.is_empty() {
             writeln!(output, "\nüretildiği tarifler:")?;
@@ -253,7 +304,7 @@ impl ToolCommand for GameDataCommand {
             .subcommand(Command::new("summary").about("Kaynak başına kayıt sayıları, okunamayan dosyalar, veritabanı durumu"))
             .subcommand(vnum_command("item", "Bir eşyanın kaynakları ve kullanım yerleri"))
             .subcommand(vnum_command("mob", "Bir canavarın düşürdükleri ve doğduğu haritalar"))
-            .after_help("Örnekler:\n  hyunasf-tools game-data summary\n  hyunasf-tools game-data item 27001\n  hyunasf-tools game-data mob 691 --no-database\n\nŞanslar sunucunun Rust kodundaki kurallarla hesaplanır (drop_tables). Sandık, cube, blend ve fishing dosyalarını\nRust sunucusu henüz okumadığı için o sayılar yorumlanmadan, dosyadaki değer olarak gösterilir.")
+            .after_help("Örnekler:\n  hyunasf-tools game-data summary\n  hyunasf-tools game-data item 27001\n  hyunasf-tools game-data mob 691 --no-database\n\nŞanslar sunucunun Rust kodundaki kurallarla hesaplanır (drop_tables, treasure_chests). cube, blend ve fishing\ndosyalarını Rust sunucusu henüz okumadığı için o sayılar yorumlanmadan, dosyadaki değer olarak gösterilir.")
     }
 
     fn run(&self, arguments: &ArgMatches, context: &ToolContext) -> Result<CommandOutcome> {
@@ -293,8 +344,10 @@ impl ToolCommand for GameDataCommand {
                 context.emit(&ItemReport {
                     vnum,
                     dropped_by: index.drops.of_item(facts.vnum),
-                    in_groups: index.groups_containing(vnum).into_iter().map(|(group, _)| group).collect(),
-                    opens_groups: index.chest_contents(facts.vnum),
+                    chest: index.chests.get(vnum),
+                    in_chests: index.chests.holding(facts.vnum).into_iter().map(|(chest, row)| ChestSource { chest_vnum: chest.vnum, choice: chest.choice, is_opened_by_server: chest.is_opened_by_server, row }).collect(),
+                    in_groups: index.groups_containing(vnum),
+                    opens_groups: index.groups_numbered(vnum),
                     crafted_by: index.recipes_rewarding(facts.vnum),
                     material_of: index.recipes_using(facts.vnum),
                     quests: index.quest_items.of_item(facts.vnum),

@@ -1,7 +1,8 @@
 //! Reader for `special_item_group.txt` (what chests and similar items hold).
 //!
-//! The Rust server has no counterpart yet (see `docs/progress/tools-requests.md`), so only the structure visible in
-//! the data is read and every number is kept as the file wrote it; nothing here says how the server rolls a group.
+//! What a chest gives and how likely comes from the server's own reader (`hyunasf_game_service::treasure_chests`, used by
+//! `game_data::chests`). This reader is for the whole file as written, with the groups that are no chests (`attr`,
+//! `quest`, `special`) and the rows the server leaves out; nothing here says how the server rolls a group.
 //!
 //! ```text
 //! Group <name>

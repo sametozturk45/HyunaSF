@@ -1,7 +1,7 @@
-//! The bar at the top: the seal, back and forward, one tab per page in three groups, the search and the settings. Tabs
-//! give up their icons and then their words as the window gets narrower; the open page always keeps its name.
+//! The bar at the top (menu button, seal, back and forward, search, settings) and the menu on the left with one entry per
+//! page in four groups. The menu button expands the menu to icons with names or collapses it to the icons alone.
 
-use eframe::egui::{self, Align2, Color32, Rect, Sense, Vec2};
+use eframe::egui::{self, Align2, Rect, Sense, Vec2};
 
 use super::icons::{self, Icon};
 use super::ornaments;
@@ -84,60 +84,67 @@ pub enum NavigationAction {
     Forward,
     OpenSearch,
     OpenSettings,
+    /// Expand the menu, or collapse it to its icons.
+    ToggleMenu,
 }
 
 /// Height of the bar.
 pub const HEIGHT: f32 = 60.0;
-const TAB_HEIGHT: f32 = 40.0;
-const ICON_SIDE: f32 = 17.0;
-/// Space a group's gem takes.
-const GROUP_GAP: f32 = 21.0;
+/// Width of the menu with the icons alone, and with the names.
+const COLLAPSED_WIDTH: f32 = 60.0;
+const EXPANDED_WIDTH: f32 = 208.0;
+/// From this window width on the menu starts expanded, until the user decides.
+const EXPANDED_MINIMUM_WINDOW_WIDTH: f32 = 1100.0;
+const ENTRY_HEIGHT: f32 = 40.0;
+const ICON_SIDE: f32 = 18.0;
+/// Empty space between two groups.
+const GROUP_GAP: f32 = 10.0;
 
-/// How much a tab shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Detail {
-    IconAndLabel,
-    Label,
-    /// The open page still shows its label.
-    Icon,
+/// Whether the menu shows the names: the user's choice, or what suits the window as long as there is none.
+pub fn is_menu_expanded(choice: Option<bool>, window_width: f32) -> bool {
+    choice.unwrap_or(window_width >= EXPANDED_MINIMUM_WINDOW_WIDTH)
 }
 
-/// Width of a tab whose label is `label_width` wide.
-fn tab_width(detail: Detail, open: bool, label_width: f32) -> f32 {
-    match detail {
-        Detail::IconAndLabel => label_width + ICON_SIDE + 31.0,
-        Detail::Label => label_width + 24.0,
-        Detail::Icon if open => label_width + ICON_SIDE + 31.0,
-        Detail::Icon => ICON_SIDE + 22.0,
-    }
+/// Width of the menu on its way between collapsed (0) and expanded (1).
+pub fn menu_width(expansion: f32) -> f32 {
+    egui::lerp(COLLAPSED_WIDTH..=EXPANDED_WIDTH, expansion)
 }
 
-/// The most detailed look whose tabs fit into `available`.
-fn detail_that_fits(available: f32, label_widths: &[(Page, f32)], current: Page) -> Detail {
-    let gaps = GROUP_GAP * (GROUPS.len() - 1) as f32;
-    let width = |detail: Detail| label_widths.iter().map(|(page, width)| tab_width(detail, *page == current, *width)).sum::<f32>() + gaps;
-    [Detail::IconAndLabel, Detail::Label].into_iter().find(|detail| width(*detail) <= available).unwrap_or(Detail::Icon)
-}
-
-/// One page's tab; returns true when clicked.
-fn tab(ui: &mut egui::Ui, page: Page, selected: bool, detail: Detail) -> bool {
-    let galley = ui.painter().layout_no_wrap(page.label().to_string(), theme::medium(text_size::BODY), Color32::PLACEHOLDER);
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(tab_width(detail, selected, galley.size().x), TAB_HEIGHT), Sense::click());
+/// One page's entry; returns true when clicked. The icon stays in its place while the menu changes its width.
+fn menu_entry(ui: &mut egui::Ui, page: Page, selected: bool, expansion: f32) -> bool {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ENTRY_HEIGHT), Sense::click());
+    response.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, selected, page.label()));
     let interaction = Interaction::of(ui, &response);
     let selection = ui.ctx().animate_bool_with_time(response.id.with("selected"), selected, 0.15);
-    let color = widgets::paint_tab(ui, rect, &interaction, selection);
-    let (shows_icon, shows_label) = (detail != Detail::Label, detail != Detail::Icon || selected);
-    let mut left = rect.left() + if shows_label { 12.0 } else { 11.0 };
-    if shows_icon {
-        icons::paint(ui.painter(), Rect::from_center_size(egui::pos2(left + ICON_SIDE / 2.0, rect.center().y), Vec2::splat(ICON_SIDE)), page.icon(), color);
-        left += ICON_SIDE + 7.0;
-    }
-    if shows_label {
-        ui.painter().galley(egui::pos2(left, rect.center().y - galley.size().y / 2.0), galley, color);
+    let color = widgets::paint_menu_entry(ui, rect, &interaction, selection);
+    let icon_center = egui::pos2(rect.left() + COLLAPSED_WIDTH / 2.0, rect.center().y);
+    icons::paint(ui.painter(), Rect::from_center_size(icon_center, Vec2::splat(ICON_SIDE)), page.icon(), color);
+    if expansion > 0.0 {
+        ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())).text(egui::pos2(rect.left() + COLLAPSED_WIDTH - 4.0, rect.center().y), Align2::LEFT_CENTER, page.label(), theme::medium(text_size::BODY), color.gamma_multiply(expansion));
     }
     let response = interaction.finish(response);
-    let response = if shows_label { response } else { response.on_hover_text(page.label()) };
+    let response = if expansion < 1.0 { response.on_hover_text(page.label()) } else { response };
     response.clicked()
+}
+
+/// The menu on the left; returns the page that was clicked.
+pub fn show_menu(ui: &mut egui::Ui, current: Page, expansion: f32) -> Option<Page> {
+    let mut clicked = None;
+    egui::ScrollArea::vertical().id_salt("navigation_menu").auto_shrink(false).show(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        ui.add_space(spacing::MEDIUM);
+        for (position, group) in GROUPS.iter().enumerate() {
+            if position > 0 {
+                ui.add_space(GROUP_GAP);
+            }
+            for page in *group {
+                if menu_entry(ui, *page, *page == current, expansion) {
+                    clicked = Some(*page);
+                }
+            }
+        }
+    });
+    clicked
 }
 
 /// What the history allows right now.
@@ -147,25 +154,27 @@ pub struct HistoryState {
     pub can_go_forward: bool,
 }
 
-pub fn show(ui: &mut egui::Ui, current: Page, version: &str, history: HistoryState) -> Option<NavigationAction> {
+pub fn show_bar(ui: &mut egui::Ui, menu_expanded: bool, version: &str, history: HistoryState) -> Option<NavigationAction> {
     let palette = Palette::of(ui);
     let mut action = None;
     let bar = ui.max_rect();
-    let wide = bar.width() >= 1180.0;
 
-    // Brand.
-    let seal = Rect::from_center_size(egui::pos2(bar.left() + 38.0, bar.center().y), Vec2::splat(44.0));
-    ui.painter().add(ornaments::seal(ui.ctx(), seal));
-    let mut left = seal.right() + spacing::SMALL;
-    if wide {
-        ui.painter().text(egui::pos2(left, bar.center().y - 9.0), Align2::LEFT_CENTER, "HyunaSF", theme::semibold(16.0), palette.text_bright);
-        ui.painter().text(egui::pos2(left, bar.center().y + 10.0), Align2::LEFT_CENTER, format!("ToolKit {version}"), theme::regular(text_size::TINY), palette.accent);
-        left += 84.0;
+    // The menu button stands above the menu's icons.
+    let menu_button = Rect::from_center_size(egui::pos2(bar.left() + COLLAPSED_WIDTH / 2.0, bar.center().y), Vec2::splat(34.0));
+    let tooltip = if menu_expanded { "Menüyü daralt (Ctrl+B)" } else { "Menüyü genişlet (Ctrl+B)" };
+    if ui.scope_builder(egui::UiBuilder::new().max_rect(menu_button), |ui| widgets::icon_button(ui, Icon::Menu, tooltip).clicked()).inner {
+        action = Some(NavigationAction::ToggleMenu);
     }
 
-    // The right end first: the tabs take what is left between the two.
+    // Brand.
+    let seal = Rect::from_center_size(egui::pos2(bar.left() + COLLAPSED_WIDTH + 22.0, bar.center().y), Vec2::splat(44.0));
+    ui.painter().add(ornaments::seal(ui.ctx(), seal));
+    let left = seal.right() + spacing::SMALL;
+    ui.painter().text(egui::pos2(left, bar.center().y - 9.0), Align2::LEFT_CENTER, "HyunaSF", theme::semibold(16.0), palette.text_bright);
+    ui.painter().text(egui::pos2(left, bar.center().y + 10.0), Align2::LEFT_CENTER, format!("ToolKit {version}"), theme::regular(text_size::TINY), palette.accent);
+
     let right_area = Rect::from_min_max(egui::pos2(left, bar.top()), egui::pos2(bar.right() - spacing::LARGE, bar.bottom()));
-    let right = ui.scope_builder(egui::UiBuilder::new().max_rect(right_area).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
+    ui.scope_builder(egui::UiBuilder::new().max_rect(right_area).layout(egui::Layout::right_to_left(egui::Align::Center)), |ui| {
         ui.spacing_mut().item_spacing.x = spacing::TINY;
         if widgets::icon_button(ui, Icon::Settings, "Ayarlar").clicked() {
             action = Some(NavigationAction::OpenSettings);
@@ -183,25 +192,6 @@ pub fn show(ui: &mut egui::Ui, current: Page, version: &str, history: HistorySta
                 action = Some(NavigationAction::Back);
             }
         });
-        ui.min_rect().left()
-    });
-
-    let tabs_area = Rect::from_min_max(egui::pos2(left, bar.top()), egui::pos2(right.inner - spacing::SMALL, bar.bottom()));
-    let label_widths: Vec<(Page, f32)> = Page::all().map(|page| (page, ui.painter().layout_no_wrap(page.label().to_string(), theme::medium(text_size::BODY), Color32::PLACEHOLDER).size().x)).collect();
-    let detail = detail_that_fits(tabs_area.width(), &label_widths, current);
-    ui.scope_builder(egui::UiBuilder::new().max_rect(tabs_area).layout(egui::Layout::left_to_right(egui::Align::Center)), |ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        for (position, group) in GROUPS.iter().enumerate() {
-            if position > 0 {
-                let (gap, _) = ui.allocate_exact_size(egui::vec2(GROUP_GAP, TAB_HEIGHT), Sense::hover());
-                ui.painter().add(ornaments::gem(ui.ctx(), gap.center()));
-            }
-            for page in *group {
-                if tab(ui, *page, *page == current, detail) {
-                    action = Some(NavigationAction::Open(*page));
-                }
-            }
-        }
     });
     action
 }
@@ -220,12 +210,16 @@ mod tests {
     }
 
     #[test]
-    fn tabs_shed_detail_as_the_bar_shrinks() {
-        let widths: Vec<(Page, f32)> = Page::all().map(|page| (page, 70.0)).collect();
-        assert_eq!(detail_that_fits(2000.0, &widths, Page::Home), Detail::IconAndLabel);
-        assert_eq!(detail_that_fits(920.0, &widths, Page::Home), Detail::Label);
-        assert_eq!(detail_that_fits(500.0, &widths, Page::Home), Detail::Icon);
-        let narrowest: f32 = widths.iter().map(|(page, width)| tab_width(Detail::Icon, *page == Page::Home, *width)).sum();
-        assert!(narrowest + 3.0 * GROUP_GAP < 620.0, "fits into the smallest window");
+    fn the_menu_follows_the_window_until_the_user_decides() {
+        assert!(is_menu_expanded(None, 1480.0));
+        assert!(!is_menu_expanded(None, 900.0));
+        assert!(is_menu_expanded(Some(true), 900.0));
+        assert!(!is_menu_expanded(Some(false), 1480.0));
+    }
+
+    #[test]
+    fn the_menu_grows_from_the_icons_to_the_names() {
+        assert_eq!(menu_width(0.0), COLLAPSED_WIDTH);
+        assert_eq!(menu_width(1.0), EXPANDED_WIDTH);
     }
 }

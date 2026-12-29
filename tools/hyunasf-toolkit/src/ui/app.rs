@@ -289,11 +289,12 @@ impl ToolkitApp {
 
     /// Back / forward by keyboard (`Alt+←`, `Alt+→`) and by the side buttons of the mouse; `Ctrl+K` opens the search.
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        let (back, forward, search) = ctx.input_mut(|input| {
+        let (back, forward, search, toggle_menu) = ctx.input_mut(|input| {
             (
                 input.consume_key(egui::Modifiers::ALT, egui::Key::ArrowLeft) || input.pointer.button_pressed(egui::PointerButton::Extra1),
                 input.consume_key(egui::Modifiers::ALT, egui::Key::ArrowRight) || input.pointer.button_pressed(egui::PointerButton::Extra2),
                 input.consume_key(egui::Modifiers::COMMAND, egui::Key::K),
+                input.consume_key(egui::Modifiers::COMMAND, egui::Key::B),
             )
         });
         if back && let Some(location) = self.history.go_back() {
@@ -305,6 +306,19 @@ impl ToolkitApp {
         if search {
             self.search_palette.open();
         }
+        if toggle_menu {
+            self.toggle_menu(ctx);
+        }
+    }
+
+    fn is_menu_expanded(&self, ctx: &egui::Context) -> bool {
+        navigation::is_menu_expanded(self.settings.menu_expanded, ctx.content_rect().width())
+    }
+
+    /// Expands the menu on the left or collapses it to its icons, and remembers the choice.
+    fn toggle_menu(&mut self, ctx: &egui::Context) {
+        self.settings.menu_expanded = Some(!self.is_menu_expanded(ctx));
+        self.save_settings();
     }
 
     fn show_search_palette(&mut self, ctx: &egui::Context) {
@@ -537,13 +551,21 @@ impl eframe::App for ToolkitApp {
         ui.painter().rect_filled(window, 0.0, palette.background);
         let version = self.advanced_page.program_version().to_string();
         let history_state = HistoryState { can_go_back: self.history.can_go_back(), can_go_forward: self.history.can_go_forward() };
+        let menu_expanded = self.is_menu_expanded(&ctx);
         let bar = egui::Panel::top("navigation").resizable(false).exact_size(navigation::HEIGHT).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
             let rect = ui.max_rect();
             ui.painter().add(ornaments::gradient(rect, palette.stone));
             ui.painter().hline(rect.x_range(), rect.bottom() - 0.5, egui::Stroke::new(1.0, palette.border));
-            navigation::show(ui, self.page, &version, history_state)
+            navigation::show_bar(ui, menu_expanded, &version, history_state)
         });
-        let action = bar.inner;
+        let expansion = ctx.animate_bool_with_time(egui::Id::unique("navigation_menu_expansion"), menu_expanded, 0.15);
+        let menu = egui::Panel::left("navigation_menu").resizable(false).exact_size(navigation::menu_width(expansion)).show_separator_line(false).frame(egui::Frame::NONE).show(ui, |ui| {
+            let rect = ui.max_rect();
+            ui.painter().add(ornaments::gradient(rect, palette.stone));
+            ui.painter().vline(rect.right() - 0.5, rect.y_range(), egui::Stroke::new(1.0, palette.border));
+            navigation::show_menu(ui, self.page, expansion)
+        });
+        let action = bar.inner.or(menu.inner.map(NavigationAction::Open));
         match action {
             Some(NavigationAction::Open(page)) => {
                 // Clicking the page that is already open returns from a detail view to its gallery.
@@ -568,6 +590,7 @@ impl eframe::App for ToolkitApp {
                     self.go_to(location);
                 }
             }
+            Some(NavigationAction::ToggleMenu) => self.toggle_menu(&ctx),
             Some(NavigationAction::OpenSearch) => self.search_palette.open(),
             None => {}
         }

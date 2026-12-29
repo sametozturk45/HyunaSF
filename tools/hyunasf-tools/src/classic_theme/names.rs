@@ -87,6 +87,9 @@ impl AdditionalPart {
 /// `tooltip_texts`: (new id, text) of the parts whose tooltip says something else than the script's: a text key the
 /// client's Turkish text file leaves in English, for instance. The part must have a tooltip of its own.
 ///
+/// `texts`: the same for the text a part shows itself: a word the script writes out although the text file has a key
+/// for it, for instance. The part must have a text of its own.
+///
 /// `source_folder`: the dump folder the screen comes from, for a script that lies in several of them while the old
 /// client opens another one than the usual rule picks (see [`super::collect_dump_files`]).
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -98,10 +101,11 @@ pub struct ScreenNames {
     pub centered: bool,
     pub state_rules: Vec<(String, Declarations)>,
     pub tooltip_texts: Vec<(String, String)>,
+    pub texts: Vec<(String, String)>,
 }
 
 impl ScreenNames {
-    const KNOWN_KEYS: [&'static str; 7] = ["additional_parts", "centered", "identifiers", "screen", "source", "state_rules", "tooltip_texts"];
+    const KNOWN_KEYS: [&'static str; 8] = ["additional_parts", "centered", "identifiers", "screen", "source", "state_rules", "texts", "tooltip_texts"];
 
     /// The new id of a generated id (itself when the table does not rename it).
     pub fn renamed<'a>(&'a self, identifier: &'a str) -> &'a str {
@@ -183,18 +187,6 @@ impl NameTable {
         for state_rule in entry.get("state_rules").and_then(Value::as_array).into_iter().flatten() {
             state_rules.push(Self::state_rule(dump_name, state_rule)?);
         }
-        let mut tooltip_texts = Vec::new();
-        if let Some(value) = entry.get("tooltip_texts") {
-            let Some(texts) = value.as_object() else {
-                return error(format!("{dump_name}: `tooltip_texts` bir sözlük olmalı"));
-            };
-            for (identifier, text) in texts {
-                let Some(text) = text.as_str().filter(|text| !text.is_empty()) else {
-                    return error(format!("{dump_name}: `tooltip_texts` içinde `{identifier}` boş olmayan bir metin ister"));
-                };
-                tooltip_texts.push((identifier.clone(), text.to_string()));
-            }
-        }
         Ok(ScreenNames {
             screen_name: entry.get("screen").and_then(Value::as_str).map(str::to_string),
             source_folder,
@@ -202,8 +194,27 @@ impl NameTable {
             additional_parts: additions,
             centered,
             state_rules,
-            tooltip_texts,
+            tooltip_texts: Self::replacement_texts(dump_name, entry, "tooltip_texts")?,
+            texts: Self::replacement_texts(dump_name, entry, "texts")?,
         })
+    }
+
+    /// The (new id, text) pairs of the entry's field `field_name` (none when the entry lacks it).
+    fn replacement_texts(dump_name: &str, entry: &serde_json::Map<String, Value>, field_name: &str) -> Result<Vec<(String, String)>, NameTableError> {
+        let Some(value) = entry.get(field_name) else {
+            return Ok(Vec::new());
+        };
+        let Some(texts) = value.as_object() else {
+            return error(format!("{dump_name}: `{field_name}` bir sözlük olmalı"));
+        };
+        let mut replacements = Vec::new();
+        for (identifier, text) in texts {
+            let Some(text) = text.as_str().filter(|text| !text.is_empty()) else {
+                return error(format!("{dump_name}: `{field_name}` içinde `{identifier}` boş olmayan bir metin ister"));
+            };
+            replacements.push((identifier.clone(), text.to_string()));
+        }
+        Ok(replacements)
     }
 
     fn additional_part(dump_name: &str, addition: &Value) -> Result<AdditionalPart, NameTableError> {
@@ -318,7 +329,21 @@ fn replace_tooltip_texts(root: &mut Part, names: &ScreenNames, dump_name: &str) 
     Ok(())
 }
 
-/// Renames the ids of a translated screen, replaces tooltip texts and adds its additional parts. Returns (generated id, new id) of the ids the
+/// Replaces the script's texts the names table gives another text for.
+fn replace_texts(root: &mut Part, names: &ScreenNames, dump_name: &str) -> Result<(), NameTableError> {
+    for (identifier, text) in &names.texts {
+        let Some(part) = root.find_mut(identifier) else {
+            return error(format!("{dump_name}: `texts` içindeki `{identifier}` ekranda yok"));
+        };
+        if part.text.is_none() {
+            return error(format!("{dump_name}: `texts` içindeki `{identifier}` parçasının kendi yazısı yok"));
+        }
+        part.text = Some(text.clone());
+    }
+    Ok(())
+}
+
+/// Renames the ids of a translated screen, replaces texts and tooltip texts and adds its additional parts. Returns (generated id, new id) of the ids the
 /// table renames.
 pub fn apply_screen_names(root: &mut Part, style: &mut ScreenStyle, names: &ScreenNames, dump_name: &str) -> Result<Vec<(String, String)>, NameTableError> {
     if names.centered {
@@ -351,6 +376,7 @@ pub fn apply_screen_names(root: &mut Part, style: &mut ScreenStyle, names: &Scre
         }
     });
     replace_tooltip_texts(root, names, dump_name)?;
+    replace_texts(root, names, dump_name)?;
     style.draggable_identifiers = style.draggable_identifiers.iter().map(|identifier| names.renamed(identifier).to_string()).collect();
     style.state_rules = names.state_rules.clone();
     let mut taken: Vec<String> = final_owner.into_iter().map(|(new, _)| new).collect();

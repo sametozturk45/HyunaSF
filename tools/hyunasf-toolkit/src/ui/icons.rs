@@ -17,6 +17,8 @@ pub enum Icon {
     /// A terminal prompt: the advanced command runner.
     Advanced,
     Settings,
+    /// Three lines: expand or collapse the menu.
+    Menu,
     Search,
     Back,
     /// A cube: 3D model.
@@ -114,6 +116,11 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[(4.0, 17.0), (20.0, 17.0)]);
             for (x, y) in [(9.0, 7.0), (15.0, 12.0), (8.0, 17.0)] {
                 painter.circle_filled(point(x, y), 2.2 * scale, color);
+            }
+        }
+        Icon::Menu => {
+            for y in [6.5, 12.0, 17.5] {
+                line(&[(4.0, y), (20.0, y)]);
             }
         }
         Icon::Search => {

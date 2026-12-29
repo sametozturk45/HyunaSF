@@ -153,7 +153,7 @@ fn real_dump_reproduces_the_generated_theme_files_of_the_client() {
     let mut report = GenerationReport::default();
     let screens = generate(&dump_files, &mut PictureCatalogue::default(), &input, &mut report).unwrap();
     assert!(report.failed_screens.is_empty(), "{:?}", report.failed_screens);
-    for screen in ["area-map", "character", "dragon-soul", "dragon-soul-refine", "inventory", "item-count", "item-question", "mini-map", "popup", "question", "shop", "special-inventory", "task-bar"] {
+    for screen in ["area-map", "character", "dragon-soul", "dragon-soul-refine", "inventory", "item-count", "item-question", "mini-map", "popup", "question", "shop", "special-inventory", "storage", "storage-password", "storage-password-change", "task-bar", "trade", "whisper"] {
         assert!(screens.iter().any(|name| name == screen), "{screen} not written");
     }
 
@@ -190,6 +190,41 @@ fn real_dump_reproduces_the_generated_theme_files_of_the_client() {
     assert!(shop_style.contains("#close-button, #middle-tab1, #middle-tab2, #small-tab1, #small-tab2, #small-tab3 { display: none; }"));
     let tooltip_rows = |structure: &str| structure.lines().find(|line| line.contains("tooltip#item-tooltip")).map(|line| line.trim().to_string());
     assert_eq!(tooltip_rows(&shop_structure), tooltip_rows(&inventory_structure));
+
+    // The trade: the old client opens it in the middle of the screen; its lights show the acceptance, not a click.
+    let trade_structure = std::fs::read_to_string(output_folder.join("trade.ui")).unwrap();
+    let trade_style = std::fs::read_to_string(output_folder.join("trade.css")).unwrap();
+    for heading in ["window#trade {", "button#close.close-button", "text#title \"@EXCHANGE_TITLE\"", "slots#own-items", "slots#partner-items", "button#own-gem-button", "text#partner-gem \"", "\"@GEM_SYSTEM_NAME\"", "button#accept-button {"] {
+        assert!(trade_structure.contains(heading), "{heading}");
+    }
+    assert!(!trade_structure.contains("\"Gaya\""));
+    assert!(trade_style.contains("#trade { left: 50%; top: 50%; margin: -104 0 0 -145; width: 290; height: 209; }"));
+    assert!(trade_style.contains("#own-items { left: 0; top: 0; columns: 4; rows: 3; cell-size: 32;"));
+    assert!(trade_style.contains("#own-accept-light:selected, #partner-accept-light:selected { image: \"d:/ymir work/ui/game/windows/accept_button_on.sub\"; }"));
+    assert_eq!(tooltip_rows(&trade_structure), tooltip_rows(&inventory_structure));
+
+    // The storage: the old client builds the cells and the page buttons in code and makes the window as high as nine rows
+    // need (`uisafebox.py` `SetTableSize`, 130 + 32 * 9); the mall, the same screen, opens beside it.
+    let storage_structure = std::fs::read_to_string(output_folder.join("storage.ui")).unwrap();
+    let storage_style = std::fs::read_to_string(output_folder.join("storage.css")).unwrap();
+    for heading in ["window#storage-window {", "text#title \"@SAFE_TITLE\"", "slots#items", "button#page-1 {", "button#page-2 {", "button#page-3 {", "button#change-password-button.large-button", "button#close-button.large-button"] {
+        assert!(storage_structure.contains(heading), "{heading}");
+    }
+    assert!(storage_style.contains("#storage-window, #board { height: 418; }"));
+    assert!(storage_style.contains("#storage-window.mall { left: 284; }"));
+    assert!(storage_style.contains("#items { left: 8; top: 35; columns: 5; rows: 9; cell-size: 32;"));
+    assert_eq!(tooltip_rows(&storage_structure), tooltip_rows(&inventory_structure));
+
+    // The two password windows open in the middle of the screen; the Tab key goes through the inputs in the file's order.
+    // The heading is the one the old client sets when it asks (`localeInfo.PASSWORD_TITLE`), not the script's.
+    assert!(std::fs::read_to_string(output_folder.join("storage-password.ui")).unwrap().contains("text#title \"Depo Şifresi\""));
+    let password_style = std::fs::read_to_string(output_folder.join("storage-password.css")).unwrap();
+    assert!(password_style.contains("#password-dialog { left: 50%; top: 50%; margin: -75 0 0 -125; width: 250; height: 150; }"));
+    assert!(password_style.contains("#description { left: 8; width: 234; text-wrap: wrap; line-height: 12; }"));
+    assert!(password_style.contains("#desc2 { display: none; }"));
+    let change_structure = std::fs::read_to_string(output_folder.join("storage-password-change.ui")).unwrap();
+    let input_places = ["input#old-password ", "input#new-password ", "input#new-password-again "].map(|input| change_structure.find(input).unwrap_or_else(|| panic!("{input}")));
+    assert!(input_places.is_sorted(), "{input_places:?}");
 
     // Every generated file the client keeps must be what the generator writes today.
     let theme_folder = root.join("src/client/app/themes/classic");

@@ -77,6 +77,8 @@ her seferinde kontrol edilmelidir (bkz. `GD_SETUP`'taki `ENABLE_MOVE_CHANNEL` da
 | `GiveItemFromSpecialItemGroup`: `pct` grubunda hiçbir satır tutmazsa hiç yazılmamış `bSuccess` döner | Sandığın harcanıp harcanmayacağı belirsiz (tanımsız davranış) | Boş sayılır, sandık kalır (F4.38a); bugünkü veride oluşmaz |
 | `GiveItemFromSpecialItemGroup`: satırlardan biri verilemezse öncekiler verilmiş hâlde `false` döner, sandık harcanmaz | Sandık yeniden açılıp aynı eşyalar tekrar alınabilir | Tanınmayan eşya dosya okunurken atlanır, durum oluşmaz (F4.38a) |
 | `special_item_group.txt` satırındaki "nadirlik" sayısı `AutoGiveItem`'a verilir ama orada kullanılmaz | Dosyadaki 58 sayının etkisi yok | Okunmuyor (F4.38a) |
+| `CHARACTER::OpenChest` (toplu açma) seviye sınırına bakmaz; önce sandıkları siler, sonra içeriğini arar | Seviyesi yetmeyen oyuncu sandığı toplu açarak açar; içeriği tanımsız sandıklar karşılıksız silinir | Tek açmanın kuralları geçerli: seviye denetlenir, bir şey vermeyen sandık kalır (F4.38b) |
+| `TChestDropInfoTable::bItemCount` bir bayttır, adet kesilerek yazılır | 300 adet 44 görünür | 255 gösterilir (F4.38b) |
 
 ## Item ID aralığı (`ItemIDRangeManager`) bulgusu
 
@@ -170,5 +172,5 @@ Port **amaçlanan kuralı** uygular (hiçbir peer'in çalışma/yedek aralığı
 - `CSafebox::MoveItem` eksi adedi denetlemez: kaynak yığın büyür, hedef küçülür (sınırı aşan yığın yapılabilir). Rust'ta reddedilir.
 - Aynı fonksiyon yığının bir kısmı taşınırken kaynağı ızgaradan tümüyle çıkarır: kalan eşya depo yeniden açılana dek kaybolur. Rust'ta yerinde kalır.
 - Nesne marketten alınan ejderha taşının efsunu, alma reddedilse de her denemede yeniden atılır. Rust'ta yalnız gerçekten alınınca atılır.
-- Depo parolası veritabanında düz metindir (`safebox.password`). Rust'ta şimdilik korundu; karar kullanıcının (`docs/plans/social-systems.md` Kararlar 4).
+- Depo parolası veritabanında düz metindir (`safebox.password`). Rust'ta tuzlu hash saklanır (F4.37c, `docs/database/phase3-s5-helpers.md` S5b).
 - Özgün client 85 ve 128 paketleri için boy tablosuna 59 bayt yazar ama paketi tam boy (`TPacketGCItemSet2`) okur; doğru boy sunucununkidir.

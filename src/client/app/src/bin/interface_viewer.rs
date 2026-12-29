@@ -24,6 +24,7 @@
 //!   class, with the classes `a,b` and the texts `part class=text;part class=text`; `part class%=40` shows only that many
 //!   hundredths of a part (a gauge), `part class!=` leaves a part out;
 //! * `size=id:width,height`: how large the logic makes a part whose style does not say it (a window the player resizes);
+//! * `slide=id:share`: puts the handle of a slider part at that share (0 to 1) of its way;
 //! * `scroll=list:offset`: scrolls a list part by that many theme pixels.
 
 use std::path::PathBuf;
@@ -42,7 +43,7 @@ use hyunasf_ui::{InterfaceSurface, ListRow, PointerButton, ScreenHandle, ScreenR
 const USAGE: &str = "kullanım: interface_viewer <tema klasörü> <ekran> <çıktı.png> [genişlik yükseklik [ölçek [kelime ...]]]
   kelimeler: selected=kimlik  disabled=kimlik  hover=kimlik  pressed=kimlik  pointer=x,y  text=kimlik:metin
              item=kimlik:hücre:yükseklik:ikon[:adet[:ipucu]]  carry=kimlik:hücre  mark=kimlik:hücre  rest=kimlik:hücre:pay  usable=kimlik:sayı
-             hide=kimlik  class=kimlik:sınıf  row=liste:şablon[:sınıf,sınıf[:parça=metin;ölçer%=yüzde;parça!=]]  scroll=liste:uzaklık  size=kimlik:genişlik,yükseklik";
+             hide=kimlik  class=kimlik:sınıf  row=liste:şablon[:sınıf,sınıf[:parça=metin;ölçer%=yüzde;parça!=]]  scroll=liste:uzaklık  size=kimlik:genişlik,yükseklik  slide=kimlik:pay";
 /// The locale folder the `@KEY` texts are read from.
 const INTERFACE_LANGUAGE: &str = "tr";
 const DEFAULT_SURFACE_SIZE: (u32, u32) = (480, 640);
@@ -66,6 +67,8 @@ struct Staging {
     rows: Vec<(String, ListRow)>,
     /// (list part, theme pixels)
     scrolls: Vec<(String, f32)>,
+    /// (slider part, share)
+    slides: Vec<(String, f32)>,
     /// (part, width and height in theme pixels)
     sizes: Vec<(String, [f32; 2])>,
     /// The part whose middle the pointer is on.
@@ -124,6 +127,10 @@ impl Staging {
                 "scroll" => {
                     let (list, distance) = value.split_once(':').ok_or_else(|| anyhow!("'scroll=liste:uzaklık' bekleniyordu: '{word}'"))?;
                     staging.scrolls.push((list.to_owned(), number(distance)?));
+                }
+                "slide" => {
+                    let (id, share) = value.split_once(':').ok_or_else(|| anyhow!("'slide=kimlik:pay' bekleniyordu: '{word}'"))?;
+                    staging.slides.push((id.to_owned(), number(share)?));
                 }
                 "size" => {
                     let fields = value.split_once(':').and_then(|(id, size)| Some((id, size.split_once(',')?)));
@@ -218,6 +225,7 @@ fn main() -> Result<()> {
         for list in lists {
             view.set_list_rows(list, staging.rows.iter().filter(|(row_list, _)| row_list == list).map(|(_, row)| row.clone()).collect());
         }
+        staging.slides.iter().for_each(|(id, share)| view.set_slider_share(id, *share));
         staging.scrolls.iter().for_each(|(list, distance)| view.set_list_scroll(list, *distance));
     }
     // The pointer needs to know where the parts are: lay out, act, lay out again inside `prepare_frame`.

@@ -14,7 +14,9 @@
 //! the split key held asks for a part of its stack. An `input` part takes the keyboard when it is pressed (or when
 //! the logic gives it: [`Desktop::focus_input`]) and loses it by a press anywhere else or when its screen is hidden.
 //! A `list` part with more rows than fit is scrolled by the wheel over it ([`Desktop::scrolled`]) and by the
-//! scroll bar the logic tied to it: dragging its handle, clicking its buttons (`list.rs`).
+//! scroll bar the logic tied to it: dragging its handle, clicking its buttons (`list.rs`). A `slider` part's handle follows
+//! the pointer along its track, and a press beside the handle brings it there; the logic is told where it stands
+//! ([`InterfaceEvent::SliderMoved`]).
 
 use crate::kinds;
 use crate::layout::{ContentMeasurer, LayoutRectangle};
@@ -64,6 +66,9 @@ pub enum InterfaceEvent {
     ButtonClicked { screen: ScreenHandle, button: ElementId },
     /// A secondary click on the item whose top cell is this.
     ItemUsed(CellAddress),
+    /// A secondary click with the look key held on the item whose top cell is this: the user wants to see what is in it.
+    /// The logic that has nothing to show for the item treats this as [`Self::ItemUsed`].
+    ItemLookRequested(CellAddress),
     /// The item whose top cell is `from` was put down on the cell `to`; `count` of its stack when the user
     /// carried only a part of it.
     ItemMoved { from: CellAddress, to: CellAddress, count: Option<u32> },
@@ -74,6 +79,8 @@ pub enum InterfaceEvent {
     /// The pointer moved by `distance` (theme pixels, right and down) with the button down on a part whose style
     /// says `drag: part`.
     PartDragged { screen: ScreenHandle, part: ElementId, distance: [f32; 2] },
+    /// The user moved the handle of a slider: it stands at `share` of its way now, from 0 (left) to 1 (right).
+    SliderMoved { screen: ScreenHandle, slider: ElementId, share: f32 },
     /// The Enter key in the `input` part that has the keyboard.
     InputAccepted { screen: ScreenHandle, input: ElementId },
     /// The user hid the screen (its close button, the Escape key).
@@ -84,8 +91,8 @@ impl InterfaceEvent {
     /// The screen the event happened on (for a moved item: the one it was taken from).
     pub fn screen(&self) -> ScreenHandle {
         match self {
-            Self::ButtonClicked { screen, .. } | Self::ScreenHidden { screen } | Self::InputAccepted { screen, .. } | Self::PartDragged { screen, .. } => *screen,
-            Self::ItemUsed(address) | Self::ItemSplitRequested(address) | Self::ItemMoved { from: address, .. } | Self::ItemDroppedOutside { from: address, .. } => address.screen,
+            Self::ButtonClicked { screen, .. } | Self::ScreenHidden { screen } | Self::InputAccepted { screen, .. } | Self::PartDragged { screen, .. } | Self::SliderMoved { screen, .. } => *screen,
+            Self::ItemUsed(address) | Self::ItemLookRequested(address) | Self::ItemSplitRequested(address) | Self::ItemMoved { from: address, .. } | Self::ItemDroppedOutside { from: address, .. } => address.screen,
         }
     }
 }
@@ -114,12 +121,16 @@ enum Capture {
     PartDrag { screen: ScreenHandle, part: ElementId, pointer: [f32; 2] },
     /// The handle of a scroll bar follows the pointer, which was last seen at `pointer`.
     ScrollHandleDrag { screen: ScreenHandle, bar: BoundScrollBar, pointer: [f32; 2] },
+    /// The handle of a slider follows the pointer, which holds it `grip` physical pixels from its left edge.
+    SliderDrag { screen: ScreenHandle, slider: ElementId, grip: f32 },
     /// An item was pressed at `origin`: a click picks it up, moving away drags it.
     ItemPress { from: CellAddress, origin: [f32; 2] },
     /// The carried item is put down where the button comes up.
     ItemDrag,
     /// A secondary press on an item; released on it, the item is used.
     ItemUse { item: CellAddress },
+    /// A secondary press on an item with the look key held; released on it, the user wants to see what is in it.
+    ItemLook { item: CellAddress },
     /// A press on an item with the split key held; released on it, a part of its stack is asked for.
     ItemSplit { item: CellAddress },
 }
@@ -147,6 +158,8 @@ pub struct Desktop {
     focused: Option<(ScreenHandle, ElementId)>,
     /// The key that turns a click on an item into a request for a part of its stack is down.
     is_split_key_held: bool,
+    /// The key that turns a secondary click on an item into a request to see what is in it is down.
+    is_look_key_held: bool,
     /// A screen to move to the pointer once its parts have their sizes ([`Self::show_at_pointer`]).
     pending_pointer_placement: Option<ScreenHandle>,
     events: Vec<InterfaceEvent>,
@@ -294,6 +307,11 @@ impl Desktop {
         self.is_split_key_held = is_held;
     }
 
+    /// Says whether the key that asks for a look into an item (Control) is down.
+    pub fn set_look_key_held(&mut self, is_held: bool) {
+        self.is_look_key_held = is_held;
+    }
+
     /// Where the pointer lies inside the part `id` of the screen `handle` ([`ScreenView::point_inside`]); `None`
     /// unless that screen is the one under the pointer and the pointer is inside the part. This is how a
     /// screen's logic learns what of a picture the program draws there the user points at.
@@ -409,8 +427,8 @@ impl Desktop {
     fn release_screen(&mut self, handle: ScreenHandle) {
         for capture in &mut self.captures {
             let belongs = match capture {
-                Capture::Button { screen, .. } | Capture::WindowDrag { screen, .. } | Capture::PartDrag { screen, .. } | Capture::ScrollHandleDrag { screen, .. } => *screen == handle,
-                Capture::ItemPress { from: address, .. } | Capture::ItemUse { item: address } | Capture::ItemSplit { item: address } => address.screen == handle,
+                Capture::Button { screen, .. } | Capture::WindowDrag { screen, .. } | Capture::PartDrag { screen, .. } | Capture::ScrollHandleDrag { screen, .. } | Capture::SliderDrag { screen, .. } => *screen == handle,
+                Capture::ItemPress { from: address, .. } | Capture::ItemUse { item: address } | Capture::ItemLook { item: address } | Capture::ItemSplit { item: address } => address.screen == handle,
                 Capture::ItemDrag => self.carried.as_ref().is_some_and(|carried| carried.from.screen == handle),
                 Capture::None | Capture::Inert => false,
             };
@@ -456,6 +474,14 @@ impl Desktop {
         Some(CellAddress { screen, slots: target.element, cell: target.cell? })
     }
 
+    /// Brings the handle of `slider`, held by `grip`, under a pointer at `x` and tells the logic where it stands then.
+    fn drag_slider(&mut self, screen: ScreenHandle, slider: ElementId, grip: f32, x: f32) {
+        let Some(view) = self.view_mut(screen) else { return };
+        let Some(share) = view.slider_share_at(slider, x, grip).filter(|share| *share != view.slider_share(slider)) else { return };
+        view.move_slider(slider, share);
+        self.events.push(InterfaceEvent::SliderMoved { screen, slider, share });
+    }
+
     /// Puts the carried item down where the pointer is.
     fn put_down_carried(&mut self) {
         let Some(carried) = self.carried.clone() else { return };
@@ -495,6 +521,7 @@ impl Desktop {
                 }
                 self.captures[primary] = Capture::ScrollHandleDrag { screen, bar, pointer: position };
             }
+            (Capture::SliderDrag { screen, slider, grip }, Some(position)) => self.drag_slider(screen, slider, grip, position[0]),
             (Capture::ItemPress { from, origin }, Some(position)) if (position[0] - origin[0]).hypot(position[1] - origin[1]) > DRAG_START_DISTANCE => {
                 let icon = self.view(from.screen).and_then(|view| view.item_at((from.slots, from.cell))).map(|item| item.icon.clone());
                 self.set_carried(icon.map(|icon| CarriedItem { from, icon, count: None }));
@@ -516,6 +543,9 @@ impl Desktop {
             let kind = view.structure().element(element).kind.as_str();
             if kind == kinds::BUTTON {
                 return if view.is_disabled(element) { Capture::Inert } else { Capture::Button { screen, button: element } };
+            }
+            if kind == kinds::SLIDER {
+                return if view.is_disabled(element) { Capture::Inert } else { Capture::SliderDrag { screen, slider: element, grip: view.slider_grip(element, pointer[0]) } };
             }
             if kinds::holds_items(kind) {
                 let is_split_key_held = self.is_split_key_held;
@@ -561,8 +591,11 @@ impl Desktop {
         }
         let capture = match button {
             PointerButton::Primary => self.primary_press_capture(screen, target, pointer),
-            PointerButton::Secondary => self.hovered_item().map_or(Capture::Inert, |(item, _)| Capture::ItemUse { item }),
+            PointerButton::Secondary => self.hovered_item().map_or(Capture::Inert, |(item, _)| if self.is_look_key_held { Capture::ItemLook { item } } else { Capture::ItemUse { item } }),
         };
+        if let Capture::SliderDrag { screen, slider, grip } = capture {
+            self.drag_slider(screen, slider, grip, pointer[0]);
+        }
         if let Capture::Button { screen, button } = capture
             && let Some(view) = self.view_mut(screen)
         {
@@ -576,7 +609,7 @@ impl Desktop {
         self.refresh_hover();
         match std::mem::take(&mut self.captures[button as usize]) {
             Capture::None => return false,
-            Capture::Inert | Capture::WindowDrag { .. } | Capture::PartDrag { .. } | Capture::ScrollHandleDrag { .. } => {}
+            Capture::Inert | Capture::WindowDrag { .. } | Capture::PartDrag { .. } | Capture::ScrollHandleDrag { .. } | Capture::SliderDrag { .. } => {}
             Capture::Button { screen, button } => {
                 // The button may have been a part of a list row that is gone by now.
                 let Some(view) = self.view_mut(screen).filter(|view| view.contains(button)) else { return true };
@@ -606,6 +639,11 @@ impl Desktop {
                 }
             }
             Capture::ItemDrag => self.put_down_carried(),
+            Capture::ItemLook { item } => {
+                if self.hovered_item().is_some_and(|(hovered, _)| hovered == item) {
+                    self.events.push(InterfaceEvent::ItemLookRequested(item));
+                }
+            }
             Capture::ItemUse { item } => {
                 if self.hovered_item().is_some_and(|(hovered, _)| hovered == item) {
                     self.events.push(InterfaceEvent::ItemUsed(item));

@@ -9,7 +9,7 @@ use sqlx::{MySqlPool, Row};
 pub struct StoredSafebox {
     pub account_id: u32,
     pub size: u8,
-    /// Stored password bytes; empty means "never set" (the default password applies).
+    /// The stored form of the password ([`crate::safebox_password`]); empty means "never set".
     pub password: Vec<u8>,
 }
 
@@ -33,7 +33,7 @@ impl SafeboxRepository {
             Ok(StoredSafebox {
                 account_id: row.try_get::<i64, _>(0)? as u32,
                 size: row.try_get::<i64, _>(1)? as u8,
-                password: row.try_get::<Vec<u8>, _>(2).unwrap_or_default(),
+                password: row.try_get::<Vec<u8>, _>(2)?,
             })
         })
         .transpose()
@@ -58,8 +58,16 @@ impl SafeboxRepository {
         row.map(|row| row.try_get::<Vec<u8>, _>(0)).transpose()
     }
 
-    pub async fn set_password(&self, account_id: u32, password: &[u8]) -> Result<(), sqlx::Error> {
-        sqlx::query(&format!("UPDATE {} SET password=? WHERE account_id=?", self.table)).bind(password.to_vec()).bind(account_id).execute(&self.pool).await?;
+    /// Accounts whose stored password is neither unset nor a hash (`hash_start` begins every hash), with that password.
+    pub async fn readable_passwords(&self, hash_start: &str) -> Result<Vec<(u32, Vec<u8>)>, sqlx::Error> {
+        let statement = format!("SELECT CAST(account_id AS SIGNED), password FROM {} WHERE password<>'' AND LEFT(password, ?)<>?", self.table);
+        let rows = sqlx::query(&statement).bind(hash_start.len() as u32).bind(hash_start).fetch_all(&self.pool).await?;
+        rows.iter().map(|row| Ok((row.try_get::<i64, _>(0)? as u32, row.try_get(1)?))).collect()
+    }
+
+    /// Stores the hash of a new password.
+    pub async fn set_password(&self, account_id: u32, hash: &str) -> Result<(), sqlx::Error> {
+        sqlx::query(&format!("UPDATE {} SET password=? WHERE account_id=?", self.table)).bind(hash).bind(account_id).execute(&self.pool).await?;
         Ok(())
     }
 

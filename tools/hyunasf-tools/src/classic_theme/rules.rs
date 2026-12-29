@@ -147,7 +147,7 @@ fn build_shared_rules() -> Vec<SharedRule> {
             format!(".thin-scroll-bar-handle:hover   {{ image: \"{public}scrollbar_thin_middle_button_02.sub\"; }}"),
             format!(".thin-scroll-bar-handle:pressed {{ image: \"{public}scrollbar_thin_middle_button_03.sub\"; }}"),
         ]),
-        rule("slider", "Sürgü: zemin resmi ve imleci (ui.py, SliderBar). Davranışı yok.", vec![
+        rule("slider", "Sürgü: yol (zemin resmi) ve tutamak (ui.py, SliderBar). Tutamağı kit yürütür, buradaki `left` yalnız başlangıçtır.", vec![
             format!(".slider {{ image: \"{SLIDER_BAR_PICTURE}\"; }}"),
             format!(".slider-cursor {{ left: 0; top: 0; image: \"{SLIDER_CURSOR_PICTURE}\"; }}"),
         ]),
@@ -334,7 +334,6 @@ pub fn unsupported_type_need(source_type: &str) -> Option<&'static str> {
         "thin_scrollbar" => "ince kaydırma çubuğu davranışı; düğmeleri yazıldı",
         "scrollbar_flat" => "düz kaydırma çubuğu (görünümü de yazılmadı, yalnız yeri)",
         "new_scrollbar" => "yeni kaydırma çubuğu (görünümü de yazılmadı, yalnız yeri)",
-        "sliderbar" => "sürgü davranışı (imleci sürükleme, değer); zemini ve imleci yazıldı",
         "gauge" => "ölçer: dolgunun genişliğini orana göre ayarlama (tam dolu yazıldı)",
         "ani_image" => "animasyonlu resim (kare listesi + gecikme); yalnız ilk kare yazıldı",
         "listbox" => "liste kutusu (satırlar, seçim)",

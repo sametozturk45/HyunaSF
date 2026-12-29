@@ -356,6 +356,14 @@ impl ItemChange {
         self.shown_to_all.extend(later.shown_to_all);
         self.to_ground.extend(later.to_ground);
     }
+
+    /// An item that changed many times is stored once, as it is in the end.
+    pub fn keep_last_saves(&mut self) {
+        let mut stored = BTreeSet::new();
+        self.saves.reverse();
+        self.saves.retain(|item| stored.insert(item.id));
+        self.saves.reverse();
+    }
 }
 
 #[cfg(test)]

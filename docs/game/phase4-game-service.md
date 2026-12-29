@@ -1601,15 +1601,37 @@ Bugünkü dosyadan 272 grup okunuyor, hiçbir satır atlanmıyor.
 * Eşyalar çantaya (türünün sayfasına, varsa yığına) girer; yer yoksa oyuncunun ayağının dibine düşer. Sonra sandık bir azalır, sohbete `[LS;35;ad]` / `[LS;204;ad;adet]` yazılır.
 * Canavar en çok 5 metre yakında belirir ve saldırgandır; ölünce geri gelmez. Satırı `[LS;1299]`.
 * Açılmayanlar: seviyesi yetmeyen oyuncu (`[LS;1013]`), ölü oyuncu (yanıt yok), içeriği tanımlı olmayan sandık (`[LS;56]`, sandık kalır; eşya tablosundaki sandıkların yaklaşık yarısı böyle).
-* **Log:** `ITEM_USE`, `detail` = içindekiler (`-> 27001 x2, mob 101`).
+* **Log:** `ITEM_USE`, `detail` = içindekiler (`-> 27001 x2, mob 101 x1`; F4.38b'den beri aynı olanlar toplanır).
 
 **Orijinalden bilinçli farklar:** okunamayan satır uyarıyla atlanır (orijinal bütün dosyadan vazgeçer); `pct` grubunda hiçbir satır tutmazsa sandık boş sayılır ve kalır (orijinal
 burada hiç yazılmamış bir değişkeni döndürüyordu; bugünkü dosyada bu durum oluşmaz).
 
-**Taşınmadı:** toplu açma (CG 172 `OPEN_CHEST`) ve içeriğe bakma (CG / GC 222 `CHEST_DROP_INFO`); anahtarla açılan kutular (`ITEM_TREASURE_BOX`, `ITEM_TREASURE_KEY`); türü sandık olmayıp
+**Taşınmadı:** ~~toplu açma ve içeriğe bakma~~ (F4.38b); F4.38c, sonraya bırakıldı (karar (kullanıcı, 29-12)): anahtarla açılan kutular (`ITEM_TREASURE_BOX`, `ITEM_TREASURE_KEY`); türü sandık olmayıp
 içeriği bu dosyadan gelen eşyalar (yılbaşı, sevgililer günü ve beyaz gün eşyaları), 27987 (istiridye); dosyada hiç kullanılmayan `exp`, `slow`, `drain_hp`, `poison`,
 `bleeding`, `group` satırları (yazılırsa uyarıyla atlanır); quest'lerin sandık grubu fonksiyonu; açma sayısının sıralamaya yazılması. Açma aralığı
 (`g_BoxUseTimeLimitValue`) orijinalde de varsayılan olarak kapalıdır.
 
-Kod: `treasure_chests.rs` (saf), `connection.rs` `open_chest`, `population.rs` `release_from_chest`, `world_population.rs` (dosyanın okunması), `event_log.rs` `chest_opened`.
+Kod: `treasure_chests.rs` (saf), `connection.rs` `open_chests`, `population.rs` `release_from_chest`, `world_population.rs` (dosyanın okunması), `event_log.rs` `chests_opened`.
 Testler: `tests/unit/game/treasure_chests.rs` (gerçek dosya dahil), `tests/unit/game/population.rs`, `tests/unit/game/event_log.rs`, `tests/inventory/chests.rs`.
+
+## F4.38b — sandıkları toplu açma ve içeriğe bakma (2026-12-29, commit'lenmedi)
+
+Karar (kullanıcı, 29-12): yapılsın, client penceresiyle birlikte. Sunucu tarafı burada; pencere Client Geliştirici'ye devredildi.
+
+| Yön | Paket | Düzen | Anlamı |
+|---|---|---|---|
+| CG | 222 `CHEST_DROP_INFO` | `header`, `u16` hücre | "Bu hücredeki eşyanın içinde ne var?" |
+| GC | 222 `CHEST_DROP_INFO` | `header`, `u16` toplam boy, `u32` sandık no; ardından n × (`u8` sayfa 1-5, `u8` yuva 0-74, `u32` eşya, `u8` adet) | Pencerenin içeriği; sandık olmayan ya da içeriği tanımsız eşyada n = 0 |
+| CG | 172 `OPEN_CHEST` | `header`, eşya konumu (3 bayt), `i32` adet | Aynı numaralı sandıktan bu kadar aç |
+
+* **İçerik:** en çok 5 sayfa, sayfa 15 sütun × 5 satır. Eşya, boyu kadar boş hücrenin olduğu ilk yere konur (soldan sağa, yukarıdan aşağıya). Canavarlar ve şanslar gösterilmez; sığmayan
+  eşya gönderilmez. Boş ya da giyili hücreye yanıt yoktur.
+* **Toplu açma:** 1-850 adet, oyuncunun o numaradan bütün yığınları sayılır. Önce sandıklar gider (yer açılır), sonra içindekiler verilir; sığmayan yere düşer. Her sandık ayrı ayrı çekilir
+  ve sohbete kendi satırını yazar (orijinaldeki gibi).
+* **Yanıtsız kalanlar:** elindekinden fazla, 0 ya da eksi adet; sandık olmayan eşya; ölü oyuncu. Dükkân, depo ya da takas açıkken `[LS;1014]`.
+* **Orijinalden bilinçli farklar:** tek açmanın kuralları geçerlidir: seviye denetlenir (`[LS;1013]`) ve bir şey vermeyen sandık kalır (`[LS;56]`); orijinal ikisini de yapmıyordu, içeriği
+  tanımsız sandıkları karşılıksız siliyordu. Retlerin koda gömülü Almanca metinleri taşınmadı. 255'ten büyük adet 255 gösterilir. Aynı yığın birçok kez büyürse veritabanına bir kez, son hâliyle yazılır.
+* **Log:** bütün açma tek satır: `ITEM_USE`, adet = açılan sandık, `detail` = toplam içerik (sütun 512 karakterdir, uzunu kesilir).
+
+Kod: `treasure_chests.rs` (`open_many`, `contents_packet`), `connection.rs` (`on_chest_open`, `on_chest_contents`), `inventory.rs` (`keep_last_saves`), `event_log.rs`.
+Testler: `tests/unit/game/treasure_chests.rs`, `tests/unit/game/event_log.rs`, `tests/inventory/chests.rs`.

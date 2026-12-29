@@ -1,0 +1,27 @@
+// chest, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/chestdropwindow.py (hyunasf-tools classic-theme).
+window#chest {
+    panel#board.board {
+        panel#title-bar.title-bar {
+            button#close.close-button { tooltip "@UI_CLOSE" }
+            text#title "@CHEST_DROP_VIEW"
+        }
+        image#slot-bg {
+            slot#chest-item
+        }
+        slider#amount-slider.slider {
+            image#open-count-controller-cursor.slider-cursor
+        }
+        button#open-button {
+            text#open-label.button-label
+        }
+        button#open-chest-button-multiple
+        button#previous-page-button
+        panel#page-number-box.thin-board-circle {
+            text#page-number "1"
+        }
+        button#next-page-button
+        slots#contents
+        tooltip#item-tooltip.item-tooltip.thin-board { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+    }
+}

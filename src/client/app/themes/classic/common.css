@@ -91,7 +91,7 @@
 .thin-scroll-bar-handle:hover   { image: "d:/ymir work/ui/public/scrollbar_thin_middle_button_02.sub"; }
 .thin-scroll-bar-handle:pressed { image: "d:/ymir work/ui/public/scrollbar_thin_middle_button_03.sub"; }
 
-/* Sürgü: zemin resmi ve imleci (ui.py, SliderBar). Davranışı yok. */
+/* Sürgü: yol (zemin resmi) ve tutamak (ui.py, SliderBar). Tutamağı kit yürütür, buradaki `left` yalnız başlangıçtır. */
 .slider { image: "d:/ymir work/ui/game/windows/sliderbar.sub"; }
 .slider-cursor { left: 0; top: 0; image: "d:/ymir work/ui/game/windows/sliderbar_cursor.sub"; }
 

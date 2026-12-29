@@ -1,0 +1,24 @@
+// Sandık penceresi, obsidian tema: sandığın içindekiler ve yığından kaç sandığın açılacağı.
+// Zorunlu: `contents` (15 x 5), `amount-slider` (ilk alt parçası tutamaktır), `open-button`, `open-label` (yazısını mantık verir),
+// `previous-page-button`, `next-page-button`. İsteğe bağlı: `chest-item`, `page-number-box`, `page-number`, `title`, `close`, `item-tooltip`.
+// Tek sayfada mantık sayfa düğmelerini ve `page-number-box`ı gizler; yerlerini sürgü alır.
+window#chest.window {
+    panel#header {
+        text#title.window-title "Sandık"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel.header-divider
+    panel#contents-well.well { panel#contents-tiles { slots#contents } }
+    panel#controls {
+        slot#chest-item
+        panel#amount-track {
+            panel.groove
+            slider#amount-slider { panel.slider-handle }
+        }
+        button#previous-page-button.chip.page-button { text "<" }
+        panel#page-number-box { text#page-number "1" }
+        button#next-page-button.chip.page-button { text ">" }
+        button#open-button.chip-primary { text#open-label }
+    }
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
+}

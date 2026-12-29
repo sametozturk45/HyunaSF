@@ -9,6 +9,7 @@ use hyunasf_protocol::generated::headers::client_to_game as header;
 use hyunasf_protocol::wire::{FixedCString, WireCodec};
 use tokio::io::{AsyncRead, AsyncWrite};
 
+use crate::chest::ChestRequest;
 use crate::error::{ClientError, ClientResult};
 use crate::events::{ItemPlace, QuickSlotContent, ServerEvent, decode_server_packet};
 use crate::party::PartyRequest;
@@ -333,6 +334,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ServerConnection<S> {
     /// Game phase: puts an item into a storage of the account, takes one out or moves it in there. The server answers with
     /// what lies where then, with a chat line, or stays silent. The storages are opened and closed with chat commands.
     pub async fn send_storage(&mut self, request: StorageRequest) -> ClientResult<()> {
+        self.send(&request.to_wire_bytes()).await
+    }
+
+    /// Game phase: asks what is in a chest ([`crate::events::ServerEvent::ChestContentsShown`]), or for several to be opened. The
+    /// server answers with the items that came out, with a chat line why not, or stays silent about a number it does not allow.
+    pub async fn send_chest(&mut self, request: ChestRequest) -> ClientResult<()> {
         self.send(&request.to_wire_bytes()).await
     }
 

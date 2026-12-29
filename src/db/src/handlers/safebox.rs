@@ -2,8 +2,10 @@
 //! `GD_SAFEBOX_CHANGE_SIZE` and `GD_SAFEBOX_CHANGE_PASSWORD`.
 //!
 //! Items of both windows are written straight to SQL (see `is_directly_persisted_window`);
-//! only the header row (size, password, gold) is handled here.
+//! only the header row (size, password, gold) is handled here. The password is stored as a hash
+//! ([`crate::safebox_password`]).
 
+use anyhow::Context as _;
 use bytes::{BufMut, BytesMut};
 use futures::future::BoxFuture;
 use hyunasf_protocol::db_frame::DbFrame;
@@ -13,9 +15,8 @@ use hyunasf_protocol::wire::WireCodec;
 use tracing::{error, warn};
 
 use crate::dispatch::{FrameHandler, HandlerContext, HandlerError};
-
-/// Password every safebox starts with; a row without a stored password accepts exactly this.
-const DEFAULT_SAFEBOX_PASSWORD: &[u8] = b"000000";
+use crate::safebox_password::{self, DEFAULT_SAFEBOX_PASSWORD, HASH_START};
+use crate::state::DbState;
 
 /// Which account-wide item window a load request is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,10 +42,30 @@ impl StorageKind {
     }
 }
 
-/// Checks a typed password against the stored one the way the original did:
-/// an empty stored password means "default", otherwise an exact (case sensitive) match.
-fn load_password_matches(stored: &[u8], typed: &[u8]) -> bool {
-    if stored.is_empty() { typed == DEFAULT_SAFEBOX_PASSWORD } else { stored == typed }
+/// [`safebox_password::matches`] on a blocking thread: the runtime goes on while the hash is computed.
+async fn password_matches(stored: Vec<u8>, typed: &[u8]) -> bool {
+    let typed = typed.to_vec();
+    tokio::task::spawn_blocking(move || safebox_password::matches(&stored, &typed)).await.unwrap_or_else(|error| {
+        error!(%error, "checking a safebox password failed");
+        false
+    })
+}
+
+/// Stores the hash of `password` for the account.
+async fn store_password(state: &DbState, account_id: u32, password: Vec<u8>) -> anyhow::Result<()> {
+    let hash = tokio::task::spawn_blocking(move || safebox_password::hash(&password)).await??;
+    Ok(state.safeboxes.set_password(account_id, &hash).await?)
+}
+
+/// Turns the passwords that are stored readable (rows of the original, or written by hand) into hashes. The service
+/// does it before it serves anybody and does not start when it fails: the column would be too short for new passwords.
+pub async fn protect_readable_passwords(state: &DbState) -> anyhow::Result<usize> {
+    let readable = state.safeboxes.readable_passwords(HASH_START).await?;
+    let count = readable.len();
+    for (account_id, password) in readable {
+        store_password(state, account_id, password).await.context("storing the hash of a safebox password (did tools/docker/mariadb/init/50_safebox_password.sql run?)")?;
+    }
+    Ok(count)
 }
 
 /// Shared load flow for safebox and mall.
@@ -70,7 +91,7 @@ async fn load_storage(context: &HandlerContext, frame: &DbFrame, kind: StorageKi
             }
         }
         Some(stored) => {
-            if !load_password_matches(&stored.password, typed_password) {
+            if !password_matches(stored.password, typed_password).await {
                 context.peer.send_empty(db_to_game::SAFEBOX_WRONG_PASSWORD, frame.handle);
                 return Ok(());
             }
@@ -159,6 +180,10 @@ impl FrameHandler for SafeboxChangeSizeHandler {
 }
 
 /// `GD_SAFEBOX_CHANGE_PASSWORD`: answers a single flag byte, 1 = changed, 0 = wrong old password.
+///
+/// Deviations: the old password must match exactly, as it must to open the safebox (the original ignored upper and
+/// lower case here, which a hash cannot); and a password that could not be stored is answered with 0 (the original
+/// said "changed").
 pub struct SafeboxChangePasswordHandler;
 
 impl FrameHandler for SafeboxChangePasswordHandler {
@@ -172,19 +197,15 @@ impl FrameHandler for SafeboxChangePasswordHandler {
                     return Ok(());
                 }
             };
-            let old_password = request.old_password.as_bytes();
-            // The original compared the old password case-insensitively; an empty stored one means "default".
-            let accepted = stored.is_some_and(|stored| {
-                if stored.is_empty() { old_password == DEFAULT_SAFEBOX_PASSWORD } else { stored.eq_ignore_ascii_case(old_password) }
-            });
-            let changed = accepted && {
-                match context.state.safeboxes.set_password(request.id, request.new_password.as_bytes()).await {
-                    Ok(()) => true,
-                    Err(error) => {
-                        error!(account_id = request.id, %error, "storing the safebox password failed");
-                        // The original answered success after the UPDATE regardless of its outcome.
-                        true
-                    }
+            let accepted = match stored {
+                Some(stored) => password_matches(stored, request.old_password.as_bytes()).await,
+                None => false,
+            };
+            let changed = accepted && match store_password(&context.state, request.id, request.new_password.as_bytes().to_vec()).await {
+                Ok(()) => true,
+                Err(error) => {
+                    error!(account_id = request.id, %error, "storing the safebox password failed");
+                    false
                 }
             };
             context.peer.send_raw(db_to_game::SAFEBOX_CHANGE_PASSWORD_ANSWER, frame.handle, bytes::Bytes::copy_from_slice(&[u8::from(changed)]));

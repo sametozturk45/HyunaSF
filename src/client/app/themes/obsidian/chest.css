@@ -1,0 +1,22 @@
+/* Sandık (obsidian): düşeyde ekranın ortasında, yatayda envanterin ve özel envanterin solunda (1280 x 720'de de üstlerine binmez). */
+#chest { right: 512; top: 50%; margin: -142 0 0 0; width: 552; gap: 8; padding: 12 12 13 12; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 22; }
+#contents-well { padding: 8 0; align: center; justify: center; }
+/* 34'lük karo hücreyi 1 piksel içeriden çizer: 32'lik simgeler büyütülmeden oturur. */
+#contents-tiles { width: 510; height: 170; padding: 1; image: "theme:obsidian/assets/slot-tile-34.png"; image-fit: tile; }
+#contents { columns: 15; rows: 5; cell-size: 32; gap: 2; }
+#controls { direction: row; align: center; gap: 8; padding: 0 2; min-height: 34; }
+
+/* Kaç sandık açılacağı: çelik olukta altın tutamak. Tıklanan yer oluktan yüksektir. */
+#amount-track { grow: 1; height: 22; margin: 0 4; }
+.groove { position: absolute; left: 0; width: 100%; top: 7; height: 8; image: "theme:obsidian/assets/gauge-track.png"; frame: 5 4 5 4; pointer: none; }
+#amount-slider { width: 100%; height: 22; }
+.slider-handle { width: 12; height: 22; background: $gold-dim; radius: 3; border-color: $gold; }
+#amount-slider:hover .slider-handle { background: $gold; border-color: $gold-bright; }
+
+/* En uzun yazı: "850 adet aç". */
+#open-button { width: 116; }
+.page-button { min-width: 0; width: 28; padding: 0; }
+#page-number-box { width: 28; height: 28; justify: center; align: center; background: $well; radius: 3; border-color: $line; }
+#page-number { text-color: $gold-bright; }
+.item-tooltip { position: absolute; }

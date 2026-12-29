@@ -24,7 +24,7 @@ use hyunasf_protocol::core_relay::headers::{DB_TO_GAME_RELAY, GAME_TO_DB_RELAY};
 use hyunasf_protocol::core_relay::{RelayDelivery, RelayRequest, RelayedWhisper};
 use hyunasf_protocol::db_frame::DbFrame;
 use hyunasf_protocol::message_codec::{MessageCodec, Packed};
-use hyunasf_protocol::generated::client_to_game::{Empire as ClientEmpire, Chat as ClientChat, Handshake as ClientHandshake, ItemMove, ItemUse, ItemUseToItem, DragonSoulRefine as ClientDragonSoulRefine, Login2, Attack as ClientAttack, UseSkill as ClientUseSkill, FlyTargeting as ClientFlyTargeting, Whisper as ClientWhisper, Shoot as ClientShoot, ItemDestroy, ItemDrop, ItemDrop2, ItemPickup as ClientItemPickup, Target as ClientTarget, Move as ClientMove, Login3, OnClick, PlayerCreate, PlayerDelete, PlayerSelect, GiveItem, QuestInputString, Refine as ClientRefine, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, ScriptSelectItem, SellRenewal};
+use hyunasf_protocol::generated::client_to_game::{Empire as ClientEmpire, Chat as ClientChat, ChestDropInfo as ClientChestDropInfo, ChestOpen, Handshake as ClientHandshake, ItemMove, ItemUse, ItemUseToItem, DragonSoulRefine as ClientDragonSoulRefine, Login2, Attack as ClientAttack, UseSkill as ClientUseSkill, FlyTargeting as ClientFlyTargeting, Whisper as ClientWhisper, Shoot as ClientShoot, ItemDestroy, ItemDrop, ItemDrop2, ItemPickup as ClientItemPickup, Target as ClientTarget, Move as ClientMove, Login3, OnClick, PlayerCreate, PlayerDelete, PlayerSelect, GiveItem, QuestInputString, Refine as ClientRefine, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, ScriptSelectItem, SellRenewal};
 use hyunasf_protocol::generated::common_packets::{AffectElement, KeyAgreement, KeyAgreementCompleted};
 use hyunasf_protocol::generated::constants::{DS_SUB_HEADER_OPEN, DS_SUB_HEADER_REFINE_FAIL_INVALID_MATERIAL, ITEM_ANTIFLAG_DROP, EMPIRE_MAX_NUM, FUNC_ATTACK, FUNC_COMBO, FUNC_SKILL, PHASE_AUTH, PHASE_CLOSE, PHASE_GAME, PHASE_HANDSHAKE, PHASE_LOADING, PHASE_LOGIN, PHASE_SELECT, PLAYER_PER_ACCOUNT};
 use hyunasf_protocol::generated::db_to_game::CreateSuccess;
@@ -32,7 +32,7 @@ use hyunasf_protocol::generated::game_to_client::{FlyTargeting as ServerFlyTarge
 use hyunasf_protocol::generated::game_to_db::{AddAffect, AuthLogin, LoginByKey, RemoveAffect};
 use hyunasf_protocol::generated::common_packets::NeedLoginLogInfo;
 use hyunasf_protocol::game_events::{EventItem, GameEventKind};
-use hyunasf_protocol::generated::tables::{AccountTable, MobTable, PlayerItem, PlayerTable, EmpireSelectPacket, LogoutPacket, PlayerCreatePacket, PlayerDeletePacket, PlayerLoadPacket, QuestTable};
+use hyunasf_protocol::generated::tables::{AccountTable, ItemPos, MobTable, PlayerItem, PlayerTable, EmpireSelectPacket, LogoutPacket, PlayerCreatePacket, PlayerDeletePacket, PlayerLoadPacket, QuestTable};
 use hyunasf_protocol::generated::headers::{client_to_game, db_to_game, game_to_client, game_to_db};
 use hyunasf_protocol::wire::{FixedCString, WireCodec};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -67,7 +67,8 @@ use crate::safebox::StorageKind;
 use crate::shop::{self, NpcShop};
 use crate::player_character::PlayerCharacter;
 use crate::trade;
-use crate::treasure_chests;
+use crate::item_ids::ItemIdAllocator;
+use crate::treasure_chests::{self, OpenedChest, TreasureChests};
 use crate::whisper::{self, FloodGuard, WhisperRefusal, WhisperText};
 use crate::world::{self, PlayerEvent, WorldMember};
 use crate::service_config::ServiceRole;
@@ -387,6 +388,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             (ConnectionPhase::Game, client_to_game::ITEM_DROP2) => self.on_item_drop(&packet, true).await?,
             (ConnectionPhase::Game, client_to_game::ITEM_DESTROY) => self.on_item_destroy(&packet).await?,
             (ConnectionPhase::Game, client_to_game::ITEM_USE) => self.on_item_use(&packet).await?,
+            (ConnectionPhase::Game, client_to_game::OPEN_CHEST) => self.on_chest_open(&packet).await?,
+            (ConnectionPhase::Game, client_to_game::CHEST_DROP_INFO) => self.on_chest_contents(&packet).await?,
             (ConnectionPhase::Game, client_to_game::ITEM_MOVE) => self.on_item_move(&packet).await?,
             (ConnectionPhase::Game, client_to_game::ITEM_USE_TO_ITEM) => self.on_item_use_to_item(&packet).await?,
             (ConnectionPhase::Game, client_to_game::ON_CLICK) => self.on_click(&packet).await?,
@@ -639,7 +642,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         }
         let chest_slot = inventory::slot_of_client_cell(&request.cell).filter(|slot| tables.as_deref().is_some_and(|tables| treasure_chests::is_chest(character, *slot, tables)));
         if let Some(slot) = chest_slot {
-            return self.open_chest(slot).await;
+            return self.open_chests(slot, |character, chests, item_ids, tables, random| treasure_chests::open_chest(character, slot, chests, item_ids, tables, random)).await;
         }
         // A potion may start an effect with a look (the speed potions): the look is sent when it changed.
         let look_before = character.effect_look();
@@ -653,12 +656,39 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         Ok(())
     }
 
-    /// Original `ITEM_GIFTBOX` in `UseItemEx`: the chest is opened, a monster inside comes out beside the player.
-    async fn open_chest(&mut self, slot: inventory::Slot) -> Result<(), StreamError> {
+    /// Original `CInputMain::OpenChest`: the window of the contents opens several chests of a kind at once.
+    async fn on_chest_open(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
+        let Ok(request) = ChestOpen::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        if self.soul_refine_open {
+            return Ok(());
+        }
+        if self.is_trading() || self.has_exclusive_window() {
+            return self.send_info(refine::OTHER_WINDOW_LINE).await;
+        }
+        let tables = self.context.tables.current();
+        let (Some(character), Ok(count)) = (&self.character, u32::try_from(request.count)) else { return Ok(()) };
+        let chest_slot = inventory::slot_of_client_cell(&request.pos).filter(|slot| tables.as_deref().is_some_and(|tables| treasure_chests::is_chest(character, *slot, tables)));
+        match chest_slot {
+            Some(slot) => self.open_chests(slot, |character, chests, item_ids, tables, random| treasure_chests::open_many(character, slot, count, chests, item_ids, tables, random)).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Original `CInputMain::ChestDropInfo`: what the item in this cell may hold.
+    async fn on_chest_contents(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
+        let Ok(request) = ClientChestDropInfo::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        let slot = inventory::slot_of_client_cell(&ItemPos { window_type: inventory::WINDOW_INVENTORY, cell: request.inventory_cell }).filter(|slot| slot.0 == inventory::WINDOW_INVENTORY);
+        let item = self.character.as_ref().zip(slot).and_then(|(character, slot)| character.inventory.get(slot));
+        let (Some(item), Some(chests), Some(tables)) = (item, self.context.treasure_chests.get(), self.context.tables.current()) else { return Ok(()) };
+        self.stream.send(&treasure_chests::contents_packet(item.vnum, chests, &tables)).await
+    }
+
+    /// Original `ITEM_GIFTBOX` in `UseItemEx`: opens chests with `open`; the monsters inside come out beside the player.
+    async fn open_chests(&mut self, slot: inventory::Slot, open: impl FnOnce(&mut PlayerCharacter, &TreasureChests, &ItemIdAllocator, &crate::boot_tables::BootTables, &mut fastrand::Rng) -> OpenedChest) -> Result<(), StreamError> {
         // Both are there long before somebody plays.
         let (Some(chests), Some(tables), Some(character)) = (self.context.treasure_chests.get(), self.context.tables.current(), &mut self.character) else { return Ok(()) };
         let Some(chest) = character.inventory.get(slot).cloned() else { return Ok(()) };
-        let opened = treasure_chests::open_chest(character, slot, chests, &self.context.item_ids, &tables, &mut self.random);
+        let opened = open(character, chests, &self.context.item_ids, &tables, &mut self.random);
         let (x, y, _) = character.position();
         let map_index = self.context.regions.map_index_at(x, y);
         for vnum in opened.monsters() {
@@ -667,7 +697,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 warn!(chest = chest.vnum, vnum, "the monster of a chest does not exist");
             }
         }
-        self.record(event_log::chest_opened(&chest, &opened.rewards));
+        self.record(event_log::chests_opened(&chest, &opened));
         self.apply_item_change(opened.change).await
     }
 

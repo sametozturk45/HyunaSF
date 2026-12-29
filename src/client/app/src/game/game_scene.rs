@@ -22,7 +22,7 @@ use hyunasf_assets::formats::motion::motion_names::{MotionMode, motion_name};
 use hyunasf_assets::formats::skill_catalog::{SkillAttributes, SkillCatalog};
 use hyunasf_assets::formats::motion::player_motion_table::{PlayerJob, PlayerRace};
 use hyunasf_assets::formats::code_page::{CodePage, TextEncoding};
-use hyunasf_client::events::{ChatMessage, ItemPlace, QuickSlotContent, ServerEvent};
+use hyunasf_client::events::{ChatMessage, ItemPlace, ItemProperties, QuickSlotContent, ServerEvent};
 use hyunasf_client::quest_notice::QuestNotice;
 use hyunasf_client::quest_script::{QuestScript, ScriptSyntaxError, parse_script};
 use hyunasf_client::shop::ShopOffer;
@@ -31,7 +31,7 @@ use hyunasf_client::whisper::WhisperNotice;
 use hyunasf_render::{Camera, CameraAxes, DirectionalLight, DrawList, FrameOutcome, FrameView, GpuContext, OrbitCameraController, PerspectiveProjection, PixelRectangle, Renderer, TextDraw};
 use hyunasf_ui::{InterfaceSurface, TooltipLine};
 
-use hyunasf_protocol::generated::constants::{DRAGON_SOUL_INVENTORY, INVENTORY, INVENTORY_MAX_NUM, ITEM_ANTIFLAG_GIVE, WEAR_ARROW, WEAR_WEAPON};
+use hyunasf_protocol::generated::constants::{DRAGON_SOUL_INVENTORY, INVENTORY, INVENTORY_MAX_NUM, ITEM_ANTIFLAG_GIVE, ITEM_GIFTBOX, WEAR_ARROW, WEAR_WEAPON};
 use super::actor_animation::{ActorAnimator, ActorSignals, MotionRequest, RequestedMotion};
 use super::area_map::{AreaMapView, AreaMark, PLAYER_MARK_PICTURE_PATH as AREA_MAP_PLAYER_MARK_PICTURE_PATH, area_mark, area_picture_paths, is_player_mark_shown};
 use super::quest_dialogue::{DialogueNames, DialoguePage, write_out_names};
@@ -74,6 +74,8 @@ use super::skill_tooltip::skill_tooltip_lines;
 use super::screens::inventory_screen::InventoryItem;
 use super::screens::target_screen::{ShownTarget, monster_title, player_title};
 use super::screens::task_bar_screen::{QuickSlotSheet, ShownQuickSlot};
+use super::chest::{ChestLook, cell_over_all_pages};
+use super::screens::chest_screen::ShownChest;
 use super::world_state::{Actor, ActorKind, AttackMotion, affect_bit, DAMAGE_NUMBER_SECONDS, FlightTarget, GroundItem, NORMAL_ATTACK_SPEED, OwnedItem, WorldState, direction_of_facing, facing_of_direction, translated_npc_name};
 use crate::animated_model::{AnimatedModel, AttachmentScale, ScaleCenter};
 use crate::effect_loading::EffectLibrary;
@@ -1069,6 +1071,23 @@ impl GameScene {
         let viewer = self.tooltip_viewer(now_seconds);
         let owned = items.iter().map(|item| OwnedItem { place: ItemPlace { window: 0, cell: u16::from(item.cell) }, vnum: item.vnum, properties: item.properties });
         owned.filter_map(|item| self.shown_owned_item(&item, viewer, texts)).collect()
+    }
+
+    /// A chest of the bag and what it can give, as the chest window shows them. One the client's tables have no picture for is
+    /// left out, as in [`Self::inventory_items`].
+    pub fn chest_items(&self, look: &ChestLook, texts: &InterfaceTexts, now_seconds: i64) -> ShownChest {
+        let viewer = self.tooltip_viewer(now_seconds);
+        let chest = self.state.owned_item(ItemPlace { window: INVENTORY as u8, cell: look.cell }).and_then(|owned| self.shown_owned_item(owned, viewer, texts));
+        let contents = look.items().iter().filter_map(|item| {
+            let properties = ItemProperties { count: u16::from(item.count), ..ItemProperties::default() };
+            self.shown_owned_item(&OwnedItem { place: ItemPlace { window: 0, cell: cell_over_all_pages(item) }, vnum: item.vnum, properties }, viewer, texts)
+        });
+        ShownChest { chest, contents: contents.collect() }
+    }
+
+    /// Whether the client's tables call the item a chest (`ITEM_GIFTBOX`), which is what the server goes by too.
+    pub fn is_chest(&self, vnum: u32) -> bool {
+        self.actor_catalog.item(vnum).is_some_and(|entry| u32::from(entry.details.item_type) == ITEM_GIFTBOX)
     }
 
     /// How many cells an item is high; one for an item the client's tables do not know.

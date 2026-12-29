@@ -152,7 +152,9 @@ fn a_storage_and_a_chest_leave_a_row_for_the_item() {
     assert_eq!(taken_from_storage(StorageKind::Safebox, &sword).kind, GameEventKind::SafeboxGet);
     assert_eq!(taken_from_storage(StorageKind::Mall, &sword).kind, GameEventKind::MallGet);
 
-    let rewards = [Reward::Item { vnum: 27001, count: 2 }, Reward::Monster { vnum: 101 }];
-    assert_eq!(chest_opened(&sword, &rewards), Some(EventDraft::new(GameEventKind::ItemUse).item(piece(1, 11, 1)).detail("-> 27001 x2, mob 101")));
-    assert_eq!(chest_opened(&sword, &[]), None);
+    let (potions, wolf) = (Reward::Item { vnum: 27001, count: 2 }, Reward::Monster { vnum: 101 });
+    let of = |rewards: &[Reward], opened| OpenedChest { rewards: rewards.to_vec(), opened, ..OpenedChest::default() };
+    assert_eq!(chests_opened(&sword, &of(&[potions, wolf], 1)), Some(EventDraft::new(GameEventKind::ItemUse).item(piece(1, 11, 1)).detail("-> 27001 x2, mob 101 x1")));
+    assert_eq!(chests_opened(&sword, &of(&[potions, wolf, potions, wolf], 2)), Some(EventDraft::new(GameEventKind::ItemUse).item(piece(1, 11, 2)).detail("-> 27001 x4, mob 101 x2")), "equal things are added up");
+    assert_eq!(chests_opened(&sword, &OpenedChest::default()), None);
 }

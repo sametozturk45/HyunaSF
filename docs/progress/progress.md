@@ -1255,9 +1255,38 @@ bozuldu, hepsi yakalandı. `channel-1` yeniden kuruldu (imaj doğrulandı). Canl
 27001 depoya konup geri alındı (geçici bir ağ denemesiyle); hepsinin satırı veritabanında. Release client yenilenmedi (client kodu değişmedi). **Doğrulanmadı:** canlıda nesne marketten
 alma kaydı, saldıran canavar çıkaran sandık, dolu çantayla açma, özgün client. **Bulgular:** başsız client'ta (`modern`) depoya tıklayarak koyma bu oturumda tutmadı, istek sunucuya ulaşmadı; nedeni
 araştırılmadı (deneme girdisi de olabilir, Client Geliştirici'nin alanı). Eşya tablosundaki 499 sandık satırının yaklaşık yarısının içeriği tanımlı değil (veri, karar kullanıcının).
-**Kullanıcıdan bekleyenler:** sandığın kalanı: F4.38b toplu açma ve içeriğe bakma (öneri: evet, client penceresiyle birlikte), F4.38c anahtarlı kutular ve özel gün eşyaları (öneri: sonra);
-depo parolası hash'lensin mi (öneri: evet).
+**Kullanıcıdan bekleyenler:** ~~sandığın kalanı, depo parolası~~ (karar verildi, 2026-12-29; aşağıdaki paragraf).
 **Sıradaki:** F4.38b (onaylanırsa), sonra zindanlar (önce ayrı harita örnekleri tasarımı, `docs/plans/remaining-systems.md`), lonca.
+
+**2026-12-29 (F4.38b sandıkları toplu açma ve içeriğe bakma, F4.37c depo parolası hash'i, Files Geliştirici, commit'lenmedi):** kararlar (kullanıcı, 29-12): toplu açma ve içerik penceresi
+yapılsın; anahtarlı kutular ve özel gün eşyaları (F4.38c) sonra; depo parolası hash'lensin. Sunucu artık CG 172 `OPEN_CHEST` ve CG / GC 222 `CHEST_DROP_INFO` paketlerini işliyor; `safebox.password`
+PBKDF2-HMAC-SHA-256 hash'i tutuyor (yeni bağımlılık yok). Kurallar ve orijinalden farklar: `docs/game/phase4-game-service.md` F4.38b, `docs/database/phase3-s5-helpers.md` S5b.
+**Göç:** `tools/docker/mariadb/init/50_safebox_password.sql`; çalışan veritabanına uygulandı, db servisi açılışta okunur 1 parolayı hash'ledi. Başka bir kurulumda yeni db servisinden önce elle çalıştırılmalı.
+Doğrulama: clippy sıfır uyarı; workspace testleri 2907 yeşil, 70 atlandı; `tools/test-db.sh` 80 yeşil; 11 kural bilerek bozuldu, hepsi yakalandı. `channel-1` yeniden kuruldu (imaj doğrulandı). Canlıda test
+hesabıyla (ağdan, penceresiz): iki sandığın içeriği geldi, 2 sandık birden açıldı ve loga tek satır yazıldı, fazla adet ve depo açıkken açma reddedildi; hash'lenen eski parola depoyu açtı, parola değiştirildi, yanlış
+harf büyüklüğü reddedildi, eski hâline döndürüldü. **Doğrulanmadı:** client'ın penceresi (henüz yok), özgün client, canavar çıkaran ve yüzlerce sandığın canlıda toplu açılması.
+**Sıradaki:** ~~client'ta sandık penceresi~~ (yapıldı, aşağıda); sunucuda zindanlar (önce ayrı harita örnekleri tasarımı, `docs/plans/remaining-systems.md`), sonra lonca.
+
+**2026-12-30 (U18 sandık penceresi, Client Geliştirici, commit'lenmedi):** Rust client'ta sandığa Ctrl + sağ tık içeriğini gösteriyor, sürgüyle seçilen adet birden açılıyor; düz sağ tık eskisi gibi bir
+sandık açar. Kite sürgü (`slider`) geldi. Ayrıntı ve özgünden farklar `docs/client/ui.md` "Sandık penceresi (U18)". Doğrulama: clippy sıfır uyarı; workspace testleri 2930 geçti, 70 atlandı (gerçek MariaDB
+testleri koşulmadı: db koduna dokunulmadı), **1 kırmızı** (`every_theme_of_the_repository_keeps_every_screen_contract`: `classic`, `neo`, `obsidian` içinde `chest.ui` yok; Tool Developer'a ve
+Arayüz Tasarımcısı'na devredildi, o zamana kadar `modern`den ödünç alınır); on bir kural bozuldu, hepsi yakalandı. Canlıda test hesabıyla, başsız: iki sandığın içeriği ve ipucu, 4 sandıktan 2'sini açma,
+tek açma, içeriği tanımsız sandık, tema değişimi. **Doğrulanmadı:** gerçek pencerede fare; canlıda çok sayfalı sandık, seviye / dükkân / takas retleri, yüzlerce sandık. `build/release/hyunasf-app` yeniden
+kuruldu; yığına dokunulmadı. **Kullanıcıdan bekleyenler:** pencereyi açan hareket (şimdi Ctrl + sağ tık, varsayım); istiflenmeyen sandıklarda (50187, 50188) sürgü hep 1'de kalır, çünkü yalnız o
+hücredeki yığını sayar; sunucu ise bütün yığınları sayıyor: üst sınır çantadaki toplam olsun mu (öneri: evet).
+
+**2026-12-30 (U18 sandık penceresi, `neo` ve `obsidian` temaları, Arayüz Tasarımcısı, commit'lenmedi):** iki temaya `chest.ui` + `chest.css` yazıldı; pencere artık `modern`den ödünç alınmıyor. Pencere
+çantaların solunda açılır, 1280 x 720'de envanter ve özel envanterle üst üste binmez. Ayrıntı `docs/client/ui.md` "Sandık penceresi (U18)". Doğrulama: önizleme 1x / 1,5x / 2x, 0 uyarı; oyunda başsız,
+test hesabıyla: içerik, ipucu ve sürgü iki temada, 2 sandık birden açma `neo`da; sözleşme testi yeşil. **Doğrulanmadı:** gerçek pencerede fareyle sürükleme; çok sayfalı sandık oyunda. ~~Kırmızı test~~
+(düzeltildi, Client Geliştirici, 2026-12-30): `every_theme_shows_the_chest_and_keeps_it_over_a_change_of_theme` `classic`te kırmızıydı, çünkü testin sahte ölçücüsü her resmi 32 x 32 sayıyordu ve `classic`in
+sürgüsü boyunu resimden aldığı için tutamağa yol kalmıyordu. Ölçücü artık sürgünün iki resmine paketteki boylarını veriyor (yol 175 x 12, tutamak 53 x 12); test dört temada yeşil, beklenen değerler aynı. İkili ve yığın yeniden kurulmadı (tema dosyaları derlenmez).
+
+**2026-12-30 (U18 klasik tema, Tool Developer, commit'lenmedi):** `chest` ekranı klasik tema için üretildi (`tools/client-ui/classic-theme-names.json`: `chestdropwindow` girdisi) ve
+`src/client/app/themes/classic/` altına kopyalandı. Üretici sürgüyü artık "biçimin karşılayamadığı tür" saymıyor (kitte var; rapordaki sayı 95 -> 81); bu yüzden `common.css`te bir yorum
+satırı değişti, öbür üretilmiş ekranlar aynı. Ayrıntı `docs/client/ui.md` "Sandık penceresi (U18)". Doğrulama: clippy sıfır uyarı; bütün workspace'te 2930 geçti, 70 atlandı, 1 kırmızı
+(yukarıdaki sahte ölçücü; düzeltildikten sonra app, ui ve araç testleri yeniden koşuldu: 1309 geçti, kırmızı yok); depodaki klasik temayı üretici çıktısıyla karşılaştıran teste `chest`
+denetimi eklendi; `interface_viewer` 1x ve 2x, tek ve çok sayfa, sürgü başta / ortada / sonda, 0 uyarı, çizimlere bakıldı. Release `hyunasf-tools` ve `hyunasf-toolkit` yenilendi.
+**Doğrulanmadı:** klasik temayla sandık oyunda ve gerçek pencerede; ortada açılan pencerenin 1280 x 720'de özel envanterle üst üste binmesi (özgündeki yer korundu).
 
 **Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~, ~~F4.21a binek kostümleri~~ (2026-12-22; ardından öneri F4.21b at) (2026-12-21; canlıya geçti, 2026-12-22; sırada `item_award` atışı kararı; ~~AR7~~ F4.28, 2026-12-27), ~~Q6 köy başlangıç görevleri~~ (Q6a 2026-12-20, Q6b 2026-12-22), F4.12b kalanları (~~durum etkileri~~ F4.23a, 2026-12-23; ~~ok becerileri ve ok hasarı~~ F4.23b, 2026-12-23; ~~buff kaydı ve SP düşümü~~ F4.26, 2026-12-24), araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
 kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2
@@ -1582,6 +1611,13 @@ Hafıza notu: eski C++ kaynağını (`extern/legacy`) okumak yerine port edilmi�
   (koyu tema); release `hyunasf-tools` ve `hyunasf-toolkit` yenilendi. **Doğrulanmadı:** kutulara tıklama ve ipuçları, açık tema.
   **Bulgu (karar kullanıcının):** `special_item_group.txt` 51548 numaralı sandıkta 1-6 sıraları iki kez yazılı; ikinci altı satır
   (111000-161000, değer 70) ne orijinalde ne Rust'ta sayılıyor (dosya satırı 1964-1969, `data-check` uyarıyor).
+- **Araçlar: görevin içi ve karakter arama (2026-12-29, commit'lenmedi):** ToolKit'te Görevler sayfasındaki kart görevin sayfasını
+  açıyor (*Adımlar*: konuşmalar, seçenekler, koşullar, alınan / verilen eşyalar; *Betik*: `.quest` dosyası), arama görevin oyundaki
+  yazılarına da bakıyor. Aynı okuyucu komut satırında `quest-inspect show <QUEST>` (`quest/contents.rs`, `quest/texts.rs`). "Eşya ver"
+  penceresindeki karakter listesi aranabiliyor (ad, hesap, lonca). Ayrıntı `docs/setup/tools.md`. Doğrulama: araç testleri (68 görevin
+  hepsi gerçek veride sorunsuz okunuyor; liste ve kart yapay fare / klavye girdisiyle sınandı), workspace clippy sıfır uyarı, başsız
+  ekran görüntüleri (koyu tema); release `hyunasf-tools` ve `hyunasf-toolkit` yenilendi. **Doğrulanmadı:** gerçek pencerede elle
+  kullanım, açık tema.
 - `ClientPackageCryptInfo` portu (görev #15, düşük öncelik).
 - Faz 4: oyun çekirdeği; Lua quest motoru kararı o aşamada.
 - **R1 Granny BitKnit + animasyon (2026-11-29):** `formats/granny/bitknit.rs` (BitKnit 2, pybg3 portu; sıkıştırılmış

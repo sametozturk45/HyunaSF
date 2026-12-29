@@ -3,9 +3,14 @@
 //!
 //! `special_item_group.txt` says what a chest holds; the group has the vnum of the chest. A plain group gives one of
 //! its rows, chosen by weight; a `pct` group rolls every row on its own. A row is an item, or `mob`: a monster that
-//! comes out and attacks. [`TreasureChests`] reads and rolls the groups, [`open_chest`] opens a carried chest.
+//! comes out and attacks. [`TreasureChests`] reads and rolls the groups, [`open_chest`] opens a carried chest,
+//! [`open_many`] several of a kind at once (`CHARACTER::OpenChest`), [`contents_packet`] shows what a chest may hold
+//! (`ITEM_MANAGER::GetChestItemList`).
 //!
 //! Deliberate differences from the original:
+//! - Opening many keeps to the rules of opening one: the level counts, and a chest that gives nothing stays. The
+//!   original asked for no level there and took the empty chests away.
+//! - An amount that does not fit the byte of the contents packet is shown as 255 (the original cut its upper bits off).
 //! - A row that names nothing the server knows is left out and reported (the original gave the whole file up).
 //! - A `pct` group in which no roll succeeds counts as an empty chest, which stays; the original returned a value it
 //!   had never set. (No group of today's file can come out empty.)
@@ -13,6 +18,10 @@
 use std::collections::HashMap;
 
 use hyunasf_protocol::generated::constants::{ITEM_GIFTBOX, LIMIT_LEVEL};
+use hyunasf_protocol::generated::game_to_client::ChestDropInfo;
+use hyunasf_protocol::generated::headers::game_to_client;
+use hyunasf_protocol::generated::tables::{ChestDropInfoTable, PlayerItem};
+use hyunasf_protocol::wire::WireCodec;
 
 use crate::boot_tables::BootTables;
 use crate::chat::{self, CHAT_TYPE_INFO, CHAT_TYPE_TALKING};
@@ -25,6 +34,12 @@ use crate::text_blocks::{Block, blocks};
 pub const TREASURE_CHESTS_FILE_NAME: &str = "special_item_group.txt";
 /// The original reads the rows `1`, `2`, ... up to the first number that is missing, at most so many.
 const ROW_LIMIT: u32 = 999;
+/// So many chests are opened at once at most (original `CHARACTER::OpenChest`).
+pub const OPEN_AT_ONCE_LIMIT: u32 = 850;
+/// The window of the contents: pages of so many columns and rows.
+const CONTENTS_PAGES: usize = 5;
+const CONTENTS_COLUMNS: usize = 15;
+const CONTENTS_ROWS: usize = 5;
 /// "Your level is too low to use this item."
 const LEVEL_TOO_LOW_LINE: &str = "[LS;1013]";
 /// "You got nothing."
@@ -153,12 +168,14 @@ fn rows_of(block: &Block, group_vnum: u32, resolve_item: &dyn Fn(&str) -> Option
     rows
 }
 
-/// What opening a chest did.
+/// What opening one or more chests did.
 #[derive(Debug, Default)]
 pub struct OpenedChest {
     pub change: ItemChange,
     /// Empty when the chest stayed closed.
     pub rewards: Vec<Reward>,
+    /// How many chests are gone.
+    pub opened: u32,
 }
 
 impl OpenedChest {
@@ -175,34 +192,108 @@ pub fn is_chest(character: &PlayerCharacter, slot: Slot, tables: &BootTables) ->
     slot.0 == WINDOW_INVENTORY && character.inventory.get(slot).and_then(|item| tables.item(item.vnum)).is_some_and(|proto| u32::from(proto.kind) == ITEM_GIFTBOX)
 }
 
-/// Opens the chest at `slot`: its contents go to the character (to its feet when there is no room), the stack shrinks
-/// by one. The monsters are left to the caller. As in the original the contents come first and the chest goes last.
-pub fn open_chest(character: &mut PlayerCharacter, slot: Slot, chests: &TreasureChests, item_ids: &ItemIdAllocator, tables: &BootTables, random: &mut fastrand::Rng) -> OpenedChest {
-    let Some(chest) = character.inventory.get(slot).cloned() else { return OpenedChest::default() };
-    let Some(proto) = tables.item(chest.vnum) else { return OpenedChest::default() };
-    if character.vitals.is_dead() {
-        return OpenedChest::default();
-    }
-    if proto.limits.iter().any(|limit| u32::from(limit.kind) == LIMIT_LEVEL && i32::from(character.level_value()) < limit.value) {
-        return OpenedChest { change: ItemChange { info_line: Some(LEVEL_TOO_LOW_LINE), ..ItemChange::default() }, ..OpenedChest::default() };
-    }
-    let empire = character.empire();
-    let rewards = chests.group(chest.vnum).map(|group| group.roll(random)).unwrap_or_default();
-    if rewards.is_empty() {
-        let line = chat::chat_packet(CHAT_TYPE_TALKING, 0, empire, NOTHING_INSIDE_LINE);
-        return OpenedChest { change: ItemChange { packets: vec![line], ..ItemChange::default() }, rewards };
-    }
+/// What the player is told when it may not open this chest; an empty change is a refusal without a word.
+fn refusal(character: &PlayerCharacter, chest: &PlayerItem, tables: &BootTables) -> Option<ItemChange> {
+    let Some(proto) = tables.item(chest.vnum).filter(|_| !character.vitals.is_dead()) else { return Some(ItemChange::default()) };
+    let is_too_low = proto.limits.iter().any(|limit| u32::from(limit.kind) == LIMIT_LEVEL && i32::from(character.level_value()) < limit.value);
+    is_too_low.then(|| ItemChange { info_line: Some(LEVEL_TOO_LOW_LINE), ..ItemChange::default() })
+}
+
+fn nothing_inside(character: &PlayerCharacter) -> OpenedChest {
+    let line = chat::chat_packet(CHAT_TYPE_TALKING, 0, character.empire(), NOTHING_INSIDE_LINE);
+    OpenedChest { change: ItemChange { packets: vec![line], ..ItemChange::default() }, ..OpenedChest::default() }
+}
+
+/// The items among the rewards go to the character, or to its feet when there is no room.
+fn give(character: &mut PlayerCharacter, rewards: &[Reward], item_ids: &ItemIdAllocator, tables: &BootTables) -> ItemChange {
     let mut change = ItemChange::default();
-    for reward in &rewards {
+    for reward in rewards {
         if let Reward::Item { vnum, count } = reward {
             change.append(character.auto_give_item(*vnum, *count, item_ids, Some(tables)));
         }
     }
+    change
+}
+
+fn reward_lines(character: &PlayerCharacter, rewards: &[Reward], tables: &BootTables) -> impl Iterator<Item = Vec<u8>> {
+    let empire = character.empire();
+    rewards.iter().map(move |reward| chat::chat_packet_bytes(CHAT_TYPE_INFO, 0, empire, &reward_line(reward, tables)))
+}
+
+/// Opens the chest at `slot`: its contents go to the character (to its feet when there is no room), the stack shrinks
+/// by one. The monsters are left to the caller. As in the original the contents come first and the chest goes last.
+pub fn open_chest(character: &mut PlayerCharacter, slot: Slot, chests: &TreasureChests, item_ids: &ItemIdAllocator, tables: &BootTables, random: &mut fastrand::Rng) -> OpenedChest {
+    let Some(chest) = character.inventory.get(slot).cloned() else { return OpenedChest::default() };
+    if let Some(change) = refusal(character, &chest, tables) {
+        return OpenedChest { change, ..OpenedChest::default() };
+    }
+    let rewards = chests.group(chest.vnum).map(|group| group.roll(random)).unwrap_or_default();
+    if rewards.is_empty() {
+        return nothing_inside(character);
+    }
+    let mut change = give(character, &rewards, item_ids, tables);
     // The contents may have joined the stack of the chest: what lies there now counts.
     let left = character.inventory.get(slot).map_or(0, |item| item.count.saturating_sub(1));
     change.append(character.set_item_count(slot.1, left, Some(tables)));
-    change.packets.extend(rewards.iter().map(|reward| chat::chat_packet_bytes(CHAT_TYPE_INFO, 0, empire, &reward_line(reward, tables))));
-    OpenedChest { change, rewards }
+    change.packets.extend(reward_lines(character, &rewards, tables));
+    OpenedChest { change, rewards, opened: 1 }
+}
+
+/// Opens `count` chests of the kind at `slot`, from all of its stacks. Here the chests go first, which makes room for
+/// their contents. A count the character does not have, or beyond [`OPEN_AT_ONCE_LIMIT`], opens none: the client does
+/// not offer one.
+pub fn open_many(character: &mut PlayerCharacter, slot: Slot, count: u32, chests: &TreasureChests, item_ids: &ItemIdAllocator, tables: &BootTables, random: &mut fastrand::Rng) -> OpenedChest {
+    let Some(chest) = character.inventory.get(slot).cloned() else { return OpenedChest::default() };
+    let carried: u32 = character.inventory.slots_of(chest.vnum).into_iter().filter_map(|slot| character.inventory.get(slot)).map(|item| item.count).sum();
+    if !(1..=OPEN_AT_ONCE_LIMIT.min(carried)).contains(&count) {
+        return OpenedChest::default();
+    }
+    if let Some(change) = refusal(character, &chest, tables) {
+        return OpenedChest { change, ..OpenedChest::default() };
+    }
+    let Some(group) = chests.group(chest.vnum) else { return nothing_inside(character) };
+    let contents: Vec<Vec<Reward>> = (0..count).map(|_| group.roll(random)).filter(|rewards| !rewards.is_empty()).collect();
+    if contents.is_empty() {
+        return nothing_inside(character);
+    }
+    let opened = contents.len() as u32;
+    let rewards = contents.concat();
+    let (mut change, _) = character.remove_items(chest.vnum, opened, Some(tables));
+    change.append(give(character, &rewards, item_ids, tables));
+    change.packets.extend(reward_lines(character, &rewards, tables));
+    change.keep_last_saves();
+    OpenedChest { change, rewards, opened }
+}
+
+/// Shows what an item may hold when it is opened (`GC_CHEST_DROP_INFO`), page by page; something that is no chest holds
+/// nothing. Monsters are not shown, and neither are the chances.
+pub fn contents_packet(vnum: u32, chests: &TreasureChests, tables: &BootTables) -> Vec<u8> {
+    let mut pages = [[false; CONTENTS_COLUMNS * CONTENTS_ROWS]; CONTENTS_PAGES];
+    let mut entries = Vec::new();
+    for (reward, _) in chests.group(vnum).map(|group| group.rows.as_slice()).unwrap_or_default() {
+        let Reward::Item { vnum, count } = *reward else { continue };
+        let Some(proto) = tables.item(vnum) else { continue };
+        if let Some((page, cell)) = take_free_cells(&mut pages, usize::from(proto.size.max(1))) {
+            entries.push(ChestDropInfoTable { page_index: page as u8 + 1, slot_index: cell as u8, item_vnum: vnum, item_count: u8::try_from(count).unwrap_or(u8::MAX) });
+        }
+    }
+    let size = ChestDropInfo::WIRE_SIZE + entries.len() * ChestDropInfoTable::WIRE_SIZE;
+    let mut packet = ChestDropInfo { header: game_to_client::CHEST_DROP_INFO, size: size as u16, chest_vnum: vnum }.to_wire_bytes();
+    packet.extend(entries.iter().flat_map(WireCodec::to_wire_bytes));
+    packet
+}
+
+/// The first page and cell with room for an item of `height` rows, row by row from the left (original
+/// `CGrid::FindBlank`); the cells are taken.
+fn take_free_cells(pages: &mut [[bool; CONTENTS_COLUMNS * CONTENTS_ROWS]; CONTENTS_PAGES], height: usize) -> Option<(usize, usize)> {
+    let cells_of = |cell: usize| (0..height).map(move |row| cell + row * CONTENTS_COLUMNS);
+    for (number, page) in pages.iter_mut().enumerate() {
+        if let Some(cell) = (0..page.len()).find(|cell| cells_of(*cell).all(|cell| page.get(cell) == Some(&false))) {
+            cells_of(cell).for_each(|cell| page[cell] = true);
+            return Some((number, cell));
+        }
+    }
+    None
 }
 
 /// The line that tells the player about a reward.

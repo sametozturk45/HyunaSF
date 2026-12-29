@@ -8,6 +8,7 @@ use hyunasf_protocol::generated::headers::game_to_client as header;
 use hyunasf_protocol::generated::tables::{ItemPos, PlayerItemApplyRandom, PlayerItemAttribute, Quickslot};
 use hyunasf_protocol::wire::WireCodec;
 
+use crate::chest::ChestContents;
 use crate::error::ClientResult;
 use crate::party::PartyNotice;
 use crate::quest_notice::QuestNotice;
@@ -314,6 +315,8 @@ pub enum ServerEvent {
     TradeNoticed(TradeNotice),
     /// A storage of the account (the safebox, the mall) opened or changed, or its password was wrong.
     StorageNoticed(StorageNotice),
+    /// What is in the chests of a kind, as the player asked.
+    ChestContentsShown(ChestContents),
     /// The party of the played character changed, or somebody asks the character into one.
     PartyNoticed(PartyNotice),
     /// An item appeared on the ground at this game world position.
@@ -477,6 +480,7 @@ pub fn decode_server_packet(bytes: Bytes) -> ClientResult<ServerEvent> {
             Some(notice) => ServerEvent::StorageNoticed(notice),
             None => ServerEvent::Other { header: storage_header, bytes },
         },
+        header::CHEST_DROP_INFO => ServerEvent::ChestContentsShown(ChestContents::decode(&bytes)?),
         party_header @ (header::PARTY_INVITE | header::PARTY_ADD | header::PARTY_UPDATE | header::PARTY_REMOVE | header::PARTY_PARAMETER | header::PARTY_LINK | header::PARTY_UNLINK) => match PartyNotice::decode(party_header, &bytes)? {
             Some(notice) => ServerEvent::PartyNoticed(notice),
             None => ServerEvent::Other { header: party_header, bytes },

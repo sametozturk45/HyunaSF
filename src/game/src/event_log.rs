@@ -16,7 +16,7 @@ use crate::item_attributes::{AttributeScroll, attribute_count};
 use crate::player_character::PlayerCharacter;
 use crate::safebox::StorageKind;
 use crate::trade::{Offer, Settlement};
-use crate::treasure_chests::Reward;
+use crate::treasure_chests::{OpenedChest, Reward};
 
 /// `detail` of an item that fell to the ground because the inventory was full.
 pub const NO_ROOM: &str = "NO_ROOM";
@@ -220,14 +220,22 @@ pub fn game_master_command(command: &str, change: &HoldingsChange, target: Optio
     }
 }
 
-/// A chest was opened: a use of the chest, the detail says what was inside. Nothing when it stayed closed.
-pub fn chest_opened(chest: &PlayerItem, rewards: &[Reward]) -> Option<EventDraft> {
-    let contents = rewards.iter().map(|reward| match reward {
-        Reward::Item { vnum, count } => format!("{vnum} x{count}"),
-        Reward::Monster { vnum } => format!("mob {vnum}"),
-    });
-    let contents = contents.collect::<Vec<_>>().join(", ");
-    (!rewards.is_empty()).then(|| EventDraft::new(GameEventKind::ItemUse).item(EventItem { count: 1, ..event_item(chest) }).detail(format!("-> {contents}")))
+/// Chests of one kind were opened: a use of so many of them, the detail says what was inside, equal things added up.
+/// Nothing when they stayed closed.
+pub fn chests_opened(chest: &PlayerItem, opened: &OpenedChest) -> Option<EventDraft> {
+    let mut amounts: Vec<(String, u32)> = Vec::new();
+    for reward in &opened.rewards {
+        let (content, amount) = match reward {
+            Reward::Item { vnum, count } => (vnum.to_string(), *count),
+            Reward::Monster { vnum } => (format!("mob {vnum}"), 1),
+        };
+        match amounts.iter_mut().find(|(known, _)| *known == content) {
+            Some((_, total)) => *total += amount,
+            None => amounts.push((content, amount)),
+        }
+    }
+    let contents = amounts.iter().map(|(content, amount)| format!("{content} x{amount}")).collect::<Vec<_>>().join(", ");
+    (opened.opened > 0).then(|| EventDraft::new(GameEventKind::ItemUse).item(EventItem { count: opened.opened, ..event_item(chest) }).detail(format!("-> {contents}")))
 }
 
 /// One action that leaves several rows, such as those of both sides of a trade: they share its number and its time.

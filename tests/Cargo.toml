@@ -113,6 +113,10 @@ name = "in_game_camouflage"
 path = "in-game/camouflage.rs"
 
 [[test]]
+name = "in_game_client_chest"
+path = "in-game/client_chest.rs"
+
+[[test]]
 name = "in_game_client_handshake"
 path = "in-game/client_handshake.rs"
 

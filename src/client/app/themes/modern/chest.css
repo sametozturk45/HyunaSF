@@ -1,0 +1,17 @@
+/* Sandık: ekranın ortasında (özgündeki gibi). */
+#chest { left: 50%; top: 50%; margin: -150 0 0 -269; width: 538; }
+#contents { align-self: center; columns: 15; rows: 5; cell-size: 32; gap: 2; }
+#controls { direction: row; align: center; gap: 8; height: 34; }
+
+/* Kaç sandık açılacağı: çukur bir yolda bronz tutamak. */
+#amount-slider { grow: 1; height: 16; background: $well; border-color: #2a221d; }
+#amount-slider:hover { border-color: $line; }
+.slider-handle { width: 12; height: 16; background: #6f5a3f; border-color: $bronze; }
+#amount-slider:hover .slider-handle { background: $bronze-bright; }
+#open-button { width: 116; }
+
+/* Sayfa düğmeleri tek sayfada yoktur; yerlerini sürgü alır. */
+.page-button { width: 24; height: 24; justify: center; align: center; background: #2a231f #161210; border-color: $line; }
+.page-button:hover { background: #3a2f28 #1e1815; border-color: $bronze; }
+.page-button:pressed { background: #0f0c0b #1c1613; border-color: $bronze-bright; }
+#page-number-box { width: 28; height: 24; justify: center; align: center; background: $well; border-color: #2a221d; }

@@ -1,0 +1,21 @@
+// Sandık, modern tema. ELLE YAZILMIŞ. Zorunlu: `contents` (15 x 5), `amount-slider` (ilk alt parçası tutamaktır), `open-button`,
+// `open-label` (yazısını mantık verir: kaç adet), `previous-page-button`, `next-page-button` (tek sayfada mantık gizler).
+window#chest.window {
+    image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
+    image.crest
+    panel#header.header {
+        text#title.window-title "Sandık"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel.divider { panel.line-left  image.gem  panel.line-right }
+    slots#contents
+    panel#controls {
+        slot#chest-item
+        slider#amount-slider { panel.slider-handle }
+        button#open-button.chip.primary { text#open-label }
+        button#previous-page-button.page-button { text "<" }
+        panel#page-number-box { text#page-number "1" }
+        button#next-page-button.page-button { text ">" }
+    }
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
+}

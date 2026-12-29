@@ -1,5 +1,6 @@
-//! SHA-256 and HMAC-SHA-256 (FIPS 180-4, RFC 2104), for what HyunaSF adds itself: the proof of the shared key on the
-//! management channel (`hyunasf-management`). The game protocol does not use them.
+//! SHA-256, HMAC-SHA-256 and PBKDF2-HMAC-SHA-256 (FIPS 180-4, RFC 2104, RFC 8018), for what HyunaSF adds itself: the
+//! proof of the shared key on the management channel (`hyunasf-management`) and the stored passwords of the safeboxes
+//! (`hyunasf-db-service`). The game protocol does not use them.
 //!
 //! The compression function is the block cipher SHACAL-2, which this crate has already ([`crate::ciphers::shacal2`]):
 //! the message block is the key, the chaining state the plaintext, and the state is added to the result.
@@ -60,6 +61,21 @@ pub fn hmac_sha256(key: &[u8], parts: &[&[u8]]) -> Digest {
     let mut message = vec![&inner_key[..]];
     message.extend_from_slice(parts);
     sha256(&[&outer_key, &sha256(&message)])
+}
+
+/// Stretches a password into a key of one digest (PBKDF2 with HMAC-SHA-256, first block): every guess at the password
+/// costs `iterations` codes. The work is all computation; an async caller runs it on a blocking thread.
+pub fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32) -> Digest {
+    const FIRST_BLOCK: [u8; 4] = 1u32.to_be_bytes();
+    let mut code = hmac_sha256(password, &[salt, &FIRST_BLOCK]);
+    let mut key = code;
+    for _ in 1..iterations {
+        code = hmac_sha256(password, &[&code]);
+        for (byte, addition) in key.iter_mut().zip(code) {
+            *byte ^= addition;
+        }
+    }
+    key
 }
 
 /// Compares two codes in a time that does not depend on where they differ.

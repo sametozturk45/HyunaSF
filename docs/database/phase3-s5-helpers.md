@@ -42,12 +42,24 @@ Durum: **S5a tamam** (küçük yardımcılar, myshop fiyat listesi, priv); safeb
 ## S5b — safebox + mall
 
 * `GD_SAFEBOX_LOAD` / `GD_MALL_LOAD` → `DG_SAFEBOX_LOAD` / `DG_MALL_LOAD` (11 baytlık `SafeboxTable` + `PlayerItem` dizisi) veya `DG_SAFEBOX_WRONG_PASSWORD` (boş gövde). `GD_SAFEBOX_SAVE` yalnız altını yazar, `GD_SAFEBOX_CHANGE_SIZE`, `GD_SAFEBOX_CHANGE_PASSWORD` (yanıt: 1 bayt bayrak).
-* Parola kuralları (orijinal): satır yoksa yalnız `000000`; saklı parola boşsa `000000`; aksi halde birebir (büyük/küçük harf duyarlı). Parola değiştirirken eski parola büyük/küçük harf duyarsız karşılaştırılır. Mall boyutu satır varsa hep 1; satır yoksa 0.
+* Parola kuralları: satır yoksa yalnız `000000`; saklı parola boşsa `000000`; aksi halde birebir (büyük/küçük harf duyarlı), açarken de değiştirirken de. Mall boyutu satır varsa hep 1; satır yoksa 0.
 * Altın yüklemede okunmaz (orijinalde sorgudan çıkarılmıştı), yanıtta 0 gider; `SAFEBOX_SAVE` yine de `gold` sütununu günceller.
 * Eşyalar `item` tablosundan `window` = SAFEBOX/MALL ile yüklenir (`ItemRepository::load_for_window`, `load_for_owner` ile ortak çözümleme). Yazma tarafı S4b'de doğrudan SQL.
 * **Sapma:** orijinal `CHANGE_SIZE` yanıtı hiç göndermiyordu (`uiNumRows` INSERT/UPDATE için hep 0), yani oyun genişletilmiş depoyu bir sonraki yüklemeye kadar öğrenmiyordu. Rust portu başarıda `DG_SAFEBOX_CHANGE_SIZE` (yeni boyut) yanıtlar. Orijinali istenirse `SafeboxChangeSizeHandler` içindeki `send_raw` kaldırılır.
 * Item award (yükleme sırasında ödül eşyası ekleme) S5c'de: yükleme akışı `load_storage` içinde, eşya listesi okunduktan sonra eklenecek.
-* Dosyalar: `handlers/safebox.rs`, `repository/safebox.rs`. Test: `tests/safebox_flow.rs` (gerçek MariaDB).
+* **Parola hash'i (F4.37c, 2026-12-29; karar (kullanıcı, 29-12)):** `safebox.password` artık okunur metin değil
+  `pbkdf2-sha256$<tur>$<tuz>$<hash>` tutar (tuz ve hash onaltılık, 118 karakter; 100.000 tur, yaklaşık 60 ms). SHA-256 zaten `hyunasf-crypto`'daydı
+  (`pbkdf2_hmac_sha256` eklendi), yeni bağımlılık yok. Tur sayısı her hash'in içindedir: ileride artırılırsa eski satırlar açılmaya devam eder. Hash ayrı bir iş
+  parçacığında hesaplanır; aynı çekirdeğin sonraki paketleri sırayı korumak için onu bekler.
+  * **Eski satırlar:** db servisi açılırken okunur parolaların hepsini hash'ler (`protect_readable_passwords`), sayısını loglar. Çalışırken elle yazılmış okunur parola
+    da açar, bir sonraki açılışta hash'lenir. Parolayı sıfırlamak için sütunu boşaltmak yeter (`000000` olur).
+  * **Göç:** `tools/docker/mariadb/init/50_safebox_password.sql` sütunu `varchar(6)`'dan `varchar(128)`'e büyütür. Var olan hacimde yeni db servisinden **önce** bir kez elle
+    çalıştırılır (komut dosyanın başında); çalışmadıysa ve okunur parola varsa servis açılmaz, hata göçün adını söyler.
+  * **Orijinalden farklar:** parola değiştirirken eski parolada büyük / küçük harf artık önemlidir (hash'te duyarsız karşılaştırma olmaz; depoyu açarken zaten önemliydi);
+    parola yazılamazsa yanıt "değişti" değil "değişmedi"dir.
+  * **Sınırı:** parola en çok 6 karakterdir. Veritabanını ele geçiren biri kısa parolaları deneyerek yine bulabilir; hash yalnız düz okunmayı önler ve denemeyi pahalılaştırır.
+    Parola client'tan sunucuya oyun paketinin içinde (şifreli akışta) gelir. Göçten önce alınmış yedeklerde eski parolalar okunur durur.
+* Dosyalar: `handlers/safebox.rs`, `safebox_password.rs`, `repository/safebox.rs`. Test: `tests/unit/db/safebox_password.rs`, `tests/database/safebox_flow.rs` (gerçek MariaDB).
 
 ## S5c — item award
 

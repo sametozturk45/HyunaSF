@@ -1,0 +1,37 @@
+/* chest, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: uiscript/chestdropwindow.py (hyunasf-tools classic-theme).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* Basılıp sürüklenince pencereyi taşıyan parçalar (orijinalde `movable` + `attach`). */
+#chest, #board, #title-bar, #slot-bg { drag: window; }
+
+/* --- chest --- */
+
+#chest { left: 50%; top: 50%; margin: -125 0 0 -250; width: 500; height: 250; }
+#board { left: 0; top: 0; width: 500; height: 250; }
+#title-bar { left: 6; top: 6; width: 488; }
+#title { left: 250; top: 3; width: 0; text-align: center; }
+#slot-bg { left: 10; top: 200; image: "d:/ymir work/ui/pet/Pet_Incu_slot_001.tga"; }
+#chest-item { left: 4; top: 4; }
+#amount-slider { left: 65; top: 215; }
+#open-button { left: 300; top: 209; image: "d:/ymir work/ui/public/XLarge_Button_01.sub"; }
+#open-button:hover { image: "d:/ymir work/ui/public/XLarge_Button_02.sub"; }
+#open-button:pressed { image: "d:/ymir work/ui/public/XLarge_Button_03.sub"; }
+#open-chest-button-multiple { left: 300; top: 209; image: "d:/ymir work/ui/minigame/yutnori/yut_throw_button_default.sub"; }
+#open-chest-button-multiple:hover { image: "d:/ymir work/ui/minigame/yutnori/yut_throw_button_over.sub"; }
+#open-chest-button-multiple:pressed { image: "d:/ymir work/ui/minigame/yutnori/yut_throw_button_down.sub"; }
+#previous-page-button { left: 422; top: 216; image: "d:/ymir work/ui/public/public_page_button/page_first_prev_btn_01.sub"; }
+#previous-page-button:hover { image: "d:/ymir work/ui/public/public_page_button/page_first_prev_btn_02.sub"; }
+#previous-page-button:pressed { image: "d:/ymir work/ui/public/public_page_button/page_first_prev_btn_01.sub"; }
+#page-number-box { left: 440; top: 211; width: 30; height: 20; }
+#page-number { left: 15; top: 10; width: 0; height: 0; text-align: center center; }
+#next-page-button { left: 475; top: 216; image: "d:/ymir work/ui/public/public_page_button/page_last_next_btn_01.sub"; }
+#next-page-button:hover { image: "d:/ymir work/ui/public/public_page_button/page_last_next_btn_02.sub"; }
+#next-page-button:pressed { image: "d:/ymir work/ui/public/public_page_button/page_last_next_btn_01.sub"; }
+
+/* Ekran mantığının parçalara verdiği sınıflar (orijinalde Python başka resim yükler ya da parçayı taşır). */
+#contents { left: 8; top: 35; columns: 15; rows: 5; cell-size: 32; image: "d:/ymir work/ui/public/Slot_Base.sub"; image-fit: tile; }
+#open-chest-button-multiple { display: none; }
+#chest.several-pages #open-button { image: "d:/ymir work/ui/minigame/yutnori/yut_throw_button_default.sub"; }
+#chest.several-pages #open-button:hover { image: "d:/ymir work/ui/minigame/yutnori/yut_throw_button_over.sub"; }
+#chest.several-pages #open-button:pressed { image: "d:/ymir work/ui/minigame/yutnori/yut_throw_button_down.sub"; }

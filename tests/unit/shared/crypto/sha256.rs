@@ -28,6 +28,14 @@ fn the_authentication_code_matches_the_published_examples() {
     assert_eq!(hexadecimal(&hmac_sha256(&[0xaa; 131], &[b"Test Using Larger Than Block-Size Key - Hash Key First"])), "60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54");
 }
 
+/// The PBKDF2-HMAC-SHA-256 results of the RFC 6070 inputs, cut to the first block.
+#[test]
+fn the_stretched_password_matches_the_published_examples() {
+    assert_eq!(hexadecimal(&pbkdf2_hmac_sha256(b"password", b"salt", 1)), "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b");
+    assert_eq!(hexadecimal(&pbkdf2_hmac_sha256(b"password", b"salt", 2)), "ae4d0c95af6b46d32d0adff928f06dd02a303f8ef3c251dfd6e2d85a95474c43");
+    assert_eq!(hexadecimal(&pbkdf2_hmac_sha256(b"password", b"salt", 4096)), "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a");
+}
+
 #[test]
 fn codes_are_the_same_only_when_every_byte_is() {
     let code = sha256(&[b"abc"]);

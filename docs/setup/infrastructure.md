@@ -86,6 +86,9 @@ Sıfırlamak: `docker compose down -v` (yığını ve `mariadb_data` hacmini sil
 > Not: orijinal veri dizininde `srv1_player.date_dungeon` ve `event_table` MyISAM tabloları "crashed" işaretliydi; dökümde
 > yer alırlar ancak bu tablolara güvenmeden önce kontrol edilmelidir.
 
+**Var olan hacim ve sonradan eklenen betikler:** init betikleri yalnız boş hacimde koşar. `20_`, `30_` ve `50_` ile başlayan dosyalar var olan hacimde yeni db servisinden önce bir kez elle
+çalıştırılır; komut her dosyanın başındadır. `50_safebox_password.sql` atlanırsa ve depoda okunur parola varsa db servisi açılmaz.
+
 ## Log veritabanı `hyn_log`
 
 Oyun olayları ayrı bir veritabanına yazılır (`db.conf` `SQL_GAME_LOG`). Tabloları `src/db/scripts/mariadb/log/` içindeki betikler kurar;

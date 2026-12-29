@@ -116,7 +116,7 @@ dosyaları. Ortak noktalarının bu olduğu yalnız boylardan çıkarıldı, ç�
 | `gauge` | `gauge.gauge` (yuva) + `image#<kimlik>-fill.gauge-fill` (dolgu, tam dolu) |
 | `scrollbar` | `scrollbar.scroll-bar` + yuva, `#<kimlik>-handle`, `button#<kimlik>-up`, `button#<kimlik>-down` |
 | `thin_scrollbar` | `scrollbar` + üç düğme |
-| `sliderbar` | `slider.slider` (zemin) + `image#<kimlik>-cursor.slider-cursor` |
+| `sliderbar` | `slider.slider` (zemin, tutamağın yolu) + `image#<kimlik>-cursor.slider-cursor` (tutamak: kit ilk alt parçayı yürütür, 2026-12-30) |
 | `ani_image` | `image` (ilk kare); kare sayısı ve gecikme `.ui` içinde yorum olarak |
 | `editline`, `editline_centered` | `input` (düz kutu); `input_limit`, `secret_flag`, `only_number`, `multi_line`, başlangıç metni `.ui` içinde yorum olarak |
 | `listbox`, `listbox2`, `listboxex`, `candidate_list` | `list` (düz kutu) |
@@ -498,7 +498,7 @@ Tür olarak (hepsi yeriyle düz kutu olarak yazıldı):
 | `editline` (+ `editline_centered`) | 25 (+1) | 42 (+1) | metin kutusu: odak, imleç, yazma, sınır, gizli giriş, yalnız sayı, çok satır |
 | `ani_image` | 10 | 35 | animasyonlu resim (kare listesi + gecikme) |
 | `gauge` | 5 | 17 | dolgunun genişliğini orana göre ayarlama |
-| `sliderbar` | 9 | 14 | sürgü (imleci sürükleme, değer) |
+| ~~`sliderbar`~~ | 9 | 14 | kitte var (`slider`, 2026-12-30); rapor artık saymaz |
 | `scrollbar` (+ `thin_scrollbar` 2, `scrollbar_flat` 1, `new_scrollbar` 1) | 10 | 10 (+4) | kaydırma: tutamak, düğmeler, tekerlek; ayrıca içeriği kırpma |
 | `mark` | 4 | 5 | çalışırken yüklenen resim (lonca işareti) |
 | `listbox`, `listbox2`, `listboxex` | 4 | 5 | liste: satırlar, seçim, öğe pencereleri |

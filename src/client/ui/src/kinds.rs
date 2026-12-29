@@ -19,6 +19,10 @@ pub const LIST: &str = "list";
 /// A line of text the user types into while it has the keyboard. Its size comes from its style, not from its text.
 pub const INPUT: &str = "input";
 
+/// A track with a handle, its first child, that the user drags from the left end to the right end to choose an amount. Where
+/// the handle starts is the track's left end, whatever `left` its style gives it.
+pub const SLIDER: &str = "slider";
+
 /// Whether parts of `kind` show their own text and take their size from it.
 pub fn shows_text(kind: &str) -> bool {
     kind == TEXT || kind == TOOLTIP

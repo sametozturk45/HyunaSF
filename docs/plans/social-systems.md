@@ -61,8 +61,8 @@ Hangisi seçilirse seçilsin game tarafında tek arayüzün arkasında durur; ta
 2. Doğrudan SQL'in db servisine taşınma yaklaşımı (yukarıdaki mimari not).
 3. Lonca işareti (amblem) yükleme: özgün client resmi sunucuya yükler (`GuildMarkUploader`), sunucu dağıtır. Taşınsın mı,
    yoksa ilk sürümde lonca işaretsiz mi olsun?
-4. Depo parolası: orijinalde düz metin. Yeni sistemde hash'lensin mi (öneri: evet; özgün client parolayı düz metin
-   yolladığı için hash sunucuda alınır)?
+4. Depo parolası: orijinalde düz metin. **Karar (kullanıcı, 2026-12-29): hash'lenir**, hash sunucuda alınır. Yapıldı: F4.37c
+   (`docs/database/phase3-s5-helpers.md` S5b).
 
 ## Dilimler ve sırası
 

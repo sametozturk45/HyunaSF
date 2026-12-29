@@ -2,6 +2,7 @@
 
 mod common;
 
+use hyunasf_db_service::handlers::safebox::protect_readable_passwords;
 use hyunasf_protocol::generated::headers::{db_to_game, game_to_db};
 use hyunasf_protocol::generated::tables::{PlayerItem, SafeboxChangePasswordPacket, SafeboxChangeSizePacket, SafeboxLoadPacket, SafeboxTable};
 use hyunasf_protocol::wire::{FixedCString, WireCodec};
@@ -24,6 +25,10 @@ fn decode_load(payload: &[u8]) -> (SafeboxTable, Vec<PlayerItem>) {
     let table = SafeboxTable::decode(&mut input).unwrap();
     let items = (0..table.item_count).map(|_| PlayerItem::decode(&mut input).unwrap()).collect();
     (table, items)
+}
+
+async fn stored_password(pool: &sqlx::MySqlPool) -> String {
+    sqlx::query_scalar("SELECT password FROM safebox WHERE account_id = ?").bind(ACCOUNT_ID).fetch_one(pool).await.unwrap()
 }
 
 #[tokio::test]
@@ -84,8 +89,21 @@ async fn safebox_and_mall_load_resize_and_change_password() {
     let (table, _) = decode_load(&core.receive().await.payload);
     assert_eq!(table.size, 3);
 
-    // The old password is compared case-insensitively when changing it.
+    // Only a hash is stored, and the old password must be typed exactly (the original ignored the case here).
+    let stored = stored_password(&pool).await;
+    assert!(stored.starts_with("pbkdf2-sha256$") && !stored.contains("abc123"), "{stored}");
     core.send_packet(game_to_db::SAFEBOX_CHANGE_PASSWORD, 13, &change_password("ABC123", "zzz999")).await;
+    assert_eq!(&core.receive().await.payload[..], &[0u8]);
+    assert_eq!(stored_password(&pool).await, stored);
+    core.send_packet(game_to_db::SAFEBOX_CHANGE_PASSWORD, 13, &change_password("abc123", "zzz999")).await;
+    assert_eq!(&core.receive().await.payload[..], &[1u8]);
+
+    // A password stored readable, as the original did, becomes a hash when the service starts and still opens.
+    sqlx::query("UPDATE safebox SET password = 'old1' WHERE account_id = ?").bind(ACCOUNT_ID).execute(&pool).await.unwrap();
+    assert!(protect_readable_passwords(&server.state).await.unwrap() >= 1);
+    assert!(stored_password(&pool).await.starts_with("pbkdf2-sha256$"));
+    assert_eq!(protect_readable_passwords(&server.state).await.unwrap(), 0, "hashes are left alone");
+    core.send_packet(game_to_db::SAFEBOX_CHANGE_PASSWORD, 13, &change_password("old1", "zzz999")).await;
     assert_eq!(&core.receive().await.payload[..], &[1u8]);
 
     // Saving writes the gold (the original never reads it back, so check SQL directly).

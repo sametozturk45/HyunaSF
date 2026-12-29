@@ -12,6 +12,7 @@ use std::num::NonZeroU32;
 use anyhow::{Context, Result};
 use glam::Vec2;
 use hyunasf_assets::formats::code_page::CodePage;
+use hyunasf_client::chest::{ChestContents, ChestRequest};
 use hyunasf_client::events::{DragonSoulRefineAnswer, ItemPlace, QuickSlotContent, ServerEvent};
 use hyunasf_client::party::{PartyNotice, PartyRequest};
 use hyunasf_client::quest_script::QuestScript;
@@ -27,6 +28,7 @@ use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
 use super::actor_catalog::CLIENT_LANGUAGE;
+use super::chest::{ChestLook, UNKNOWN_CONTENTS_TEXT};
 use super::chat_window::{ChatMode, TypedLine};
 use super::dragon_soul::is_carried;
 use super::frame_rate_counter::FrameRateCounter;
@@ -62,6 +64,7 @@ use super::screens::mouse_buttons_screen::{MouseActionChoice, MouseButtonsScreen
 use super::screens::party_question::{AskedAboutParty, PartyAnswer, PartyQuestion};
 use super::screens::party_screen::{PartyAction, PartyScreen};
 use super::screens::quest_dialog_screen::QuestDialogScreen;
+use super::screens::chest_screen::ChestScreen;
 use super::screens::shop_question::{Deal, DealTerms, ShopQuestion};
 use super::screens::shop_screen::{ShopRequest, ShopScreen};
 use super::screens::storage_windows::{StorageOrder, StorageWindows};
@@ -327,6 +330,8 @@ pub struct GameClient {
     party_question: Option<PartyQuestion>,
     /// The safebox and the mall of the account, and the windows for their password; `None` like the inventory.
     storages: Option<StorageWindows>,
+    /// What is in a chest of the bag and how many of them are to be opened; `None` like the inventory.
+    chest: Option<ChestScreen>,
     /// Where the character stood when the open shop opened; `None` while the server holds no shop open for it.
     shop_opened_at: Option<Vec2>,
     /// The board that shows whom the played character has selected.
@@ -403,6 +408,7 @@ impl GameClient {
         let party = PartyScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let party_question = PartyQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let storages = StorageWindows::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let chest = ChestScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let shop_question = ShopQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let item_drop_question = ItemDropQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let item_split_question = ItemSplitQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
@@ -454,6 +460,7 @@ impl GameClient {
             party,
             party_question,
             storages,
+            chest,
             shop_opened_at: None,
             item_drop_question,
             item_split_question,
@@ -694,6 +701,9 @@ impl GameClient {
         if self.storages.is_none() {
             self.storages = StorageWindows::open(&mut self.interface).ok();
         }
+        if self.chest.is_none() {
+            self.chest = ChestScreen::open(&mut self.interface).ok();
+        }
         if self.item_drop_question.is_none() {
             self.item_drop_question = ItemDropQuestion::open(&mut self.interface).ok();
         }
@@ -722,7 +732,8 @@ impl GameClient {
         // A screen opened only now knows no items yet.
         self.shown_items_revision = None;
         self.shown_sheets = None;
-        let screens: [Option<&dyn ThemedScreen>; 28] = [
+        let screens: [Option<&dyn ThemedScreen>; 29] = [
+            self.chest.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.storages.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.party.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.party_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
@@ -821,6 +832,7 @@ impl GameClient {
     /// Hands what the user did on the interface to the screens' logic.
     fn handle_interface_events(&mut self) {
         for event in self.interface.desktop.take_events() {
+            let Some(event) = self.without_look_into_chest(event) else { continue };
             // An item carried into or out of the shop or a storage or onto the table of a trade, or chosen for one of them, is
             // not the item windows' business.
             if self.handle_storage_event(&event) || self.handle_shop_event(&event) || self.handle_trade_event(&event) {
@@ -855,6 +867,10 @@ impl GameClient {
                 }
                 Some(InventoryRequest::ToggleWiki) => self.toggle_wiki(),
                 None => {}
+            }
+            if let Some(order) = self.chest.as_mut().and_then(|chest| chest.handle_event(&mut self.interface, &event)) {
+                let place = ItemPlace { window: INVENTORY as u8, cell: order.cell };
+                self.send_about_items(NetworkCommand::Chest(ChestRequest::Open { place, count: order.count }));
             }
             let now = self.scene.now();
             match self.chat.as_mut().and_then(|chat| chat.handle_event(&mut self.interface, &event, now)) {
@@ -1110,6 +1126,46 @@ impl GameClient {
     /// The storages in one line, for runs without a window.
     pub fn storage_summary(&self) -> String {
         self.storages.as_ref().map_or_else(|| "ekran okunamadı".to_owned(), StorageWindows::summary)
+    }
+
+    /// Opens the chest window when `event` is a look into a chest of the bag. What is left to do comes back: any other event as it
+    /// is, and a look into something that is no chest as the use of it, which is what the click means without the look key.
+    fn without_look_into_chest(&mut self, event: InterfaceEvent) -> Option<InterfaceEvent> {
+        let InterfaceEvent::ItemLookRequested(address) = event else { return Some(event) };
+        let chest_item = self.inventory_place_at(address).and_then(|place| self.questioned_item(place.cell)).filter(|item| self.scene.is_chest(item.vnum));
+        let (Some(item), Some(chest)) = (chest_item, &mut self.chest) else { return Some(InterfaceEvent::ItemUsed(address)) };
+        chest.look_into(&mut self.interface, ChestLook::new(item.cell, item.vnum, item.count));
+        self.shown_items_revision = None;
+        self.send(NetworkCommand::Chest(ChestRequest::LookInto { cell: item.cell }));
+        None
+    }
+
+    /// The server said what is in a chest.
+    fn chest_contents_came(&mut self, contents: &ChestContents) {
+        if self.chest.as_mut().is_some_and(|chest| chest.take_contents(&mut self.interface, contents)) {
+            self.tell(UNKNOWN_CONTENTS_TEXT.to_owned());
+        }
+        self.shown_items_revision = None;
+    }
+
+    /// Lets go of an item of the chest window: what a chest can give cannot be carried anywhere.
+    fn update_chest(&mut self) {
+        let is_carried_from_chest = self.interface.desktop.carried_item().is_some_and(|carried| self.chest.as_ref().is_some_and(|chest| chest.handle() == carried.from.screen));
+        if is_carried_from_chest {
+            self.interface.desktop.let_go_of_carried_item();
+        }
+    }
+
+    /// Closes the chest window.
+    fn chest_is_over(&mut self) {
+        if let Some(chest) = &mut self.chest {
+            chest.withdraw(&mut self.interface);
+        }
+    }
+
+    /// The chest window in one line, for runs without a window.
+    pub fn chest_summary(&self) -> String {
+        self.chest.as_ref().map_or_else(|| "ekran okunamadı".to_owned(), ChestScreen::summary)
     }
 
     /// Asks the selected player for a trade (`TargetBoard.OnExchange`). The windows of both open when the server says so.
@@ -1945,6 +2001,14 @@ impl GameClient {
         if let Some(storages) = &mut self.storages {
             storages.show_items(&mut self.interface, |host, items| self.scene.stored_items(items, host.texts(), now_seconds));
         }
+        let looked_into = self.chest.as_ref().and_then(ChestScreen::look).map(|look| self.questioned_item(look.cell).map(|item| (item.vnum, item.count)));
+        if let (Some(chest), Some(item)) = (&mut self.chest, looked_into) {
+            chest.cell_holds(&mut self.interface, item);
+            if let Some(look) = chest.look() {
+                let shown = self.scene.chest_items(look, self.interface.texts(), now_seconds);
+                chest.set_items(&mut self.interface, shown);
+            }
+        }
         if let Some(screen) = &mut self.trade
             && let Some(trade) = screen.trade()
         {
@@ -2033,6 +2097,7 @@ impl GameClient {
         self.leave_refinement();
         self.shop_is_over();
         self.storages_are_over();
+        self.chest_is_over();
         self.trade_is_over();
         self.withdraw_party_question();
         self.leave_chat();
@@ -2090,6 +2155,7 @@ impl GameClient {
             NetworkEvent::Server(ServerEvent::DragonSoulRefined(answer)) => self.dragon_soul_was_refined(answer),
             NetworkEvent::Server(ServerEvent::ShopNoticed(notice)) => self.shop_noticed(notice),
             NetworkEvent::Server(ServerEvent::StorageNoticed(notice)) => self.storage_noticed(&notice),
+            NetworkEvent::Server(ServerEvent::ChestContentsShown(contents)) => self.chest_contents_came(&contents),
             NetworkEvent::Server(ServerEvent::TradeNoticed(notice)) => self.trade_noticed(&notice),
             NetworkEvent::Server(ServerEvent::Whispered(notice)) => self.whisper_came(&notice),
             NetworkEvent::Server(ServerEvent::PartyNoticed(PartyNotice::Invited { leader_vid })) => self.ask_about_party(leader_vid, AskedAboutParty::Invitation { leader_vid }),
@@ -2118,6 +2184,7 @@ impl GameClient {
                 self.leave_refinement();
                 self.shop_is_over();
                 self.storages_are_over();
+                self.chest_is_over();
                 self.trade_is_over();
                 self.withdraw_party_question();
                 let character_name = self.scene.state.player().map_or_else(String::new, |player| player.name.clone());
@@ -2147,6 +2214,7 @@ impl GameClient {
         self.handle_interface_events();
         self.update_shop();
         self.update_storages();
+        self.update_chest();
         self.update_trade();
         self.update_party();
         self.mark_new_items();
@@ -2251,6 +2319,7 @@ impl GameClient {
         } else {
             self.held_keys.remove(&key);
         }
+        self.interface.desktop.set_look_key_held(CONTROL_KEYS.iter().any(|control_key| self.held_keys.contains(control_key)));
         self.interface.desktop.set_split_key_held(SPLIT_KEYS.iter().any(|split_key| self.held_keys.contains(split_key)));
         if !pressed {
             return;
@@ -2373,6 +2442,7 @@ impl GameClient {
     pub fn focus_lost(&mut self) {
         self.held_keys.clear();
         self.interface.desktop.set_split_key_held(false);
+        self.interface.desktop.set_look_key_held(false);
         self.mouse_controls.release_buttons();
     }
 

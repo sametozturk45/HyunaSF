@@ -8,6 +8,7 @@ use std::thread::JoinHandle;
 use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow};
+use hyunasf_client::chest::ChestRequest;
 use hyunasf_client::events::{ItemPlace, QuickSlotContent, ServerEvent};
 use hyunasf_client::party::PartyRequest;
 use hyunasf_client::session::{DRAGON_SOUL_REFINE_CELL_COUNT, DragonSoulRefinement, PlayedCharacter, QUEST_INFO_BUTTON_BIT, SelectPhaseInfo};
@@ -100,6 +101,8 @@ pub enum NetworkCommand {
     Trade(TradeRequest),
     /// Game phase: put an item into a storage of the account, take one out or move it in there.
     Storage(StorageRequest),
+    /// Game phase: ask what is in a chest, or for several of them to be opened.
+    Chest(ChestRequest),
     /// Game phase: something about the party of the character.
     Party(PartyRequest),
     /// Game phase: put this into the slot `position` of the quick slot bar.
@@ -128,6 +131,7 @@ impl NetworkCommand {
             Self::MoveItem { from, to, .. } => vec![*from, *to],
             Self::UseItemOnItem { place, target } => vec![*place, *target],
             Self::Storage(StorageRequest::PutIn { place, .. } | StorageRequest::TakeOut { place, .. }) => vec![*place],
+            Self::Chest(ChestRequest::Open { place, .. }) => vec![*place],
             _ => Vec::new(),
         }
     }
@@ -327,6 +331,7 @@ async fn send_command(channel: &mut ServerConnection<TcpStream>, command: Networ
         NetworkCommand::LeaveShop => channel.send_shop_end().await?,
         NetworkCommand::Trade(request) => channel.send_trade(request).await?,
         NetworkCommand::Storage(request) => channel.send_storage(request).await?,
+        NetworkCommand::Chest(request) => channel.send_chest(request).await?,
         NetworkCommand::Party(request) => channel.send_party(request).await?,
         NetworkCommand::SetQuickSlot { position, content } => channel.send_quick_slot_set(position, content).await?,
         NetworkCommand::ClearQuickSlot { position } => channel.send_quick_slot_clear(position).await?,

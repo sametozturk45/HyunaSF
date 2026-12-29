@@ -45,6 +45,7 @@ pub mod atlas;
 pub mod character_status;
 pub mod chat_history;
 pub mod chat_window;
+pub mod chest;
 pub mod concealment;
 pub mod condition_effects;
 pub mod dragon_soul;

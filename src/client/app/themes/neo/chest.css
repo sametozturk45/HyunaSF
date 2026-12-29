@@ -1,0 +1,25 @@
+/* Sandık (neo): düşeyde ekranın ortasında, yatayda envanterin ve özel envanterin solunda (1280 x 720'de de üstlerine binmez). */
+#chest { right: 600; top: 50%; margin: -142 0 0 0; width: 552; gap: 8; padding: 9 9 11 9; }
+window#chest.window { background: #00000000; frame-fill: "theme:neo/assets/board-content-seamless.png"; shadow: none; }
+#header { direction: row; justify: between; align: center; min-height: 30; padding: 1 3 5 3; drag: window; border-color: #56412d; border-width: 0 0 1 0; }
+#title { font-size: 14; text-color: #f0d7ac; }
+#contents-frame { align: center; justify: center; padding: 8 0; }
+#contents { columns: 15; rows: 5; cell-size: 32; gap: 2; }
+#controls { direction: row; align: center; gap: 8; padding: 0 3; min-height: 34; }
+
+/* Kaç sandık açılacağı: ince bir olukta bronz tutamak. Tıklanan yer oluktan yüksektir. */
+#amount-track { grow: 1; height: 22; margin: 0 4; }
+.groove { position: absolute; left: 0; width: 100%; top: 8; height: 6; background: $surface-inset; radius: 3; border-color: $stroke; pointer: none; }
+#amount-slider { width: 100%; height: 22; }
+.slider-handle { width: 12; height: 22; background: #7a5a35; radius: 3; border-color: $mint; }
+#amount-slider:hover .slider-handle { background: #a27a45; }
+
+/* En uzun yazı: "850 adet aç". */
+#open-button { width: 112; border-color: #a27a45; }
+#open-label { text-color: $mint; }
+#open-button:hover { border-color: $mint; }
+#open-button:pressed #open-label { text-color: #201811; }
+.page-button { min-width: 0; width: 28; padding: 0; }
+#page-number-box { width: 28; height: 28; justify: center; align: center; background: $surface-inset; radius: 3; border-color: #44362a; }
+#page-number { text-color: $mint; }
+.item-tooltip { position: absolute; }

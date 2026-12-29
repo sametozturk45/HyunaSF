@@ -141,6 +141,102 @@ fn a_chest_that_gives_nothing_stays() {
     assert!(opened.rewards.is_empty() && opened.change.packets.is_empty() && character.inventory.get(SLOT).is_some());
 }
 
+fn open_several(character: &mut PlayerCharacter, count: u32, chests: &TreasureChests, tables: &BootTables) -> OpenedChest {
+    let ids = ItemIdAllocator::default();
+    ids.set_range(&ItemIDRangeTable { min: 100, max: 900, usable_item_id_min: 100 });
+    open_many(character, SLOT, count, chests, &ids, tables, &mut fastrand::Rng::with_seed(1))
+}
+
+fn carried(character: &PlayerCharacter, vnum: u32) -> u32 {
+    character.inventory.items().filter(|item| item.vnum == vnum).map(|item| item.count).sum()
+}
+
+#[test]
+fn many_chests_come_from_all_stacks_and_are_stored_once() {
+    let tables = tables();
+    let chests = TreasureChests::parse("Group p\n{\nVnum 50011\nType pct\n1 27001 2 100\n}\n", &resolve).0;
+    let mut character = player_with(CHEST, 3, &tables);
+    character.inventory.put(PlayerItem { id: 2, window: SLOT.0, pos: 9, vnum: CHEST, count: 4, ..PlayerItem::default() });
+    let opened = open_several(&mut character, 5, &chests, &tables);
+    assert_eq!((opened.opened, opened.rewards.len()), (5, 5));
+    assert_eq!((carried(&character, CHEST), carried(&character, POTION)), (2, 10));
+    assert_eq!(opened.change.destroys, [1], "the first stack is used up");
+    let saves: Vec<_> = opened.change.saves.iter().map(|item| (item.vnum, item.count)).collect();
+    assert_eq!(saves, [(CHEST, 2), (POTION, 10)], "every item is stored as it is in the end");
+    assert_eq!(opened.change.packets.iter().filter(|packet| packet.ends_with(b"[LS;204;Potion;2]")).count(), 5);
+}
+
+#[test]
+fn a_count_the_player_does_not_have_opens_none() {
+    let tables = tables();
+    let mut character = player_with(50_187, 3, &tables);
+    for count in [0, 4, u32::MAX] {
+        let opened = open_several(&mut character, count, &chests(), &tables);
+        assert!(opened.opened == 0 && opened.change.packets.is_empty(), "{count}");
+    }
+    let mut rich = player_with(50_187, OPEN_AT_ONCE_LIMIT + 1, &tables);
+    assert_eq!(open_several(&mut rich, OPEN_AT_ONCE_LIMIT + 1, &chests(), &tables).opened, 0);
+    assert_eq!(open_several(&mut rich, OPEN_AT_ONCE_LIMIT, &chests(), &tables).opened, OPEN_AT_ONCE_LIMIT);
+    assert_eq!(carried(&character, 50_187), 3);
+}
+
+#[test]
+fn many_chests_keep_to_the_rules_of_one() {
+    let tables = tables();
+    let mut character = player_with(50_013, 3, &tables);
+    assert!(shows(&open_several(&mut character, 3, &chests(), &tables).change, "[LS;56]"));
+    assert_eq!(carried(&character, 50_013), 3, "a chest without contents stays");
+
+    let mut character = player_with(50_012, 3, &tables);
+    assert_eq!(open_several(&mut character, 3, &chests(), &tables).change.info_line, Some("[LS;1013]"));
+    assert_eq!(carried(&character, 50_012), 3);
+
+    let mut character = player_with(50_187, 3, &tables);
+    character.vitals.take_damage(1_000_000);
+    assert_eq!(open_several(&mut character, 3, &chests(), &tables).opened, 0);
+
+    // Only the chests that gave something are gone.
+    let halves = TreasureChests::parse("Group h\n{\nVnum 50011\nType pct\n1 27001 1 50\n}\n", &resolve).0;
+    let mut character = player_with(CHEST, 100, &tables);
+    let opened = open_several(&mut character, 100, &halves, &tables).opened;
+    assert!((20..80).contains(&opened));
+    assert_eq!((carried(&character, CHEST), carried(&character, POTION)), (100 - opened, opened));
+}
+
+/// (page, cell, vnum, count) of every entry.
+fn entries_of(packet: &[u8]) -> Vec<(u8, u8, u32, u8)> {
+    let mut input = packet;
+    let header = ChestDropInfo::decode(&mut input).unwrap();
+    assert_eq!((header.header, usize::from(header.size)), (222, packet.len()));
+    std::iter::from_fn(|| (!input.is_empty()).then(|| ChestDropInfoTable::decode(&mut input).unwrap())).map(|entry| (entry.page_index, entry.slot_index, entry.item_vnum, entry.item_count)).collect()
+}
+
+#[test]
+fn the_contents_are_laid_out_like_a_bag() {
+    let mut tables = tables();
+    tables.items.get_mut(&SWORD).unwrap().size = 3;
+    let entries = |chests: &TreasureChests, vnum| entries_of(&contents_packet(vnum, chests, &tables));
+    // The sword reaches down three rows; the monster is not shown.
+    assert_eq!(entries(&chests(), CHEST), [(1, 0, POTION, 5), (1, 1, SWORD, 1)]);
+    assert!(entries(&chests(), 50_013).is_empty(), "nobody described this one");
+
+    // Fifteen swords fill three rows, the two rows below have no room for the next one but for potions.
+    let rows: String = (1..=16).map(|number| format!("{number} 10 1 1\n")).chain(["17 27001 300 1\n".to_string()]).collect();
+    let many = TreasureChests::parse(&format!("Group s\n{{\nVnum 50011\n{rows}}}\n"), &resolve).0;
+    let entries = entries(&many, CHEST);
+    assert_eq!(entries[14..], [(1, 14, SWORD, 1), (2, 0, SWORD, 1), (1, 45, POTION, 255)]);
+}
+
+#[test]
+fn contents_beyond_the_last_page_are_not_shown() {
+    let mut tables = tables();
+    tables.items.get_mut(&SWORD).unwrap().size = 5;
+    let rows: String = (1..=80).map(|number| format!("{number} 10 1 1\n")).collect();
+    let chests = TreasureChests::parse(&format!("Group s\n{{\nVnum 50011\n{rows}}}\n"), &resolve).0;
+    let entries = entries_of(&contents_packet(CHEST, &chests, &tables));
+    assert_eq!((entries.len(), entries[74]), (75, (5, 14, SWORD, 1)));
+}
+
 /// The file of the server: every row is usable, and no chest can come out empty.
 #[test]
 fn the_chests_of_the_server_are_read_without_a_problem() {

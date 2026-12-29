@@ -1604,6 +1604,7 @@ dependencies = [
  "fastrand",
  "futures",
  "hyunasf-common",
+ "hyunasf-crypto",
  "hyunasf-management",
  "hyunasf-poly",
  "hyunasf-proto",

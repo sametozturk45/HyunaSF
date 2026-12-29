@@ -153,7 +153,7 @@ fn real_dump_reproduces_the_generated_theme_files_of_the_client() {
     let mut report = GenerationReport::default();
     let screens = generate(&dump_files, &mut PictureCatalogue::default(), &input, &mut report).unwrap();
     assert!(report.failed_screens.is_empty(), "{:?}", report.failed_screens);
-    for screen in ["area-map", "character", "dragon-soul", "dragon-soul-refine", "inventory", "item-count", "item-question", "mini-map", "popup", "question", "shop", "special-inventory", "storage", "storage-password", "storage-password-change", "task-bar", "trade", "whisper"] {
+    for screen in ["area-map", "character", "chest", "dragon-soul", "dragon-soul-refine", "inventory", "item-count", "item-question", "mini-map", "popup", "question", "shop", "special-inventory", "storage", "storage-password", "storage-password-change", "task-bar", "trade", "whisper"] {
         assert!(screens.iter().any(|name| name == screen), "{screen} not written");
     }
 
@@ -225,6 +225,25 @@ fn real_dump_reproduces_the_generated_theme_files_of_the_client() {
     let change_structure = std::fs::read_to_string(output_folder.join("storage-password-change.ui")).unwrap();
     let input_places = ["input#old-password ", "input#new-password ", "input#new-password-again "].map(|input| change_structure.find(input).unwrap_or_else(|| panic!("{input}")));
     assert!(input_places.is_sorted(), "{input_places:?}");
+
+    // The chest: the old client builds the cells in code and opens the window in the middle of the screen. Its two buttons in
+    // one place are one button here, which looks different while there are several pages.
+    let chest_structure = std::fs::read_to_string(output_folder.join("chest.ui")).unwrap();
+    let chest_style = std::fs::read_to_string(output_folder.join("chest.css")).unwrap();
+    for heading in ["window#chest {", "slot#chest-item", "slider#amount-slider.slider {", "button#open-button {", "text#open-label.button-label", "button#previous-page-button", "panel#page-number-box", "text#page-number \"1\"", "button#next-page-button", "slots#contents"] {
+        assert!(chest_structure.contains(heading), "{heading}");
+    }
+    // The kit takes the first child of a slider for its handle.
+    let slider_child = chest_structure.lines().skip_while(|line| !line.contains("slider#amount-slider")).nth(1).unwrap();
+    assert!(slider_child.contains(".slider-cursor"), "{slider_child}");
+    assert!(chest_style.contains("#chest { left: 50%; top: 50%; margin: -125 0 0 -250; width: 500; height: 250; }"));
+    assert!(chest_style.contains("#contents { left: 8; top: 35; columns: 15; rows: 5; cell-size: 32;"));
+    assert!(chest_style.contains("#open-chest-button-multiple { display: none; }"));
+    for (state, picture) in [("", "default"), (":hover", "over"), (":pressed", "down")] {
+        let rule = format!("#chest.several-pages #open-button{state} {{ image: \"d:/ymir work/ui/minigame/yutnori/yut_throw_button_{picture}.sub\"; }}");
+        assert!(chest_style.contains(&rule), "{rule}");
+    }
+    assert_eq!(tooltip_rows(&chest_structure), tooltip_rows(&inventory_structure));
 
     // Every generated file the client keeps must be what the generator writes today.
     let theme_folder = root.join("src/client/app/themes/classic");

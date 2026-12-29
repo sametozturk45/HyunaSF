@@ -96,6 +96,8 @@ pub struct ScreenView {
     content_sizes: Vec<Option<[f32; 2]>>,
     /// How tall the logic wants parts to be whose style does not say it, in theme pixels ([`Self::set_content_height`]).
     content_heights: HashMap<ElementId, f32>,
+    /// How far along its track the handle of each slider stands, from 0 to 1 ([`Self::set_slider_share`]).
+    slider_shares: HashMap<ElementId, f32>,
     /// How far the user dragged the screen from where its theme puts it, in theme pixels.
     offset: [f32; 2],
     hovered: Option<HitTarget>,
@@ -138,6 +140,7 @@ impl ScreenView {
             filled_shares: vec![1.0; count],
             content_sizes: vec![None; count],
             content_heights: HashMap::new(),
+            slider_shares: HashMap::new(),
             offset: [0.0, 0.0],
             hovered: None,
             carried_cell: None,
@@ -369,6 +372,63 @@ impl ScreenView {
         if self.filled_shares[element.index()] != share {
             self.filled_shares[element.index()] = share;
             self.touch();
+        }
+    }
+
+    /// Puts the handle of the slider `id` at `share` of its way: 0 is the left end, 1 the right one. A slider nobody has
+    /// moved yet stands at its left end. What the user does with it is told by
+    /// [`crate::desktop::InterfaceEvent::SliderMoved`].
+    pub fn set_slider_share(&mut self, id: &str, share: f32) {
+        if let Some(slider) = self.structure.find(id) {
+            self.move_slider(slider, share);
+        }
+    }
+
+    pub(crate) fn move_slider(&mut self, slider: ElementId, share: f32) {
+        let share = if share.is_finite() { share.clamp(0.0, 1.0) } else { 0.0 };
+        if self.slider_share(slider) != share {
+            self.slider_shares.insert(slider, share);
+            self.touch();
+        }
+    }
+
+    /// How far along its track the handle of `slider` stands, from 0 to 1.
+    pub(crate) fn slider_share(&self, slider: ElementId) -> f32 {
+        self.slider_shares.get(&slider).copied().unwrap_or(0.0)
+    }
+
+    /// The handle of `slider`: its first child.
+    pub(crate) fn slider_handle(&self, slider: ElementId) -> Option<ElementId> {
+        self.structure.element(slider).children.first().copied()
+    }
+
+    /// Where on the handle of `slider` a press at `x` takes hold of it, in physical pixels from the handle's left edge. A
+    /// press beside the handle takes it by its middle: it jumps under the pointer.
+    pub(crate) fn slider_grip(&self, slider: ElementId, x: f32) -> f32 {
+        let handle = self.slider_handle(slider).map(|handle| self.rectangles[handle.index()]).unwrap_or_default();
+        let grip = x - handle.left;
+        if (0.0..handle.width).contains(&grip) { grip } else { handle.width * 0.5 }
+    }
+
+    /// How far along its track the handle of `slider` stands when the pointer at `x` holds it by `grip`; `None` for a
+    /// track the handle cannot move on.
+    pub(crate) fn slider_share_at(&self, slider: ElementId, x: f32, grip: f32) -> Option<f32> {
+        let track = self.rectangles[slider.index()];
+        let free_way = track.width - self.rectangles[self.slider_handle(slider)?.index()].width;
+        (free_way > 0.0).then(|| ((x - grip - track.left) / free_way).clamp(0.0, 1.0))
+    }
+
+    /// Puts the handles of the sliders that were just placed where their shares say.
+    fn place_slider_handles(&mut self) {
+        for index in 0..self.structure.written_count() {
+            let slider = ElementId(index);
+            if self.structure.element(slider).kind != kinds::SLIDER || self.hidden[index] {
+                continue;
+            }
+            let Some(handle) = self.slider_handle(slider) else { continue };
+            let (track, handle_box) = (self.rectangles[index], self.rectangles[handle.index()]);
+            let left = track.left + ((track.width - handle_box.width).max(0.0) * self.slider_share(slider)).round();
+            self.shift(handle, [left - handle_box.left, 0.0]);
         }
     }
 
@@ -626,11 +686,12 @@ impl ScreenView {
         }
     }
 
-    /// Moves `element` and everything inside it down by `distance` physical pixels.
-    fn shift_down(&mut self, element: ElementId, distance: f32) {
+    /// Moves `element` and everything inside it by `distance` physical pixels, right and down.
+    fn shift(&mut self, element: ElementId, distance: [f32; 2]) {
         for index in element.index()..self.rectangles.len() {
             if self.structure.ancestry(ElementId(index)).any(|part| part == element) {
-                self.rectangles[index].top += distance;
+                self.rectangles[index].left += distance[0];
+                self.rectangles[index].top += distance[1];
             }
         }
     }
@@ -687,7 +748,7 @@ impl ScreenView {
             let (top, bottom) = self.handle_way(bar);
             let handle = self.rectangles[bar.handle.index()];
             let handle_top = top + ((bottom - top - handle.height).max(0.0) * scroll.share()).round();
-            self.shift_down(bar.handle, handle_top - handle.top);
+            self.shift(bar.handle, [0.0, handle_top - handle.top]);
         }
     }
 
@@ -763,6 +824,7 @@ impl ScreenView {
         }
         self.surface = Some(surface);
         self.place_list_rows(surface.scale);
+        self.place_slider_handles();
         self.is_layout_stale = false;
         self.revision += 1;
     }

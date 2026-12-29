@@ -52,7 +52,7 @@ window#inventory {
 * Davranışı olan türler (`kinds.rs`): `text` (yazısını gösterir, boyu yazıdan), `button` (tıklanır), `input` (klavye
   ondayken kullanıcının yazdığı tek satır; boyu stilden), `slot` (tek hücre)
   ve `slots` (hücre ızgarası; eşya tutar), `tooltip` (üst parçasının üzerine gelinince imlecin yanında görünür; yerleşimde
-  yer tutmaz). Başka her kelime (`window`, `panel`, `image`...) yalnız görünüm taşıyan düz bir kutudur.
+  yer tutmaz), `slider` (sürgü; ilk alt parçası tutamağıdır, bkz. "Girdi ve davranış"). Başka her kelime (`window`, `panel`, `image`...) yalnız görünüm taşıyan düz bir kutudur.
 * `tooltip`, en yakın üst parçanın alt parçası olarak yazılır ve o parçanın içindeki her şeye hizmet eder
   (`image#equipment { slot#a slot#b tooltip#hint }`). İmleç bir eşyanın üzerindeyse yazı eşyadan gelir.
 * Kimliği `close` olan düğme penceresini kapatır (ekran mantığına sorulmaz).
@@ -187,6 +187,11 @@ Fare özellikleri (`desktop.rs`):
   sonraki kutusuna geçer (`Desktop::focus_next_input`); imleç
   yarım saniyede bir yanıp söner (`set_caret_shown`). **Yok:** seçim, kopyala / yapıştır, kutudan taşan yazıyı
   kaydırma. Çok satır `text-wrap: wrap` iledir.
+* Sürgü (`slider`, 2026-12-30): tutamak (ilk alt parça) yolun solundan sağına sürüklenir; yolun boş yerine basmak tutamağı imlecin altına getirir. Mantık
+  0..1 arası payı `SliderMoved` ile öğrenir ve `ScreenView::set_slider_share` ile yazar. Tutamağın `left` değeri yok sayılır, yolu `slider` parçasının
+  enidir. `:disabled` sürgü oynamaz. **Yok:** dikey sürgü, liste satırında sürgü, tekerlek ve klavye.
+* İçine bakma tuşu (Ctrl) basılıyken eşyaya sağ tık `ItemUsed` yerine `ItemLookRequested` verir (`Desktop::set_look_key_held`). İçine bakılacak bir şey
+  değilse oyun onu düz sağ tık sayar.
 * `Desktop::show_at_pointer`: ekranı imlecin üstünde, ortalı ve yüzeyin içinde açar (adet penceresi).
 * `Desktop::hovered_item_cell`: imlecin altındaki eşya (yeni eşya işaretini kaldırmak için sorulur).
 * Çeviri anahtarları: `@ANAHTAR` yazıları ekran açılırken çevrilir (`InterfaceHost::open_screen`); tablo
@@ -1201,6 +1206,31 @@ tarafı, paketler ve kurallar F4.37 (`docs/game/phase4-game-service.md`).
   mantık başlığı yazmaz).
 * **Başsız doğrulama:** çıktı satırı `depo: ...` (açık sayfa, eşyalar, açık şifre sorusu).
 
+## Sandık penceresi (U18, 2026-12-30)
+
+Sandığın içinde ne olduğunu gösterir ve yığından birden çok sandık açar. Kaynak `uichestdrop.py`, `uiinventory.py` `__UseItem`; sunucu tarafı, paketler ve kurallar F4.38b
+(`docs/game/phase4-game-service.md`).
+
+| Parça | Yer |
+|---|---|
+| Paket çözücü (`ChestContents`) ve istekler (`ChestRequest`) | `client/core/src/chest.rs`, `ServerEvent::ChestContentsShown`, `session.rs` `send_chest` |
+| Bakılan sandık, sayfa, açılacak adet (saf) | `app/src/game/chest.rs` (`ChestLook`) |
+| Pencere | `screens/chest_screen.rs` (`chest`) |
+
+* **Açılma:** envanterde ya da özel envanterde sandığa **Ctrl + sağ tık**. Düz sağ tık eskisi gibi bir sandık açar (görev tanımı, 12-29). Ctrl tuşu bir **varsayımdır**: özgün
+  client pencereyi düz sağ tıkla açar. Sandık olmayan eşyada Ctrl + sağ tık düz sağ tıkla aynıdır.
+* **İçerik:** 15 x 5 hücre, en çok 5 sayfa; 1 olan adet yazılmaz, eşyanın üstünde ipucu çıkar. Sayfa düğmeleri yalnız birden çok sayfa varken görünür. İçindekiler
+  imlece alınamaz. İçeriği tanımsız sandıkta pencere kapanır, sohbet "Bu sandığın içeriği tanımlı değil." der.
+* **Adet:** sürgünün payı x o hücredeki yığın, aşağı yuvarlanır, en az 1 (özgün formül: yığının tamamı ancak sürgü en sağdayken seçilir); en çok 850. "N adet aç" isteği yollar ve
+  pencere kapanır. Takas masasındaki sandık açılmaz, sohbet nedenini söyler.
+* **Özgünden farklar:** sandık yerinden giderse pencere kapanır, yığın değişirse adet onu izler (özgün eski değerde kalır); açıkken başka sandığa bakılabilir; sürgünün yoluna basmak da
+  çalışır; düğme yazısı "%d sandik açar." (veride bozuk Türkçe) yerine "N adet aç", boş sandık satırı betiğe gömülü Rumence cümle yerine Türkçedir.
+* **Tema:** `modern` elle yazıldı. `classic` araçla üretildi (2026-12-30, Tool Developer; ad tablosunda `chestdropwindow` -> `chest`): özgündeki gibi ekranın ortasında; özgünün aynı
+  yerdeki iki açma düğmesi tek düğmedir, `several-pages` sınıfı resmini değiştirir, ikincisi (`open-chest-button-multiple`) gizlidir. `neo` ve `obsidian` yazıldı (2026-12-30, Arayüz Tasarımcısı): iki temada da pencere düşeyde
+  ortada, yatayda ise özgündeki gibi ortada değil, envanter ile özel envanterin solunda durur (`right: 600` / `512`); 1280 x 720'de ortada kalsa özel envantere binerdi. Olukla
+  tutamak ayrı parçalardır: tıklanan yer (22 piksel) görünen oluktan yüksektir. Sayfa düğmeleri tek sayfada yer tutmaz, sürgü uzar.
+* **Başsız doğrulama:** çıktı satırı `sandık: ...`; adım `press:control;right-click:x,y;release:control`. Önizlemede sürgü: `slide=amount-slider:0.5`.
+
 ## Fare düğmeleri (U8k, 2026-12-22)
 
 Ekran `mouse-buttons`, mantık `game/screens/mouse_buttons_screen.rs`; tuşların ne yaptığı `docs/client/game.md` "Fare
@@ -1702,6 +1732,13 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
       yazıldı: `classic` araçla üretildi (2026-12-29, Tool Developer; önizleme 0 uyarı, oyunda denenmedi). `neo` ve `obsidian` yazıldı (2026-12-29, Arayüz Tasarımcısı): önizleme 1x, 1,5x ve 2x, 0 uyarı; oyunda
       başsız 1280 x 720, depo + market + envanter ve şifre değiştirme penceresi. **Doğrulanmadı (bu iki tema):** şifre sorusu oyunda çıkmadı (yalnız
       önizleme); gerçek pencerede fare.
+- [x] **U18 Sandık penceresi** (2026-12-30, Client Geliştirici): ayrıntı "Sandık penceresi (U18)"; kite `slider` türü ve içine bakma tuşu geldi. Doğrulama: birim testleri
+      (on bir kural bozuldu, testler yakaladı), `tests/in-game/client_chest.rs`, önizleme (`modern`, 1x / 2x), clippy sıfır uyarı; canlıda test hesabıyla (`modern`):
+      50187 ve 50011'in içeriği ve ipucu, sürgüyle 4 sandıktan 2'sini açma, düz sağ tıkla bir sandık, içeriği tanımsız 30095, pencere açıkken `neo`ya geçiş.
+      **Doğrulanmadı:** gerçek pencerede fare; birden çok sayfalı sandık, retler (`[LS;1013]`, `[LS;1014]`, takas) ve yüzlerce sandık canlıda.
+      **Tema:** `neo` ve `obsidian` yazıldı (2026-12-30, Arayüz Tasarımcısı): önizleme 1x, 1,5x, 2x, 0 uyarı; oyunda başsız (50011): içerik ve ipucu iki temada, sürgü iki temada,
+      3 sandıktan 2'sini açma `neo`da. **Doğrulanmadı (bu iki tema):** gerçek pencerede sürükleme; çok sayfalı sandık yalnız önizlemede.
+      `classic` araçla üretildi (2026-12-30, Tool Developer): önizleme 1x ve 2x, tek ve çok sayfa, 0 uyarı; **doğrulanmadı:** oyunda ve gerçek pencerede.
 
 Paralel (tool-developer-nu0s):
 
@@ -1711,13 +1748,13 @@ Paralel (tool-developer-nu0s):
       ekranı + `common.css` dosyasını `build/classic-theme/` altına yazıyor (127 temiz, 9'unda eksik resim uyarısı);
       ad tablosu `tools/client-ui/classic-theme-names.json`; not `docs/progress/agent-notes/ui-classic-theme.md`
       (sayfa tabloları dahil), rapor `build/classic-theme/_report.md`. **Canlı temada üretilmiş dosyalar:**
-      `src/client/app/themes/classic/common.css`, `inventory.ui`, `inventory.css`, `task-bar.*`, `character.*`, `item-question.*`, `item-count.*`, `question.*`, `popup.*`, `mini-map.*`, `area-map.*`, `special-inventory.*`, `quest-dialog.*`, `dragon-soul.*`, `dragon-soul-refine.*`, `shop.*`, `trade.*`, `whisper.*`, `storage.*`, `storage-password.*`, `storage-password-change.*` (elle düzenlenmez; üretici yeniden
+      `src/client/app/themes/classic/common.css`, `inventory.ui`, `inventory.css`, `task-bar.*`, `character.*`, `item-question.*`, `item-count.*`, `question.*`, `popup.*`, `mini-map.*`, `area-map.*`, `special-inventory.*`, `quest-dialog.*`, `dragon-soul.*`, `dragon-soul-refine.*`, `shop.*`, `trade.*`, `whisper.*`, `storage.*`, `storage-password.*`, `storage-password-change.*`, `chest.*` (elle düzenlenmez; üretici yeniden
       çalıştırılıp kopyalanır). Diğer ekranlar, ekran mantıkları yazıldıkça alınır.
       **Karar (kullanıcı, 2026-12-02):** envanter, client'ın gerçekten açtığı genişletilmiş düzenden
       (`InventoryWindowEx.py`) üretilir; ad tablosunda `inventorywindowex` -> `inventory`. Sade düzen
       `inventorywindow` adıyla üretilmeye devam eder, kullanılmaz.
       **Biçimin henüz karşılayamadıkları** (rapordan; ilgili ekran taşınırken yapılacak): ortalı metin kutusu
-      (`editline_centered`; düz `editline` artık `input`), animasyonlu resim (35), ölçer (17), sürgü (14), kaydırma çubuğu (14), liste kutusu (5), yazı dış çizgisi
+      (`editline_centered`; düz `editline` artık `input`), animasyonlu resim (35), ölçer (17), ~~sürgü (14)~~ (2026-12-30, U18), kaydırma çubuğu (14), liste kutusu (5), yazı dış çizgisi
       (63), ipucunun parçaya göre konumu (orijinalde düğme ipucu kutusuz, düğmenin üstünde ortalı yazıdır; bizde
       imleçte kutulu), yazı tipi ailesi, resmi soldan / üstten kırpma, aralıklı ızgarada hücre başına zemin.
 
@@ -1753,6 +1790,10 @@ ticaret" yazar), `close`, `item-tooltip` (eşya ipucunun sınıfları). `target`
 Depo (`storage`, 2026-12-29; aynı ekran depo ve market için iki kez açılır), zorunlu: `items` (5 x 9 hücre), `page-1..3`, `change-password-button`. Mantık olmayan
 sayfaların düğmelerini, markette şifre düğmesini gizler. İsteğe bağlı: kök `storage-window` (markette `mall` sınıfını alır; iki pencere üst üste
 binmesin diye tema onu yana kaydırır), `title` (mantık yazar), `close`, `close-button` (ikinci kapatma düğmesi), `item-tooltip`.
+
+Sandık (`chest`, 2026-12-30), zorunlu: `contents` (15 x 5 hücre), `amount-slider` (tür `slider`; ilk alt parçası tutamak), `open-button`, `open-label` (yazısını mantık
+verir: "4 adet aç"), `previous-page-button`, `next-page-button`. Tek sayfada mantık son ikisini ve `page-number-box`ı gizler. İsteğe bağlı: `chest-item` (tür `slot`; sandık ve
+adedi), `page-number-box` ve içindeki `page-number`, kök `chest` (birden çok sayfada `several-pages` sınıfını alır; özgünde düğmenin resmi o zaman değişir), eşya ipucu, `close`.
 
 Şifre sorusu (`storage-password`), zorunlu: `password` (metin kutusu), `accept`, `cancel`; isteğe bağlı `title`, `description` (mantık yazar), `close`. Şifre
 değiştirme (`storage-password-change`), zorunlu: `old-password` `new-password` `new-password-again` (metin kutuları), `accept`, `cancel`; isteğe bağlı `close`.

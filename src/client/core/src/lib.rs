@@ -8,6 +8,7 @@
 //!
 //! The crate is deliberately free of any rendering or UI code so it can drive automated tests headlessly.
 
+pub mod chest;
 pub mod error;
 pub mod events;
 pub mod handshake;

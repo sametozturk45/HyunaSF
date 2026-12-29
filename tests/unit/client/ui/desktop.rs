@@ -422,3 +422,65 @@ fn a_secret_input_shows_stars_and_the_tab_key_goes_around_the_shown_inputs() {
     desktop.text_typed("!");
     assert_eq!(desktop.view(dialog).unwrap().text("first"), Some("ad!"));
 }
+
+/// The surface's scale is 2: the track lies at (20, 20) and is 200 wide, its handle 40; the handle's way is 160.
+fn desktop_with_slider() -> (Desktop, ScreenHandle, ElementId) {
+    let mut desktop = Desktop::new();
+    let style = "* { position: absolute; }\n#chest { left: 0; top: 0; width: 200; height: 50; drag: window; }\n#amount { left: 10; top: 10; width: 100; height: 10; }\n.handle { left: 7; top: 0; width: 20; height: 10; }";
+    let screen = desktop.open(view_of("window#chest { slider#amount { panel#grip.handle } }", style), ScreenRole::Window);
+    desktop.layout(SURFACE, &FixedSizes);
+    let slider = desktop.view(screen).unwrap().structure().find("amount").unwrap();
+    (desktop, screen, slider)
+}
+
+fn grip_left(desktop: &mut Desktop, screen: ScreenHandle) -> f32 {
+    desktop.layout(SURFACE, &FixedSizes);
+    let view = desktop.view(screen).unwrap();
+    view.rectangle(view.structure().find("grip").unwrap()).left
+}
+
+#[test]
+fn a_slider_follows_the_pointer_along_its_track_and_tells_the_logic() {
+    let (mut desktop, screen, slider) = desktop_with_slider();
+    assert_eq!(grip_left(&mut desktop, screen), 20.0, "at the track's left end, whatever the style says");
+    // Taken hold of 10 pixels from its left edge, it stays under the pointer there.
+    desktop.pointer_moved(Some([30.0, 30.0]));
+    assert!(desktop.pointer_button_changed(PointerButton::Primary, true));
+    assert_eq!(desktop.take_events(), [], "taking hold of it moves nothing");
+    desktop.pointer_moved(Some([70.0, 300.0]));
+    assert_eq!(desktop.take_events(), [InterfaceEvent::SliderMoved { screen, slider, share: 0.25 }]);
+    assert_eq!(grip_left(&mut desktop, screen), 60.0);
+    // It ends with its track, and a pointer that goes on moves nothing more.
+    desktop.pointer_moved(Some([700.0, 30.0]));
+    desktop.pointer_moved(Some([750.0, 30.0]));
+    assert_eq!(desktop.take_events(), [InterfaceEvent::SliderMoved { screen, slider, share: 1.0 }]);
+    assert_eq!(grip_left(&mut desktop, screen), 180.0);
+    desktop.pointer_button_changed(PointerButton::Primary, false);
+    desktop.pointer_moved(Some([30.0, 30.0]));
+    assert_eq!((desktop.take_events(), desktop.view(screen).unwrap().offset()), (vec![], [0.0, 0.0]), "let go of, and the window never moved");
+}
+
+#[test]
+fn a_press_beside_the_handle_brings_it_there_unless_the_slider_is_disabled() {
+    let (mut desktop, screen, slider) = desktop_with_slider();
+    click(&mut desktop, PointerButton::Primary, [120.0, 30.0]);
+    assert_eq!(desktop.take_events(), [InterfaceEvent::SliderMoved { screen, slider, share: 0.5 }]);
+    let view = desktop.view_mut(screen).unwrap();
+    view.set_slider_share("amount", 2.0);
+    view.set_disabled("amount", true);
+    assert_eq!(grip_left(&mut desktop, screen), 180.0, "the logic moves it too, within the track");
+    click(&mut desktop, PointerButton::Primary, [40.0, 30.0]);
+    assert_eq!((desktop.take_events(), grip_left(&mut desktop, screen)), (vec![], 180.0));
+}
+
+#[test]
+fn a_secondary_click_with_the_look_key_asks_for_a_look_into_the_item() {
+    let (mut desktop, inventory) = desktop_with_inventory();
+    desktop.set_look_key_held(true);
+    click(&mut desktop, PointerButton::Secondary, cell_center(3));
+    click(&mut desktop, PointerButton::Secondary, cell_center(0));
+    desktop.set_look_key_held(false);
+    click(&mut desktop, PointerButton::Secondary, cell_center(3));
+    let item = bag_cell(&desktop, inventory, 3);
+    assert_eq!(desktop.take_events(), [InterfaceEvent::ItemLookRequested(item), InterfaceEvent::ItemUsed(item)]);
+}

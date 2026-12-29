@@ -37,6 +37,7 @@ pub mod peer;
 pub mod presence;
 pub mod priv_manager;
 pub mod repository;
+pub mod safebox_password;
 pub mod server;
 pub mod state;
 pub mod storage_grid;

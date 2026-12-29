@@ -68,6 +68,10 @@ async fn main() -> Result<()> {
     anyhow::ensure!(is_set(&own_range), "cannot build ITEM_ID_RANGE {:?}", state.config.item_id_range);
     state.own_item_ids.initialize(own_range.clone());
     info!(min = own_range.min, max = own_range.max, next = own_range.usable_item_id_min, "own item id range ready");
+    let protected = handlers::safebox::protect_readable_passwords(&state).await?;
+    if protected > 0 {
+        info!(count = protected, "readable safebox passwords replaced by hashes");
+    }
     handlers::priv_handlers::restore_privs(&state).await;
     handlers::guild::initialize_guilds(&state).await?;
     handlers::guild_reservation::boot_reservations(&state).await?;

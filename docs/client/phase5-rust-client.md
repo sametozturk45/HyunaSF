@@ -27,13 +27,17 @@ Dinamik paketlerde `size` alanı başlık dahil toplam uzunluktur (`u16`; `NEW_O
 ## Sunucu ↔ client kaynağı farkları
 
 * **`ViewEquip` (99):** client kaynağı 2045 bayt, sunucu 1605 bayt (slot sayısı 40/32, eşya 51/50 bayt). Tabloda sunucu değeri.
+* **`GC_WHISPER` (34):** özgün client başlığın sabit boyunu kaydeder, metni `RecvWhisperPacket` içinde pakedin boy alanına bakarak ayrıca okur; Rust client
+  paketi değişken boylu çerçeveler (2026-12-28).
+* **`SafeboxSet` (85), `MallSet` (128):** özgün client'ın tablosundan gelen boy 59 bayttı, sunucu `ItemSet` (80 bayt) yollar. Tablo 2026-12-29'a kadar 59 diyordu; içinde
+  eşya olan depo açılınca akış kayardı. Test artık iki boyu da üretilmiş `ItemSet::WIRE_SIZE` ile karşılaştırır.
 * **El sıkışma yanıtı:** client kaynağı `TIME_SYNC` (0xfc) gönderir, sunucu yalnız `HANDSHAKE` (0xff) işler. Rust client 0xff gönderir.
   **Karar (kullanıcı, 2026-11-29):** şimdilik böyle kalır; sunucunun 0xfc'yi de kabul etmesi sonraya bırakıldı (backlog).
 
 ## Testler
 
 * `cargo test -p hyunasf-client` — çerçeveleyici, olay çözücü, tablo.
-* `cargo test -p hyunasf-tests --test in_game_client_handshake --test in_game_client_session --test in_game_client_world` — gerçek `ClientConnection`'a karşı
+* `cargo test -p hyunasf-tests --test in_game_client_handshake --test in_game_client_session --test in_game_client_world --test in_game_client_whisper` — gerçek `ClientConnection`'a karşı
   el sıkışma, tüm fazlar (sahte db/hesap) ve iki client'lı dünya senaryoları (görünme, hareket, sohbet, bağlantı kopması).
   Saldırı senaryosu otomatik testte yok (sahte dünyada canavar + silah kurulumu gerekir); canlı sunucuda `attack_bot` ile doğrulandı.
 

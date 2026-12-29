@@ -205,6 +205,8 @@ pub struct AttackerProfile {
     /// Original `POINT_ATT_BONUS` + `POINT_MELEE_MAGIC_ATT_BONUS_PER`: percent added to the attack before the defense
     /// is taken off.
     pub attack_bonus_percent: i32,
+    /// Original `POINT_PARTY_ATTACKER_BONUS`: what the attacker role of a party adds, before those percent.
+    pub party_attack_bonus: i32,
     /// Bonuses against the races of the monsters.
     pub race_bonuses: RaceAttackBonuses,
     /// Original `POINT_ATTBONUS_MONSTER`: percent added to the damage on every monster.
@@ -267,6 +269,7 @@ impl AttackerProfile {
         critical_percent: 0,
         penetrate_percent: 0,
         attack_bonus_percent: 0,
+        party_attack_bonus: 0,
         race_bonuses: RaceAttackBonuses([0; BONUS_RACE_FLAGS.len()]),
         monster_bonus_percent: 0,
         normal_hit_bonus_percent: 0,
@@ -609,6 +612,7 @@ fn attack_value(attacker: &AttackerProfile, defender: &DefenderProfile, random: 
     attack = (attack as f32 * rating) as i32;
     attack += level_part;
     attack += attacker.refine_bonus * 2;
+    attack += attacker.party_attack_bonus;
     attack = with_percent(attack, attacker.attack_bonus_percent);
     attack = with_attack_bonuses(attack, attacker, defender);
     (attack as f32 * attacker.damage_multiplier) as i32

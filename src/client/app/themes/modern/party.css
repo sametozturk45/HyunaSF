@@ -1,0 +1,63 @@
+/* Parti paneli: sol üstte üyeler alt alta, altında menü. Yalnız parçalar fareyi tutar, araları dünyaya geçer. */
+#party-panel { position: absolute; left: 14; top: 52; width: 520; direction: column; align: start; gap: 4; pointer: none; }
+#party-members { width: 100%; pointer: none; }
+.member { direction: row; align: center; gap: 4; height: 38; margin: 0 0 4 0; pointer: none; }
+
+.role { width: 28; height: 38; shrink: 0; justify: center; align: center; background: #241d19f0 #0b0908f0; border-color: $line; }
+.role:hover { border-color: $bronze; }
+.role-icon { width: 20; height: 20; color: $muted; pointer: none; }
+.role:hover .role-icon { color: $bone-bright; }
+.role:pressed { border-color: $bronze-bright; }
+.role-leader .role-icon { color: $bronze-bright; }
+.card { width: 150; height: 38; shrink: 0; direction: column; justify: center; gap: 5; padding: 0 9; background: #1b1614e0 #0b0908e0; border-color: $line; }
+.card:hover { border-color: $bronze; }
+.card .name { font-size: 12; text-color: $bone-bright; }
+.health-board { height: 7; padding: 1; background: #050303e0; border-color: #6e5638; pointer: none; }
+.health { width: 100%; height: 100%; background: #d8382c #7c0f14; fill-axis: horizontal; pointer: none; }
+.member.away .role, .member.away .card { opacity: 0.6; }
+.member.away .name { text-color: $muted; }
+
+/* Liderin yakınında olmanın bonusları; imleç değerini söyler. */
+.bonuses { direction: row; gap: 2; pointer: none; }
+.bonus { width: 16; height: 16; }
+.experience { image: "theme:modern/assets/icon-plus.png"; color: #e8c65c; }
+.attack { image: "theme:modern/assets/icon-role-attacker.png"; color: #e2503c; }
+.hit-points { image: "theme:modern/assets/icon-role-tanker.png"; color: #d8382c; }
+.support { image: "theme:modern/assets/icon-role-buffer.png"; color: #8fc98a; }
+.spell-points { image: "theme:modern/assets/icon-role-skill-master.png"; color: #6fa8e8; }
+.attack-speed { image: "theme:modern/assets/icon-role-haste.png"; color: #e8c65c; }
+.defense { image: "theme:modern/assets/icon-role-defender.png"; color: #b9b3aa; }
+
+.role-normal .role-icon { image: "theme:modern/assets/icon-role-normal.png"; }
+.role-leader .role-icon { image: "theme:modern/assets/icon-role-leader.png"; }
+.role-attacker .role-icon { image: "theme:modern/assets/icon-role-attacker.png"; }
+.role-haste .role-icon { image: "theme:modern/assets/icon-role-haste.png"; }
+.role-tanker .role-icon { image: "theme:modern/assets/icon-role-tanker.png"; }
+.role-buffer .role-icon { image: "theme:modern/assets/icon-role-buffer.png"; }
+.role-skill-master .role-icon { image: "theme:modern/assets/icon-role-skill-master.png"; }
+.role-defender .role-icon { image: "theme:modern/assets/icon-role-defender.png"; }
+
+/* Liderin üyeye verebildikleri. */
+.orders { direction: row; shrink: 0; gap: 3; padding: 4 5; background: #0d0a09f0; border-color: $line; }
+.order { width: 26; height: 26; background: #2a231f #161210; border-color: $line; color: $muted; }
+.order:hover { border-color: $bronze; color: $bone-bright; }
+.order:pressed { color: $ember; }
+.give-attacker { image: "theme:modern/assets/icon-role-attacker.png"; }
+.give-haste { image: "theme:modern/assets/icon-role-haste.png"; }
+.give-tanker { image: "theme:modern/assets/icon-role-tanker.png"; }
+.give-buffer { image: "theme:modern/assets/icon-role-buffer.png"; }
+.give-skill-master { image: "theme:modern/assets/icon-role-skill-master.png"; }
+.give-defender { image: "theme:modern/assets/icon-role-defender.png"; }
+.take-role { image: "theme:modern/assets/icon-role-normal.png"; color: $bronze-bright; }
+.call { image: "theme:modern/assets/icon-party-call.png"; }
+.expel { image: "theme:modern/assets/icon-party-expel.png"; }
+/* Yeri dolu rol: verilemez. */
+.no-attacker .give-attacker, .no-haste .give-haste, .no-tanker .give-tanker, .no-buffer .give-buffer, .no-skill-master .give-skill-master, .no-defender .give-defender { opacity: 0.35; }
+
+#menu-button { width: 182; height: 20; justify: center; align: center; background: #241d19e0 #0b0908e0; border-color: $line; }
+#menu-button text { font-size: 10; text-color: $bronze-bright; }
+#menu-button:hover, #menu-button:selected { border-color: $bronze; }
+#party-menu { width: 182; direction: column; align: stretch; gap: 8; padding: 10; background: $stone-top $stone-bottom; border-color: $line; }
+#party-menu .section-title { text-align: center; }
+.sharing-row { direction: row; }
+#leave-button { height: 26; }

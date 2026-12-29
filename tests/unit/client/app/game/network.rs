@@ -21,3 +21,15 @@ fn the_default_address_is_the_local_development_server() {
     let address = ServerAddress::default();
     assert_eq!((address.host.as_str(), address.auth_port, address.channel_port), ("127.0.0.1", 30001, 30003));
 }
+
+#[test]
+fn a_command_names_every_item_it_does_something_with() {
+    let place = |cell: u16| ItemPlace { window: 1, cell };
+    assert_eq!(NetworkCommand::UseItem { place: place(3) }.item_places(), [place(3)]);
+    assert_eq!(NetworkCommand::MoveItem { from: place(3), to: place(4), count: 0 }.item_places(), [place(3), place(4)]);
+    assert_eq!(NetworkCommand::UseItemOnItem { place: place(3), target: place(4) }.item_places(), [place(3), place(4)]);
+    assert_eq!(NetworkCommand::DropItem { place: place(3), count: 1 }.item_places(), [place(3)]);
+    assert_eq!(NetworkCommand::Storage(StorageRequest::PutIn { place: place(3), cell: 0 }).item_places(), [place(3)]);
+    assert_eq!(NetworkCommand::Storage(StorageRequest::MoveWithin { from: 3, to: 4 }).item_places(), [], "cells of the safebox are none of the character's");
+    assert_eq!(NetworkCommand::Trade(TradeRequest::LayItem { place: place(3), cell: 0 }).item_places(), []);
+}

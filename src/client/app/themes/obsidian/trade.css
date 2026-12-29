@@ -1,0 +1,43 @@
+/* Takas (obsidian): envanterin hemen solunda; 1280 x 720'de hedef tahtası ile sohbet kutusunun arasına sığar.
+   Kendi masan altın kenarlı ve ışıklıdır, karşı tarafınki çelik kenarlı ve soluktur. */
+#trade { right: 252; bottom: 164; width: 368; gap: 8; padding: 12 12 13 12; }
+#header { direction: row; justify: between; align: center; gap: 8; drag: window; min-height: 22; }
+/* Uzun adlı oyuncuda başlık ikinci satıra iner, kapatma düğmesini itmez. */
+#title { grow: 1; basis: 0; min-width: 0; line-height: 17; text-wrap: wrap; }
+#close { shrink: 0; }
+
+#sides { direction: row; gap: 8; }
+.side { grow: 1; basis: 0; min-width: 0; direction: column; gap: 5; padding: 7; radius: 4; background: #0a0d14b0; border-color: #262e3e; }
+#own-side { background: #2a2417 #14151a; border-color: $gold-dim; shadow: #e6c47830 10 0 0; }
+.side-head { direction: row; justify: between; align: center; height: 20; }
+.side-title { font-size: 11; text-color: $muted; }
+#own-side .side-title { text-color: $gold-bright; }
+
+/* Kabul ışığı: sönükken "Bekliyor", kabulde zümrüt lamba. */
+.accept-light { direction: row; align: center; gap: 4; height: 18; padding: 0 6; background: $well; radius: 3; border-color: $line; pointer: none; }
+.lamp { width: 6; height: 6; radius: 3; background: #3a4458; pointer: none; }
+.accept-light text { font-size: 9; text-color: $muted; }
+.accept-light .accepted { display: none; }
+.accept-light:selected { background: #12332a; border-color: $emerald; shadow: #7ed4a270 8 0 0; }
+.accept-light:selected .lamp { background: #b4f5cf; }
+.accept-light:selected .waiting { display: none; }
+.accept-light:selected .accepted { display: flex; text-color: #d5f7e3; }
+
+.table { padding: 7 0; align: center; justify: center; }
+/* 34'lük karo hücreyi 1 piksel içeriden çizer: 32'lik simgeler büyütülmeden oturur. */
+.tiles { width: 136; height: 102; padding: 1; image: "theme:obsidian/assets/slot-tile-34.png"; image-fit: tile; }
+#partner-items, #own-items { columns: 4; rows: 3; cell-size: 32; gap: 2; }
+
+/* Para satırları: karşı tarafınki düz yazı, kendininki tıklanan düğme. */
+.amount { direction: row; justify: between; align: center; height: 24; padding: 0 8; background: $well; radius: 3; border-color: #232b3a; }
+.amount text { font-size: 11; }
+.amount .caption { font-size: 10; }
+#own-side .amount { width: auto; background: #00000000; border-width: 0; image: "theme:obsidian/assets/btn-default.png"; frame: 8 8 8 8; }
+#own-side .amount:hover { image: "theme:obsidian/assets/btn-hover.png"; }
+#own-side .amount:pressed { image: "theme:obsidian/assets/btn-pressed.png"; }
+#own-side .amount:pressed text { text-color: #0e1118; }
+#own-gold, #partner-gold { text-color: $gold-bright; }
+#own-cheque, #partner-cheque { text-color: #9ed4ff; }
+
+#accept-button { align-self: center; min-width: 160; }
+.item-tooltip { position: absolute; }

@@ -1,0 +1,23 @@
+// Depo ve Nesne Marketi Deposu, modern tema. ELLE YAZILMIŞ. Mantık bu ekranı iki kez açar; ikincisinin kökü `mall` sınıfını alır.
+// Zorunlu: `items` (5 x 9), `page-1..3`, `change-password-button` (nesne markette gizli). Depoda olmayan sayfanın düğmesini mantık gizler.
+window#storage-window.window {
+    image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
+    image.crest
+    panel#header.header {
+        text#title.window-title "@SAFE_TITLE"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel.divider { panel.line-left  image.gem  panel.line-right }
+    panel#storage-row {
+        panel.side-tabs {
+            button#page-1.side-tab { text "I" }
+            button#page-2.side-tab { text "II" }
+            button#page-3.side-tab { text "III" }
+        }
+        slots#items
+    }
+    panel.button-row {
+        button#change-password-button.chip { text "@SAFE_CHANGE_PASSWORD" }
+    }
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
+}

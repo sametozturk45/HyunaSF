@@ -1,0 +1,11 @@
+/* Mektuplar, klasik tema. ELLE YAZILMIŞ (bkz. whisper-letters.ui). Sağ kenarda, 600 piksellik ekranda 170'ten başlayan
+   sütun; aralık 63. Ad düğmeden uzun olabildiği için sütun geniştir; düğme orijinaldeki yerindedir (sağdan 70). */
+#whisper-letters-area { right: 0; top: 28%; width: 108; bottom: 160; pointer: none; }
+#whisper-letters { left: 0; top: 0; width: 100%; height: 100%; pointer: none; }
+.letter { position: flow; width: 64; height: 48; margin: 0 22 15 22; }
+.envelope { left: 16; top: 0; pointer: none; image: "d:/ymir work/ui/game/windows/btn_mail_up.sub"; }
+.letter .name { left: 32; top: 34; width: 0; text-align: center; pointer: none; }
+.letter.game-master .name { text-color: #ffa200; }
+/* Okunmamış mektup yarım saniyede bir kaybolur; fare üstündeyken durur (WhisperButton.OnUpdate). */
+.letter.blink .envelope { opacity: 0; }
+.letter.blink:hover .envelope { opacity: 1; }

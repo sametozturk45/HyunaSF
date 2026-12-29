@@ -14,6 +14,9 @@ use hyunasf_protocol::generated::tables::{PlayerItem, PlayerItemAttribute};
 use crate::ground_items::GroundItem;
 use crate::item_attributes::{AttributeScroll, attribute_count};
 use crate::player_character::PlayerCharacter;
+use crate::safebox::StorageKind;
+use crate::trade::{Offer, Settlement};
+use crate::treasure_chests::Reward;
 
 /// `detail` of an item that fell to the ground because the inventory was full.
 pub const NO_ROOM: &str = "NO_ROOM";
@@ -33,6 +36,9 @@ pub struct EventDraft {
     pub kind: GameEventKind,
     pub item: Option<EventItem>,
     pub gold_change: Option<i64>,
+    pub cheque_change: Option<i64>,
+    /// See [`new_operation_id`].
+    pub operation_id: Option<u64>,
     pub counterpart: Option<EventCounterpart>,
     pub counterpart_vnum: Option<u32>,
     pub detail: Option<String>,
@@ -40,7 +46,7 @@ pub struct EventDraft {
 
 impl EventDraft {
     pub fn new(kind: GameEventKind) -> Self {
-        Self { kind, item: None, gold_change: None, counterpart: None, counterpart_vnum: None, detail: None }
+        Self { kind, item: None, gold_change: None, cheque_change: None, operation_id: None, counterpart: None, counterpart_vnum: None, detail: None }
     }
 
     pub fn item(self, item: EventItem) -> Self {
@@ -62,7 +68,7 @@ impl EventDraft {
 
     /// The whole event.
     pub fn happened(self, happened_at_ms: i64, subject: EventSubject) -> GameEvent {
-        GameEvent { happened_at_ms, kind: self.kind, subject, item: self.item, gold_change: self.gold_change, cheque_change: None, counterpart: self.counterpart, counterpart_vnum: self.counterpart_vnum, detail: self.detail }
+        GameEvent { happened_at_ms, kind: self.kind, operation_id: self.operation_id, subject, item: self.item, gold_change: self.gold_change, cheque_change: self.cheque_change, counterpart: self.counterpart, counterpart_vnum: self.counterpart_vnum, detail: self.detail }
     }
 }
 
@@ -212,6 +218,66 @@ pub fn game_master_command(command: &str, change: &HoldingsChange, target: Optio
         Some(item) => draft.item(*item),
         None => draft,
     }
+}
+
+/// A chest was opened: a use of the chest, the detail says what was inside. Nothing when it stayed closed.
+pub fn chest_opened(chest: &PlayerItem, rewards: &[Reward]) -> Option<EventDraft> {
+    let contents = rewards.iter().map(|reward| match reward {
+        Reward::Item { vnum, count } => format!("{vnum} x{count}"),
+        Reward::Monster { vnum } => format!("mob {vnum}"),
+    });
+    let contents = contents.collect::<Vec<_>>().join(", ");
+    (!rewards.is_empty()).then(|| EventDraft::new(GameEventKind::ItemUse).item(EventItem { count: 1, ..event_item(chest) }).detail(format!("-> {contents}")))
+}
+
+/// One action that leaves several rows, such as those of both sides of a trade: they share its number and its time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Operation {
+    pub id: u64,
+    pub happened_at_ms: i64,
+}
+
+impl Operation {
+    /// An action of this moment. Cores draw the numbers without asking each other: among 63 random bits the same one
+    /// does not come up twice.
+    pub fn now() -> Self {
+        Self { id: fastrand::u64(1..=i64::MAX as u64), happened_at_ms: unix_milliseconds() }
+    }
+}
+
+/// A trade as one side sees it: a row for every item and every kind of money it gave or received. The log has no column
+/// for gaya, its amount is in the detail.
+pub fn trade(settlement: &Settlement, operation_id: u64) -> Vec<EventDraft> {
+    let rows = |kind: GameEventKind, offer: &Offer, sign: i64| -> Vec<EventDraft> {
+        let mut drafts: Vec<EventDraft> = offer.items.iter().map(|item| EventDraft::new(kind).item(event_item(item))).collect();
+        if offer.money.gold != 0 {
+            drafts.push(EventDraft::new(kind).gold(sign * offer.money.gold));
+        }
+        if offer.money.cheque != 0 {
+            drafts.push(EventDraft { cheque_change: Some(sign * offer.money.cheque), ..EventDraft::new(kind) });
+        }
+        if offer.money.gem != 0 {
+            drafts.push(EventDraft::new(kind).detail(format!("gem {:+}", sign * offer.money.gem)));
+        }
+        drafts
+    };
+    let counterpart = EventCounterpart { character_id: settlement.partner.character_id, name: settlement.partner.name.clone() };
+    let drafts = rows(GameEventKind::TradeGive, &settlement.giving, -1).into_iter().chain(rows(GameEventKind::TradeReceive, &settlement.receiving, 1));
+    drafts.map(|draft| EventDraft { operation_id: Some(operation_id), counterpart: Some(counterpart.clone()), ..draft }).collect()
+}
+
+/// An item the character laid into the safebox (original `SAFEBOX PUT`).
+pub fn put_into_safebox(item: &PlayerItem) -> EventDraft {
+    EventDraft::new(GameEventKind::SafeboxPut).item(event_item(item))
+}
+
+/// An item the character took out of a storage (original `SAFEBOX GET`, `MALL GET`).
+pub fn taken_from_storage(kind: StorageKind, item: &PlayerItem) -> EventDraft {
+    let event = match kind {
+        StorageKind::Safebox => GameEventKind::SafeboxGet,
+        StorageKind::Mall => GameEventKind::MallGet,
+    };
+    EventDraft::new(event).item(event_item(item))
 }
 
 /// Something a player threw away and nobody took. What monsters drop is left out: most of it is never picked up, and

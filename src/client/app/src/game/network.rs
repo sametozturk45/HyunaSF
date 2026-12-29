@@ -9,7 +9,10 @@ use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow};
 use hyunasf_client::events::{ItemPlace, QuickSlotContent, ServerEvent};
+use hyunasf_client::party::PartyRequest;
 use hyunasf_client::session::{DRAGON_SOUL_REFINE_CELL_COUNT, DragonSoulRefinement, PlayedCharacter, QUEST_INFO_BUTTON_BIT, SelectPhaseInfo};
+use hyunasf_client::storage::StorageRequest;
+use hyunasf_client::trade::TradeRequest;
 use hyunasf_client::transport::ServerConnection;
 use hyunasf_protocol::generated::constants::{FUNC_COMBO, FUNC_MOVE, FUNC_SKILL, FUNC_WAIT};
 use tokio::net::TcpStream;
@@ -48,6 +51,8 @@ pub enum NetworkCommand {
     ReportMovement(MovementReport),
     /// Game phase: say something, or give a `/command`, in the chat of this kind (`CHAT_TYPE_*`).
     Say { kind: u8, text: String },
+    /// Game phase: say something to the player `name` alone; the text is in the encoding of the server's locale files.
+    Whisper { name: String, text: Vec<u8> },
     /// Game phase: the played character selected somebody (the server answers with a monster's health).
     SelectTarget { vid: u32 },
     /// Game phase: the played character, standing at this place, starts the combo step with this motion number.
@@ -91,6 +96,12 @@ pub enum NetworkCommand {
     SellToShop { cell: u16, count: u16 },
     /// Game phase: the player left the shop.
     LeaveShop,
+    /// Game phase: something about a trade with another player (laying an item on its table leaves the item where it is).
+    Trade(TradeRequest),
+    /// Game phase: put an item into a storage of the account, take one out or move it in there.
+    Storage(StorageRequest),
+    /// Game phase: something about the party of the character.
+    Party(PartyRequest),
     /// Game phase: put this into the slot `position` of the quick slot bar.
     SetQuickSlot { position: u8, content: QuickSlotContent },
     /// Game phase: empty the slot `position` of the quick slot bar.
@@ -107,6 +118,19 @@ pub enum NetworkCommand {
     /// Game phase: ask the quest the server knows by this number what it is about (a click on it in the quest
     /// list).
     AskAboutQuest { index: u16 },
+}
+
+impl NetworkCommand {
+    /// The items of the character the command does something with, by their places.
+    pub fn item_places(&self) -> Vec<ItemPlace> {
+        match self {
+            Self::UseItem { place } | Self::DropItem { place, .. } | Self::DestroyItem { place } => vec![*place],
+            Self::MoveItem { from, to, .. } => vec![*from, *to],
+            Self::UseItemOnItem { place, target } => vec![*place, *target],
+            Self::Storage(StorageRequest::PutIn { place, .. } | StorageRequest::TakeOut { place, .. }) => vec![*place],
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// What the network thread tells the game, in order.
@@ -274,6 +298,7 @@ async fn send_command(channel: &mut ServerConnection<TcpStream>, command: Networ
         NetworkCommand::ReportMovement(MovementReport::Walking { x, y, rotation }) => channel.send_move(FUNC_MOVE as u8, 0, rotation, x, y, client_time).await?,
         NetworkCommand::ReportMovement(MovementReport::Stopped { x, y, rotation }) => channel.send_move(FUNC_WAIT as u8, 0, rotation, x, y, client_time).await?,
         NetworkCommand::Say { kind, text } => channel.send_chat(kind, &text).await?,
+        NetworkCommand::Whisper { name, text } => channel.send_whisper(&name, &text).await?,
         NetworkCommand::SelectTarget { vid } => channel.send_target(vid).await?,
         NetworkCommand::SwingCombo { motion_name, x, y, rotation } => channel.send_move(FUNC_COMBO as u8, motion_name, rotation, x, y, client_time).await?,
         // Kind 0 is the plain melee hit (skills send their number).
@@ -300,6 +325,9 @@ async fn send_command(channel: &mut ServerConnection<TcpStream>, command: Networ
         NetworkCommand::BuyFromShop { cell } => channel.send_shop_buy(cell).await?,
         NetworkCommand::SellToShop { cell, count } => channel.send_shop_sell(cell, count).await?,
         NetworkCommand::LeaveShop => channel.send_shop_end().await?,
+        NetworkCommand::Trade(request) => channel.send_trade(request).await?,
+        NetworkCommand::Storage(request) => channel.send_storage(request).await?,
+        NetworkCommand::Party(request) => channel.send_party(request).await?,
         NetworkCommand::SetQuickSlot { position, content } => channel.send_quick_slot_set(position, content).await?,
         NetworkCommand::ClearQuickSlot { position } => channel.send_quick_slot_clear(position).await?,
         NetworkCommand::SwapQuickSlots { first, second } => channel.send_quick_slot_swap(first, second).await?,

@@ -9,9 +9,13 @@ use hyunasf_protocol::generated::tables::{ItemPos, PlayerItemApplyRandom, Player
 use hyunasf_protocol::wire::WireCodec;
 
 use crate::error::ClientResult;
+use crate::party::PartyNotice;
 use crate::quest_notice::QuestNotice;
 use crate::quest_script::QuestScript;
 use crate::shop::ShopNotice;
+use crate::storage::StorageNotice;
+use crate::trade::TradeNotice;
+use crate::whisper::WhisperNotice;
 
 /// Sockets and bonuses an item carries (`ITEM_SOCKET_MAX_NUM`, `ITEM_ATTRIBUTE_MAX_NUM` of this server).
 pub const ITEM_SOCKET_COUNT: usize = 6;
@@ -60,7 +64,7 @@ pub struct ItemPlace {
 }
 
 impl ItemPlace {
-    fn from_wire(position: &ItemPos) -> Self {
+    pub(crate) fn from_wire(position: &ItemPos) -> Self {
         Self { window: position.window_type, cell: position.cell }
     }
 
@@ -215,6 +219,8 @@ pub enum ServerEvent {
     QuestChanged(QuestNotice),
     /// A quest says something to the played character: a page of a talk, or commands without a window.
     QuestTalked(QuestScript),
+    /// A whisper came, or one of the played character's own did not arrive.
+    Whispered(WhisperNotice),
     /// What the server tells about the monster this client targets, when it is selected and after every hit.
     TargetUpdated {
         vid: u32,
@@ -304,6 +310,12 @@ pub enum ServerEvent {
     DragonSoulRefined(DragonSoulRefineAnswer),
     /// The shop the played character looks at opened, closed or answered.
     ShopNoticed(ShopNotice),
+    /// The trade with another player opened, changed, ended or did not come about.
+    TradeNoticed(TradeNotice),
+    /// A storage of the account (the safebox, the mall) opened or changed, or its password was wrong.
+    StorageNoticed(StorageNotice),
+    /// The party of the played character changed, or somebody asks the character into one.
+    PartyNoticed(PartyNotice),
     /// An item appeared on the ground at this game world position.
     GroundItemAdded {
         vid: u32,
@@ -457,6 +469,18 @@ pub fn decode_server_packet(bytes: Bytes) -> ClientResult<ServerEvent> {
             Some(notice) => ServerEvent::ShopNoticed(notice),
             None => ServerEvent::Other { header: header::SHOP, bytes },
         },
+        header::EXCHANGE => match TradeNotice::decode(&bytes)? {
+            Some(notice) => ServerEvent::TradeNoticed(notice),
+            None => ServerEvent::Other { header: header::EXCHANGE, bytes },
+        },
+        storage_header @ (header::SAFEBOX_SIZE | header::SAFEBOX_SET | header::SAFEBOX_DEL | header::SAFEBOX_WRONG_PASSWORD | header::MALL_OPEN | header::MALL_SET | header::MALL_DEL) => match StorageNotice::decode(storage_header, &bytes)? {
+            Some(notice) => ServerEvent::StorageNoticed(notice),
+            None => ServerEvent::Other { header: storage_header, bytes },
+        },
+        party_header @ (header::PARTY_INVITE | header::PARTY_ADD | header::PARTY_UPDATE | header::PARTY_REMOVE | header::PARTY_PARAMETER | header::PARTY_LINK | header::PARTY_UNLINK) => match PartyNotice::decode(party_header, &bytes)? {
+            Some(notice) => ServerEvent::PartyNoticed(notice),
+            None => ServerEvent::Other { header: party_header, bytes },
+        },
         header::QUICKSLOT_ADD => {
             let added = QuickslotAdd::decode(&mut input)?;
             match QuickSlotContent::from_wire(&added.slot) {
@@ -476,6 +500,7 @@ pub fn decode_server_packet(bytes: Bytes) -> ClientResult<ServerEvent> {
             let text_bytes = text_bytes.strip_suffix(&[0]).unwrap_or(text_bytes);
             ServerEvent::Chat(ChatMessage { kind: head.kind, speaker_vid: head.id, text: String::from_utf8_lossy(text_bytes).into_owned() })
         }
+        header::WHISPER => ServerEvent::Whispered(WhisperNotice::decode(&bytes)?),
         header::QUEST_INFO => ServerEvent::QuestChanged(QuestNotice::decode(&bytes)?),
         header::SCRIPT => ServerEvent::QuestTalked(QuestScript::decode(&bytes)?),
         other => ServerEvent::Other { header: other, bytes },

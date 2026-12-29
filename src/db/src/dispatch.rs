@@ -40,6 +40,9 @@ pub enum ExecutionMode {
     Sequential,
     /// Pure read handlers may run concurrently with later frames of the same peer.
     Concurrent,
+    /// Runs at once, before frames of the same peer that still wait for the database, and in order with the other
+    /// immediate ones. Only for handlers that wait for nothing: the peer's connection is not read meanwhile.
+    Immediate,
 }
 
 pub trait FrameHandler: Send + Sync {
@@ -70,6 +73,11 @@ impl HandlerRegistry {
         self.handlers.contains_key(&header)
     }
 
+    /// Whether frames of this header go ahead of the waiting ones ([`ExecutionMode::Immediate`]).
+    pub fn is_immediate(&self, header: u8) -> bool {
+        self.handlers.get(&header).is_some_and(|handler| handler.execution_mode() == ExecutionMode::Immediate)
+    }
+
     /// Runs the handler of `frame.header`. Failures are logged and never close the connection:
     /// frames are length delimited, so one bad packet cannot desynchronise the stream.
     pub async fn dispatch(&self, context: &HandlerContext, frame: DbFrame) {
@@ -81,7 +89,7 @@ impl HandlerRegistry {
         debug!(peer = context.peer.id(), header, handle = frame.handle, length = frame.payload.len(), "dispatching frame");
 
         match handler.execution_mode() {
-            ExecutionMode::Sequential => log_failure(header, handler.handle(context, frame).await),
+            ExecutionMode::Sequential | ExecutionMode::Immediate => log_failure(header, handler.handle(context, frame).await),
             ExecutionMode::Concurrent => {
                 let (handler, context) = (Arc::clone(handler), context.clone());
                 tokio::spawn(async move { log_failure(header, handler.handle(&context, frame).await) });

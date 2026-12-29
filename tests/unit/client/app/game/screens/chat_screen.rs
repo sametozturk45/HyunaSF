@@ -210,3 +210,19 @@ fn the_input_takes_no_more_than_the_old_client_let_a_player_type() {
     host.desktop.text_typed(&"ş".repeat(200));
     assert_eq!(chat.typed_text(&host).chars().count(), 76);
 }
+
+#[test]
+fn a_whisper_leaves_the_chat_and_the_button_asks_for_a_name() {
+    for theme_name in THEME_NAMES {
+        let (mut host, mut chat) = chat(theme_name);
+        chat.start_typing(&mut host);
+        assert_eq!(type_and_send(&mut host, &mut chat, "/w Cabbar selam", 10.0), [ChatRequest::Whisper { name: "Cabbar".to_owned(), text: Some("selam".to_owned()) }], "{theme_name}");
+        assert!(chat.is_typing(), "{theme_name}: the player may go on in the chat");
+        assert_eq!(chat.typed_text(&host), "");
+        assert_eq!(type_and_send(&mut host, &mut chat, "/w Cabbar", 10.0), [ChatRequest::Whisper { name: "Cabbar".to_owned(), text: None }], "{theme_name}");
+        assert!(!chat.is_typing(), "{theme_name}: the whisper window takes the keyboard");
+        chat.start_typing(&mut host);
+        click(&mut host, &chat, WHISPER_BUTTON_ID);
+        assert_eq!(requests(&mut host, &mut chat, 10.0), [ChatRequest::Whisper { name: String::new(), text: None }], "{theme_name}");
+    }
+}

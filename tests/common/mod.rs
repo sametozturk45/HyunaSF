@@ -4,6 +4,9 @@
 
 pub use hyunasf_game_service::connection::{ClientConnection, SAVE_INTERVAL};
 
+pub use hyunasf_protocol::core_relay::headers::{DB_TO_GAME_RELAY, GAME_TO_DB_RELAY};
+pub use hyunasf_protocol::core_relay::{RelayDelivery, RelayRequest, RelayedWhisper, ReturnAddress, WhisperRefusal};
+pub use hyunasf_protocol::message_codec::{MessageCodec, Packed};
 pub use hyunasf_protocol::generated::tables::AccountTable;
 pub use std::sync::Arc;
 pub use tokio::io::AsyncRead;
@@ -150,6 +153,14 @@ pub async fn connect_full(
 /// `cutthroat` of the dagger group.
 const ARCHER_ID: u32 = 902;
 const CUTTHROAT_ID: u32 = 903;
+/// The account `neighbour` plays a warrior of this name: somebody the others can address.
+const NEIGHBOUR_ID: u32 = 904;
+pub const NEIGHBOUR_NAME: &str = "neighbour";
+/// Its purse, and the id of the item it carries (the other characters carry item 77 and have no gold).
+pub const NEIGHBOUR_GOLD: i32 = 5_000;
+pub const NEIGHBOUR_ITEM_ID: u32 = 97;
+/// The item that waits in the mall: five potions (vnum 27001) on its first cell.
+pub const MALL_ITEM_ID: u32 = 88;
 /// What both wear; a test that needs them publishes their item tables.
 pub const BOW_VNUM: u32 = 2000;
 pub const ARROW_VNUM: u32 = 8000;
@@ -171,14 +182,26 @@ pub async fn connect_recording(
     saves: Option<tokio::sync::mpsc::UnboundedSender<PlayerTable>>,
     item_saves: Option<tokio::sync::mpsc::UnboundedSender<PlayerItem>>,
 ) -> (TestClient, tokio::task::JoinHandle<Result<(), StreamError>>, tokio::sync::mpsc::UnboundedReceiver<AuthLogin>, Arc<ServiceContext>) {
-    connect_to_fake_db(role, accounts, saves, item_saves, None).await
+    connect_to_fake_db(role, accounts, saves, item_saves, None, None).await
 }
 
 /// Like [`connect_full`]; also returns every frame the db service gets, in their order.
 pub async fn connect_watching_the_db() -> (TestClient, Arc<ServiceContext>, tokio::sync::mpsc::UnboundedReceiver<DbFrame>) {
     let (frames_sender, frames) = tokio::sync::mpsc::unbounded_channel();
-    let (client, _task, _requests, context) = connect_to_fake_db(ServiceRole::GameChannelCore, None, None, None, Some(frames_sender)).await;
+    let (client, _task, _requests, context) = connect_to_fake_db(ServiceRole::GameChannelCore, None, None, None, Some(frames_sender), None).await;
     (client, context, frames)
+}
+
+/// A channel core whose quest thread runs the quest tree of the repository; `None` when the tree is not there. The client
+/// is only the first connection of the service, others come with [`attach_client`].
+pub async fn connect_with_quests() -> Option<(TestClient, Arc<ServiceContext>)> {
+    let locale_directory = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/server/locale");
+    if !locale_directory.join("quest/questlib.lua").exists() {
+        return None;
+    }
+    let (quests, _) = hyunasf_game_service::quest::host::QuestHost::start(hyunasf_game_service::quest::engine::QuestPaths { locale_directory }).expect("the quest engine boots");
+    let (client, _task, _requests, context) = connect_to_fake_db(ServiceRole::GameChannelCore, None, None, None, None, Some(quests)).await;
+    Some((client, context))
 }
 
 async fn connect_to_fake_db(
@@ -187,14 +210,20 @@ async fn connect_to_fake_db(
     saves: Option<tokio::sync::mpsc::UnboundedSender<PlayerTable>>,
     item_saves: Option<tokio::sync::mpsc::UnboundedSender<PlayerItem>>,
     frames: Option<tokio::sync::mpsc::UnboundedSender<DbFrame>>,
+    quests: Option<hyunasf_game_service::quest::host::QuestHost>,
 ) -> (TestClient, tokio::task::JoinHandle<Result<(), StreamError>>, tokio::sync::mpsc::UnboundedReceiver<AuthLogin>, Arc<ServiceContext>) {
     let (db, mut outbound) = hyunasf_game_service::db_client::DbClient::new();
     let (requests_sender, requests) = tokio::sync::mpsc::unbounded_channel();
     let responder = db.clone();
     // The effects that were stored, by character: they come back with the next load.
     let mut stored_affects: std::collections::HashMap<u32, Vec<hyunasf_protocol::generated::common_packets::AffectElement>> = std::collections::HashMap::new();
+    // The quest flags that were stored, by character and name: they come back too.
+    let mut stored_quests: std::collections::BTreeMap<(u32, String, String), hyunasf_protocol::generated::tables::QuestTable> = std::collections::BTreeMap::new();
     // Where items lay and the sockets they had when they were saved, by item id: they come back with the next load too.
     let mut stored_items: std::collections::HashMap<u32, (u8, u16, [i32; 6])> = std::collections::HashMap::new();
+    // The storages of the account (everybody plays on account 5), by item id, and their password: a potion waits in the mall.
+    let mut stored_in_storages: std::collections::BTreeMap<u32, PlayerItem> = [(MALL_ITEM_ID, PlayerItem { id: MALL_ITEM_ID, window: 4, pos: 0, vnum: 27001, count: 5, owner: 5, ..PlayerItem::default() })].into();
+    let mut storage_password = "000000".to_string();
     tokio::spawn(async move {
         while let Some(frame) = outbound.recv().await {
             if let Some(frames) = &frames {
@@ -216,6 +245,7 @@ async fn connect_to_fake_db(
                         "newbie" => 0,
                         "archer" => ARCHER_ID,
                         "cutthroat" => CUTTHROAT_ID,
+                        NEIGHBOUR_NAME => NEIGHBOUR_ID,
                         _ => 900,
                     };
                     account.players[0].name = FixedCString::from_text("hero");
@@ -252,35 +282,79 @@ async fn connect_to_fake_db(
                 game_to_db::ITEM_SAVE => {
                     let item = PlayerItem::decode(&mut &frame.payload[..]).unwrap();
                     stored_items.insert(item.id, (item.window, item.pos, item.sockets));
+                    stored_in_storages.remove(&item.id);
+                    if matches!(item.window, 3 | 4) {
+                        stored_in_storages.insert(item.id, item.clone());
+                    }
                     if let Some(item_saves) = &item_saves {
                         item_saves.send(item).unwrap();
                     }
                 }
                 game_to_db::PLAYER_LOAD => {
                     let request = PlayerLoadPacket::decode(&mut &frame.payload[..]).unwrap();
-                    let table = PlayerTable { id: request.player_id, name: FixedCString::from_text("hero"), level: 1, st: 6, ht: 4, dx: 3, iq: 3, hp: 760, sp: 260, x: 1000, y: 1000, ..PlayerTable::default() };
+                    let table = PlayerTable { id: request.player_id, name: FixedCString::from_text(if request.player_id == NEIGHBOUR_ID { NEIGHBOUR_NAME } else { "hero" }), level: 1, st: 6, ht: 4, dx: 3, iq: 3, hp: 760, sp: 260, x: 1000, y: 1000, gold: if request.player_id == NEIGHBOUR_ID { NEIGHBOUR_GOLD } else { 0 }, ..PlayerTable::default() };
                     let shoots = matches!(request.player_id, ARCHER_ID | CUTTHROAT_ID);
                     let table = if shoots { assassin_of_group(if request.player_id == ARCHER_ID { 2 } else { 1 }, table) } else { table };
                     responder.route(DbFrame { header: db_to_game::PLAYER_LOAD_SUCCESS, handle: frame.handle, payload: Bytes::from(table.to_wire_bytes()) });
                     // The account plays this character for the first time since its login.
                     responder.route(DbFrame { header: db_to_game::NEED_LOGIN_LOG, handle: frame.handle, payload: Bytes::new() });
                     // The items follow, like the real db service sends them: one carried item, or bow and arrows.
-                    let carried = PlayerItem { id: 77, window: 1, pos: 6, vnum: 11, count: 3, ..PlayerItem::default() };
+                    let carried = PlayerItem { id: if request.player_id == NEIGHBOUR_ID { NEIGHBOUR_ITEM_ID } else { 77 }, window: 1, pos: 6, vnum: 11, count: 3, ..PlayerItem::default() };
                     let worn = |id, cell: u8, vnum, count| PlayerItem { id, window: 2, pos: u16::from(cell), vnum, count, ..PlayerItem::default() };
                     let mut owned = if shoots { vec![worn(78, WEAR_WEAPON, BOW_VNUM, 1), worn(79, WEAR_ARROW, ARROW_VNUM, 200)] } else { vec![carried] };
                     owned.iter_mut().for_each(|item| (item.window, item.pos, item.sockets) = stored_items.get(&item.id).copied().unwrap_or((item.window, item.pos, item.sockets)));
+                    owned.retain(|item| !stored_in_storages.contains_key(&item.id));
                     let mut items = bytes::BytesMut::new();
                     bytes::BufMut::put_u32_le(&mut items, owned.len() as u32);
                     owned.iter().for_each(|item| item.encode(&mut items));
                     responder.route(DbFrame { header: db_to_game::ITEM_LOAD, handle: frame.handle, payload: items.freeze() });
-                    // No quest flags: nothing was started yet.
-                    responder.route(DbFrame { header: db_to_game::QUEST_LOAD, handle: frame.handle, payload: Bytes::copy_from_slice(&0u32.to_le_bytes()) });
+                    // The quest flags; without stored ones nothing was started yet.
+                    let quests: Vec<_> = stored_quests.values().filter(|row| row.pid == request.player_id).collect();
+                    let mut payload = (quests.len() as u32).to_le_bytes().to_vec();
+                    quests.iter().for_each(|row| payload.extend(row.to_wire_bytes()));
+                    responder.route(DbFrame { header: db_to_game::QUEST_LOAD, handle: frame.handle, payload: Bytes::from(payload) });
                     let affects = stored_affects.entry(request.player_id).or_default();
                     let mut payload = bytes::BytesMut::new();
                     bytes::BufMut::put_u32_le(&mut payload, request.player_id);
                     bytes::BufMut::put_u32_le(&mut payload, affects.len() as u32);
                     affects.iter().for_each(|affect| affect.encode(&mut payload));
                     responder.route(DbFrame { header: db_to_game::AFFECT_LOAD, handle: frame.handle, payload: payload.freeze() });
+                }
+                game_to_db::SAFEBOX_LOAD | game_to_db::MALL_LOAD => {
+                    use hyunasf_protocol::generated::tables::{SafeboxLoadPacket, SafeboxTable};
+                    let request = SafeboxLoadPacket::decode(&mut &frame.payload[..]).unwrap();
+                    if request.password.to_text_lossy() != storage_password {
+                        responder.route(DbFrame { header: db_to_game::SAFEBOX_WRONG_PASSWORD, handle: frame.handle, payload: Bytes::new() });
+                        continue;
+                    }
+                    let (header, window) = if frame.header == game_to_db::MALL_LOAD { (db_to_game::MALL_LOAD, 4) } else { (db_to_game::SAFEBOX_LOAD, 3) };
+                    let items: Vec<_> = stored_in_storages.values().filter(|item| item.window == window).collect();
+                    let mut payload = SafeboxTable { id: request.id, size: 1, gold: 0, item_count: items.len() as u16 }.to_wire_bytes();
+                    items.iter().for_each(|item| payload.extend(item.to_wire_bytes()));
+                    responder.route(DbFrame { header, handle: frame.handle, payload: Bytes::from(payload) });
+                }
+                game_to_db::SAFEBOX_CHANGE_PASSWORD => {
+                    let request = hyunasf_protocol::generated::tables::SafeboxChangePasswordPacket::decode(&mut &frame.payload[..]).unwrap();
+                    let is_right = request.old_password.to_text_lossy() == storage_password;
+                    if is_right {
+                        storage_password = request.new_password.to_text_lossy();
+                    }
+                    responder.route(DbFrame { header: db_to_game::SAFEBOX_CHANGE_PASSWORD_ANSWER, handle: frame.handle, payload: Bytes::copy_from_slice(&[u8::from(is_right)]) });
+                }
+                // Nobody is on another core.
+                GAME_TO_DB_RELAY => {
+                    if let RelayRequest::Whisper { whisper } = RelayRequest::from_message_bytes(&frame.payload).unwrap() {
+                        let answer = RelayDelivery::WhisperRefused { target_name: whisper.target_name, refusal: WhisperRefusal::NotInGame };
+                        responder.route(DbFrame { header: DB_TO_GAME_RELAY, handle: frame.handle, payload: Bytes::from(answer.to_message_bytes()) });
+                    }
+                }
+                game_to_db::QUEST_SAVE => {
+                    let mut rows = &frame.payload[..];
+                    while !rows.is_empty() {
+                        let row = hyunasf_protocol::generated::tables::QuestTable::decode(&mut rows).unwrap();
+                        let key = (row.pid, row.name.to_text_lossy(), row.state.to_text_lossy());
+                        if row.value == 0 { stored_quests.remove(&key) } else { stored_quests.insert(key, row) };
+                    }
                 }
                 game_to_db::ADD_AFFECT => {
                     let request = hyunasf_protocol::generated::game_to_db::AddAffect::decode(&mut &frame.payload[..]).unwrap();
@@ -310,6 +384,7 @@ async fn connect_to_fake_db(
     let mut announced = hyunasf_protocol::generated::tables::MapLocation { channel: 1, host: FixedCString::from_text("10.1.2.3"), port: 30003, ..Default::default() };
     announced.maps[0] = 1;
     locations.insert(&announced);
+    let parties: Arc<std::sync::Mutex<hyunasf_game_service::party::PartyRegistry>> = Arc::default();
     let context = Arc::new(ServiceContext {
         role,
         channel: 1,
@@ -324,11 +399,14 @@ async fn connect_to_fake_db(
         emotions: Arc::default(),
         item_ids: Arc::default(),
         world: Arc::default(),
-        population: Arc::default(),
+        population: Arc::new(std::sync::Mutex::new(hyunasf_game_service::population::Population::default().with_parties(Arc::clone(&parties)))),
         item_uses: Arc::default(),
         ground_items: Arc::default(),
+        trades: Arc::default(),
+        parties,
         drop_tables: Arc::default(),
-        quests: None,
+        treasure_chests: Arc::default(),
+        quests,
         vid_counter: Default::default(),
     });
     let (client, task) = attach_client(&context);
@@ -449,8 +527,13 @@ pub fn create_request(slot: u8, name: &str) -> Vec<u8> {
 
 /// Plays the select -> loading -> game transitions and returns the VID of the character.
 pub async fn enter_game(client: &mut TestClient) -> u32 {
+    enter_game_as(client, "hero").await
+}
+
+/// [`enter_game`] with another account of the fake db service.
+pub async fn enter_game_as(client: &mut TestClient, login: &str) -> u32 {
     use hyunasf_protocol::generated::game_to_client::{CharacterAdd, CharacterAdditionalInfo, CharacterUpdate, ItemSet, MainCharacter, Points, SkillLevel};
-    enter_select_phase(client).await;
+    enter_select_phase_as(client, login).await;
     select_first_character(client).await;
     client.read(2).await; // loading phase
     let main = MainCharacter::decode(&mut &client.read(<MainCharacter as WireCodec>::WIRE_SIZE).await[..]).unwrap();

@@ -1,0 +1,84 @@
+/* Parti paneli (neo): deri künyeler; rol solda bronz mühür, altında oyuk can çubuğu. */
+/* Üstteki boşluk oyuncu seçiliyken genişleyen hedef tahtasınındır; açık emirler 1280 genişlikte tahtanın solunda biter. Yalnız düğmeler fareyi tutar, araları dünyaya geçer. */
+#party-panel { position: absolute; left: 14; top: 64; width: 480; direction: column; align: start; gap: 4; pointer: none; }
+#party-members { width: 100%; pointer: none; }
+.member { direction: row; align: center; gap: 4; height: 38; margin: 0 0 4 0; pointer: none; }
+
+.role { width: 30; height: 38; shrink: 0; justify: center; align: center; background: #3b2a20f5 #211814f5; radius: 4; border-color: $stroke; }
+.role-icon { width: 20; height: 20; color: #c9a87a; pointer: none; }
+.role-leader .role { background: #6b2d27f5 #40191af5; border-color: #a2643c; }
+.role-leader .role-icon { color: #f2cd86; }
+.role:hover { border-color: $mint; }
+.role:hover .role-icon { color: #f5e6c4; }
+/* Emirleri açık üyenin mührü yanar. */
+.open .role { border-color: $mint; }
+.role:pressed { background: $mint; }
+.role:pressed .role-icon { color: #201811; }
+.card { width: 180; height: 38; shrink: 0; direction: column; justify: center; gap: 5; padding: 0 9; background: #2a201bf0 #171210f0; radius: 4; border-color: $stroke; }
+.card:hover { background: #3f2e25f5 #241a16f5; border-color: #a27a45; }
+.card:pressed { background: #4c3028; border-color: $mint; }
+.card .name { font-size: 11; text-color: #f0e3cd; }
+.role-leader .name { text-color: $mint; }
+.health-board { height: 8; padding: 1; background: $surface-inset; radius: 2; border-color: #56412d; pointer: none; }
+.health { width: 100%; height: 100%; radius: 1; background: #cf5a4c #8f2f28; fill-axis: horizontal; pointer: none; }
+/* Saydamlık alt parçaya inmez; simge ayrıca yazılır. */
+.away .role, .away .role-icon, .away .card { opacity: 0.6; }
+.away .name { text-color: $muted; }
+
+.role-normal .role-icon { image: "theme:neo/assets/icon-role-normal.png"; }
+.role-leader .role-icon { image: "theme:neo/assets/icon-role-leader.png"; }
+.role-attacker .role-icon { image: "theme:neo/assets/icon-role-attacker.png"; }
+.role-haste .role-icon { image: "theme:neo/assets/icon-role-haste.png"; }
+.role-tanker .role-icon { image: "theme:neo/assets/icon-role-tanker.png"; }
+.role-buffer .role-icon { image: "theme:neo/assets/icon-role-buffer.png"; }
+.role-skill-master .role-icon { image: "theme:neo/assets/icon-role-skill-master.png"; }
+.role-defender .role-icon { image: "theme:neo/assets/icon-role-defender.png"; }
+
+/* Liderin yakınında olmanın bonusları; imleç değerini söyler. Emirler açıkken yerlerini onlara bırakırlar. */
+.bonuses { direction: row; shrink: 0; gap: 2; pointer: none; }
+.open .bonuses { display: none; }
+.bonus { width: 20; height: 20; background: #171210d8; radius: 3; }
+.experience { image: "theme:neo/assets/icon-experience.png"; color: #e2b978; }
+.attack { image: "theme:neo/assets/icon-role-attacker.png"; color: #e07a5c; }
+.hit-points { image: "theme:neo/assets/icon-role-tanker.png"; color: #d9574b; }
+.support { image: "theme:neo/assets/icon-role-buffer.png"; color: #9cc088; }
+.spell-points { image: "theme:neo/assets/icon-role-skill-master.png"; color: #86aee0; }
+.attack-speed { image: "theme:neo/assets/icon-role-haste.png"; color: #e8cf6a; }
+.defense { image: "theme:neo/assets/icon-role-defender.png"; color: #c4b8a6; }
+
+/* Liderin üyeye verebildikleri. */
+.orders { direction: row; shrink: 0; align: center; gap: 2; height: 34; padding: 0 5; background: #171210f5; radius: 4; border-color: $stroke; }
+.order { width: 25; height: 25; justify: center; align: center; background: $surface-raised; radius: 3; border-color: $stroke; }
+.order-icon { width: 17; height: 17; color: $mint; pointer: none; }
+.order:hover { background: #49352a; border-color: $mint; }
+.order:hover .order-icon { color: #f5e6c4; }
+.expel { background: #4c2420; border-color: #7a3f33; }
+.expel:hover { background: #632a25; border-color: #d98a72; }
+.expel .order-icon { color: #eba68f; }
+.order:pressed { background: $mint; }
+.order:pressed .order-icon { color: #201811; }
+.give-attacker .order-icon { image: "theme:neo/assets/icon-role-attacker.png"; }
+.give-haste .order-icon { image: "theme:neo/assets/icon-role-haste.png"; }
+.give-tanker .order-icon { image: "theme:neo/assets/icon-role-tanker.png"; }
+.give-buffer .order-icon { image: "theme:neo/assets/icon-role-buffer.png"; }
+.give-skill-master .order-icon { image: "theme:neo/assets/icon-role-skill-master.png"; }
+.give-defender .order-icon { image: "theme:neo/assets/icon-role-defender.png"; }
+.take-role .order-icon { image: "theme:neo/assets/icon-role-normal.png"; }
+.call .order-icon { image: "theme:neo/assets/icon-party-call.png"; }
+.expel .order-icon { image: "theme:neo/assets/icon-party-expel.png"; }
+/* Yeri dolu rol: verilemez. */
+.no-attacker .give-attacker, .no-haste .give-haste, .no-tanker .give-tanker, .no-buffer .give-buffer, .no-skill-master .give-skill-master, .no-defender .give-defender,
+.no-attacker .give-attacker .order-icon, .no-haste .give-haste .order-icon, .no-tanker .give-tanker .order-icon, .no-buffer .give-buffer .order-icon, .no-skill-master .give-skill-master .order-icon, .no-defender .give-defender .order-icon { opacity: 0.35; }
+
+#menu-button { width: 214; height: 22; justify: center; align: center; background: #2a201bf0 #171210f0; radius: 4; border-color: $stroke; }
+#menu-button text { font-size: 11; text-color: $mint; }
+#menu-button:hover { background: #49352a; border-color: #a27a45; }
+#menu-button:selected { background: #632a25; border-color: #d2a258; }
+#menu-button:pressed { background: $mint; }
+#menu-button:pressed text { text-color: #201811; }
+#party-menu { width: 214; direction: column; align: stretch; gap: 8; padding: 10; background: #1c1613f7; radius: 4; border-color: $stroke; shadow: #050404c9 18 0 4; }
+.menu-title { font-size: 11; text-color: $muted; text-align: center; }
+.sharing-row { direction: row; gap: 4; }
+#leave-button.break-up { background: #4c2420; border-color: #a2553f; }
+#leave-button.break-up:hover { background: #632a25; border-color: #d98a72; }
+#leave-button.break-up:pressed { background: $mint; border-color: $mint; }

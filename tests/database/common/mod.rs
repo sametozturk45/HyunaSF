@@ -84,6 +84,14 @@ pub async fn start_server(extra_registrations: impl FnOnce(&mut HandlerRegistry)
     start_server_with(config, pools, extra_registrations, listeners).await
 }
 
+/// Like [`start_server`] with a log nobody writes: returns the rows that were recorded.
+pub async fn start_server_watching_the_log(listeners: Vec<Arc<dyn PeerLifecycleListener>>) -> (TestServer, tokio::sync::mpsc::Receiver<hyunasf_db_service::game_log::LogRow>) {
+    let config = DbServiceConfig::for_tests();
+    let pools = DatabasePools::lazy(&config);
+    let (game_log, rows) = GameLog::new(QUEUE_LENGTH);
+    (start_server_with_log(config, pools, game_log, |_| {}, listeners).await, rows)
+}
+
 /// Server wired to the real MariaDB named by `HYUNASF_TEST_DB_PORT` (see `tools/test-db.sh`),
 /// with the same listeners `main` installs.
 pub async fn start_server_with_database() -> TestServer {

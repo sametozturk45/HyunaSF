@@ -1,0 +1,83 @@
+/* Parti paneli (obsidian): cam künyeler; rol solda altın çerçeveli yuvada, altında kızıl can çubuğu. */
+/* Üstteki boşluk oyuncu seçiliyken genişleyen hedef tahtasınındır; açık emirler 1280 genişlikte tahtanın solunda biter. Yalnız düğmeler fareyi tutar, araları dünyaya geçer. */
+#party-panel { position: absolute; left: 14; top: 64; width: 480; direction: column; align: start; gap: 4; pointer: none; }
+#party-members { width: 100%; pointer: none; }
+.member { direction: row; align: center; gap: 4; height: 38; margin: 0 0 4 0; pointer: none; }
+
+.role { width: 32; height: 38; shrink: 0; justify: center; align: center; image: "theme:obsidian/assets/icon-button-normal.png"; frame: 6 6 6 6; }
+.role-icon { width: 20; height: 20; color: #b9c5d8; pointer: none; }
+.role-leader .role-icon { color: $gold; }
+/* Emirleri açık üyenin yuvası altın çerçevede kalır. */
+.role:hover, .open .role { image: "theme:obsidian/assets/icon-button-hover.png"; }
+.role:hover .role-icon, .open .role-icon { color: $gold-bright; }
+.role:pressed { image: "theme:obsidian/assets/icon-button-pressed.png"; }
+.role:pressed .role-icon { color: #0e1118; }
+.card { width: 164; height: 38; shrink: 0; direction: column; justify: center; gap: 5; padding: 0 9; background: #1a2130f0 #0b0e16f0; radius: 3; border-color: $line; }
+.card:hover { background: #232c40f5 #111623f5; border-color: $gold-dim; }
+.card:pressed { background: #2a2110f5; border-color: $gold; }
+.card .name { font-size: 11; text-color: $text-bright; }
+.role-leader .name { text-color: $gold-bright; }
+.health-board { height: 8; padding: 1; background: #05070cf0; radius: 2; border-color: #2a3346; pointer: none; }
+.health { width: 100%; height: 100%; radius: 1; background: #e4545c #8c1c2a; fill-axis: horizontal; pointer: none; }
+/* Saydamlık alt parçaya inmez; simge ayrıca yazılır. */
+.away .role, .away .role-icon, .away .card { opacity: 0.6; }
+.away .name { text-color: $muted; }
+
+.role-normal .role-icon { image: "theme:obsidian/assets/icon-role-normal.png"; }
+.role-leader .role-icon { image: "theme:obsidian/assets/icon-role-leader.png"; }
+.role-attacker .role-icon { image: "theme:obsidian/assets/icon-role-attacker.png"; }
+.role-haste .role-icon { image: "theme:obsidian/assets/icon-role-haste.png"; }
+.role-tanker .role-icon { image: "theme:obsidian/assets/icon-role-tanker.png"; }
+.role-buffer .role-icon { image: "theme:obsidian/assets/icon-role-buffer.png"; }
+.role-skill-master .role-icon { image: "theme:obsidian/assets/icon-role-skill-master.png"; }
+.role-defender .role-icon { image: "theme:obsidian/assets/icon-role-defender.png"; }
+
+/* Liderin yakınında olmanın bonusları; imleç değerini söyler. Emirler açıkken yerlerini onlara bırakırlar. */
+.bonuses { direction: row; shrink: 0; gap: 2; pointer: none; }
+.open .bonuses { display: none; }
+.bonus { width: 20; height: 20; background: #080b10d8; radius: 3; }
+.experience { image: "theme:obsidian/assets/icon-experience.png"; color: $gold; }
+.attack { image: "theme:obsidian/assets/icon-role-attacker.png"; color: #ee8a5c; }
+.hit-points { image: "theme:obsidian/assets/icon-role-tanker.png"; color: $crimson; }
+.support { image: "theme:obsidian/assets/icon-role-buffer.png"; color: $emerald; }
+.spell-points { image: "theme:obsidian/assets/icon-role-skill-master.png"; color: $azure; }
+.attack-speed { image: "theme:obsidian/assets/icon-role-haste.png"; color: #f0dc78; }
+.defense { image: "theme:obsidian/assets/icon-role-defender.png"; color: #b9c5d8; }
+
+/* Liderin üyeye verebildikleri. */
+.orders { direction: row; shrink: 0; align: center; gap: 2; height: 34; padding: 0 5; background: #0b0e16f5; radius: 3; border-color: $line; }
+.order { width: 25; height: 25; justify: center; align: center; image: "theme:obsidian/assets/icon-button-normal.png"; frame: 6 6 6 6; }
+.order-icon { width: 16; height: 16; color: $text; pointer: none; }
+.expel .order-icon { color: $crimson; }
+.order:hover { image: "theme:obsidian/assets/icon-button-hover.png"; }
+.order:hover .order-icon { color: $gold-bright; }
+.order:pressed { image: "theme:obsidian/assets/icon-button-pressed.png"; }
+.order:pressed .order-icon { color: #0e1118; }
+.give-attacker .order-icon { image: "theme:obsidian/assets/icon-role-attacker.png"; }
+.give-haste .order-icon { image: "theme:obsidian/assets/icon-role-haste.png"; }
+.give-tanker .order-icon { image: "theme:obsidian/assets/icon-role-tanker.png"; }
+.give-buffer .order-icon { image: "theme:obsidian/assets/icon-role-buffer.png"; }
+.give-skill-master .order-icon { image: "theme:obsidian/assets/icon-role-skill-master.png"; }
+.give-defender .order-icon { image: "theme:obsidian/assets/icon-role-defender.png"; }
+.take-role .order-icon { image: "theme:obsidian/assets/icon-role-normal.png"; }
+.call .order-icon { image: "theme:obsidian/assets/icon-party-call.png"; }
+.expel .order-icon { image: "theme:obsidian/assets/icon-party-expel.png"; }
+/* Yeri dolu rol: verilemez. */
+.no-attacker .give-attacker, .no-haste .give-haste, .no-tanker .give-tanker, .no-buffer .give-buffer, .no-skill-master .give-skill-master, .no-defender .give-defender,
+.no-attacker .give-attacker .order-icon, .no-haste .give-haste .order-icon, .no-tanker .give-tanker .order-icon, .no-buffer .give-buffer .order-icon, .no-skill-master .give-skill-master .order-icon, .no-defender .give-defender .order-icon { opacity: 0.35; }
+
+#menu-button { width: 200; height: 22; justify: center; align: center; background: #1a2130f0 #0b0e16f0; radius: 3; border-color: $line; }
+#menu-button text { font-size: 11; text-color: $gold; }
+#menu-button:hover { background: #232c40f5 #111623f5; border-color: $gold-dim; }
+#menu-button:selected { border-color: $gold; }
+#menu-button:selected text { text-color: $gold-bright; }
+#menu-button:pressed { background: $gold; }
+#menu-button:pressed text { text-color: #0e1118; }
+#party-menu { width: 200; direction: column; align: stretch; gap: 8; padding: 11 12 12 12; }
+.menu-title { font-size: 11; text-color: $gold-dim; text-align: center; }
+.sharing-row { direction: row; gap: 4; }
+#leave-button.break-up { image: "theme:obsidian/assets/btn-danger-default.png"; }
+#leave-button.break-up text { text-color: #f7b7bc; }
+#leave-button.break-up:hover { image: "theme:obsidian/assets/btn-danger-hover.png"; }
+#leave-button.break-up:pressed { image: "theme:obsidian/assets/btn-danger-pressed.png"; }
+#leave-button.break-up:pressed text { text-color: #ffffff; }

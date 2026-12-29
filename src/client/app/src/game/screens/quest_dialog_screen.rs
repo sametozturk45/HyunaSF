@@ -155,7 +155,7 @@ impl ThemedScreen for QuestDialogScreen {
     fn refresh(&self, host: &mut InterfaceHost) {
         let Some(view) = host.desktop.view_mut(self.handle) else { return };
         view.bind_scroll_bar(DIALOGUE_LIST_ID, SCROLL_BAR);
-        view.set_input_rule(INPUT_ID, InputRule { maximum_length: MAXIMUM_INPUT_LENGTH, digits_only: false });
+        view.set_input_rule(INPUT_ID, InputRule { maximum_length: MAXIMUM_INPUT_LENGTH, ..InputRule::default() });
         let (button, asks_text) = self.page.as_ref().map_or((None, false), |page| (page.button, page.asks_text));
         for (id, kind) in BUTTON_IDS {
             view.set_hidden(id, button != Some(kind));

@@ -18,7 +18,7 @@ use crate::game_log::{EventSource, LogRow, LogStore, LogStoreError, ManagementAc
 const CHARSET: &str = "utf8mb4";
 const POOL_SIZE: u32 = 2;
 
-const EVENT_COLUMNS: &str = "event_date, event_type, account_id, character_id, character_name, character_level, channel, core_name, ip_address, map_index, \
+const EVENT_COLUMNS: &str = "event_date, event_type, operation_id, account_id, character_id, character_name, character_level, channel, core_name, ip_address, map_index, \
      position_x, position_y, item_id, item_vnum, item_count, gold_change, cheque_change, counterpart_character_id, counterpart_name, counterpart_vnum, detail";
 const CHAT_COLUMNS: &str = "event_date, chat_type, account_id, character_id, character_name, channel, core_name, ip_address, map_index, message";
 const MANAGEMENT_COLUMNS: &str = "event_date, operator_name, source, action_type, is_success, ip_address, target_account_id, target_character_id, \
@@ -80,7 +80,7 @@ fn bind_row<'q>(query: Statement<'q>, row: &LogRow) -> Statement<'q> {
     match row {
         LogRow::Event(source, event) => {
             let subject = &event.subject;
-            let query = bind_subject(query.bind(microseconds(event.happened_at_ms)).bind(event.kind.code()), subject);
+            let query = bind_subject(query.bind(microseconds(event.happened_at_ms)).bind(event.kind.code()).bind(event.operation_id), subject);
             let query = query.bind(number(u32::from(subject.character_level)));
             let query = bind_place(query, source, subject).bind(subject.x).bind(subject.y);
             query

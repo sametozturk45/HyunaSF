@@ -14,6 +14,8 @@ use super::world_state::ChatLine;
 
 /// Longest line that can be typed, its mark included (`chatLine.SetUserMax`).
 pub const MAXIMUM_TYPED_LENGTH: usize = 76;
+/// The command that whispers from the chat line. The client keeps it to itself; the old client has none like it.
+const WHISPER_COMMAND: &str = "/w";
 /// How long the player has to wait between two shouts, in seconds.
 pub const SECONDS_BETWEEN_SHOUTS: f64 = 15.0;
 /// While nobody types, this many of the newest lines are shown (`c_iMaxLineCount`), each for this many seconds before it
@@ -94,11 +96,22 @@ pub enum TypedLine {
     /// There is nothing to say (blank, or a mark alone): the window closes.
     Nothing,
     Say { mode: ChatMode, text: String },
+    /// `/w name text`: the text is for the player `name` alone; without a text the player wants to talk to it.
+    Whisper { name: String, text: Option<String> },
 }
 
 impl TypedLine {
+    /// Reads what follows [`WHISPER_COMMAND`]; without a name the window that asks for one is meant (an empty name).
+    fn read_whisper(arguments: &str) -> Self {
+        let (name, text) = arguments.trim().split_once(char::is_whitespace).unwrap_or((arguments.trim(), ""));
+        Self::Whisper { name: name.to_owned(), text: Some(text.trim()).filter(|text| !text.is_empty()).map(str::to_owned) }
+    }
+
     /// Reads a typed line. Its first letter decides whom it is for, whatever the mode button says.
     pub fn read(typed: &str) -> Self {
+        if let Some(arguments) = typed.strip_prefix(WHISPER_COMMAND).filter(|arguments| arguments.is_empty() || arguments.starts_with(char::is_whitespace)) {
+            return Self::read_whisper(arguments);
+        }
         let marked = ChatMode::ALL.into_iter().find_map(|mode| Some((mode, typed.strip_prefix(mode.mark()?)?)));
         let (mode, text) = marked.unwrap_or((ChatMode::Normal, typed));
         if text.trim().is_empty() { Self::Nothing } else { Self::Say { mode, text: text.to_owned() } }

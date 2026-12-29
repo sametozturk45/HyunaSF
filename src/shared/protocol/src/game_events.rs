@@ -39,13 +39,18 @@ pub enum GameEventKind {
     LevelUp,
     QuestReward,
     GmCommand,
+    TradeGive,
+    TradeReceive,
+    SafeboxPut,
+    SafeboxGet,
+    MallGet,
 }
 
 message_enum!(GameEventKind {
     1 => Login {}, 2 => Logout {}, 3 => ItemPickup {}, 4 => ItemDrop {}, 5 => ItemLoot {}, 6 => ItemUse {}, 7 => ItemDelete {},
     8 => ItemDestroy {}, 9 => GoldChange {}, 10 => NpcShopBuy {}, 11 => NpcShopSell {}, 12 => RefineSuccess {}, 13 => RefineFail {},
     14 => AttributeAddSuccess {}, 15 => AttributeAddFail {}, 16 => AttributeChange {}, 17 => LevelUp {}, 18 => QuestReward {},
-    19 => GmCommand {},
+    19 => GmCommand {}, 20 => TradeGive {}, 21 => TradeReceive {}, 22 => SafeboxPut {}, 23 => SafeboxGet {}, 24 => MallGet {},
 });
 
 impl GameEventKind {
@@ -71,6 +76,11 @@ impl GameEventKind {
             Self::LevelUp => "LEVEL_UP",
             Self::QuestReward => "QUEST_REWARD",
             Self::GmCommand => "GM_COMMAND",
+            Self::TradeGive => "TRADE_GIVE",
+            Self::TradeReceive => "TRADE_RECEIVE",
+            Self::SafeboxPut => "SAFEBOX_PUT",
+            Self::SafeboxGet => "SAFEBOX_GET",
+            Self::MallGet => "MALL_GET",
         }
     }
 }
@@ -115,6 +125,8 @@ pub struct GameEvent {
     /// Milliseconds since 1970 (UTC), when it happened.
     pub happened_at_ms: i64,
     pub kind: GameEventKind,
+    /// Shared by the events of one action with several rows (a trade); a number no other action has.
+    pub operation_id: Option<u64>,
     pub subject: EventSubject,
     pub item: Option<EventItem>,
     pub gold_change: Option<i64>,
@@ -126,7 +138,7 @@ pub struct GameEvent {
     pub detail: Option<String>,
 }
 
-message_struct!(GameEvent { happened_at_ms, kind, subject, item, gold_change, cheque_change, counterpart, counterpart_vnum, detail });
+message_struct!(GameEvent { happened_at_ms, kind, operation_id, subject, item, gold_change, cheque_change, counterpart, counterpart_vnum, detail });
 
 /// Something a character said for others to read.
 #[derive(Debug, Clone, PartialEq, Eq)]

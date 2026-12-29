@@ -1,0 +1,10 @@
+// Penceresi olmayan fısıltıların mektupları, obsidian tema: sağ kenarda ad levhası ve mektup yuvası, en yenisi üstte.
+// Zorunlu: `whisper-letters` listesi, satır şablonu `letter` (düğme; içinde `name` yazısı).
+window#whisper-letters-area {
+    list#whisper-letters {
+        button.letter {
+            text.name
+            image.envelope
+        }
+    }
+}

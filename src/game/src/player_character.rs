@@ -16,6 +16,7 @@ use hyunasf_protocol::wire::FixedCString;
 use crate::boot_tables::BootTables;
 use crate::dragon_soul;
 use crate::combat::{Archer, AttackerProfile, DefenderProfile, ElementPercents, HitGain, RaceAttackBonuses, WeaponResists, WeaponStats};
+use crate::trade::Money;
 use crate::vitals::{MaximumRatio, Vitals};
 use crate::equipment::{self, Wearer};
 use crate::generated::experience_table::EXPERIENCE_TABLE;
@@ -28,9 +29,10 @@ use crate::inventory_sorting::{self, SortedItem};
 use crate::inventory::{self, Inventory, ItemChange, Slot, WINDOW_DRAGON_SOUL, WINDOW_EQUIPMENT, WINDOW_INVENTORY};
 use crate::job::CharacterJob;
 use crate::mounts;
+use crate::party::{EXPERIENCE_ITEM_VNUMS, Leadership, RoleBonuses, SKILL_LEADERSHIP};
 use crate::natural_recovery::{self, Activity, Recoverer};
 use crate::world::PlayerProgress;
-use hyunasf_protocol::generated::constants::{INVENTORY_NORMAL_MAX_NUM, PLAYER_MAX_LEVEL_CONST};
+use hyunasf_protocol::generated::constants::{ADD_CHARACTER_STATE_PARTY, INVENTORY_NORMAL_MAX_NUM, PLAYER_MAX_LEVEL_CONST};
 use crate::item_ids::ItemIdAllocator;
 use crate::item_use::{ItemUseRegistry, UseResult};
 use crate::point_types::*;
@@ -135,6 +137,8 @@ pub struct PlayerCharacter {
     pub(crate) stone_clocks: std::collections::BTreeMap<u16, i32>,
     /// When the inventory was last sorted ([`Self::sort_inventory`]).
     sorted_at: Option<Instant>,
+    /// What the role in its party gives the character; `None` without a party.
+    party: Option<RoleBonuses>,
 }
 
 /// Numbers of the worn gear the points of the character window depend on.
@@ -151,7 +155,7 @@ struct GearStats {
 
 impl PlayerCharacter {
     pub fn new(vid: u32, table: PlayerTable, empire: u8) -> Self {
-        let mut character = Self { vid, table, empire, play_time_checkpoint: Instant::now(), inventory: Inventory::default(), gm_level: GmLevel::PLAYER, vitals: Arc::new(Vitals::new(0, 1)), hit_point_recovery: 0, spell_point_recovery: 0, affects: AffectList::default(), quests: PlayerQuests::default(), skill_usage: SkillUsage::default(), active_pet_item: None, gear: GearStats::default(), stone_clocks: Default::default(), sorted_at: None };
+        let mut character = Self { vid, table, empire, play_time_checkpoint: Instant::now(), inventory: Inventory::default(), gm_level: GmLevel::PLAYER, vitals: Arc::new(Vitals::new(0, 1)), hit_point_recovery: 0, spell_point_recovery: 0, affects: AffectList::default(), quests: PlayerQuests::default(), skill_usage: SkillUsage::default(), active_pet_item: None, gear: GearStats::default(), stone_clocks: Default::default(), sorted_at: None, party: None };
         // A character saved with no hit points (or never played) starts with full health.
         let maximum = character.max_hit_points();
         let stored = i64::from(character.table.hp);
@@ -219,6 +223,20 @@ impl PlayerCharacter {
     /// Adds gold (or takes it with a negative amount); the purse stays between zero and the largest amount.
     pub fn add_gold(&mut self, amount: i64) {
         self.table.gold = (i64::from(self.table.gold) + amount).clamp(0, i64::from(i32::MAX)) as i32;
+    }
+
+    /// Everything in the purse.
+    pub fn purse(&self) -> Money {
+        Money { gold: i64::from(self.table.gold), cheque: i64::from(self.table.cheque), gem: i64::from(self.table.gem) }
+    }
+
+    /// Takes one amount out of the purse and puts another one in (a trade; [`crate::trade::check_side`] has made sure
+    /// that both fit).
+    pub fn exchange_money(&mut self, given: Money, received: Money) {
+        let settle = |held: &mut i32, given: i64, received: i64| *held = (i64::from(*held) - given + received).clamp(0, i64::from(i32::MAX)) as i32;
+        settle(&mut self.table.gold, given.gold, received.gold);
+        settle(&mut self.table.cheque, given.cheque, received.cheque);
+        settle(&mut self.table.gem, given.gem, received.gem);
     }
 
     /// Sets the purse to these amounts; `None` leaves one as it is (the management; [`crate::management`]).
@@ -705,7 +723,32 @@ impl PlayerCharacter {
     /// The sum of everything that adds to a point: the running effects and the worn items.
     fn total_bonus(&self, point: u8) -> i32 {
         let from_items: i32 = self.gear.applies.iter().filter(|(applied, _)| *applied == usize::from(point)).map(|(_, amount)| *amount).sum();
-        self.affects.bonus_of(point) + from_items
+        let from_party: i32 = self.party.iter().flat_map(|bonuses| bonuses.by_point()).filter(|(applied, _)| *applied == usize::from(point)).map(|(_, amount)| amount).sum();
+        self.affects.bonus_of(point) + from_items + from_party
+    }
+
+    /// The character is in a party with these bonuses, or in none (original `SetParty`, `ComputeRolePoint`). Returns the
+    /// packets with the new points; `None` when nothing changed.
+    pub fn set_party(&mut self, party: Option<RoleBonuses>) -> Option<Vec<Vec<u8>>> {
+        let before = std::mem::replace(&mut self.party, party);
+        if before == party {
+            return None;
+        }
+        let (before, after) = (before.unwrap_or_default().by_point(), party.unwrap_or_default().by_point());
+        let moved: Vec<usize> = before.iter().zip(after).filter(|(old, new)| **old != *new).map(|(_, (point, _))| point).collect();
+        self.table.sp = self.table.sp.min(self.max_spell_points() as i32);
+        Some(moved.into_iter().flat_map(|point| self.point_bonus_packets(point as u8)).collect())
+    }
+
+    /// The state the clients see beside the effects (original `m_bAddChrState`): whether it is in a party.
+    fn state_flag(&self) -> u8 {
+        if self.party.is_some() { ADD_CHARACTER_STATE_PARTY as u8 } else { 0 }
+    }
+
+    /// What the character brings as the leader of a party. The unique group 10010 of the original adds no item here that
+    /// is not listed.
+    pub fn leadership(&self) -> Leadership {
+        Leadership { level: self.skill_level_of(SKILL_LEADERSHIP), has_experience_item: EXPERIENCE_ITEM_VNUMS.into_iter().any(|vnum| self.wears_unique_item(vnum)) }
     }
 
     // The attributes the formulas work with: the trained value plus what gear and effects add (original
@@ -978,7 +1021,7 @@ impl PlayerCharacter {
         let mut change = ItemChange::default();
         let kind_of = |item: &PlayerItem| tables.and_then(|tables| tables.item(item.vnum)).and_then(SpecialInventoryKind::of_item);
         let misplaced: Vec<(u16, SpecialInventoryKind)> =
-            self.inventory.items_of_window(WINDOW_INVENTORY).filter(|item| item.pos < inventory::NORMAL_CELL_COUNT).filter_map(|item| Some((item.pos, kind_of(item)?))).collect();
+            self.inventory.items_of_window(WINDOW_INVENTORY).filter(|item| item.pos < inventory::NORMAL_CELL_COUNT && !self.inventory.is_offered(item)).filter_map(|item| Some((item.pos, kind_of(item)?))).collect();
         for (cell, kind) in misplaced {
             // Every step fills a stack or empties the cell, so this ends.
             while let Some(item) = self.inventory.get((WINDOW_INVENTORY, cell)) {
@@ -998,7 +1041,7 @@ impl PlayerCharacter {
     }
 
     /// Puts the items in the carried cells `cells` in order (original `SortInventory`; see [`crate::inventory_sorting`]).
-    /// The item of the pet that is out stays where it is, as in the original. The hotbar follows the items (the
+    /// The item of the pet that is out stays where it is, as in the original, and so does what lies on the table of a trade. The hotbar follows the items (the
     /// original emptied its slots).
     pub fn sort_inventory(&mut self, cells: std::ops::Range<u16>, now: Instant, tables: Option<&BootTables>) -> ItemChange {
         if self.sorted_at.is_some_and(|sorted_at| now.saturating_duration_since(sorted_at) < inventory_sorting::SORT_REST) {
@@ -1009,7 +1052,7 @@ impl PlayerCharacter {
         let (mut sorted, mut taken) = (Vec::new(), Vec::new());
         for item in self.inventory.items_of_window(WINDOW_INVENTORY).filter(|item| cells.contains(&item.pos)) {
             let size = inventory::item_size(item, Some(tables));
-            match tables.item(item.vnum).filter(|_| self.active_pet_item != Some(item.id)) {
+            match tables.item(item.vnum).filter(|_| self.active_pet_item != Some(item.id) && !self.inventory.is_offered(item)) {
                 Some(proto) => sorted.push(SortedItem { kind: proto.kind, sub_type: proto.sub_type, vnum: item.vnum, size, cell: item.pos }),
                 None => taken.extend((0..u16::from(size)).map(|row| item.pos + row * inventory::INVENTORY_COLUMNS)),
             }
@@ -1033,7 +1076,7 @@ impl PlayerCharacter {
 
     /// The cell of the pages of `kind` that takes `item`: a stack it can join, else the first one it fits on.
     fn special_cell_for(&self, item: &PlayerItem, kind: SpecialInventoryKind, tables: Option<&BootTables>) -> Option<u16> {
-        let joins = |cell: &u16| self.inventory.item_at_top_cell(*cell).is_some_and(|other| other.count < STACK_LIMIT && Self::are_alike(item, other));
+        let joins = |cell: &u16| self.inventory.item_at_top_cell(*cell).is_some_and(|other| other.count < STACK_LIMIT && !self.inventory.is_offered(other) && Self::are_alike(item, other));
         let stack = if Self::is_stackable(item, tables) { kind.cells().find(joins) } else { None };
         stack.or_else(|| kind.cells().find(|cell| self.inventory.fits(*cell, inventory::item_size(item, tables), &[], tables)))
     }
@@ -1362,6 +1405,7 @@ impl PlayerCharacter {
         profile.weapon_sub_type = weapon.map(|(sub_type, _)| sub_type);
         // Buffs of the attack grade (original `POINT_ATT_GRADE_BONUS`).
         profile.attack_grade += self.total_bonus(POINT_ATT_GRADE_BONUS as u8);
+        profile.party_attack_bonus = self.party.map_or(0, |bonuses| bonuses.attack);
         profile.critical_percent = self.total_bonus(POINT_CRITICAL_PCT as u8);
         profile.penetrate_percent = self.total_bonus(POINT_PENETRATE_PCT as u8);
         profile.attack_bonus_percent = self.total_bonus(POINT_ATT_BONUS as u8) + self.total_bonus(POINT_MELEE_MAGIC_ATT_BONUS_PER as u8);
@@ -1539,6 +1583,7 @@ impl PlayerCharacter {
             magic_attack_bonus_percent: self.total_bonus(POINT_MAGIC_ATT_BONUS_PER as u8) + self.total_bonus(POINT_MELEE_MAGIC_ATT_BONUS_PER as u8),
             magic_attack_grade_bonus: self.total_bonus(POINT_MAGIC_ATT_GRADE_BONUS as u8),
             magic_resist_reduction_percent: self.magic_resist_reduction(),
+            support_seconds_bonus: self.party.map_or(0, |bonuses| bonuses.support_seconds),
             is_camouflaged: self.has_affect(SKILL_EUNHYUNG),
             weapon,
         }
@@ -2111,6 +2156,42 @@ impl PlayerCharacter {
         Some((item, change))
     }
 
+    /// Whether the item is at work and stays with the character (original `isLocked`): an elixir that is switched on.
+    pub fn is_locked(&self, item: &PlayerItem) -> bool {
+        AutoRecoveryKind::ALL.into_iter().any(|kind| self.affects.find_kind(kind.affect_kind()).is_some_and(|affect| affect.item_id == item.id))
+    }
+
+    /// Gives the item at `slot` out of the hands of the character, worn ones too (original `RemoveFromCharacter`). A
+    /// weapon under a weapon costume needs room for the costume, which comes off first; without room the character keeps
+    /// both.
+    pub fn hand_over_item(&mut self, slot: Slot, tables: &BootTables) -> (Option<PlayerItem>, ItemChange) {
+        let mut change = ItemChange::default();
+        let costume_slot = (WINDOW_EQUIPMENT, u16::from(equipment::WEAR_COSTUME_WEAPON));
+        if slot == (WINDOW_EQUIPMENT, u16::from(equipment::WEAR_WEAPON)) && self.inventory.get(costume_slot).is_some() {
+            change = self.take_off(costume_slot, None, Some(tables));
+            if self.inventory.get(costume_slot).is_some() {
+                return (None, change);
+            }
+        }
+        let Some(item_id) = self.inventory.get(slot).map(|item| item.id) else { return (None, change) };
+        let Some((mut item, removal)) = self.take_away_item(item_id, Some(tables)) else { return (None, change) };
+        // It changes hands, it is not gone.
+        change.append(ItemChange { destroys: Vec::new(), ..removal });
+        mounts::forget_walking_beside(&mut item, slot);
+        if tables.item(item.vnum).is_some_and(dragon_soul::is_stone) {
+            item.sockets[dragon_soul::SOCKET_ACTIVE] = 0;
+        }
+        (Some(item), change)
+    }
+
+    /// Takes an item over that has its number already, onto a place that is known to be free.
+    pub fn take_over_item(&mut self, mut item: PlayerItem, place: Slot, tables: &BootTables) -> ItemChange {
+        ((item.window, item.pos), item.owner) = (place, self.player_id());
+        let change = ItemChange { packets: vec![inventory::item_set_packet(&item, Some(tables)).to_wire_bytes()], saves: vec![item.clone()], ..ItemChange::default() };
+        self.inventory.put(item);
+        change
+    }
+
     /// Changes the item with this id, wherever the character carries or wears it (the management). Returns the item
     /// before and after, and what the client has to learn.
     pub fn edit_item(&mut self, item_id: u32, edit: &ItemEdit, tables: &BootTables) -> Result<(PlayerItem, PlayerItem, ItemChange), ManagementFailure> {
@@ -2257,6 +2338,7 @@ impl PlayerCharacter {
         points.points[POINT_MAX_SP] = self.max_spell_points();
         points.points[POINT_GOLD] = i64::from(self.table.gold);
         points.points[POINT_CHEQUE] = i64::from(self.table.cheque);
+        points.points[POINT_GEM] = i64::from(self.table.gem);
         points.points[POINT_STAMINA] = i64::from(self.table.stamina);
         points.points[POINT_MAX_STAMINA] = self.max_stamina();
         points.points[POINT_ST] = i64::from(self.strength());
@@ -2331,7 +2413,7 @@ impl PlayerCharacter {
             moving_speed: DEFAULT_SPEED as u8,
             attack_speed: DEFAULT_SPEED as u8,
             affect_flag: self.affect_flags(),
-            ..CharacterAdd::default()
+            state_flag: self.state_flag(),
         }
     }
 
@@ -2371,6 +2453,7 @@ impl PlayerCharacter {
             affect_flag: self.affect_flags(),
             pk_mode: self.pk_mode(),
             mount_vnum: self.mount_vnum(),
+            state_flag: self.state_flag(),
             ..CharacterUpdate::default()
         }
     }

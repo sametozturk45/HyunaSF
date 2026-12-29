@@ -1,0 +1,27 @@
+// Fısıltı penceresi, obsidian tema. Kimlikler: docs/client/ui.md "Kimlik sözleşmesi".
+// Zorunlu: `whisper-window`, `partner-name`, `address-input`, `whisper-lines` (satır şablonu `line`), `whisper-input`,
+// `whisper-send`, `close-button`; isteğe bağlı: `address-accept`, `minimize-button`, `game-master-mark`, `whisper-grip`,
+// `whisper-scroll-bar`. Ad sorulurken `partner-name` yerine `address-input` ve `address-accept` görünür (mantık gizler).
+window#whisper-window {
+    panel#whisper-board.window {
+        panel#whisper-header {
+            image#whisper-icon
+            text#partner-name.window-title
+            input#address-input
+            button#address-accept.chip { text "@OK" }
+            text#game-master-mark "GM"
+            panel#whisper-spring
+            button#minimize-button { tooltip "@MINIMIZE" }
+            button#close-button.close-button { tooltip "@CLOSE" }
+        }
+        panel#whisper-lines-row.well {
+            list#whisper-lines { text.line }
+            panel#whisper-scroll-bar { panel#whisper-scroll-bar-handle }
+        }
+        panel#whisper-input-row {
+            input#whisper-input
+            button#whisper-send.chip-primary { text "›" tooltip "@WHISPER_SEND" }
+        }
+        panel#whisper-grip { panel.grip-mark-long  panel.grip-mark-short }
+    }
+}

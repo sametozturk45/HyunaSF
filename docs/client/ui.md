@@ -114,7 +114,7 @@ Görünüm özellikleri (`paint.rs`; bir parçada çizim sırası da budur):
 | `frame-fill` | resim ya da renk | köşe ve kenarların bıraktığı alana döşenir (renkse doldurulur) |
 | `image` | resim yolu | dikdörtgene gerilir |
 | `image-fit` | `stretch` (varsayılan), `tile`, `tile-up` | `tile`: resim kendi boyunda, sol üst köşeden döşenir; `tile-up`: sol alt köşeden yukarı doğru (alttan dolan gösterge) |
-| `content` | bir ad (`mini-map`, `area-map`) | parçanın içini oyun çizer (zeminin ve resmin üstüne, parçanın çerçevesine kesilerek); bkz. "Mini harita (U8g)". Stil en / boy vermezse parça, mantığın bildirdiği içerik boyunu alır (`ScreenView::set_content_size`); bkz. "Büyük harita (U8g-3)" |
+| `content` | bir ad (`mini-map`, `area-map`) | parçanın içini oyun çizer (zeminin ve resmin üstüne, parçanın çerçevesine kesilerek); bkz. "Mini harita (U8g)". Stil en / boy vermezse (ya da `auto` derse) parça, mantığın bildirdiği içerik boyunu alır (`ScreenView::set_content_size`); bkz. "Büyük harita (U8g-3)" |
 | `frame` | 4 sayı (sol üst sağ alt, resmin pikseliyle) | `image` tek resimden dokuz parçalı çerçevedir; kenarlar arayüz ölçeğiyle büyür |
 | `color` | renk | resimle çarpılır |
 | `opacity` | 0..1 | parçanın kendi çizdiklerini soldurur |
@@ -133,7 +133,8 @@ Görünüm özellikleri (`paint.rs`; bir parçada çizim sırası da budur):
 | `item-fit` | `natural` (varsayılan), `cells` | eşya resmini doğal oranında bırakır ya da kapladığı hücrelere sığdırır |
 | `fill-axis` | `horizontal` (varsayılan), `vertical` | mantığın "dolu değil" dediği parçanın (`ScreenView::set_filled_share`, gösterge) hangi yönde küçüleceği: yatayda sol ucu, dikeyde alt ucu yerinde kalır; `image-fit: tile` resmi sıkıştırmaz, keser |
 | `caret-color` | renk | `input` parçasında yazma yerini gösteren çizgi (yoksa `text-color`) |
-| `line-height` | uzunluk | ipucunda satır aralığı (bkz. "Eşya ipucu") |
+| `line-height` | uzunluk | satır aralığı: ipucunda (bkz. "Eşya ipucu") ve `text-wrap: wrap` olan yazıda |
+| `text-wrap` | `nowrap` (varsayılan), `wrap` | `text` ve `input` parçasında sığmayan yazı boşluktan alt satıra geçer (sığmayan tek sözcük harften bölünür); yazının boyu satır sayısıyla büyür, metin kutusunda imleç kendi satırındadır (2026-12-28, `text_wrap.rs`) |
 
 `frame-*` üçlüsü orijinal client'ın ayrı resimlerden kurduğu parçalar içindir: pencere tahtası (4 köşe + 4 kenar +
 dolgu), başlık çubuğu ve yatay çubuklar (sol ve sağ kenar + dolgu). Slot parçası eşyalarını kendi görünümünün üstüne
@@ -182,9 +183,10 @@ Fare özellikleri (`desktop.rs`):
   başka yere basılınca ya da ekranı gizlenince bırakır. Klavye ondayken (`holds_keyboard`) yazılanlar
   (`text_typed`), düzenleme tuşları (`edit_key_pressed`: sil, geri sil, sol, sağ, baş, son) ve Enter
   (`enter_pressed` -> `InputAccepted`) onundur; oyun o sırada tuşlara bakmaz (yürüme dahil), `Esc` penceresini
-  kapatır. Ne yazılabileceğini mantık söyler (`ScreenView::set_input_rule`: en çok harf, yalnız rakam); imleç
+  kapatır. Ne yazılabileceğini mantık söyler (`ScreenView::set_input_rule`: en çok harf, yalnız rakam, `is_secret`: kutu yazılanı `*` gösterir); `Tab` aynı ekranın
+  sonraki kutusuna geçer (`Desktop::focus_next_input`); imleç
   yarım saniyede bir yanıp söner (`set_caret_shown`). **Yok:** seçim, kopyala / yapıştır, kutudan taşan yazıyı
-  kaydırma, çok satır, şifre gizleme (giriş ekranı taşınırken).
+  kaydırma. Çok satır `text-wrap: wrap` iledir.
 * `Desktop::show_at_pointer`: ekranı imlecin üstünde, ortalı ve yüzeyin içinde açar (adet penceresi).
 * `Desktop::hovered_item_cell`: imlecin altındaki eşya (yeni eşya işaretini kaldırmak için sorulur).
 * Çeviri anahtarları: `@ANAHTAR` yazıları ekran açılırken çevrilir (`InterfaceHost::open_screen`); tablo
@@ -220,6 +222,8 @@ list#quest-list {
 * **Satırın kendi yazı rengi.** İçerik rengini kendisi taşıyorsa (görev konuşmasının satırları) mantık satırın bir
   parçasına renk verir (`ListRow::with_text_color("line", [r, g, b, a])`); bu renk parçanın stilindeki
   `text-color` değerinin yerine geçer. Renk verilmeyen parça stilindeki renktedir.
+* **Satırda gösterge ve gizli parça** (2026-12-28): `ListRow::with_filled_percent("health", 45)` satırın o sınıflı parçasını
+  gösterge gibi doldurur; `ListRow::without_part("orders", true)` parçayı o satırda hiç göstermez (yer de tutmaz).
 * **Tıklama.** Satır düğmeyse `ButtonClicked` gelir; hangi satır olduğu `ScreenView::list_row_of(parça)` ile
   (liste kimliği, satır numarası), satırın neresine basıldığı `is_inside_class` ile öğrenilir.
 * **Düzen.** Liste satırlarını hep alt alta dizer ve hiç sıkıştırmaz; satırın kendi içi stil dosyasına aittir.
@@ -512,8 +516,7 @@ Kaynak: `uiextendinventory.py` (`CustomInventoryWindow`: `__LoadWindow`, `Select
 * **Nasıl açılır (kullanıcı kararı 2026-12-18):** `K` tuşu ya da envanter penceresindeki kendi düğmesi
   `special-inventory-button` (ipucu "Özel Envanter"). Orijinalde `J` tuşu ve market deposu düğmesiydi
   (`ClickMallButton`); orijinalin `K` tuşu üretim penceresiydi, bu client'ta üretim penceresi yok. `J` artık hiçbir
-  şey yapmaz; market deposu düğmesi (`mall-button`) temalarda durur ama market deposu client'ta olmadığı için bir
-  şey yapmaz. Klasik temada düğme pencerenin solunda, ekipman sekmelerinin altında (`storage_button_01..03.tga`,
+  şey yapmaz; market deposu düğmesi (`mall-button`) 2026-12-29'dan beri nesne market deposunu açar (U17). Klasik temada düğme pencerenin solunda, ekipman sekmelerinin altında (`storage_button_01..03.tga`,
   32 x 32; ad tablosunda `additional_parts` + `state_rules`), modern temada başlıktaki düğmelerin başında (aynı
   resim 22 x 22). Başsız: `--input "key:k"`; çıktıda `özel envanter açık (kategori, sayfa N)`.
 * **Eşyalar çantadakilerle aynıdır:** kullanma, taşıma, bölme, yere atma, eşyayı eşyaya kullanma, yeni eşya
@@ -868,7 +871,7 @@ Kaynak: `InstanceBaseMotion.cpp` (`ActDualEmotion`), `InstanceBase.cpp` (`StateP
   başlayınca da durduğu yeri bildirir (`PlayerMovement::stop` / `standing_report`). Orijinal client hiçbir şey
   bildirmez; sunucu karakterin yerini bir sonraki yürüyüşe kadar eski yerinde sanar.
 * **Başsız doğrulama.** Çıktı satırı `duygu: N istendi · N hedefsiz · N izin verildi · karakter N duygu gösterdi`;
-  `hedef tahtası:` satırı oyuncu seçiliyken `· duygu izni düğmesi` yazar.
+  `hedef tahtası:` satırı oyuncu seçiliyken `· fısıltı ve duygu izni düğmesi` yazar.
 
 **Taşınmadı / bilinen farklar:** öpüşürken yeni duygu istememe (`IsActingEmotion`, yalnız öpücük hareketlerine bakar); `Ctrl` + tık ile boş slota
 ekleme; üçüncü ızgara (`special-emotion-slot`; orijinalde de hep boş); duygu sesleri ve efektleri (hareket
@@ -1055,11 +1058,148 @@ Kaynak `uichat.py`; ekran `chat`, mantık `game/screens/chat_screen.rs`, kuralla
   değiştirir. Gönderince pencere açık kalır; boş satırda `Enter` ya da `Esc` kapatır.
 * **Yazma:** `←` `→` `Home` `End` imleci taşır, yazı ve silme imlecin yerindedir; `↑` `↓` gönderilen satırlar. En çok 76 harf.
 * **Kipler:** normal, grup, lonca, bağırma. Kip düğmesi sırayla değiştirir ve kutuya işaretini yazar. İki bağırma arasında 15
-  saniye. **Sunucu bugün yalnız normal sohbeti işler** (`on_chat`): öteki kiplerin satırları yollanır, kimseye ulaşmaz.
-* **Yok:** sohbet kaydı penceresi (`L`), fısıltı, dil / imparatorluk süzgeci, otomatik sohbet, açık pencerede üst
+  saniye. Grup sohbeti (tür 3) 2026-12-28'den beri çalışır: satır, öteki çekirdekteki üyeden gelse de (konuşanın vid'i 0) grup
+  renginde görünür. **Lonca ve bağırma satırlarını sunucu henüz işlemez:** yollanır, kimseye ulaşmaz.
+* **Fısıltı** (2026-12-28): `/w <ad> [mesaj]` ve isteğe bağlı `chat-whisper` düğmesi fısıltı penceresini açar, bkz. "Fısıltı (U14)".
+* **Yok:** sohbet kaydı penceresi (`L`), dil / imparatorluk süzgeci, otomatik sohbet, açık pencerede üst
   satırların soluklaşması.
 * **`neo` ve `obsidian`** (2026-12-22): kendi dosyaları var; panel görev çubuğunun üstünde ortadadır, yukarı / aşağı
   kaydırma düğmeleri konmadı (çubuk ve tekerlek yeter).
+
+## Fısıltı (U14, 2026-12-28)
+
+Kaynak `uiwhisper.py`, `uiscript/whisperdialog.py` ve `interfacemodule.py`; sunucu tarafı F4.34a. Paketler `core/src/whisper.rs`
+(`WhisperNotice`) ve `session.rs` `send_whisper`; konuşmalar (saf) `game/whispers.rs`; ekranlar `game/screens/whisper_screen.rs`
+(`whisper`), `whisper_letters_screen.rs` (`whisper-letters`), ikisini yürüten `whisper_windows.rs`. **Fısıltılar kaydedilmez** (karar,
+kullanıcı, 12-28): konuşma yalnız bellektedir, client diske yazmaz.
+
+* **Açma:** sohbette `/w <ad> [mesaj]`; `/w`, `Shift+Enter` ya da sohbetin `chat-whisper` düğmesi ad soran pencereyi açar; seçili
+  oyuncunun hedef tahtasındaki `whisper-button`; ekranın sağındaki mektup. Pencere açılınca klavyeyi alır: `/w ad mesaj` yazan
+  oyuncunun sonraki satırı da aynı kişiye gider, genel sohbete düşmez.
+* **Kişi başına bir pencere** (büyük / küçük harf ayrılmaz), 280 x 200; başlığından taşınır, `whisper-grip` ile 280 x 170 ile 800 x 600
+  arasında boyutlanır. Her yeni pencere 30 piksel kayık açılır (beşte bir başa döner).
+* **Gelen fısıltı** pencere açmaz: sağda gönderenin adıyla bir mektup belirir, okunana kadar yanıp söner, sohbete haber satırı düşer. Pencere
+  zaten açıksa satır oraya yazılır.
+* **Küçültmek ve `Esc`** konuşmayı mektup olarak saklar; **kapatmak** siler. Işınlanmada konuşmalar kalır; başka karaktere geçince ve
+  oturum bitince silinir.
+* **Ret satırları** konuşmanın içindedir: oyunda değil, o engellemiş, siz engellemişsiniz (metinler client'ın dil dosyasından). Sunucu
+  yalnız aynı çekirdekteki oyuncuya ulaştırır: başka çekirdekteki oyuncu da "bağlı değil" görünür (F4.34b bekliyor).
+* **Özgünden bilinçli farklar:** ret, "mesaj gönderdi" haberi vermez; konuşma en yeni 200 satırı tutar; 6 saniyede 9 fısıltıdan
+  sonrası gönderilmez (sunucu bağlantıyı keserdi), pencerede bir uyarı satırı çıkar; mektuplar tek sütundur ve kayar; kendine ve
+  var olamayacak bir ada fısıldanmaz; metindeki renk / bağlantı işaretleri (`|c..|H..|h`) ayıklanır; `/w` komutu özgünde yoktur.
+* **Yok:** eşya bağlantısı, pencereden engelleme ve şikâyet düğmeleri (klasikte gizli).
+* **Tema:** `modern` elle yazıldı. `classic` içinde `whisper.*` **üretilmiştir** (ad tablosunda `whisperdialog` -> `whisper`, 2026-12-28;
+  elle yazılmış ilk hâliyle piksel piksel aynı), `whisper-letters.*` betikte karşılığı olmadığı için elle yazılmıştır. `neo` ve `obsidian`
+  (2026-12-28, Arayüz Tasarımcısı) kendi dosyalarıyla: mektup, ekranın sağ kenarında ad levhası ile zarftır ve uzun ad sola büyür. `neo`da
+  okunmamış mektup mum mühürlü, okunmuş olan açıktır; `obsidian`da okunmamış altın, okunmuş çelik yuvadadır. İkisinde de `chat-whisper` ve
+  `whisper-button` vardır. **Sınır:** kit yazıyı kutusuna kırpmaz; 280 genişlikte 24 geniş harfli (`WWWW...`) ad düğmelerin altına taşar.
+* **Başsız doğrulama:** çıktı satırı `fısıltı: pencere <ad>: N satır, son "..." · mektup <adlar>`.
+
+## Takas penceresi (U15, 2026-12-28)
+
+İki oyuncu eşya, yang, won ve gaya değiştirir. Kaynak `uiexchange.py` ve `UIScript/exchangedialog_new.py` (özgün client bunu yükler,
+`exchangedialog.py`yi değil); sunucu tarafı ve kuralları F4.35.
+
+| Parça | Yer |
+|---|---|
+| Paket çözücü (`TradeNotice`) ve istekler (`TradeRequest`, `Currency`) | `client/core/src/trade.rs`, `ServerEvent::TradeNoticed`, `session.rs` `send_trade` |
+| Masa ve kuralları (saf): `Trade`, `Offer`, `LayingRefusal`, `is_within_reach`, metinler | `app/src/game/trade.rs` |
+| Pencere, para sorusu | `screens/trade_screen.rs`, `screens/trade_money_question.rs` (adet penceresini kullanır, kendi tema ekranı yok) |
+
+* **Açılış:** oyuncu seçiliyken hedef tahtasındaki `trade-button`. Pencere iki tarafta da sunucunun `START`'ıyla açılır; önceden onay
+  sorulmaz. Düğme, `Esc` ve sunucunun `END`'i kapatır; ışınlanma ve oturum sonunda pencere yalnız kapanır.
+* **Eşya:** taraf başına 4 x 3 masa, uzun eşya aşağı yer kaplar. Çantadan sürüklenerek konur; masadaki kendi eşyası tıklanınca ya da
+  masadan sürüklenince geri alınır. Masadaki eşya envanterde ve özel envanterde soluktur; onunla başka bir istek yollanmaz, sohbet nedenini söyler.
+* **Para:** yang, won ve gaya düğmeleri miktarı sorar; soru elindekiyle sınırlıdır. Her tür bir takasta bir kez konur.
+* **Kabul:** iki ışık (`:selected`). Masa değişince iki kabulün düştüğünü sunucu bildirir. Karşı taraf kabul ettiyse masa değişmez.
+* **Uyarılar:** oyuncu başkasıyla takastaysa (`ALREADY`) ve para yetmezse (`LESS_*`) bilgi penceresi; öteki retler sohbet satırıdır.
+* **Uzaklık:** 1000 cm'den uzaktaki oyuncuya istek yollanmaz, "yaklaş" denir. Takas sırasında uzaklaşınca bitiren sunucudur.
+* **Özgünden farklar:** masadan geri alma var; para türleri ayrı ayrı sorulur (özgün client üçünü tek pencerede sorar); yığının bir kısmı
+  konmaz (sunucu bütün yığını koyar, client önce ayırmayı söyler); özgün client'ın sessiz kaldığı retlerin metni var; özgün client düğmeyi
+  3000 cm'den uzakta gizler, burada düğme durur.
+* **Tema:** `modern` elle yazıldı. `classic` için `trade.*` araçla üretilir (Tool Developer).
+  `neo` ve `obsidian` (2026-12-28, Arayüz Tasarımcısı) kendi dosyalarıyla: solda soluk çerçeveli "Karşı taraf", sağda (envanterin yanında)
+  altın kenarlı ve sıcak zeminli "Senin masan"; kendi para satırların düğme, karşı tarafınkiler düz yazı görünür. Kabul ışığı "Bekliyor"
+  yazar, `:selected` olunca yeşil lamba ve "Kabul etti" / "Kabul ettin" (iki yazıdan hangisinin görüneceğini stil seçer). Uzun adlı oyuncuda
+  başlık ikinci satıra iner. 1280 x 720'de `neo` hedef tahtasının altından başlar, `obsidian` hedef tahtası ile sohbet kutusunun arasında
+  durur; ikisi de envantere değmez. `trade-button` dört temanın hedef tahtasında var; `neo` ve `obsidian` tahtası uzun adla genişler
+  (300 / 340 en az genişliktir), düğmeler dışarı taşmaz.
+* **Klasik tema:** `classic/trade.*` **üretilmiştir** (ad tablosunda `exchangedialog_new` -> `trade`, 2026-12-28). Pencere ekranın ortasında açılır
+  (özgün `interfacemodule.py` `SetCenterPosition` çağırır). Işıklar yalnız `:selected` olunca yanar ve fareyi tutmaz (özgünde `Disable()`);
+  kabul edilince `accept-button` basılı resminde kalır. "Gaya" yazısı `@GEM_SYSTEM_NAME` anahtarından gelir. **Sınır:** tutar kutusu 59
+  genişliktedir (betikteki ölçü); milyar basamaklı yang sola taşar, okunur ama pencerenin çerçevesini biraz geçer.
+* **Başsız doğrulama:** çıktı satırı `takas: <ad> ile ticaret · ben [...] · karşı [...]`.
+
+## Parti (U16, 2026-12-28)
+
+Ekranın sol kenarında grup üyeleri, hedef tahtasında davet düğmeleri, haritalarda üye işaretleri. Kaynak `uiparty.py`, `uitarget.py`,
+`PythonPlayer.cpp`; sunucu tarafı ve paketler F4.36.
+
+| Parça | Yer |
+|---|---|
+| Paket çözücü (`PartyNotice`) ve istekler (`PartyRequest`, `PartyRole`, `ExperienceSharing`) | `client/core/src/party.rs`, `ServerEvent::PartyNoticed`, `session.rs` `send_party` |
+| Grup ve kuralları (saf): `Party`, `MemberOrder`, `PartyChoice` | `app/src/game/party.rs` |
+| Panel | `screens/party_screen.rs` (`party`, `Fixture`; grup yokken gizli) |
+| Davet ve istek soruları | `screens/party_question.rs` (`question` penceresini kullanır, kendi tema ekranı yok) |
+
+* **Üye satırı:** rol, ad, can, bonuslar (ipucunda değeri). Karta tıklamak üyeyi seçer. Bu çekirdekte olmayan üye soluktur ve canı
+  görünmez; oyunda olmayan `[Çevrimdışı]` yazar.
+* **Lider:** rol düğmesi o üyenin emirlerini açar: rol verme, rolü geri alma, yanına çağırma, atma. Hangisinin göründüğü liderlik
+  becerisine bağlıdır.
+* **Menü:** tecrübe paylaşımı (seviyeye göre / eşit) ve ayrılma (liderde "Grubu sil"). Paylaşımı yalnız liderin tıklaması değiştirir.
+  Sunucu her üyeye izin veriyor; **karar bekliyor (kullanıcı):** kural sunucuda da yalnız lidere mi bağlansın.
+* **Hedef tahtası:** gruptaki lider ya da grupsuz oyuncu davet eder; grupsuz oyuncu gruptaki birine katılma isteği yollar; liderini
+  seçen üye ayrılır; lider seçtiği üyeyi atar.
+* **Sorular:** tek pencere vardır, 10 saniye sonra kendiliğinden kapanır (sunucu da daveti o zaman düşürür). Yeni soru eskisini "hayır" ile
+  kapatır. Davet eden ekranda yoksa soru sorulmaz (özgünle aynı); 50 m'den uzaktaysa kabul yollanmaz, sohbet "yaklaş" der.
+* **Kendi oyuncu numarası** client'a söylenmez; kendi karakterine bağlanan üyeden (`PartyLink`) öğrenilir.
+* **Özgünden farklar:** yanına çağırma düğmesi açık (özgünde kapatılmış; sunucu liderlik 20'den itibaren izin verir); yeri dolu rol verilmez
+  (özgün yine yollar ve üye eski rolünü yitirir); bonus simgeleri yan yanadır (özgünde üst üste biner); sorular 10 saniyede kapanır; rol
+  düğmesine basan lider üyeyi ayrıca seçmez; başka imparatorluğun oyuncusunda davet düğmesi gizlenmez (client imparatorluğu tutmuyor, sunucu
+  reddeder); gruptan atma düğmesinin yazısı "Gruptan çıkar"dır (özgün metin "Reddetmek").
+* **Bulgular (veri):** `PARTY_BONUS_SKILL_MASTER` metni HP'den söz eder, değer SP'dir; `TARGET_BUTTON_EXCLUDE` metni "Reddetmek".
+* **Tema:** `classic` ve `modern` **elle yazıldı**. Klasikte de öyledir, çünkü betikteki tek üyelik tahta (`partymemberinfoboard`) liste
+  satırına uymaz. Klasikte uzun ad, özgün ölçülerdeki kartın dışına biraz taşar. `neo` ve `obsidian` kendi
+  simgeleriyle yazıldı (Arayüz Tasarımcısı, 2026-12-28): simgeler tek renk beyaz çizimdir, rengi stil verir. İki temada emirler açılınca o
+  satırın bonus simgeleri gizlenir; böylece emir kutusu 1280 genişlikte hedef tahtasının solunda biter.
+* **Başsız doğrulama:** çıktı satırı `grup: ...` (grup yokken `grup yok`; açık soru satırın sonunda).
+
+## Depo ve nesne market deposu (U17, 2026-12-29)
+
+Hesabın iki deposu, ikisinin şifre sorusu ve şifre değiştirme penceresi. Kaynak `uisafebox.py`, `interfacemodule.py`, `PythonSafeBox.cpp`; sunucu
+tarafı, paketler ve kurallar F4.37 (`docs/game/phase4-game-service.md`).
+
+| Parça | Yer |
+|---|---|
+| Paket çözücü (`StorageNotice`) ve istekler (`StorageRequest`) | `client/core/src/storage.rs`, `ServerEvent::StorageNoticed`, `session.rs` `send_storage` |
+| Depo, sunucuya giden sohbet satırları, sunucudan gelen komutlar, şifre kuralları (saf) | `app/src/game/storage.rs` |
+| Depo penceresi | `screens/storage_screen.rs` (`storage`; aynı tema ekranı iki kez açılır: depo ve market) |
+| Şifre pencereleri | `screens/storage_password_dialog.rs` (`storage-password`, `storage-password-change`) |
+| Dördü birlikte | `screens/storage_windows.rs` (`StorageWindows`; dışarıda yapılacak iş `StorageOrder`) |
+
+* **Açılma:** depoyu Depocu (9005) ya da `/safebox_open` açar, marketi envanterdeki `mall-button` ya da `/mall_open`. Sunucu şifre isterse soru
+  penceresi çıkar. Pencere, sunucu "açıldı" deyince görünür ve envanteri de açar. İki pencere birden açık olabilir.
+* **Kapanma:** `Esc`, kapatma düğmesi, market düğmesine ikinci basış ya da açıldığı yerden 1000 cm uzaklaşma; client sunucuya söyler. Sunucu da
+  kapatabilir (ölüm). Kapanan depo 10 saniye yeniden açılmaz; o satırı sunucu yazar.
+* **Eşya:** envanterden, üstünden ya da ejderha taşı envanterinden depoya; depodan envantere; depo içinde. Eşya sunucu söyleyince yer değiştirir. Markete
+  bir şey bırakılırsa istek gitmez, sohbet "Nesne Marketi Deposu'na eşya konmaz." der.
+* **Şifre:** kutular yazılanı `*` gösterir, `Tab` sonraki kutuya geçer, `Enter` onaylar. Yeni şifre 1-6 ASCII harf ya da rakamdır.
+* **Özgünden farklar:** markette üç sayfa düğmesi var (özgün client üç sayfalık marketin yalnız ilkini gösterir); market düğmesi `/click_mall` yerine
+  `/mall_open` yollar (şifresiz hesapta sorusuz açılır); boş yeni şifre kabul edilmez; dolu hücreye bırakma sunucuya sorulur (özgün sessizce vazgeçer); boş
+  şifreyle onaylamak soruyu kapatmaz. Depoda yığın bölünmez (özgündeki gibi).
+* **Bulgu (sunucu, özgünle aynı kural):** Depocu'dan hiç depo almamış hesapta `/safebox_open` boş depoyu yine açar, ama veritabanında satırı olmadığı için
+  şifre değiştirme `000000` ile de "Yanlış şifre girdin." der. Depo satın alınınca düzelir. `/safebox_open`'ın satın almamış hesaba açılıp açılmayacağı
+  kullanıcının kararıdır.
+* **Tema:** `modern` elle yazıldı. `classic` araçla üretilir (Tool Developer).
+  `neo` ve `obsidian` (2026-12-29, Arayüz Tasarımcısı) kendi dosyalarıyla: "SAYFA" satırında sabit genişlikli sekmeler (tek sayfalı depoda kalan
+  sekme satırı doldurmaz), altta "Şifre Değiştir" ve "Kapat" (`close-button`; markette yalnız o kalır). Depo envanterin solunda, market deponun
+  solundadır; `neo`da ikisi hedef tahtasının altından (`top: 72`), `obsidian`da takasla aynı tabandan (`bottom: 164`) başlar. 1280 x 720'de
+  depo, market ve envanter birbirine binmez; açık sohbet yazma kutusu depo pencerelerinin altında kalır.
+* **Klasik tema:** üretildi (Tool Developer, 2026-12-29; ad tablosunda `safeboxwindow`, `passworddialog`, `changepassworddialog`).
+  Hücreler, sayfa düğmeleri ve 418'lik boy `uisafebox.py`'nin çalışırken kurduklarıdır; market penceresi deponun sağında açılır. Şifre sorusunun
+  başlığı betikteki "Şifre Kaydetme" değil, özgünün açarken yazdığı "Depo Şifresi"dir; market için sorulurken de öyle kalır (özgünde "Şifre";
+  mantık başlığı yazmaz).
+* **Başsız doğrulama:** çıktı satırı `depo: ...` (açık sayfa, eşyalar, açık şifre sorusu).
 
 ## Fare düğmeleri (U8k, 2026-12-22)
 
@@ -1109,7 +1249,12 @@ kurduğu için klasik tema dosyaları (`themes/classic/target.*`) **elle yazılm
   ad satırında kapatma düğmesinin yanında durur.
 * **Başsız doğrulama.** Çıktı satırı `hedef tahtası: <ad satırı> · can %N (kalan / toplam)`; `--attack` ile bir
   canavar seçilir. Tema önizleme: `interface_viewer <tema> target out.png 520 90 1 "text=name:..."`.
-* **Yok / bilinen farklar:** seçili oyuncunun düğmeleri (fısıltı, ticaret, düello, grup, lonca...; o sistemlerin
+* **Fısıltı düğmesi** (`whisper-button`, isteğe bağlı; U14): yalnız başka bir oyuncu seçiliyken görünür, onunla konuşma
+  penceresini açar (`TargetRequest::Whisper`). Klasikte tahtanın altında, özgün client'taki yerindedir.
+* **Ticaret düğmesi** (`trade-button`, isteğe bağlı; U15): yalnız başka bir oyuncu seçiliyken görünür (`TargetRequest::Trade`).
+* **Grup düğmeleri** (`party-invite-button`, `party-request-button`, `party-leave-button`, `party-expel-button`, isteğe bağlı;
+  U16): aynı anda en çok biri görünür (`TargetRequest::Party`), kural "Parti (U16)" bölümünde.
+* **Yok / bilinen farklar:** seçili oyuncunun öteki düğmeleri (düello, lonca...; o sistemlerin
   hiçbiri yok), canavar bilgi penceresi ve düğmesi, oyuncu adında imparatorluk (client gördüğü
   oyuncuların imparatorluğunu tutmuyor), yazı dış çizgisi, klasik tahtanın ortalanmış zemin resmi (`Board_bg.tga`;
   biçim resmi soldan kırpamıyor). Hata ayıklama yazısındaki `Hedef:` satırı ve canavarın başının üstündeki `%N`
@@ -1159,6 +1304,7 @@ Ekran `mini-map` (`game/screens/mini_map_screen.rs`; orijinali `uiscript/minimap
   (`(x, y)` metre, haritanın köşesinden; kanal adı client'ta bilinmiyor) ve `FPS:` yazısı.
 * **Başsız doğrulama.** Çıktı satırı `mini harita: açık · ölçek N · K blok resmi · M işaret · (x, y)`. 1600x1080
   modern temada: küçült düğmesi = 1456,176, gizle düğmesi = 1540,176.
+* **Grup üyeleri** (U16): açık mavi, yanıp sönen işaret; haritanın dışındaki üye, bulunduğu yönde haritanın kenarında durur.
 * **Yok / bilinen farklar:** U8g-3'ün kalanı (aşağıda); ayrıca sunucu adı satırı boş, seyirci sayısı ve battle
   pass düğmesi gizli. Büyük harita düğmesi (`atlas-show-button`, tema isterse koyar) büyük haritayı açar / kapatır.
 
@@ -1192,9 +1338,10 @@ kapatır). `M` tuşu ve mini haritadaki düğme açar / kapatır. Klasik tema ü
 * **Başsız doğrulama.** `--input "key:m"` pencereyi açar; çıktı satırı
   `büyük harita: açık · 51 işaretli yer · 52 parça çizildi · imleç: Satıcı(383, 693)`. 1600x1080'de `--pointer`
   için: klasik temada resmin köşesi 1290,30; modern temada 1207,64 ve `M` düğmesi 1512,176.
+* **Grup üyeleri** (U16): işaretleri ve imlecin altında adları.
 * **Yok / bilinen farklar:** ipucu yazısının işaret türüne göre rengi (hep beyaz), GM'in tıklayarak ışınlanması
   (`ENABLE_MINIMAP_TELEPORT_CLICK`, `/goto`), sunucunun gönderdiği zindan / patron işaretleri ve yeniden doğma
-  süresi, grup üyeleri, yol noktaları, lonca arazileri; mini haritada işaretlerin fare altındaki adı, kameranın
+  süresi, yol noktaları, lonca arazileri; mini haritada işaretlerin fare altındaki adı, kameranın
   görmediği yönün karartılması, yumuşak ölçek geçişi.
 
 ## Görevler
@@ -1225,7 +1372,8 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
       `selected=` `disabled=` `hover=` `pressed=` `pointer=x,y` `text=kimlik:metin`
       `item=kimlik:hücre:yükseklik:ikon[:adet[:ipucu]]` `carry=kimlik:hücre`; 2026-12-14'ten beri ayrıca
       `hide=kimlik` `row=liste:şablon[:sınıf,sınıf[:parça=metin;parça=metin]]` `scroll=liste:uzaklık`; 2026-12-27'den beri
-      `class=kimlik:sınıf`.
+      `class=kimlik:sınıf`, 2026-12-28'den beri `size=kimlik:genişlik,yükseklik` (boyunu mantığın verdiği parça),
+      `row=` içinde `parça%=yüzde` (dolu pay) ve `parça!=` (satırda gizli parça).
       Doğrulama: 32 birim testi (`hyunasf-ui`), `interface_viewer` çıktıları (çerçeve, sekme, eşya, ipucu, taşınan
       eşya, 1x ve 2x), başsız oyun görüntüsü (`--inventory`). **Doğrulanmadı:** gerçek pencerede fare (taşıma,
       tıklamanın dünyaya geçmemesi `game_client.rs` içindeki bağlantıyla; mantığı `desktop.rs` testlerinde).
@@ -1350,7 +1498,7 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
         iki temada da birim testinde); c1 dışındaki haritalar.
   - [ ] **U8g-3b Haritaların kalanı**: mini haritada işaretlerin fare altındaki adı, kameranın görmediği yönün
         karartılması, yumuşak ölçek geçişi; büyük haritada ad rengi, GM tıkla-ışınlan, sunucudan gelen patron /
-        zindan işaretleri, grup üyeleri, yol noktaları, lonca arazileri.
+        zindan işaretleri, yol noktaları, lonca arazileri. (Grup üyeleri U16 ile geldi.)
   - [x] **U8c-2a İpucundaki sayılar + sayfada bekleme örtüsü** (2026-12-08; kullanıcı "kaldığımız yerden devam"
         dedi, 7 Aralık'ta önerdiğim sıradaki işle sürdürdüm). Ayrıntı: "İpucundaki sayılar ve bekleme örtüsü
         (U8c-2a)". Doğrulama: `hyunasf-app` 290, `hyunasf-ui` 53, `hyunasf-assets` 239 test, üretici çıktısı
@@ -1520,6 +1668,41 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
       yang), `Esc` ve uzaklaşınca kapanma, yeniden açılma, çantanın dizilmesi, mavi efsun satırları.
       **Doğrulanmadı:** gerçek pencere; sürükleyerek satma; ret pencereleri canlıda.
 
+- [x] **U14 Fısıltı** (2026-12-28, Client Geliştirici): ayrıntı "Fısıltı (U14)". Doğrulama: birim testleri, `tests/in-game/client_whisper.rs`
+      (iki client), önizleme 1x / 2x, başsız canlı koşu (klasik, modern, neo): pencere, ret satırı, mektup, ad sorma, art arda iki
+      satır; 0 uyarı. **Doğrulanmadı:** iki gerçek oyuncu; gerçek pencerede fare (taşıma, boyutlandırma, mektuba tıklama); özgün
+      client ile karşılıklı fısıltı ve yan yana görünüm.
+      `neo` ve `obsidian` dosyaları 2026-12-28'de yazıldı (Arayüz Tasarımcısı): sözleşme testi yeşil, önizleme 1x / 1,5x / 2x, başsız canlı koşu.
+
+- [x] **U15 Takas** (2026-12-28, Client Geliştirici): ayrıntı "Takas penceresi (U15)". Doğrulama: birim testleri (dokuz kural bozuldu, testler
+      yakaladı), `tests/in-game/client_trade.rs` (iki client), önizleme 1x / 2x, clippy sıfır uyarı; ayrı geçici sunucuda iki başsız
+      client: kılıç + 250.000 yang, 3 won ile takas edildi (sahiplik, para ve `TRADE_*` kayıtları veritabanında doğru), eşyayı geri alma,
+      soluk eşya ve reddi, ikinci yang girişinin reddi, kabul ışıkları, karşı taraf kabul edince masanın değişmemesi, taraf çıkınca ve
+      uzaklaşınca kapanma. **Doğrulanmadı:** gerçek pencerede fare; tamamlanan takasta gayanın el değiştirmesi, kabulün düşmesi, ejderha
+      taşı koyma, `ALREADY` ve `LESS_*` pencereleri canlıda; özgün client ile karşılıklı takas.
+      **Kalan:** `trade.*` dosyaları `classic` (araçla, Tool Developer).
+- [x] **U15 Takas: `neo` ve `obsidian`** (2026-12-28, Arayüz Tasarımcısı): `trade` ekranı ve `trade-button`. Doğrulama: sözleşme testi,
+      önizleme 1x / 1,5x / 2x (boş, dolu, 2-3 hücrelik eşya, 24 harfli ad, 12 haneli yang, iki ışık, devre dışı / üzerinde / basılı düğme,
+      eşya ipucu), 1280 x 720'de öbür ekranlarla üst üste; oyunda iki tema 0 uyarı. **Doğrulanmadı:** oyun içinde açık takas penceresi ve
+      oyuncu seçiliyken hedef tahtası, gerçek pencerede fareyle sürükleme.
+- [x] **U16 Parti** (2026-12-28, Client Geliştirici): ayrıntı "Parti (U16)". Doğrulama: birim testleri (altı kural bozuldu, testler yakaladı),
+      `tests/in-game/client_party.rs` (iki client), önizleme (`classic`, `modern`; panel ve hedef tahtası), clippy sıfır uyarı, başsız oyunda
+      grupsuz giriş (modern ve klasik, 0 uyarı). **Doğrulanmadı:** canlıda iki oyuncuyla grup; gerçek pencerede fare; canlıda harita işaretleri, üyeyi
+      yanına çağırma ve başka çekirdekteki üyeyle grup sohbeti; özgün client ile ortak grup.
+- [x] **U16 Parti: `neo` ve `obsidian`** (2026-12-28, Arayüz Tasarımcısı): `party` ekranı ve hedef tahtasının dört grup düğmesi. Doğrulama:
+      sözleşme testi yeşil; önizleme 1x / 1,5x / 2x 0 uyarı (boş / bütün bonuslar, uzak ve çevrimdışı üye, açık emirler, dolu rol, 24 harfli ad,
+      8 üye, menü, ipuçları); 1280 x 720'de öbür ekranlarla üst üste; oyunda grupsuz giriş, iki tema 0 uyarı. Bilinen: 24 geniş harfli (hep
+      "W") ad karttan taşar; `obsidian`da 8 üye ve açık menüyle, açık sol fare düğmesi seçenekleri menünün altına biraz girer.
+      **Doğrulanmadı:** oyunda gerçek grupla panel ve hedef düğmeleri, gerçek pencerede fare.
+- [x] **U17 Depo ve nesne market deposu** (2026-12-29, Client Geliştirici): ayrıntı "Depo ve nesne market deposu (U17)". Doğrulama: birim testleri (on iki
+      kural bozuldu, testler yakaladı), `tests/in-game/client_storage.rs`, önizleme (`modern`), clippy sıfır uyarı; canlıda test hesabıyla (`modern`, 0 uyarı):
+      Depocu'dan satın alma, şifre sorusu, yanlış şifre, şifre değiştirme ve geri alma, eşya koyma / depo içinde taşıma / geri alma, market düğmesi,
+      markete koyma reddi, `Esc`, uzaklaşınca kapanma, 10 saniye satırı. **Doğrulanmadı:** gerçek pencerede fare; içinde eşya olan market ve
+      marketten alma; üç sayfalık depo; ölünce kapanma; ejderha taşı koyma. **Tema:** `storage.*`, `storage-password.*`, `storage-password-change.*` dosyaları
+      yazıldı: `classic` araçla üretildi (2026-12-29, Tool Developer; önizleme 0 uyarı, oyunda denenmedi). `neo` ve `obsidian` yazıldı (2026-12-29, Arayüz Tasarımcısı): önizleme 1x, 1,5x ve 2x, 0 uyarı; oyunda
+      başsız 1280 x 720, depo + market + envanter ve şifre değiştirme penceresi. **Doğrulanmadı (bu iki tema):** şifre sorusu oyunda çıkmadı (yalnız
+      önizleme); gerçek pencerede fare.
+
 Paralel (tool-developer-nu0s):
 
 - [x] **T1 `uiscript` dökümü** (2026-12-02; 2026-12-13'ten beri Rust): `hyunasf-tools uiscript-dump` -> `build/uiscript-dump/`
@@ -1528,7 +1711,7 @@ Paralel (tool-developer-nu0s):
       ekranı + `common.css` dosyasını `build/classic-theme/` altına yazıyor (127 temiz, 9'unda eksik resim uyarısı);
       ad tablosu `tools/client-ui/classic-theme-names.json`; not `docs/progress/agent-notes/ui-classic-theme.md`
       (sayfa tabloları dahil), rapor `build/classic-theme/_report.md`. **Canlı temada üretilmiş dosyalar:**
-      `src/client/app/themes/classic/common.css`, `inventory.ui`, `inventory.css`, `task-bar.*`, `character.*`, `item-question.*`, `item-count.*`, `question.*`, `popup.*`, `mini-map.*`, `area-map.*`, `special-inventory.*`, `quest-dialog.*`, `dragon-soul.*`, `dragon-soul-refine.*`, `shop.*` (elle düzenlenmez; üretici yeniden
+      `src/client/app/themes/classic/common.css`, `inventory.ui`, `inventory.css`, `task-bar.*`, `character.*`, `item-question.*`, `item-count.*`, `question.*`, `popup.*`, `mini-map.*`, `area-map.*`, `special-inventory.*`, `quest-dialog.*`, `dragon-soul.*`, `dragon-soul-refine.*`, `shop.*`, `trade.*`, `whisper.*`, `storage.*`, `storage-password.*`, `storage-password-change.*` (elle düzenlenmez; üretici yeniden
       çalıştırılıp kopyalanır). Diğer ekranlar, ekran mantıkları yazıldıkça alınır.
       **Karar (kullanıcı, 2026-12-02):** envanter, client'ın gerçekten açtığı genişletilmiş düzenden
       (`InventoryWindowEx.py`) üretilir; ad tablosunda `inventorywindowex` -> `inventory`. Sade düzen
@@ -1556,6 +1739,41 @@ tablosunun ek parçası); kostüm `costume-body` `costume-hair` `costume-mount`
 `sort-button` ipucu klasikte "Otomatik düzenle"dir (ad tablosunun `tooltip_texts` alanı): betikteki `ORGANIZE_ITEMS_BUTTON`
 anahtarı Türkçe metin dosyasında İngilizcedir (2026-12-27).
 
+Fısıltı penceresi (`whisper`, kaynak `whisperdialog`, 2026-12-28), zorunlu: `whisper-window` (en ve boy yazılmaz ya da `auto`: mantık
+verir), `partner-name` (yazı), `address-input` (metin kutusu), `whisper-lines` (liste; satır şablonu `line`, `text-wrap: wrap`; satır rengini
+mantık verir), `whisper-input`, `whisper-send`, `close-button`. Temanın bırakabilecekleri: `address-accept`, `minimize-button`,
+`game-master-mark`, `whisper-grip` (`drag: part`), `whisper-scroll-bar` ve `-handle` `-up` `-down`. Mantığın köke verdiği sınıflar: `unaddressed`
+(ad soruluyor), `game-master`.
+
+Takas (`trade`, kaynak `exchangedialog_new`, klasikte üretilmiş, 2026-12-28), zorunlu: `own-items` ve `partner-items` (4 x 3 hücre), `own-gold` `own-cheque`
+`own-gem` ve `partner-gold` `partner-cheque` `partner-gem` (yazılar), `own-accept-light` ve `partner-accept-light` (kabul edilince `:selected`),
+`own-gold-button` `own-cheque-button` `own-gem-button`, `accept-button` (kabul edince `:disabled`). İsteğe bağlı: `title` (mantık "Ad (seviye) ile
+ticaret" yazar), `close`, `item-tooltip` (eşya ipucunun sınıfları). `target` içinde isteğe bağlı `trade-button` (yalnız başka bir oyuncu seçiliyken görünür).
+
+Depo (`storage`, 2026-12-29; aynı ekran depo ve market için iki kez açılır), zorunlu: `items` (5 x 9 hücre), `page-1..3`, `change-password-button`. Mantık olmayan
+sayfaların düğmelerini, markette şifre düğmesini gizler. İsteğe bağlı: kök `storage-window` (markette `mall` sınıfını alır; iki pencere üst üste
+binmesin diye tema onu yana kaydırır), `title` (mantık yazar), `close`, `close-button` (ikinci kapatma düğmesi), `item-tooltip`.
+
+Şifre sorusu (`storage-password`), zorunlu: `password` (metin kutusu), `accept`, `cancel`; isteğe bağlı `title`, `description` (mantık yazar), `close`. Şifre
+değiştirme (`storage-password-change`), zorunlu: `old-password` `new-password` `new-password-again` (metin kutuları), `accept`, `cancel`; isteğe bağlı `close`.
+`Tab` kutuları dosyadaki sırayla dolaşır.
+
+Parti (`party`, elle yazılmış, 2026-12-28), zorunlu: `party-members` (liste) ve `leave-button`. İsteğe bağlı: `leave-text` (mantık ayrılma / "Grubu
+sil" yazar), `menu-button` ile `party-menu` (menüyü hep gösteren tema ikisini de bırakır), `share-by-level-button` ve `share-equally-button`
+(kullanılan `:selected`). `leave-button` liderde `break-up` sınıfını alır. Satır şablonu `member`; içindeki sınıflar:
+* `role` ve `card` (düğme), `name` (yazı), `health-board` içinde `health` (canın payı kadar dolar; can bilinmezse kutu gizli);
+* bonus resimleri `experience` `attack` `hit-points` `support` `spell-points` `attack-speed` `defense`, her birinin içinde `<ad>-text` ipucu;
+* `orders` kutusu (kapalıyken gizli) ve düğmeleri `give-attacker` `give-haste` `give-tanker` `give-buffer` `give-skill-master`
+  `give-defender` `take-role` `call` `expel`.
+
+Satırın aldığı sınıflar: `role-normal` `role-leader` `role-attacker` `role-tanker` `role-buffer` `role-skill-master` `role-haste` `role-defender`; `away` (bu
+çekirdekte değil), `open` (emirleri açık), `no-attacker` ... `no-defender` (o rolün yeri dolu; düğmesi soluk gösterilir). Parçaları gizleyen
+mantıktır, tema bunun için kural yazmaz. `target` içinde isteğe bağlı: `party-invite-button`, `party-request-button`, `party-leave-button`, `party-expel-button`.
+
+Mektuplar (`whisper-letters`, 2026-12-28), zorunlu: `whisper-letters` (liste; satır şablonu `letter` sınıflı `button`, içinde `name` yazısı). Satır
+sınıfları: `unread`, `blink` (yarım saniyede bir), `game-master`. Düğmenin içindeki parçalar `pointer: none` olur, düğmenin kendisi olmaz.
+Öteki ekranlarda isteğe bağlı: `chat` içinde `chat-whisper` (ipucu `@CHAT_SEND_MEMO`), `target` içinde `whisper-button` (`@TARGET_BUTTON_WHISPER`).
+
 Dükkân (`shop`, kaynak `shopdialog`, klasikte üretilmiş, 2026-12-27): `items` (5 x 8 hücre), `buy-button`, `sell-button`
 (orijinalde basılı kalan düğmeler; seçili olan `:selected`), `close`, `title`, `item-tooltip` (eşya ipucunun sınıfları).
 Klasikte betiğin öbür kiplerinin parçaları da dosyadadır ama gizlidir (`display: none`), mantık onları kullanmaz:
@@ -1565,7 +1783,7 @@ Klasikte betiğin öbür kiplerinin parçaları da dosyadadır ama gizlidir (`di
 düğmeleri `page-1..4`, kategori düğmeleri `category-books` `category-stones` `category-upgrade-items`
 `category-chests` `category-changers`; bunlar sözleşmededir. İsteğe bağlı: `category-costumes` ve `collect-button`. Seçili sayfa ve kategori `:selected` olur. İpucu parçası
 `item-tooltip` (eşya ipucunun sınıfları). Envanterdeki `special-inventory-button` (isteğe bağlı) bu pencereyi
-açıp kapatır (2026-12-18'e kadar `mall-button` açıyordu; o artık bir şey yapmaz).
+açıp kapatır (2026-12-18'e kadar `mall-button` açıyordu; o 2026-12-29'dan beri nesne market deposunu açar).
 
 Dükkân (`shop`, kaynak `shopdialog`): kök `shop`, `title`, `close`, `items` (5 x 8 hücre), `buy-button` ve `sell-button` (açık kip
 `:selected`), `item-tooltip` (eşya ipucunun sınıfları).

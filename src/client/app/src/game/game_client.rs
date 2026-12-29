@@ -11,28 +11,37 @@ use std::num::NonZeroU32;
 
 use anyhow::{Context, Result};
 use glam::Vec2;
+use hyunasf_assets::formats::code_page::CodePage;
 use hyunasf_client::events::{DragonSoulRefineAnswer, ItemPlace, QuickSlotContent, ServerEvent};
+use hyunasf_client::party::{PartyNotice, PartyRequest};
 use hyunasf_client::quest_script::QuestScript;
 use hyunasf_client::session::SelectPhaseInfo;
 use hyunasf_client::shop::ShopNotice;
-use hyunasf_protocol::generated::constants::{DRAGON_SOUL_INVENTORY, INVENTORY};
+use hyunasf_client::storage::{StorageKind, StorageNotice};
+use hyunasf_client::trade::{Currency, TradeNotice, TradeRequest};
+use hyunasf_client::whisper::WhisperNotice;
+use hyunasf_protocol::generated::constants::{CHAT_TYPE_COMMAND, DRAGON_SOUL_INVENTORY, INVENTORY};
 use hyunasf_render::{FrameOutcome, GpuContext, TextDraw};
 use hyunasf_ui::{CellAddress, InterfaceEvent, InterfaceSurface, PointerButton, TextEditKey};
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
 
-use super::chat_window::ChatMode;
+use super::actor_catalog::CLIENT_LANGUAGE;
+use super::chat_window::{ChatMode, TypedLine};
 use super::dragon_soul::is_carried;
 use super::frame_rate_counter::FrameRateCounter;
 use super::game_options::GameOptions;
 use super::game_scene::{GameScene, PlayerIntent};
 use super::mouse_controls::{MouseControls, MouseOrder, WorldButton};
 use super::network::{Credentials, NetworkCommand, NetworkEvent, NetworkLink, ServerAddress};
+use super::party::{INVITER_TOO_FAR_TEXT, LEADERSHIP_SKILL_VNUM, PartyChoice, PartyCommand, REQUEST_DENIED_KEY, is_inviter_near, wish_answer_line, wish_to_join_line};
 use super::player_movement::MovementIntent;
 use super::quest_dialogue::{DialogueAnswer, DialogueReply};
 use super::quick_slots::QUICK_SLOTS_PER_PAGE;
 use super::screens::ThemedScreen;
 use super::shop::{TradeMode, has_walked_away, refusal_text_key, sale_price_lines};
+use super::storage::{StorageCommand, closing_line};
+use super::trade::{LayingRefusal, OFFERED_ITEM_TEXT, OfferedItem, PARTNER_IS_BUSY_TEXT, PARTNER_TOO_FAR_TEXT, Trade, currency_name, is_within_reach, too_little_text};
 use super::screens::alchemy_items::AlchemyItems;
 use super::screens::dragon_soul_question::{DragonSoulQuestion, StoneMove, StoneQuestionKind};
 use super::screens::dragon_soul_refine_screen::{DragonSoulRefineScreen, RefineRequest};
@@ -50,11 +59,17 @@ use super::screens::character_screen::{CharacterRequest, CharacterScreen};
 use super::screens::mini_map_screen::{MAP_CONTENT_NAME, MiniMapRequest, MiniMapScreen};
 use super::screens::money_screen::MoneyScreen;
 use super::screens::mouse_buttons_screen::{MouseActionChoice, MouseButtonsScreen};
+use super::screens::party_question::{AskedAboutParty, PartyAnswer, PartyQuestion};
+use super::screens::party_screen::{PartyAction, PartyScreen};
 use super::screens::quest_dialog_screen::QuestDialogScreen;
 use super::screens::shop_question::{Deal, DealTerms, ShopQuestion};
 use super::screens::shop_screen::{ShopRequest, ShopScreen};
+use super::screens::storage_windows::{StorageOrder, StorageWindows};
 use super::screens::target_screen::{TargetRequest, TargetScreen};
 use super::screens::task_bar_screen::{TaskBarGauges, TaskBarRequest, TaskBarScreen};
+use super::screens::trade_money_question::TradeMoneyQuestion;
+use super::screens::trade_screen::{TradeAction, TradeScreen};
+use super::screens::whisper_windows::{WhisperRequest, WhisperWindows};
 use super::screens::wiki_screen::WikiScreen;
 use crate::interface_host::InterfaceHost;
 use crate::client_settings::{ClientSettings, SettingsFile};
@@ -196,6 +211,11 @@ fn append_typed(field: &mut String, typed: &str, maximum_length: usize) {
     }
 }
 
+/// The place of the character's own items that lies at `address` of one of the windows that show them.
+fn owned_place_at(item_windows: &ItemWindows<'_>, dragon_soul: Option<&DragonSoulScreen>, host: &InterfaceHost, address: CellAddress) -> Option<ItemPlace> {
+    item_windows.cell_at(host, address).map(|cell| ItemPlace { window: INVENTORY as u8, cell }).or_else(|| dragon_soul?.place_at(host, address))
+}
+
 /// Where the client is between starting and playing.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Screen {
@@ -261,6 +281,8 @@ pub struct GameClient {
     pending_destination: Option<Vec2>,
     /// The chat: the newest lines over the world, and the window for typing; `None` like the inventory.
     chat: Option<ChatScreen>,
+    /// The windows and letters of the whispers; `None` like the inventory.
+    whispers: Option<WhisperWindows>,
     /// The buttons that choose what the mouse buttons do; `None` like the inventory.
     mouse_buttons: Option<MouseButtonsScreen>,
     frame_rate_counter: FrameRateCounter,
@@ -295,6 +317,16 @@ pub struct GameClient {
     shop: Option<ShopScreen>,
     /// Asks before something is bought or sold; `None` like the inventory.
     shop_question: Option<ShopQuestion>,
+    /// The window of the trade with another player; `None` like the inventory.
+    trade: Option<TradeScreen>,
+    /// The question how much money is to be laid on its table; `None` like the inventory.
+    trade_money_question: Option<TradeMoneyQuestion>,
+    /// The members of the character's party and its menu; `None` like the inventory.
+    party: Option<PartyScreen>,
+    /// Asks whether to join a party or to take somebody in; `None` like the inventory.
+    party_question: Option<PartyQuestion>,
+    /// The safebox and the mall of the account, and the windows for their password; `None` like the inventory.
+    storages: Option<StorageWindows>,
     /// Where the character stood when the open shop opened; `None` while the server holds no shop open for it.
     shop_opened_at: Option<Vec2>,
     /// The board that shows whom the played character has selected.
@@ -366,6 +398,11 @@ impl GameClient {
         let area_map = AreaMapScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let wiki = WikiScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let shop = ShopScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let trade = TradeScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let trade_money_question = TradeMoneyQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let party = PartyScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let party_question = PartyQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let storages = StorageWindows::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let shop_question = ShopQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let item_drop_question = ItemDropQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let item_split_question = ItemSplitQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
@@ -374,6 +411,7 @@ impl GameClient {
         let dragon_soul_drop_question = ItemDropQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let popup = DialogScreen::open(&mut interface, &POPUP).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let quest_dialog = QuestDialogScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let whispers = WhisperWindows::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let mut client = Self {
             scene,
             address: options.address.clone(),
@@ -391,6 +429,7 @@ impl GameClient {
             pending_ground_click: None,
             pending_destination: None,
             chat,
+            whispers,
             mouse_buttons,
             frame_rate_counter: FrameRateCounter::default(),
             interface,
@@ -410,6 +449,11 @@ impl GameClient {
             wiki,
             shop,
             shop_question,
+            trade,
+            trade_money_question,
+            party,
+            party_question,
+            storages,
             shop_opened_at: None,
             item_drop_question,
             item_split_question,
@@ -635,6 +679,21 @@ impl GameClient {
         if self.shop_question.is_none() {
             self.shop_question = ShopQuestion::open(&mut self.interface).ok();
         }
+        if self.trade.is_none() {
+            self.trade = TradeScreen::open(&mut self.interface).ok();
+        }
+        if self.trade_money_question.is_none() {
+            self.trade_money_question = TradeMoneyQuestion::open(&mut self.interface).ok();
+        }
+        if self.party.is_none() {
+            self.party = PartyScreen::open(&mut self.interface).ok();
+        }
+        if self.party_question.is_none() {
+            self.party_question = PartyQuestion::open(&mut self.interface).ok();
+        }
+        if self.storages.is_none() {
+            self.storages = StorageWindows::open(&mut self.interface).ok();
+        }
         if self.item_drop_question.is_none() {
             self.item_drop_question = ItemDropQuestion::open(&mut self.interface).ok();
         }
@@ -653,15 +712,25 @@ impl GameClient {
         if self.chat.is_none() {
             self.chat = ChatScreen::open(&mut self.interface).ok();
         }
+        if self.whispers.is_none() {
+            self.whispers = WhisperWindows::open(&mut self.interface).ok();
+            self.begin_whispering();
+        }
         if self.mouse_buttons.is_none() {
             self.mouse_buttons = MouseButtonsScreen::open(&mut self.interface, self.mouse_controls.actions).ok();
         }
         // A screen opened only now knows no items yet.
         self.shown_items_revision = None;
         self.shown_sheets = None;
-        let screens: [Option<&dyn ThemedScreen>; 22] = [
+        let screens: [Option<&dyn ThemedScreen>; 28] = [
+            self.storages.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.party.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.party_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.whispers.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.shop.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.shop_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.trade.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.trade_money_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.dragon_soul.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.dragon_soul_refine.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.dragon_soul_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
@@ -752,8 +821,9 @@ impl GameClient {
     /// Hands what the user did on the interface to the screens' logic.
     fn handle_interface_events(&mut self) {
         for event in self.interface.desktop.take_events() {
-            // An item carried into or out of the shop, or chosen for it, is not the item windows' business.
-            if self.handle_shop_event(&event) {
+            // An item carried into or out of the shop or a storage or onto the table of a trade, or chosen for one of them, is
+            // not the item windows' business.
+            if self.handle_storage_event(&event) || self.handle_shop_event(&event) || self.handle_trade_event(&event) {
                 continue;
             }
             // Each item window acts on its own buttons; what was done with an item is worked out over both, so
@@ -778,6 +848,11 @@ impl GameClient {
                 Some(InventoryRequest::SortBag) => self.say(SORT_COMMAND.to_owned()),
                 Some(InventoryRequest::ToggleSpecialInventory) => self.toggle_special_inventory(),
                 Some(InventoryRequest::ToggleDragonSoul) => self.toggle_dragon_soul(),
+                Some(InventoryRequest::ToggleMall) => {
+                    if let Some(order) = self.storages.as_mut().map(|storages| storages.toggle(&mut self.interface, StorageKind::Mall)) {
+                        self.act_on_storage(order);
+                    }
+                }
                 Some(InventoryRequest::ToggleWiki) => self.toggle_wiki(),
                 None => {}
             }
@@ -788,7 +863,11 @@ impl GameClient {
                     let refusal = self.interface.texts().get(SHOUT_REFUSAL_KEY).unwrap_or(SHOUT_REFUSAL_KEY).to_owned();
                     self.scene.state.add_notice(refusal, now);
                 }
+                Some(ChatRequest::Whisper { name, text }) => self.whisper_to(&name, text.as_deref()),
                 None => {}
+            }
+            if let Some(request) = self.whispers.as_mut().and_then(|whispers| whispers.handle_event(&mut self.interface, &event, now)) {
+                self.act_on_whisper(request);
             }
             if let Some(request) = self.character.as_mut().and_then(|character| character.handle_event(&mut self.interface, &event)) {
                 self.act_on_character(request);
@@ -804,6 +883,9 @@ impl GameClient {
             }
             match self.target_board.as_mut().and_then(|target_board| target_board.handle_event(&mut self.interface, &event)) {
                 Some(TargetRequest::ClearTarget) => self.clear_target(),
+                Some(TargetRequest::Whisper { name }) => self.whisper_to(&name, None),
+                Some(TargetRequest::Trade) => self.ask_target_for_trade(),
+                Some(TargetRequest::Party(choice)) => self.act_on_party_choice(choice),
                 // The server is told with a chat command, as the old client's script tells it.
                 Some(TargetRequest::AllowEmotion) => {
                     if let Some(chat_line) = self.scene.emotion_allowance_line() {
@@ -811,6 +893,14 @@ impl GameClient {
                     }
                 }
                 None => {}
+            }
+            match self.party.as_mut().and_then(|party| party.handle_event(&mut self.interface, &event)) {
+                Some(PartyAction::Select { vid }) => self.scene.select_actor(vid),
+                Some(PartyAction::Ask(requests)) => requests.into_iter().for_each(|request| self.send(NetworkCommand::Party(request))),
+                None => {}
+            }
+            if let Some(answer) = self.party_question.as_mut().and_then(|question| question.handle_event(&mut self.interface, &event)) {
+                self.answer_about_party(answer);
             }
             let dropped = self.item_drop_question.as_mut().and_then(|question| question.handle_event(&mut self.interface, &event));
             let used_on_item = self.item_use_question.as_mut().and_then(|question| question.handle_event(&mut self.interface, &event));
@@ -959,6 +1049,305 @@ impl GameClient {
         format!("{shop}{question}{refusal}")
     }
 
+    /// The server said something about a storage of the account.
+    fn storage_noticed(&mut self, notice: &StorageNotice) {
+        let is_opening = matches!(notice, StorageNotice::Opened { .. });
+        let position = self.scene.player_position().unwrap_or_default();
+        let Some(storages) = &mut self.storages else {
+            // Nobody could close a storage that is not shown, and an open safebox rules out trades and shops.
+            if let StorageNotice::Opened { kind, .. } = notice {
+                self.say(closing_line(*kind).to_owned());
+            }
+            return;
+        };
+        let order = storages.notice(&mut self.interface, notice, position);
+        // The bag is where the player takes from what goes in and puts what comes out.
+        if let Some(inventory) = self.inventory.as_ref().filter(|inventory| is_opening && !inventory.is_shown(&self.interface)) {
+            inventory.toggle(&mut self.interface);
+        }
+        self.shown_items_revision = None;
+        if let Some(order) = order {
+            self.act_on_storage(order);
+        }
+    }
+
+    /// Does what the player asked for in the windows of the storages. The items move when the server says so.
+    fn act_on_storage(&mut self, order: StorageOrder) {
+        match order {
+            StorageOrder::Say(line) => self.say(line),
+            StorageOrder::Ask(request) => self.send_about_items(NetworkCommand::Storage(request)),
+            StorageOrder::Tell(text) => self.tell(text),
+            StorageOrder::Warn(text) => self.show_popup(&text),
+        }
+    }
+
+    /// Hands something the user did to the windows of the storages. Returns whether something had to happen for it.
+    fn handle_storage_event(&mut self, event: &InterfaceEvent) -> bool {
+        let (item_windows, dragon_soul) = (ItemWindows::of_screens(self.inventory.as_ref(), self.special_inventory.as_ref()), self.dragon_soul.as_ref());
+        let place_at = |host: &InterfaceHost, address: CellAddress| owned_place_at(&item_windows, dragon_soul, host, address);
+        let order = self.storages.as_mut().and_then(|storages| storages.handle_event(&mut self.interface, event, place_at));
+        let has_order = order.is_some();
+        if let Some(order) = order {
+            self.act_on_storage(order);
+        }
+        has_order
+    }
+
+    /// Closes a storage the character walked away from.
+    fn update_storages(&mut self) {
+        let Some(position) = self.scene.player_position() else { return };
+        let orders = self.storages.as_mut().map(|storages| storages.character_is_at(&mut self.interface, position)).unwrap_or_default();
+        orders.into_iter().for_each(|order| self.act_on_storage(order));
+    }
+
+    /// Puts the windows of the storages away without telling the server.
+    fn storages_are_over(&mut self) {
+        if let Some(storages) = &mut self.storages {
+            storages.forget_everything(&mut self.interface);
+        }
+    }
+
+    /// The storages in one line, for runs without a window.
+    pub fn storage_summary(&self) -> String {
+        self.storages.as_ref().map_or_else(|| "ekran okunamadı".to_owned(), StorageWindows::summary)
+    }
+
+    /// Asks the selected player for a trade (`TargetBoard.OnExchange`). The windows of both open when the server says so.
+    fn ask_target_for_trade(&mut self) {
+        let Some(partner) = self.scene.state.target().and_then(|target| self.scene.visible_player(target.vid)) else { return };
+        let (vid, position) = (partner.vid, partner.position);
+        // The server does not answer a player who asks from too far away.
+        if self.scene.player_position().is_some_and(|own_position| is_within_reach(own_position, position)) {
+            self.send(NetworkCommand::Trade(TradeRequest::Start { vid }));
+        } else {
+            self.tell(PARTNER_TOO_FAR_TEXT.to_owned());
+        }
+    }
+
+    /// The server said something about a trade with another player.
+    fn trade_noticed(&mut self, notice: &TradeNotice) {
+        match notice {
+            TradeNotice::Opened { partner_vid } => {
+                let title = self.scene.visible_player(*partner_vid).map_or_else(|| "Ticaret".to_owned(), |partner| format!("{} ({}) ile ticaret", partner.name, partner.level));
+                let Some(trade) = &mut self.trade else {
+                    // Nobody could end a trade that is not shown.
+                    self.send(NetworkCommand::Trade(TradeRequest::Cancel));
+                    return;
+                };
+                trade.begin(&mut self.interface, Trade::with(*partner_vid), title);
+                // The bag is where the player takes from what is laid down.
+                if let Some(inventory) = self.inventory.as_ref().filter(|inventory| !inventory.is_shown(&self.interface)) {
+                    inventory.toggle(&mut self.interface);
+                }
+            }
+            TradeNotice::Closed => return self.trade_is_over(),
+            TradeNotice::PartnerIsBusy => return self.show_popup(PARTNER_IS_BUSY_TEXT),
+            TradeNotice::TooLittle(currency) => return self.tell_too_little(*currency),
+            TradeNotice::ItemLaid { .. } | TradeNotice::ItemTakenBack { .. } | TradeNotice::MoneyLaid { .. } | TradeNotice::AcceptanceChanged { .. } => {
+                if let Some(trade) = &mut self.trade {
+                    trade.change(&mut self.interface, |trade| trade.apply(notice, |vnum| self.scene.item_height(vnum)));
+                }
+            }
+        }
+        self.show_offered_items();
+    }
+
+    /// Puts the trade away without telling the server.
+    fn trade_is_over(&mut self) {
+        if let Some(question) = &mut self.trade_money_question {
+            question.withdraw(&mut self.interface);
+        }
+        if let Some(trade) = &mut self.trade {
+            trade.withdraw(&mut self.interface);
+        }
+        self.show_offered_items();
+    }
+
+    /// The items of the character that lie on the table of a trade.
+    fn offered_places(&self) -> HashSet<ItemPlace> {
+        self.trade.as_ref().and_then(TradeScreen::trade).map(|trade| trade.offered_places().collect()).unwrap_or_default()
+    }
+
+    /// Dims what lies on the table in the windows it still lies in (the window of the dragon stones is told with
+    /// [`Self::update_dragon_souls`]) and has the table's items shown anew.
+    fn show_offered_items(&mut self) {
+        let cells: HashSet<u16> = self.offered_places().into_iter().filter(|place| u32::from(place.window) == INVENTORY).map(|place| place.cell).collect();
+        if let Some(inventory) = &mut self.inventory {
+            inventory.set_offered_cells(&mut self.interface, &cells);
+        }
+        if let Some(special_inventory) = &mut self.special_inventory {
+            special_inventory.set_offered_cells(&mut self.interface, &cells);
+        }
+        self.shown_items_revision = None;
+    }
+
+    /// Hands something the user did to the trade and its question. Returns whether it was about them.
+    fn handle_trade_event(&mut self, event: &InterfaceEvent) -> bool {
+        if let Some((currency, amount)) = self.trade_money_question.as_mut().and_then(|question| question.handle_event(&mut self.interface, event)) {
+            self.send(NetworkCommand::Trade(TradeRequest::LayMoney { currency, amount }));
+            return true;
+        }
+        let (item_windows, dragon_soul) = (ItemWindows::of_screens(self.inventory.as_ref(), self.special_inventory.as_ref()), self.dragon_soul.as_ref());
+        let place_at = |host: &InterfaceHost, address: CellAddress| owned_place_at(&item_windows, dragon_soul, host, address);
+        let action = self.trade.as_mut().and_then(|trade| trade.handle_event(&mut self.interface, event, place_at));
+        if let Some(action) = action {
+            self.act_on_trade(action);
+        }
+        action.is_some()
+    }
+
+    /// Does what the user asked for in the trade window. The table changes when the server says so.
+    fn act_on_trade(&mut self, action: TradeAction) {
+        let request = match action {
+            TradeAction::Leave => {
+                self.trade_is_over();
+                Ok(TradeRequest::Cancel)
+            }
+            TradeAction::Accept => Ok(TradeRequest::Accept),
+            TradeAction::AskForMoney(currency) => return self.ask_for_trade_money(currency),
+            TradeAction::TakeItemBack { cell } => match self.trade.as_ref().and_then(|screen| screen.trade()?.check_taking_back(cell)) {
+                Some(checked) => checked.map(|cell| TradeRequest::TakeItemBack { cell }),
+                None => return,
+            },
+            TradeAction::LayItem { place, cell, is_part_of_stack } => {
+                let (Some(trade), Some(vnum)) = (self.trade.as_ref().and_then(TradeScreen::trade), self.scene.state.owned_item(place).map(|owned| owned.vnum)) else { return };
+                let item = OfferedItem { place, height: self.scene.item_height(vnum), is_worn: !is_carried(place), may_be_given: self.scene.may_be_given(vnum), is_part_of_stack };
+                trade.check_item(item, cell).map(|()| TradeRequest::LayItem { place, cell })
+            }
+        };
+        match request {
+            Ok(request) => self.send(NetworkCommand::Trade(request)),
+            Err(refusal) => self.tell_laying_refusal(refusal),
+        }
+    }
+
+    fn ask_for_trade_money(&mut self, currency: Currency) {
+        let Some(trade) = self.trade.as_ref().and_then(TradeScreen::trade) else { return };
+        if let Err(refusal) = trade.check_money(currency) {
+            return self.tell_laying_refusal(refusal);
+        }
+        let status = &self.scene.state.status;
+        let purse = match currency {
+            Currency::Gold => status.gold,
+            Currency::Cheque => status.cheque,
+            Currency::Gem => status.gem,
+        };
+        let limit = u32::try_from(purse.max(0)).unwrap_or(u32::MAX);
+        if limit == 0 {
+            self.tell_too_little(currency);
+        } else if let Some(question) = &mut self.trade_money_question {
+            question.ask(&mut self.interface, currency, limit);
+        }
+    }
+
+    /// Says something to the player in the chat, as the client's own words.
+    fn tell(&mut self, text: String) {
+        let now = self.scene.now();
+        self.scene.state.add_notice(text, now);
+    }
+
+    fn tell_laying_refusal(&mut self, refusal: LayingRefusal) {
+        let text = refusal.text(self.interface.texts()).to_owned();
+        self.tell(text);
+    }
+
+    fn tell_too_little(&mut self, currency: Currency) {
+        let message = too_little_text(currency, self.interface.texts()).to_owned();
+        self.show_popup(&message);
+    }
+
+    /// Keeps the trade up to date: what is picked up from its table is not carried. An own item goes back to the bag.
+    fn update_trade(&mut self) {
+        let Some(from) = self.interface.desktop.carried_item().map(|carried| carried.from) else { return };
+        let Some(action) = self.trade.as_ref().and_then(|trade| trade.picked_from_table(&self.interface, from)) else { return };
+        self.interface.desktop.let_go_of_carried_item();
+        if let Some(action) = action {
+            self.act_on_trade(action);
+        }
+    }
+
+    /// The trade in one line, for runs without a window.
+    pub fn trade_summary(&self) -> String {
+        let question = self.trade_money_question.as_ref().and_then(TradeMoneyQuestion::asked_currency).map_or_else(String::new, |currency| format!(" · soru: ne kadar {}", currency_name(currency, self.interface.texts())));
+        format!("{}{question}", self.trade.as_ref().map_or_else(|| "ekran okunamadı".to_owned(), |trade| trade.summary(&self.interface)))
+    }
+
+    /// Does what the target board offers about parties for the selected player.
+    fn act_on_party_choice(&mut self, choice: PartyChoice) {
+        let request = match choice {
+            PartyChoice::Invite => self.scene.state.target().map(|target| PartyRequest::Invite { vid: target.vid }),
+            PartyChoice::Leave => self.scene.state.party().leaving_request(),
+            PartyChoice::Expel { player_id } => Some(PartyRequest::Remove { player_id }),
+            PartyChoice::AskToJoin => {
+                if let Some(target) = self.scene.state.target() {
+                    self.say(wish_to_join_line(target.vid));
+                }
+                None
+            }
+        };
+        if let Some(request) = request {
+            self.send(NetworkCommand::Party(request));
+        }
+    }
+
+    /// Asks the player something about the player `vid` and a party. Somebody the character does not see has no name to ask
+    /// about: as in the old client nothing is asked then, and the server forgets it.
+    fn ask_about_party(&mut self, vid: u32, asked: AskedAboutParty) {
+        let Some(name) = self.scene.visible_player(vid).map(|player| player.name.clone()) else { return };
+        let now = self.scene.now();
+        if let Some(replaced) = self.party_question.as_mut().and_then(|question| question.ask(&mut self.interface, asked, &name, now)) {
+            self.answer_about_party(replaced);
+        }
+    }
+
+    /// Tells the server what the player answered. An invitation is accepted only near the one who sent it
+    /// (`AnswerPartyInvite`); the old client refuses it silently otherwise, here the player is told why.
+    fn answer_about_party(&mut self, answer: PartyAnswer) {
+        match answer.asked {
+            AskedAboutParty::WishToJoin { vid } => self.say(wish_answer_line(vid, answer.is_accepted)),
+            AskedAboutParty::Invitation { leader_vid } => {
+                let inviter = self.scene.visible_player(leader_vid).map(|player| player.position);
+                let is_near = self.scene.player_position().zip(inviter).is_some_and(|(own_position, inviter)| is_inviter_near(own_position, inviter));
+                if answer.is_accepted && !is_near {
+                    self.tell(INVITER_TOO_FAR_TEXT.to_owned());
+                }
+                self.send(NetworkCommand::Party(PartyRequest::AnswerInvitation { leader_vid, is_accepted: answer.is_accepted && is_near }));
+            }
+        }
+    }
+
+    /// The server said with a command line that somebody wants to join, or that the character may not.
+    fn party_command_came(&mut self, command: PartyCommand) {
+        match command {
+            PartyCommand::WishToJoin { vid } => self.ask_about_party(vid, AskedAboutParty::WishToJoin { vid }),
+            PartyCommand::WishDenied => self.show_popup(REQUEST_DENIED_KEY),
+        }
+    }
+
+    /// Shows the party as it is now, and takes a question back that nobody waits for any more.
+    fn update_party(&mut self) {
+        let now = self.scene.now();
+        if let Some(question) = &mut self.party_question {
+            question.update(&mut self.interface, now);
+        }
+        if let Some(party) = &mut self.party {
+            let leadership = self.scene.state.skill_rank(LEADERSHIP_SKILL_VNUM).level;
+            party.show_party(&mut self.interface, self.scene.state.party(), leadership);
+        }
+    }
+
+    fn withdraw_party_question(&mut self) {
+        if let Some(question) = &mut self.party_question {
+            question.withdraw(&mut self.interface);
+        }
+    }
+
+    /// The party in one line, for runs without a window.
+    pub fn party_summary(&self) -> String {
+        let question = self.party_question.as_ref().and_then(PartyQuestion::message).map_or_else(String::new, |message| format!(" · soru: {message}"));
+        format!("{}{question}", self.party.as_ref().map_or_else(|| "ekran okunamadı".to_owned(), PartyScreen::summary))
+    }
+
     /// Shows the window of the dragon stones when it is hidden, hides it when it is shown (its key, and its button in the
     /// inventory window).
     pub fn toggle_dragon_soul(&mut self) {
@@ -1014,8 +1403,8 @@ impl GameClient {
     fn act_on_dragon_soul(&mut self, request: DragonSoulRequest) {
         match request {
             // The count is of no use for a stone: the old client sends zero.
-            DragonSoulRequest::MoveItem { from, to } => self.send(NetworkCommand::MoveItem { from, to, count: 0 }),
-            DragonSoulRequest::UseItemOnItem { from, to } => self.send(NetworkCommand::UseItemOnItem { place: from, target: to }),
+            DragonSoulRequest::MoveItem { from, to } => self.send_about_items(NetworkCommand::MoveItem { from, to, count: 0 }),
+            DragonSoulRequest::UseItemOnItem { from, to } => self.send_about_items(NetworkCommand::UseItemOnItem { place: from, target: to }),
             DragonSoulRequest::AskToWear { from, to } => self.ask_about_stone(StoneQuestionKind::Wear, from, to),
             DragonSoulRequest::AskToTakeOff { from, to } => self.ask_about_stone(StoneQuestionKind::TakeOff, from, to),
             DragonSoulRequest::AskToDrop { cell } => {
@@ -1051,6 +1440,9 @@ impl GameClient {
     }
 
     fn put_into_refinement(&mut self, place: ItemPlace) {
+        if self.offered_places().contains(&place) {
+            return self.tell(OFFERED_ITEM_TEXT.to_owned());
+        }
         let refusal = self.dragon_soul_refine.as_mut().and_then(|refine| refine.put_item(&mut self.interface, place));
         if let Some(refusal) = refusal {
             self.act_on_refinement(refusal);
@@ -1086,6 +1478,7 @@ impl GameClient {
     /// automatic refining go on.
     fn update_dragon_souls(&mut self) {
         let active_deck = self.scene.state.active_stone_deck();
+        let mut held_back_places = self.offered_places();
         let open_box = self.dragon_soul.as_ref().filter(|dragon_soul| dragon_soul.is_shown(&self.interface)).map(|dragon_soul| {
             let (grade, places) = dragon_soul.open_box();
             (grade, places.collect())
@@ -1094,9 +1487,10 @@ impl GameClient {
         if let Some(request) = self.dragon_soul_refine.as_mut().and_then(|refine| refine.advance_automatic(&mut self.interface, now, open_box)) {
             self.act_on_refinement(request);
         }
+        held_back_places.extend(self.dragon_soul_refine.as_ref().map(DragonSoulRefineScreen::held_places).unwrap_or_default());
         if let Some(dragon_soul) = &mut self.dragon_soul {
             dragon_soul.set_active_deck(&mut self.interface, active_deck);
-            dragon_soul.set_refined_places(&mut self.interface, self.dragon_soul_refine.as_ref().map(DragonSoulRefineScreen::held_places).unwrap_or_default());
+            dragon_soul.set_held_back_places(&mut self.interface, held_back_places);
         }
     }
 
@@ -1286,7 +1680,7 @@ impl GameClient {
     pub fn target_board_summary(&self) -> String {
         let Some(target_board) = &self.target_board else { return "hedef tahtası açılamadı".to_owned() };
         match target_board.shown() {
-            Some(shown) => format!("{}{}{}{}", shown.title, if shown.can_allow_emotion { " · duygu izni düğmesi" } else { "" }, shown.health.map_or_else(|| " · can bilinmiyor".to_owned(), |health| format!(" · can %{} ({} / {})", health.percent, health.hit_points, health.maximum_hit_points)), if shown.elements.is_empty() { String::new() } else { format!(" · element: {}", shown.elements.iter().map(|element| element.display_name()).collect::<Vec<_>>().join(", ")) }),
+            Some(shown) => format!("{}{}{}{}{}", shown.title, if shown.can_allow_emotion { " · fısıltı, ticaret ve duygu izni düğmeleri" } else { "" }, shown.party_choice.map_or_else(String::new, |choice| format!(" · grup düğmesi: {choice:?}")), shown.health.map_or_else(|| " · can bilinmiyor".to_owned(), |health| format!(" · can %{} ({} / {})", health.percent, health.hit_points, health.maximum_hit_points)), if shown.elements.is_empty() { String::new() } else { format!(" · element: {}", shown.elements.iter().map(|element| element.display_name()).collect::<Vec<_>>().join(", ")) }),
             None => "kimse seçili değil".to_owned(),
         }
     }
@@ -1468,13 +1862,24 @@ impl GameClient {
     /// The same for the items of the server's window `window`.
     fn act_on_items_of(&mut self, window: u32, action: InventoryAction) {
         let place = |cell: u16| ItemPlace { window: window as u8, cell };
-        self.send(match action {
+        self.send_about_items(match action {
             InventoryAction::UseItem { cell } => NetworkCommand::UseItem { place: place(cell) },
             InventoryAction::MoveItem { from, to, count } => NetworkCommand::MoveItem { from: place(from), to: place(to), count },
             InventoryAction::UseItemOnItem { from, to } => NetworkCommand::UseItemOnItem { place: place(from), target: place(to) },
             InventoryAction::DropItem { cell, count } => NetworkCommand::DropItem { place: place(cell), count },
             InventoryAction::DestroyItem { cell } => NetworkCommand::DestroyItem { place: place(cell) },
         });
+    }
+
+    /// Asks the server for something that is done with items of the character. Nothing is done with one that lies on the
+    /// table of a trade: the server would refuse without a word.
+    fn send_about_items(&mut self, command: NetworkCommand) {
+        let offered_places = self.offered_places();
+        if command.item_places().iter().any(|place| offered_places.contains(place)) {
+            self.tell(OFFERED_ITEM_TEXT.to_owned());
+        } else {
+            self.send(command);
+        }
     }
 
     /// Makes the items that arrived as new ones stand out in the inventory window, until the pointer has been
@@ -1537,6 +1942,15 @@ impl GameClient {
             let shop_items = self.scene.shop_items(shop.offers(), self.interface.texts(), now_seconds);
             shop.set_items(&mut self.interface, shop_items);
         }
+        if let Some(storages) = &mut self.storages {
+            storages.show_items(&mut self.interface, |host, items| self.scene.stored_items(items, host.texts(), now_seconds));
+        }
+        if let Some(screen) = &mut self.trade
+            && let Some(trade) = screen.trade()
+        {
+            let [own_items, partner_items] = [&trade.own, &trade.partner].map(|offer| self.scene.laid_items(&offer.items, self.interface.texts(), now_seconds));
+            screen.set_items(&mut self.interface, own_items, partner_items);
+        }
         self.withdraw_outdated_item_questions();
         self.withdraw_outdated_stone_questions();
         self.shown_items_revision = Some(revision);
@@ -1544,9 +1958,52 @@ impl GameClient {
 
     /// Says `text` in the normal chat (what typing a chat line and pressing Enter does).
     pub fn say(&mut self, text: String) {
-        if !text.trim().is_empty() {
+        if let TypedLine::Whisper { name, text } = TypedLine::read(&text) {
+            self.whisper_to(&name, text.as_deref());
+        } else if !text.trim().is_empty() {
             self.send(NetworkCommand::Say { kind: ChatMode::Normal.chat_kind(), text });
         }
+    }
+
+    /// Opens the window for whispering to the player `name` and says `text` in it; without a name the window asks for one.
+    pub fn whisper_to(&mut self, name: &str, text: Option<&str>) {
+        let now = self.scene.now();
+        let Some(whispers) = &mut self.whispers else { return };
+        if name.is_empty() {
+            whispers.open_unaddressed(&mut self.interface);
+        } else if let Some(request) = whispers.whisper_to(&mut self.interface, name, text, now) {
+            self.act_on_whisper(request);
+        }
+    }
+
+    fn act_on_whisper(&mut self, request: WhisperRequest) {
+        match request {
+            WhisperRequest::Send { name, text } => self.send(NetworkCommand::Whisper { name, text: CodePage::for_language_code(CLIENT_LANGUAGE).encode(&text) }),
+            WhisperRequest::Announce { text } => {
+                let now = self.scene.now();
+                self.scene.state.add_announcement(text, now);
+            }
+        }
+    }
+
+    /// The server said something about a whisper (`GC_WHISPER`).
+    fn whisper_came(&mut self, notice: &WhisperNotice) {
+        let text = self.scene.read_whisper(notice);
+        if let Some(request) = self.whispers.as_mut().and_then(|whispers| whispers.receive(&mut self.interface, notice, &text)) {
+            self.act_on_whisper(request);
+        }
+    }
+
+    /// Tells the whispers whose they are: a character that comes back from a warp keeps its conversations.
+    fn begin_whispering(&mut self) {
+        if let (Some(whispers), Some(player)) = (&mut self.whispers, self.scene.state.player()) {
+            whispers.begin_stay(&mut self.interface, &player.name);
+        }
+    }
+
+    /// The whispers in one line, for runs without a window.
+    pub fn whisper_summary(&self) -> String {
+        self.whispers.as_ref().map_or_else(|| "ekran okunamadı".to_owned(), WhisperWindows::summary)
     }
 
     fn start_login(&mut self, credentials: Credentials) {
@@ -1575,7 +2032,13 @@ impl GameClient {
         self.link = None;
         self.leave_refinement();
         self.shop_is_over();
+        self.storages_are_over();
+        self.trade_is_over();
+        self.withdraw_party_question();
         self.leave_chat();
+        if let Some(whispers) = &mut self.whispers {
+            whispers.forget_everything(&mut self.interface);
+        }
         self.stop_mouse_orders();
         self.screen = Screen::Login(LoginForm::new(Some(reason)));
     }
@@ -1618,6 +2081,7 @@ impl GameClient {
                 Ok(()) => {
                     // Another character (back through the character list) does not inherit the lines of the last one.
                     self.leave_chat();
+                    self.begin_whispering();
                     self.screen = Screen::Playing;
                 }
                 Err(error) => self.end_session(format!("{error:#}")),
@@ -1625,15 +2089,37 @@ impl GameClient {
             NetworkEvent::Server(ServerEvent::QuestTalked(script)) => self.show_quest_talk(&script),
             NetworkEvent::Server(ServerEvent::DragonSoulRefined(answer)) => self.dragon_soul_was_refined(answer),
             NetworkEvent::Server(ServerEvent::ShopNoticed(notice)) => self.shop_noticed(notice),
-            NetworkEvent::Server(event) => self.scene.handle_server_event(event),
+            NetworkEvent::Server(ServerEvent::StorageNoticed(notice)) => self.storage_noticed(&notice),
+            NetworkEvent::Server(ServerEvent::TradeNoticed(notice)) => self.trade_noticed(&notice),
+            NetworkEvent::Server(ServerEvent::Whispered(notice)) => self.whisper_came(&notice),
+            NetworkEvent::Server(ServerEvent::PartyNoticed(PartyNotice::Invited { leader_vid })) => self.ask_about_party(leader_vid, AskedAboutParty::Invitation { leader_vid }),
+            NetworkEvent::Server(event) => {
+                if let ServerEvent::Chat(message) = &event
+                    && u32::from(message.kind) == CHAT_TYPE_COMMAND
+                {
+                    if let Some(command) = PartyCommand::parse(&message.text) {
+                        return self.party_command_came(command);
+                    }
+                    if let Some(command) = StorageCommand::parse(&message.text) {
+                        if let Some(storages) = &mut self.storages {
+                            storages.obey(&mut self.interface, command);
+                        }
+                        return;
+                    }
+                }
+                self.scene.handle_server_event(event);
+            }
             NetworkEvent::Warping => {
                 // A talk does not come along to another place: the server drops it with the connection.
                 if let Some(dialog) = &mut self.quest_dialog {
                     dialog.withdraw(&mut self.interface);
                 }
-                // Nor do the alchemist's window and the shop.
+                // Nor do the alchemist's window, the shop, the storages and a trade.
                 self.leave_refinement();
                 self.shop_is_over();
+                self.storages_are_over();
+                self.trade_is_over();
+                self.withdraw_party_question();
                 let character_name = self.scene.state.player().map_or_else(String::new, |player| player.name.clone());
                 self.leave_chat();
                 self.stop_mouse_orders();
@@ -1660,6 +2146,9 @@ impl GameClient {
         self.follow_theme_files(elapsed_seconds);
         self.handle_interface_events();
         self.update_shop();
+        self.update_storages();
+        self.update_trade();
+        self.update_party();
         self.mark_new_items();
         self.show_owned_items();
         self.update_dragon_souls();
@@ -1668,6 +2157,9 @@ impl GameClient {
         self.show_mini_map_texts();
         if let Some(chat) = &mut self.chat {
             chat.show_lines(&mut self.interface, self.scene.state.chat_lines(), self.scene.state.chat_revision(), self.scene.now());
+        }
+        if let Some(whispers) = &mut self.whispers {
+            whispers.update(&mut self.interface, self.scene.now());
         }
         self.interface.desktop.set_caret_shown((self.scene.now() / CARET_BLINK_SECONDS) as i64 % 2 == 0);
         let is_inventory_shown = self.is_inventory_shown();
@@ -1789,6 +2281,8 @@ impl GameClient {
             };
             if let Some(edit_key) = edit_key {
                 self.interface.desktop.edit_key_pressed(edit_key);
+            } else if key == KeyCode::Tab {
+                self.interface.desktop.focus_next_input();
             } else if matches!(key, KeyCode::Enter | KeyCode::NumpadEnter) {
                 self.interface.desktop.enter_pressed();
             }
@@ -1824,6 +2318,7 @@ impl GameClient {
             Screen::Playing => match key {
                 // The Enter key presses the button of the quest window before it opens the chat line.
                 KeyCode::Enter | KeyCode::NumpadEnter if self.quest_dialog.as_ref().is_some_and(QuestDialogScreen::takes_enter_key) => self.answer_quest_talk(DialogueAnswer::Button),
+                KeyCode::Enter | KeyCode::NumpadEnter if is_split_key_held => self.whisper_to("", None),
                 KeyCode::Enter | KeyCode::NumpadEnter => {
                     if let Some(chat) = &mut self.chat {
                         chat.start_typing(&mut self.interface);

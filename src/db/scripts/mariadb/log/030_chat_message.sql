@@ -8,9 +8,12 @@
 --   Sayısı da çoktur; oyun olaylarının index'lerini şişirmez.
 --
 -- chat_type
---   TALK, SHOUT, PARTY, GUILD, WHISPER. Yalnız biçimi denetlenir (nedeni 020_game_event.sql'de).
---   WHISPER (özel mesaj) için alıcı kolonları vardır ama özel mesajların kaydedilip kaydedilmeyeceği kullanıcının
---   kararıdır; karar gelene kadar sunucu WHISPER yazmaz.
+--   TALK, SHOUT, PARTY, GUILD. Yalnız biçimi denetlenir (nedeni 020_game_event.sql'de).
+--   Fısıltılar (WHISPER) KAYDEDİLMEZ (karar: kullanıcı, 2026-12-28); sunucu bu türü yazmaz. Alıcı kolonları
+--   (receiver_*) karardan önce, fısıltı için kondu; kullanılmaz, her zaman NULL'dır.
+--
+-- Saklama süresi
+--   30 gün (karar: kullanıcı, 2026-12-28); süresi dolanı 050_retention.sql siler.
 --
 -- Zaman, yabancı anahtar, index, metin araması ve bölümleme kuralları 020_game_event.sql ile aynıdır.
 --

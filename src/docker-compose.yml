@@ -16,6 +16,8 @@ include:
 services:
   mariadb:
     image: mariadb:10.6
+    # The log database deletes its old rows with a scheduled event (src/db/scripts/mariadb/KURULUM.md).
+    command: ["--event-scheduler=ON"]
     restart: unless-stopped
     environment:
       MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD:-change-me-root}

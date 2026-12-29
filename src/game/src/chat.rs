@@ -15,6 +15,7 @@ use hyunasf_protocol::wire::{FixedCString, WireCodec};
 pub const CHAT_TYPE_TALKING: u8 = 0;
 pub const CHAT_TYPE_INFO: u8 = 1;
 pub const CHAT_TYPE_NOTICE: u8 = 2;
+pub const CHAT_TYPE_PARTY: u8 = 3;
 pub const CHAT_TYPE_COMMAND: u8 = 5;
 pub const CHAT_TYPE_BIG_NOTICE: u8 = 8;
 

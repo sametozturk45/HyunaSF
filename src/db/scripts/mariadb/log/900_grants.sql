@@ -9,7 +9,8 @@
 --   hyn_super : şemada tam yetki (GRANT OPTION hariç). Yönetim aracı kendi işlemini bu kullanıcıyla ekler.
 --   hyn_auth  : yetki yok; auth çekirdeği buraya yazmaz.
 --
--- Eski kayıtları silme yetkisi hiçbir servis kullanıcısında yoktur; silme işi kurulursa ona göre eklenir.
+-- Eski kayıtları silme yetkisi hiçbir servis kullanıcısında yoktur: süresi dolanları zamanlanmış işler, onları kuran
+-- root'un yetkisiyle siler (050_retention.sql).
 --
 -- Idempotent: GRANT zaten verilmiş bir yetkiyi tekrar verdiğinde hata vermez.
 -- =====================================================================================================================

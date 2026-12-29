@@ -60,10 +60,10 @@ protocol-gen        --> (yalnızca geliştirme aracı, çalışma zamanına girm
 |---|---|---|
 | **Kod üretimi** | `protocol-gen` | 427 struct'ın elle yazımı hataya açık ve DRY değil; C++ derleyicisi doğruluk kaynağı |
 | **Command + Registry** | `dispatch::HandlerRegistry` | `header -> handler` tablosu, handler başına tek sorumluluk (SRP), yeni paket = yeni handler (OCP) |
-| **Strategy** | `ExecutionMode` (Sequential/Concurrent) | Handler kendi yürütme modelini seçer |
+| **Strategy** | `ExecutionMode` (Sequential/Concurrent/Immediate) | Handler kendi yürütme modelini seçer |
 | **Observer** | `PeerLifecycleListener`, `AccountSessionListener` | `GD_SETUP`/logout birçok sisteme dokunur; her dilim kendi dinleyicisini kaydeder, çekirdek koda dokunulmaz |
 | **Repository** | `repository::account::AccountRepository` | SQL tek yerde; handler'lar SQL yazmaz; bind parametreleri |
-| **Actor** (peer başına) | `server::run_session` + `PeerHandle` | Okuma döngüsü sıralı; yazma ayrı görev + kuyruk |
+| **Actor** (peer başına) | `server::run_session` + `PeerHandle` | Kareler okunup sıraya konur, bir görev sırayla işler; yazma ayrı görev + kuyruk |
 | **Durum makinesi** | `crypto::Cipher` (`Idle → Prepared → Active`) | Geçersiz geçişler tip düzeyinde hata |
 | **Katmanlı config** | `LegacyConfig` + `HYUNASF_*` | Tek ortak dosya, örnek başına env değerleri |
 
@@ -73,6 +73,7 @@ protocol-gen        --> (yalnızca geliştirme aracı, çalışma zamanına girm
   ve bir **yazma görevi** (`mpsc` kuyruğunu soketine boşaltır).
 - Aynı peer'in kareleri **sıralı** işlenir (bir handler bitmeden sonraki kare başlamaz). Bu, orijinal tek iş
   parçacıklı döngünün sıra garantisini korur (ör. `PLAYER_SAVE` → `PLAYER_LOAD`).
+- `ExecutionMode::Immediate` kareleri (çekirdekler arası iletim, `handlers/core_relay.rs`) sıradakileri beklemeden işlenir.
 - Salt-okuma handler'ları `ExecutionMode::Concurrent` ile gelen kareleri bloklamadan çalışabilir.
 - Paylaşılan durum (`DbState`) kısa süreli `Mutex`/`RwLock` kilitleri ile korunur; **kilit tutulurken `await` yapılmaz**.
 - Hatalı bir paket bağlantıyı kapatmaz (kareler uzunluk-sınırlı, akış bozulmaz); hata loglanır.

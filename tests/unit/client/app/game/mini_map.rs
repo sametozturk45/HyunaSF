@@ -63,7 +63,7 @@ fn crowds_are_marked_only_when_enlarged() {
     for kind in [MarkKind::Monster, MarkKind::OtherPlayer] {
         assert!(!kind.is_shown_at(1.0) && kind.is_shown_at(2.0) && kind.is_shown_at(4.0), "{kind:?}");
     }
-    for kind in [MarkKind::Stone, MarkKind::NonPlayer, MarkKind::Warp] {
+    for kind in [MarkKind::Stone, MarkKind::NonPlayer, MarkKind::Warp, MarkKind::PartyMember] {
         assert!(kind.is_shown_at(0.5), "{kind:?}");
     }
     assert_eq!(MarkKind::of_actor(ActorKind::Monster), Some(MarkKind::Monster));
@@ -83,4 +83,19 @@ fn the_players_mark_points_where_the_character_faces() {
 fn the_position_is_written_in_metres() {
     assert_eq!(position_text("CH-1", Vec2::new(53_649.0, 24_050.0)), "CH-1 (536, 240)");
     assert_eq!(position_text("", Vec2::new(53_649.0, 24_050.0)), "(536, 240)");
+}
+
+#[test]
+fn a_member_of_the_party_is_marked_at_the_edge_when_it_is_far_away() {
+    // The window shows 64 units around its middle; the mark of a far member stays 10 inside of that.
+    let middle_of = |position: Vec2| {
+        let rectangle = view(2.0).party_mark_rectangle(position, [8.0, 8.0]);
+        ((rectangle.left + rectangle.right) / 2.0, (rectangle.top + rectangle.bottom) / 2.0)
+    };
+    assert_eq!(middle_of(Vec2::new(32_000.0, 40_000.0)), (84.0, 64.0));
+    assert_eq!(middle_of(Vec2::new(130_000.0, 40_000.0)), (118.0, 64.0));
+    assert_eq!(middle_of(Vec2::new(30_000.0, 0.0)), (64.0, 10.0));
+    for now in 0..20 {
+        assert!(party_mark_color(f64::from(now) * 0.1).iter().all(|channel| (0.0..=1.0).contains(channel)));
+    }
 }

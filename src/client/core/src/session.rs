@@ -2,7 +2,7 @@
 //!
 //! Each function drives one connection that already finished the handshake ([`crate::handshake`]).
 
-use hyunasf_protocol::generated::client_to_game::{Attack as ClientAttack, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, UseSkill as ClientUseSkill, Chat as ClientChat, DragonSoulRefine, Empire as ClientEmpire, EnterGame, ItemDestroy, ItemDrop2, ItemMove, ItemPickup, ItemUse, ItemUseToItem, Login2, Login3, Move as ClientMove, OnClick, PlayerCreate, PlayerSelect, QuestInputString, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, SellRenewal, Shop as ClientShop, Target as ClientTarget};
+use hyunasf_protocol::generated::client_to_game::{Attack as ClientAttack, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, UseSkill as ClientUseSkill, Chat as ClientChat, DragonSoulRefine, Empire as ClientEmpire, EnterGame, ItemDestroy, ItemDrop2, ItemMove, ItemPickup, ItemUse, ItemUseToItem, Login2, Login3, Move as ClientMove, OnClick, PlayerCreate, PlayerSelect, QuestInputString, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, SellRenewal, Shop as ClientShop, Target as ClientTarget, Whisper as ClientWhisper};
 use hyunasf_protocol::generated::headers::game_to_client as server_header;
 use hyunasf_protocol::generated::constants::{DRAGON_SOUL_REFINE_GRID_SIZE, DS_SUB_HEADER_CLOSE, DS_SUB_HEADER_DO_REFINE_GRADE, DS_SUB_HEADER_DO_REFINE_STEP, DS_SUB_HEADER_DO_REFINE_STRENGTH, INVENTORY, PHASE_AUTH, PHASE_GAME, PHASE_LOADING, PHASE_LOGIN, SHOP_SUBHEADER_CG_BUY, SHOP_SUBHEADER_CG_END};
 use hyunasf_protocol::generated::headers::client_to_game as header;
@@ -11,6 +11,9 @@ use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::error::{ClientError, ClientResult};
 use crate::events::{ItemPlace, QuickSlotContent, ServerEvent, decode_server_packet};
+use crate::party::PartyRequest;
+use crate::storage::StorageRequest;
+use crate::trade::TradeRequest;
 use crate::transport::ServerConnection;
 
 /// Key material the server stores per login; any value is accepted (the original sent per-client random data).
@@ -44,6 +47,15 @@ fn shop_packet(subheader: u32, body: &[u8]) -> Vec<u8> {
     let mut packet = ClientShop { header: header::SHOP, subheader: subheader as i16 }.to_wire_bytes();
     packet.extend_from_slice(body);
     packet
+}
+
+/// A whisper to the player `name`: the fixed part, the text and the NUL byte that ends it.
+fn whisper_packet(name: &str, text: &[u8]) -> ClientResult<Vec<u8>> {
+    let size = u16::try_from(ClientWhisper::WIRE_SIZE + text.len() + 1).map_err(|_| ClientError::MessageTooLong)?;
+    let mut packet = ClientWhisper { header: header::WHISPER, size, name_to: FixedCString::from_text(name) }.to_wire_bytes();
+    packet.extend_from_slice(text);
+    packet.push(0);
+    Ok(packet)
 }
 
 /// What of dragon stones is refined.
@@ -220,6 +232,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ServerConnection<S> {
         self.send(&packet).await
     }
 
+    /// Game phase: says `text` to the player `name` alone. The text is in the encoding of the server's locale files; the
+    /// server does not send it back.
+    pub async fn send_whisper(&mut self, name: &str, text: &[u8]) -> ClientResult<()> {
+        self.send(&whisper_packet(name, text)?).await
+    }
+
     /// Game phase: reports a movement (`func` and `arg` as in the original move packet; 1 = walk).
     pub async fn send_move(&mut self, func: u8, arg: u8, rotation: u8, x: i32, y: i32, time: u32) -> ClientResult<()> {
         self.send(&ClientMove { header: header::MOVE, func, arg, rot: rotation, x, y, time }.to_wire_bytes()).await
@@ -304,6 +322,24 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ServerConnection<S> {
     /// Game phase: the player left the shop (`SendShopEndPacket`). Until it is told so the server opens no other shop.
     pub async fn send_shop_end(&mut self) -> ClientResult<()> {
         self.send(&shop_packet(SHOP_SUBHEADER_CG_END, &[])).await
+    }
+
+    /// Game phase: asks for something about a trade with another player. The server tells both sides what came of it, or
+    /// stays silent about what it does not allow.
+    pub async fn send_trade(&mut self, request: TradeRequest) -> ClientResult<()> {
+        self.send(&request.to_wire_bytes()).await
+    }
+
+    /// Game phase: puts an item into a storage of the account, takes one out or moves it in there. The server answers with
+    /// what lies where then, with a chat line, or stays silent. The storages are opened and closed with chat commands.
+    pub async fn send_storage(&mut self, request: StorageRequest) -> ClientResult<()> {
+        self.send(&request.to_wire_bytes()).await
+    }
+
+    /// Game phase: asks for something about the character's party. What came of it is told to all its members; what is not
+    /// allowed is refused with a chat line or silently.
+    pub async fn send_party(&mut self, request: PartyRequest) -> ClientResult<()> {
+        self.send(&request.to_wire_bytes()).await
     }
 
     /// Game phase: throws `count` of the item at `place` onto the ground at the character's feet, where anybody

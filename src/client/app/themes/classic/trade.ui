@@ -1,0 +1,45 @@
+// trade, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/exchangedialog_new.py (hyunasf-tools classic-theme).
+window#trade {
+    panel#board.board {
+        panel#title-bar.title-bar {
+            button#close.close-button { tooltip "@UI_CLOSE" }
+            text#title "@EXCHANGE_TITLE"
+        }
+        image#middle-bar
+        panel#owner {
+            slots#own-items
+            button#own-cheque-button.parameter-slot-02 {
+                text#own-cheque "1234567"
+            }
+            button#own-gem-button.parameter-slot-02 {
+                text#own-gem "1234567"
+            }
+            button#own-gold-button.parameter-slot-02 {
+                text#own-gold "1234567"
+            }
+            button#own-accept-light.accept-button
+            button#accept-button { text.button-label "@EXCHANGE_ACCEPT" }
+            text#str-owner-gem "@GEM_SYSTEM_NAME"
+            text#str-owner-cheque "@CHEQUE_SYSTEM_UNIT_WON"
+            text#str-owner-yang "@CHEQUE_SYSTEM_UNIT_YANG"
+        }
+        panel#target {
+            slots#partner-items
+            image#target-gem {
+                text#partner-gem "1234567"
+            }
+            image#target-cheque {
+                text#partner-cheque "1234567"
+            }
+            image#target-money {
+                text#partner-gold "1234567"
+            }
+            button#partner-accept-light.accept-button
+            text#str-target-gem "@GEM_SYSTEM_NAME"
+            text#str-target-cheque "@CHEQUE_SYSTEM_UNIT_WON"
+            text#str-target-yang "@CHEQUE_SYSTEM_UNIT_YANG"
+        }
+        tooltip#item-tooltip.item-tooltip.thin-board { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+    }
+}

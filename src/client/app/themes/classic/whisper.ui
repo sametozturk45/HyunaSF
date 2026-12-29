@@ -1,0 +1,29 @@
+// whisper, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/whisperdialog.py (hyunasf-tools classic-theme).
+window#whisper-window {
+    panel#board.thin-board {
+        image#name-slot {
+            text#partner-name "@WHISPER_NAME"
+            input#address-input  // input_limit chr.CHARACTER_NAME_MAX_LEN, text "@WHISPER_NAME"
+        }
+        image#game-master-mark
+        button#ignorebutton { text.button-label "@WHISPER_BAN" }
+        button#reportviolentwhisperbutton { text.button-label "@WHISPER_REPORT" }
+        button#address-accept { text.button-label "@OK" }
+        button#minimize-button { tooltip "@MINIMIZE" }
+        button#close-button { tooltip "@CLOSE" }
+        scrollbar#whisper-scroll-bar {
+            button#whisper-scroll-bar-handle.thin-scroll-bar-handle
+            button#whisper-scroll-bar-up.thin-scroll-bar-up
+            button#whisper-scroll-bar-down.thin-scroll-bar-down
+        }
+        panel#edit-bar {
+            input#whisper-input  // input_limit 40, multi_line
+            button#whisper-send { text.button-label "@WHISPER_SEND" }
+        }
+        list#whisper-lines {
+            text#whisper-line.line
+        }
+        panel#whisper-grip
+    }
+}

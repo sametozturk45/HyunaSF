@@ -61,6 +61,7 @@ Başarılı bir kurulumun sonu şöyle görünür (çıktıda `Warning` / `HATA`
 ==> log/020_game_event.sql
 ==> log/030_chat_message.sql
 ==> log/040_management_action.sql
+==> log/050_retention.sql
 ==> log/900_grants.sql
 ==> Kullanicilar
 +-----------+------+-----------------------+
@@ -101,8 +102,8 @@ GRANT INSERT ON `hyn_log`.`management_action` TO `hyn_game`@`%`
 
 ### 3.1 `hyn_log`'u var olan bir sunucuya, silmeden kurma
 
-`hyn_log` başka şemaya bağlı olmadığı için var olan bir sunucuya da kurulabilir; betikler yalnız ekler, var olan
-şemalara dokunmaz.
+`hyn_log` başka şemaya bağlı olmadığı için var olan bir sunucuya da kurulabilir; betikler var olan
+şemalara dokunmaz. Kurulumdan sonra zamanlanmış işler `hyn_log`'un süresi dolan satırlarını siler (6.1, "Saklama süresi").
 
 **Çalışan yığın** (`src/docker-compose.yml`, MariaDB 10.6, `srv1_*`): kurulum aşağıdaki komutla değil,
 `tools/docker/mariadb/init/40_hyn_log.sh` ile yapılır. Adımlar: `docs/setup/infrastructure.md`, "Log veritabanı
@@ -161,6 +162,29 @@ docker run --rm --network host -e MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb:12.
     mariadb -h127.0.0.1 -P3307 -uroot -e "SELECT 1"
 ```
 
+Zamanlayıcı açık (`ON`) ve `hyn_log`'un iki silme işi kurulu olmalıdır:
+
+```bash
+MYSQL_PWD="$MARIADB_ROOT_PASSWORD" docker exec -e MYSQL_PWD hyunasf-db mariadb -uroot --table -e "
+    SELECT @@event_scheduler;
+    SELECT event_name, status, interval_value, interval_field, starts FROM information_schema.events
+    WHERE event_schema = 'hyn_log' ORDER BY event_name;"
+```
+
+```
++-------------------+
+| @@event_scheduler |
++-------------------+
+| ON                |
++-------------------+
++--------------------------------+---------+----------------+----------------+---------------------+
+| event_name                     | status  | interval_value | interval_field | starts              |
++--------------------------------+---------+----------------+----------------+---------------------+
+| ev_chat_message_delete_expired | ENABLED | 1              | HOUR           | 2026-01-01 00:40:00 |
+| ev_game_event_delete_expired   | ENABLED | 1              | HOUR           | 2026-01-01 00:10:00 |
++--------------------------------+---------+----------------+----------------+---------------------+
+```
+
 ## 5. Kullanıcılar
 
 | Kullanıcı | Amaç | Yetki |
@@ -182,7 +206,7 @@ docker run --rm --network host -e MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb:12.
 src/db/scripts/mariadb/
 ├── KURULUM.md            bu rehber
 ├── docker-compose.yml    hyunasf-db sunucusu
-├── conf/hyunasf.cnf      sunucu ayarları (charset, collation, UTC, kilit zaman aşımları)
+├── conf/hyunasf.cnf      sunucu ayarları (charset, collation, UTC, kilit zaman aşımları, zamanlayıcı)
 ├── .env.example          parola şablonu (.env olarak kopyalanır)
 ├── rebuild.sh            sil + başlat + tüm scriptleri çalıştır + doğrula
 ├── _init/                sunucu seviyesi hazırlık (şemalardan önce çalışır)
@@ -196,6 +220,7 @@ src/db/scripts/mariadb/
     ├── 020_game_event.sql         hyn_log.game_event (oyun olayları)
     ├── 030_chat_message.sql       hyn_log.chat_message (sohbet ve bağırma)
     ├── 040_management_action.sql  hyn_log.management_action (yönetim aracının işlemleri)
+    ├── 050_retention.sql          süresi dolan kayıtları silen zamanlanmış işler
     └── 900_grants.sql             şemanın yetkileri
 ```
 
@@ -267,9 +292,12 @@ Ayrı bir log veritabanı kullanıcının kararıdır (2026-12-24); adı ve tabl
 | `LOGIN`, `LOGOUT` | Karakter oyuna girdi / çıktı | `detail`: çıkışta oturum süresi |
 | `ITEM_PICKUP`, `ITEM_DROP` | Oyuncu yerden aldı / yere attı | eşya kolonları |
 | `ITEM_LOOT` | Canavar ya da taş öldürülünce eşya düştü | eşya; `counterpart_vnum` = düşüren |
-| `ITEM_USE` | Oyuncu eşyayı kullandı | eşya |
+| `ITEM_USE` | Oyuncu eşyayı kullandı | eşya; sandık açılınca `detail` = içindekiler (ör. `-> 27001 x2, mob 101`) |
 | `ITEM_DELETE` | Oyuncu eşyayı sildi | eşya |
 | `ITEM_DESTROY` | Eşya oyuncu istemeden yok oldu (süresi doldu, yerde kaldı) | eşya; `detail` = neden |
+| `SAFEBOX_PUT` | Oyuncu depoya eşya koydu | eşya |
+| `SAFEBOX_GET` | Oyuncu depodan eşya aldı | eşya |
+| `MALL_GET` | Oyuncu nesne market deposundan eşya aldı | eşya |
 | `GOLD_CHANGE` | Başka bir olayın açıklamadığı para değişimi (yerden para, komut) | `gold_change`, `cheque_change`; `detail` = neden |
 | `TRADE_GIVE`, `TRADE_RECEIVE` | Ticaret tamamlandı: verilen / alınan her eşya ve para için bir satır | eşya ya da para; `counterpart_*`; `operation_id` |
 | `NPC_SHOP_BUY`, `NPC_SHOP_SELL` | NPC dükkânı | eşya, para; `counterpart_vnum` = NPC |
@@ -282,20 +310,22 @@ Ayrı bir log veritabanı kullanıcının kararıdır (2026-12-24); adı ve tabl
 
 - Para, onu doğuran olayın satırında durur: dükkân ya da ticaret için ayrıca `GOLD_CHANGE` yazılmaz (iki kez sayılır).
 - İki taraflı işlemde her tarafın kendi satırları vardır; hepsi aynı `operation_id` ve aynı `event_date`'i taşır.
+- Gaya için kolon yoktur: takasta miktarı `detail` içinde durur (ör. `gem -5`).
 
-**`chat_message`**: sohbet ve bağırma. `game_event`'ten ayrıdır: kişisel yazışmadır, saklama süresi ayrı belirlenebilsin.
+**`chat_message`**: sohbet ve bağırma. `game_event`'ten ayrıdır: kişisel yazışmadır, daha kısa saklanır.
 
 | Kolon | Tip | Boş? | Varsayılan | Açıklama |
 |---|---|---|---|---|
 | `id` | `BIGINT UNSIGNED` | hayır | `AUTO_INCREMENT` | PK |
 | `event_date` | `DATETIME(3)` | hayır | `UTC_TIMESTAMP(3)` | Mesajın anı (UTC) |
-| `chat_type` | `VARCHAR(16)` ascii_bin | hayır | | `TALK`, `SHOUT`, `PARTY`, `GUILD`, `WHISPER` |
+| `chat_type` | `VARCHAR(16)` ascii_bin | hayır | | `TALK`, `SHOUT`, `PARTY`, `GUILD` |
 | `account_id`, `character_id`, `character_name` | `game_event` ile aynı | evet | `NULL` | Yazan |
 | `channel`, `core_name`, `ip_address`, `map_index` | `game_event` ile aynı | evet | `NULL` | Nereden yazıldığı |
-| `receiver_character_id`, `receiver_name` | `BIGINT UNSIGNED`, `VARCHAR(24)` | evet | `NULL` | Yalnız `WHISPER`: alıcı |
+| `receiver_character_id`, `receiver_name` | `BIGINT UNSIGNED`, `VARCHAR(24)` | evet | `NULL` | Kullanılmıyor, her zaman `NULL` (aşağıda) |
 | `message` | `VARCHAR(512)` | hayır | | Mesajın metni |
 
-- `WHISPER` (özel mesaj) kaydedilsin mi kararı kullanıcınındır; karar gelene kadar sunucu bu türü yazmaz.
+- Fısıltılar (özel mesaj, `WHISPER`) **kaydedilmez** (karar: kullanıcı, 2026-12-28). Alıcı kolonları karardan önce
+  kondu; kullanılmaz.
 
 **`management_action`**: yönetim aracından yapılan işlemler (kim, ne yaptı). Oyun içi GM komutları buraya değil
 `game_event`'e yazılır.
@@ -326,10 +356,24 @@ Yönetim aracı günlükleri `hyn_read` ile okur, kendi işlemini `hyn_super` il
 index kullanır. Metin araması `LIKE '%...%'` ile yapılır ve satırları tarar: her zaman bir zaman aralığı, karakter ya
 da türle birlikte ve `LIMIT` ile kullanılır.
 
-**Saklama süresi (kullanıcının kararı bekleniyor; silme işi kurulmadı).** Öneri: `game_event` 180 gün, `chat_message`
-30 gün, `management_action` süresiz. Silme, `event_date` index'iyle küçük parçalar hâlinde yapılabilir
-(`DELETE ... WHERE event_date < ... ORDER BY event_date LIMIT 5000`, satır kalmayana kadar). Tablolar bölümlenmedi:
-bölümleme her ay yeni bölüm açan bir iş ister ve zaman koşulu olmayan aramaları yavaşlatır.
+**Saklama süresi** (karar: kullanıcı, 2026-12-28). Süresi dolan satırları `log/050_retention.sql`'in kurduğu
+zamanlanmış işler (`EVENT`) siler:
+
+| Tablo | Süre | İş | Ne zaman |
+|---|---|---|---|
+| `game_event` | 90 gün | `ev_game_event_delete_expired` | her saatin 10. dakikası |
+| `chat_message` | 30 gün | `ev_chat_message_delete_expired` | her saatin 40. dakikası |
+| `management_action` | süresiz | yok | hiç silinmez |
+
+- Silme `event_date` index'iyle, en eskiden başlayarak, 5.000 satırlık parçalarla yapılır. Her parça kendi işlemidir ve
+  aralarında yarım saniye beklenir. Bir çalışma en çok 100.000 satır siler (tablo başına günde 2,4 milyon); artan,
+  sonraki saatlere kalır.
+- Bir satır 5 saniyeden uzun kilitliyse o çalışma biter, hata sunucunun loguna düşer, sonraki saat yeniden denenir.
+- Zamanlayıcı açık olmalıdır (`event_scheduler = ON`): bu sunucuda `conf/hyunasf.cnf`, çalışan yığında
+  `src/docker-compose.yml`. Kapalıysa hiçbir şey silinmez.
+- Süreyi değiştirmek için betikteki `INTERVAL` değiştirilir ve betik yeniden çalıştırılır (`CREATE OR REPLACE`).
+- Silme veritabanı dosyasını küçültmez; boşalan yer yeni kayıtlar için kullanılır, dosyanın büyümesi durur.
+- Tablolar bölümlenmedi: bölümleme her ay yeni bölüm açan bir iş ister ve zaman koşulu olmayan aramaları yavaşlatır.
 
 **Uygulamadan beklenenler**
 
@@ -391,6 +435,7 @@ CONSTRAINT ck_item_random_apply_0 CHECK (
 - Script başında ne yaptığını anlatan bir açıklama bloğu bulunur.
 - Her şema klasörü `010_database.sql` ile başlar ve `900_grants.sql` ile biter. Yetki betikleri `9xx`
   numarasında kalır; `log/` için nedeni 3.1'dedir.
+- Zamanlanmış iş (`EVENT`) adları: `ev_<tablo>_<iş>`; tablolarından sonra numaralanır.
 - Constraint adları: `uq_<tablo>_<kolon>`, `fk_<tablo>_<hedef>`, `ck_<tablo>_<kolon>`, `ix_<tablo>_<kolon>`.
   Primary key'e isim verilmez (MariaDB'de adı her zaman `PRIMARY`'dir).
 
@@ -402,4 +447,5 @@ CONSTRAINT ck_item_random_apply_0 CHECK (
 | `... yalnizca A-Z a-z 0-9 . _ - icerebilir` | Parolada izin verilmeyen karakter var; değiştirin |
 | `Sunucu hazir olmadi` | `docker logs hyunasf-db` |
 | `port is already allocated` | `.env` içinde `HYUNASF_DB_HOST_PORT` değerini değiştirin |
+| Eski günlük satırları silinmiyor | `SELECT @@event_scheduler` `ON` mu, işler kurulu mu (4. adım); hata için sunucunun logunda `Event Scheduler` satırları |
 | `parola degiskenleri tanimli degil` | `_init/010_users.sql` doğrudan çalıştırılmış; `rebuild.sh` kullanın |

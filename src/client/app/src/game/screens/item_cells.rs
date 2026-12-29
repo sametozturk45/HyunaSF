@@ -89,6 +89,8 @@ pub enum InventoryRequest {
     ToggleSpecialInventory,
     /// The window of the dragon stones is to be shown when it is hidden and hidden when it is shown.
     ToggleDragonSoul,
+    /// The mall, where bought items wait, is to be opened when it is closed and closed when it is open.
+    ToggleMall,
     /// The wiki window is to be shown when it is hidden and hidden when it is shown.
     ToggleWiki,
 }
@@ -158,12 +160,8 @@ impl ShownItems {
         self.items.iter().find(|item| item.cell == cell)
     }
 
-    /// Writes the items that lie in `part` into it, and which of its cells it shows.
-    pub fn write_part(&self, view: &mut ScreenView, part: ItemPart) {
-        self.write_part_dimming(view, part, |_| false);
-    }
-
-    /// [`Self::write_part`], with the items of the cells `is_held_back` names shown as held back (dimmed).
+    /// Writes the items that lie in `part` into it, and which of its cells it shows. The items of the cells
+    /// `is_held_back` names are shown as held back (dimmed).
     pub fn write_part_dimming(&self, view: &mut ScreenView, part: ItemPart, is_held_back: impl Fn(u16) -> bool) {
         view.set_first_shown_cell(part.id, usize::from(part.first_shown_cell - part.first_cell));
         let slot_items = self.items.iter().filter(|item| part.holds(item.cell)).map(|item| SlotItem {

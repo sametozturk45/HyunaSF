@@ -24,6 +24,9 @@
 //! * [`skill_book`] (pure): which skills the skill page lists and how their training is shown.
 //! * [`skill_tooltip`] (pure): what the pointer on a skill says, with the numbers of the skill at its level.
 //! * [`shop`] (pure): what choosing an item in a shop means, what it costs and what a shopkeeper pays.
+//! * [`storage`] (pure): what lies in the safebox and the mall, their chat lines and passwords.
+//! * [`party`] (pure): who is in the character's party, and what the character may do in it.
+//! * [`trade`] (pure): the table between two trading players, and what may be laid on it.
 //! * [`chat_history`] (pure): the sent chat lines the arrow keys of the chat input bring back.
 //! * [`chat_window`] (pure): whom a typed line is for, the colors of the chat and how its newest lines fade.
 //! * [`mouse_controls`] (pure): what the mouse buttons do in the world: walk and attack, attack until it falls, turn the camera.
@@ -63,6 +66,7 @@ pub mod monster_elements;
 pub mod mouse_controls;
 pub mod network;
 pub mod particle_effect;
+pub mod party;
 pub mod passing_effects;
 pub mod player_combat;
 pub mod player_movement;
@@ -78,4 +82,7 @@ pub mod skill_book;
 pub mod skill_tooltip;
 pub mod skill_use;
 pub mod scripted_input;
+pub mod storage;
+pub mod trade;
+pub mod whispers;
 pub mod world_state;

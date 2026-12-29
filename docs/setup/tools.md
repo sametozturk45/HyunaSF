@@ -901,10 +901,11 @@ sözleşmedir (`docs/client/ui.md`, "Kimlik sözleşmesi"); tablo elle düzenlen
 | `identifiers` | Üretilen kimlik -> yeni kimlik. Tabloda olmayan her kimlik üreticinin kuralıyla kalır |
 | `additional_parts` | Betikte olmayan, ekran mantığının istediği parçalar: `parent` (yeni adıyla üst parça), `kind`, isteğe bağlı `identifier`, `classes`, `text`. Üst parçanın son alt parçası olarak eklenir |
 | `tooltip_texts` | (Yeni) kimlik -> o parçanın betikteki ipucunun yerine geçen yazı (`{ "sort-button": "Otomatik düzenle" }`). Betikteki metin anahtarının Türkçesi yoksa kullanılır; parçanın yazılı bir ipucu olmalı |
+| `texts` | (Yeni) kimlik -> parçanın betikteki kendi yazısının yerine geçen yazı (`{ "str-owner-gem": "@GEM_SYSTEM_NAME" }`). Betik bir sözcüğü metin anahtarı yerine düz yazmışsa kullanılır; parçanın kendi yazısı olmalı |
 | `centered` | `true`: pencere betikteki konumu yerine ekranın ortasında açılır (orijinalde pencerenin Python sınıfı `SetCenterPosition` çağırır, döküm bunu görmez); eni ve boyu sabit olmalı. Soru / bilgi pencereleri böyledir |
 
 Üretim şu durumlarda hata verir ve hiçbir dosya yazmaz: tablodaki ekran dökümde yok, `source` klasöründe o ekran yok, tablodaki kaynak kimlik ekranda
-yok, `tooltip_texts` kimliği ekranda yok ya da yazılı ipucu taşımıyor, yeni ad başka bir kimlikle çakışıyor, iki ekran aynı dosya adına düşüyor, ek parçanın üst parçası yok ya da
+yok, `tooltip_texts` kimliği ekranda yok ya da yazılı ipucu taşımıyor, `texts` kimliği ekranda yok ya da kendi yazısı yok, yeni ad başka bir kimlikle çakışıyor, iki ekran aynı dosya adına düşüyor, ek parçanın üst parçası yok ya da
 kimliği zaten var, bilinmeyen anahtar / geçersiz ad.
 
 ```
@@ -940,7 +941,7 @@ window#inventory {
 | Alt komut | Ne yapar |
 |---|---|
 | `summary` | Kaynak başına kayıt sayıları, okunamayan dosyalar, veritabanı durumu |
-| `item <vnum>` | Düşüren canavarlar (şansla), içinde bulunduğu / açtığı gruplar, üretim tarifleri, görevler, satan NPC'ler, yükseltme zinciri, olası efsunlar |
+| `item <vnum>` | Düşüren canavarlar (şansla), içinden çıktığı sandıklar ve sandıksa içindekiler (şansla), üretim tarifleri, görevler, satan NPC'ler, yükseltme zinciri, olası efsunlar |
 | `mob <vnum>` | Düşürdükleri (şansla), doğduğu haritalar, bağlı görevler, sattıkları |
 
 `--no-database` veritabanına bağlanmaz. Veritabanı yanıt vermezse komut yine başarılıdır ve tek satır not düşer
@@ -956,7 +957,8 @@ window#inventory {
 | Yükseltme | `refine_proto` + item_proto'nun `REFINE` / yükseltilmiş vnum sütunları | `src/db/src/repository/boot.rs::load_refine_table` | zincir, Yang, malzemeler; `prob` tablo değeri |
 | Efsunlar | `item_attr`, `item_attr_rare` | `boot.rs::load_item_attr_table` / `load_item_rare_table` | seviye değerleri; `prob` tablo değeri |
 | Dükkanlar | `shop`, `shop_item` | `boot.rs::load_shop_table`; fiyat `hyunasf_game_service::shop` (eşyanın `GOLD` sütunu x adet) | satan NPC ve fiyat |
-| Sandık, üretim, karışım, balık | `special_item_group.txt`, `cube.txt`, `blend.txt`, `fishing.txt` | **yok** (Rust sunucusu bu dosyaları henüz okumuyor) | sayılar yorumlanmadan, "dosyadaki değer" olarak |
+| Sandıklar | `special_item_group.txt` | `hyunasf_game_service::treasure_chests` (`TreasureChests::parse`, `ChestGroup::roll`) | açılış başına yüzde |
+| Üretim, karışım, balık | `cube.txt`, `blend.txt`, `fishing.txt` | **yok** (Rust sunucusu bu dosyaları henüz okumuyor) | sayılar yorumlanmadan, "dosyadaki değer" olarak |
 
 Düşürme şansı (`game_data/drops.rs`; öldüren canavarla aynı seviyedeyken seviye farkı çarpanı %100'dür):
 
@@ -965,14 +967,26 @@ Düşürme şansı (`game_data/drops.rs`; öldüren canavarla aynı seviyedeyken
 - `kill` grubu: öldürme başına `40 000 / kill_drop` bir `drop` satırı gibi atılır, tutarsa satırlardan biri payına göre seçilir.
 - `etc_drop_item.txt`: canavarın `DROP_ITEM` sütunundaki eşya, dosyadaki şansla, `drop` satırı gibi.
 
+Sandık şansı (`game_data/chests.rs`; satırları sunucunun okuyucusu verir, F4.38a):
+
+- Türsüz grup: satırlardan **biri** çıkar; şans = değer / grubun değerlerinin toplamı.
+- `pct` grubu: her satır **ayrı ayrı** çıkar; şans = değer (bugünkü dosyada hepsi 100).
+- Sunucunun saymadığı satırlar (değeri 0, tekrarlanan ya da eksik sıradan sonrakiler) gösterilmez; okuyamadığı satır `summary`'de
+  "okunamadı" diye yazar (bugün yok).
+- Sandık, grubun numarasını taşıyan eşyanın türü `ITEM_GIFTBOX` ise sandıktır. Anahtarla açılan kutu (`ITEM_TREASURE_BOX`, bugün
+  yalnız 50012) da gösterilir ama sunucunun onu henüz açmadığı yazılır. Başka türden bir eşyayla numarası çakışan gruplar
+  (10000-10030 arasındaki zırh türü eşyalar, 50300, 70201) sandık sayılmaz; komut onları "aynı numaralı grup" diye dosyadaki sayılarla verir.
+
+Bir birim testi sunucunun `roll` zarını 200 000 kez atıp yüzdelerin tuttuğunu doğrular. JSON'da `chest` ve `in_chests` şansları
+taşır; `opens_groups` ve `in_groups` eskisi gibi dosyanın yorumsuz hâlidir.
+
 `DropTables` gruplarını dışarı açmadığı için araç aynı dosyaları sunucunun blok okuyucusuyla (`text_blocks::blocks`)
 okur; bir birim testi sunucunun kendi `roll_items` zarlarını 200 000 kez atıp yüzdelerin tuttuğunu doğrular. Sunucudan
-istenenler `docs/progress/tools-requests.md` dosyasındadır (sandık / cube / blend / fishing okuyucuları, `DropTables`
+istenenler `docs/progress/tools-requests.md` dosyasındadır (cube / blend / fishing okuyucuları, `DropTables`
 erişimi, yükseltme ve efsun kuralları).
 
 Henüz Rust'ta tanımlı olmayanlar: `refine_proto.prob` ve `item_attr.prob` yorumlanmaz; bir eşyanın efsun kümesi giyim
-bayrağının adından çıkarılır (`WEAR_BODY` -> `body` sütunu). Sandık ile içeriği arasındaki bağ veriden okunur: grubun
-`Vnum` değeri bir eşya numarasıysa o eşya sandıktır.
+bayrağının adından çıkarılır (`WEAR_BODY` -> `body` sütunu).
 
 Mevcut veri: 4 125 düşürme satırı (388 canavar), 94 haritada 615 canavar, 281 grup, 51 tarif, 7 karışım, 38 balık
 satırı; veritabanında 405 yükseltme tarifi, 53 + 20 efsun satırı, 333 dükkan satışı. Dizin debug derlemede ≈0,4 saniyede
@@ -1087,7 +1101,9 @@ Pencerenin uygulama kimliği (Wayland `app_id` / X11 sınıfı) `hyunasf-toolkit
 Arayüz oyunun `modern` temasının dilindedir: düz siyah zemin (temanın taş dokusu kullanıcı isteğiyle kullanılmaz, 2026-12-25), bronz köşe ve çizgiler, kan kırmızısı seçim, keskin köşeler.
 Renkler temanın `common.css` dosyasından, süsler `assets/` resimlerinden **derlerken** okunur (`ui/theme.rs`,
 `ui/ornaments.rs`); tema değişirse ToolKit yeniden derlenince onu izler. Açık tema aynı süslerin parşömen üstündeki hâlidir.
-Gezinme üst çubuktadır; dar pencerede sekmeler simgeye iner.
+Sayfa menüsü soldadır. Üst çubuğun en solundaki ☰ düğmesi (ya da `Ctrl+B`) onu genişletir (simge + ad) ya da daraltır
+(yalnız simge; ad üzerine gelince yazar). Seçim ayar dosyasında (`menu_expanded`) saklanır; seçim yapılana kadar 1100
+pikselden dar pencerede dar, genişte geniş açılır.
 
 ### Sayfalar
 
@@ -1111,8 +1127,8 @@ ama veritabanına henüz yazmadığı para ve silme değişikliklerini sayfa hem
 **Ayrıntı sayfaları** iki sekmelidir: *Genel* ve *Çeviriler* (17 dildeki ad, her biri kopyalanabilir). Genel sekmesi
 ilişki dizinini gösterir; eşya ya da canavar adı geçen her satır o kaydın sayfasını açar:
 
-- Eşya: **Sandık içeriği** (simge ızgarası; adet ve dosyadaki değer), **Nereden elde edilir** (düşüren canavarlar şans ve
-  "yaklaşık N öldürmede bir" ile, Boss rozeti; sandıklar; üretim tarifleri; satan NPC'ler ve fiyat; görev ödülleri; balık),
+- Eşya: **Sandık içeriği** (simge ızgarası; adet ve çıkma şansı; biri mi hepsi mi çıkar), **Nereden elde edilir** (düşüren canavarlar şans ve
+  "yaklaşık N öldürmede bir" ile, Boss rozeti; sandıklar şansla; üretim tarifleri; satan NPC'ler ve fiyat; görev ödülleri; balık),
   **Nerede kullanılır** (yükseltme / üretim malzemesi, görevler, karışım), **Yükseltme zinciri** (+0'dan sona yatay
   adımlar: Yang, `prob`, malzemeler), **Alabileceği efsunlar** (Türkçe adlar, 1-5. seviye değerleri, nadir efsunlar ayrı).
 - Canavar: **Düşürdükleri**, **Doğduğu haritalar** (adet, yeniden doğma süresi), **Sattıkları**, **İlgili görevler**.
@@ -1138,7 +1154,7 @@ ileri gider; üst çubukta aynı düğmeler vardır. Açılan pencereler `Esc` i
 tıklanarak kapanır. Tıklanabilen her şeyin üzerine gelme, basılı, klavye odağı (Tab; Enter / boşluk) ve devre dışı
 görünümü tek yerden gelir (`ui/widgets.rs`: `Interaction`).
 
-Üst çubukta açık sayfanın sekmesine tekrar tıklamak ayrıntıdan galeriye döner.
+Menüde açık sayfaya tekrar tıklamak ayrıntıdan galeriye döner.
 Veriler açılışta arka planda yüklenir (ilk kare hemen gelir, sayfalar yüklenene kadar iskelet gösterir). Dostça
 sayfalar veriyi `hyunasf-tools` kütüphanesinden doğrudan okur (`proto`, `quest`, `client_assets` modülleri).
 

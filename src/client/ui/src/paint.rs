@@ -20,6 +20,7 @@
 //! | `opacity` | 0..1 | fades everything the part itself draws |
 //! | `text-color` | color | color of a text part's letters (white without it) |
 //! | `font-size` | length | height of a text part's letters |
+//! | `text-wrap`, `line-height` | see `layout.rs` | the lines of a text that is broken into lines |
 //! | `text-align` | `start` `center` `end`, once (across) or twice (across, down) | where the text sits inside the part, within its `padding` |
 //! | `cell-background` | color | fills every cell of a `slots` grid |
 //! | `cell-border-color` | color | outlines every cell of a `slots` grid |
@@ -40,12 +41,19 @@
 //! A `tooltip` part is not drawn in place: [`tooltip_commands`] draws it at the pointer, `left` / `top` away
 //! from it, as large as its text and `padding`.
 
+use std::ops::Range;
+
 use crate::kinds;
 use crate::layout::{ContentMeasurer, DEFAULT_FONT_SIZE, LayoutRectangle};
 use crate::slots::{SlotGrid, SlotGridStyle, SlotItem, TooltipLine};
 use crate::structure::{ElementId, Structure};
 use crate::style::ComputedStyle;
+use crate::text_wrap::{self, WrappedText};
 use crate::value::Value;
+use crate::view::InputRule;
+
+/// What stands for every character of a secret input.
+const SECRET_CHARACTER: &str = "*";
 
 const WHITE: [f32; 4] = [1.0; 4];
 /// How much of an item stays visible in its cell while the user carries it at the pointer.
@@ -54,6 +62,9 @@ const CARRIED_ITEM_OPACITY: f32 = 0.4;
 const DEFAULT_TOOLTIP_OFFSET: [f32; 2] = [0.0, 20.0];
 /// Height of an empty tooltip line when the tooltip's style has no `gap`, at interface scale 1.
 const DEFAULT_TOOLTIP_GAP: f32 = 5.0;
+/// The layout rounds a part to whole pixels after its text was broken into lines; a line may be this much wider than the
+/// part by then without being broken anew.
+const LAYOUT_ROUNDING: f32 = 1.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum PaintContent {
@@ -113,6 +124,8 @@ pub struct PaintInput<'screen> {
     /// See [`crate::layout::hidden_elements`].
     pub hidden: &'screen [bool],
     pub texts: &'screen [Option<String>],
+    /// What each `input` part takes; the text of a secret one is drawn as stars.
+    pub input_rules: &'screen [InputRule],
     /// The color a list row gave a part's text; a part without one has the color of its style.
     pub text_colors: &'screen [Option<[f32; 4]>],
     pub slot_items: &'screen [Vec<SlotItem>],
@@ -399,26 +412,35 @@ impl Painter<'_, '_> {
         }
     }
 
-    /// The part's text, placed inside its rectangle (less the padding) by `text-align`. A text may reach beyond a
-    /// rectangle that is smaller than it: centered on a rectangle without width it is centered on a point.
+    /// The part's text, placed inside its rectangle (less the padding) by `text-align`, line by line when it is wrapped.
+    /// A text may reach beyond a rectangle that is smaller than it: centered on a rectangle without width it is centered
+    /// on a point.
     fn paint_text(&mut self, element: ElementId, style: &ComputedStyle, rectangle: LayoutRectangle, text: &str, opacity: f32) {
-        let (size_pixels, place) = (self.font_size(style), self.text_place(style, rectangle, text));
-        self.push(element, place, PaintContent::Text { text: text.to_owned(), size_pixels, color: faded(self.input.text_colors.get(element.index()).copied().flatten().or(style.color("text-color")).unwrap_or(WHITE), opacity) });
+        let size_pixels = self.font_size(style);
+        let color = faded(self.input.text_colors.get(element.index()).copied().flatten().or(style.color("text-color")).unwrap_or(WHITE), opacity);
+        for (line, place) in self.text_lines(style, rectangle, text) {
+            self.push(element, place, PaintContent::Text { text: text[line].to_owned(), size_pixels, color });
+        }
     }
 
     /// The caret of an `input` part: a thin line as high as the letters, before the `caret`th character of
     /// `text`.
     fn paint_caret(&mut self, element: ElementId, style: &ComputedStyle, rectangle: LayoutRectangle, text: &str, caret: usize, opacity: f32) {
-        let (size_pixels, place) = (self.font_size(style), self.text_place(style, rectangle, text));
-        let text_before: String = text.chars().take(caret).collect();
-        let width_before = if text_before.is_empty() { 0.0 } else { self.content_measurer.text_size(&text_before, size_pixels)[0] };
-        let line = LayoutRectangle { left: (place.left + width_before).round(), top: place.top, width: self.input.scale.max(1.0).round(), height: size_pixels };
+        let size_pixels = self.font_size(style);
+        let caret_byte = text.char_indices().nth(caret).map_or(text.len(), |(position, _)| position);
+        // The caret stands on the last line that begins at or before it: behind a break it is at the start of the new line.
+        let Some((line, place)) = self.text_lines(style, rectangle, text).into_iter().rfind(|(line, _)| line.start <= caret_byte) else { return };
+        // The blank at a break belongs to no line; before and behind it the caret stands at the end of the line.
+        let text_before = &text[line.start..caret_byte.min(line.end)];
+        let width_before = if text_before.is_empty() { 0.0 } else { self.content_measurer.text_size(text_before, size_pixels)[0] };
+        let caret_line = LayoutRectangle { left: (place.left + width_before).round(), top: place.top, width: self.input.scale.max(1.0).round(), height: size_pixels };
         let color = style.color("caret-color").or(style.color("text-color")).unwrap_or(WHITE);
-        self.push(element, line, PaintContent::Fill { color: faded(color, opacity), corner_radius: 0.0, edge_softness: 0.0 });
+        self.push(element, caret_line, PaintContent::Fill { color: faded(color, opacity), corner_radius: 0.0, edge_softness: 0.0 });
     }
 
-    /// Where `text` stands in a part at `rectangle`; see [`Self::paint_text`].
-    fn text_place(&self, style: &ComputedStyle, rectangle: LayoutRectangle, text: &str) -> LayoutRectangle {
+    /// The lines of `text` (byte ranges of it) and where each stands in a part at `rectangle`; see [`Self::paint_text`].
+    /// There is always at least one, for the caret of an empty input.
+    fn text_lines(&self, style: &ComputedStyle, rectangle: LayoutRectangle, text: &str) -> Vec<(Range<usize>, LayoutRectangle)> {
         let size_pixels = self.font_size(style);
         let [padding_top, padding_right, padding_bottom, padding_left] = style.side_lengths("padding").map(|side| side * self.input.scale);
         let (across, down) = match style.values("text-align") {
@@ -426,14 +448,20 @@ impl Painter<'_, '_> {
             [across] => (alignment_share(Some(across)), 0.0),
             _ => (0.0, 0.0),
         };
-        let (mut left, mut top) = (rectangle.left + padding_left, rectangle.top + padding_top);
-        let mut text_size = [rectangle.width, rectangle.height];
-        if across > 0.0 || down > 0.0 {
-            text_size = self.content_measurer.text_size(text, size_pixels);
-            left += (rectangle.width - padding_left - padding_right - text_size[0]) * across;
-            top += (rectangle.height - padding_top - padding_bottom - text_size[1]) * down;
-        }
-        LayoutRectangle { left: left.round(), top: top.round(), width: text_size[0], height: text_size[1] }
+        let (left, top) = (rectangle.left + padding_left, rectangle.top + padding_top);
+        let (free_width, free_height) = (rectangle.width - padding_left - padding_right, rectangle.height - padding_top - padding_bottom);
+        let Some(line_height) = text_wrap::wrapping_line_height(style, self.input.scale) else {
+            let mut place = LayoutRectangle { left: left.round(), top: top.round(), width: rectangle.width, height: rectangle.height };
+            if across > 0.0 || down > 0.0 {
+                let [width, height] = self.content_measurer.text_size(text, size_pixels);
+                place = LayoutRectangle { left: (left + (free_width - width) * across).round(), top: (top + (free_height - height) * down).round(), width, height };
+            }
+            return vec![(0..text.len(), place)];
+        };
+        let wrapped = WrappedText::new(text, free_width + LAYOUT_ROUNDING, size_pixels, line_height, self.content_measurer);
+        let top = top + (free_height - wrapped.size()[1]) * down;
+        let place_of = |(number, (_, width)): (usize, &(Range<usize>, f32))| LayoutRectangle { left: (left + (free_width - width) * across).round(), top: (top + number as f32 * wrapped.line_height).round(), width: *width, height: wrapped.line_height };
+        wrapped.lines.iter().enumerate().map(|line| (line.1.0.clone(), place_of(line))).collect()
     }
 }
 
@@ -453,8 +481,9 @@ pub fn paint_commands(input: &PaintInput<'_>, content_measurer: &dyn ContentMeas
             continue;
         }
         let text = input.texts.get(index).and_then(|text| text.as_deref()).filter(|_| kinds::shows_text(&element.kind) || kinds::takes_text(&element.kind));
+        let stars = text.filter(|_| input.input_rules.get(index).is_some_and(|rule| rule.is_secret)).map(|text| SECRET_CHARACTER.repeat(text.chars().count()));
         let first_command = painter.commands.len();
-        painter.paint_element(index, rectangle, text);
+        painter.paint_element(index, rectangle, stars.as_deref().or(text));
         for command in &mut painter.commands[first_command..] {
             command.clip = clip;
         }

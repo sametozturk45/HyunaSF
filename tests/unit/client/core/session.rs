@@ -20,3 +20,13 @@ fn a_refining_request_names_every_cell_of_the_window() {
     assert_eq!((close.len(), close[1]), (47, 1));
     assert!(close[2..].chunks(3).all(|place| place == [1, 0xff, 0xff]));
 }
+
+#[test]
+fn a_whisper_names_its_addressee_and_ends_with_a_nul_byte() {
+    let packet = whisper_packet("Cabbar", b"ho\xFE").unwrap();
+    assert_eq!((packet.len(), packet[0]), (28 + 4, 19));
+    assert_eq!(packet[1..3], [32, 0], "the length counts the fixed part, the text and its end");
+    assert_eq!(packet[3..10], *b"Cabbar\0");
+    assert_eq!(packet[28..], *b"ho\xFE\0");
+    assert!(whisper_packet("Cabbar", &[b'a'; 70_000]).is_err());
+}

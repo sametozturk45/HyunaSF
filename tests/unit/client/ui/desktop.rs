@@ -257,7 +257,7 @@ fn amount(desktop: &Desktop, dialog: ScreenHandle) -> String {
 fn an_input_takes_what_is_typed_while_it_has_the_keyboard() {
     let (mut desktop, inventory) = desktop_with_inventory();
     let mut view = view_of(DIALOG_STRUCTURE, DIALOG_STYLE);
-    view.set_input_rule("amount", InputRule { maximum_length: 3, digits_only: true });
+    view.set_input_rule("amount", InputRule { maximum_length: 3, digits_only: true, ..InputRule::default() });
     let dialog = desktop.open(view, ScreenRole::Window);
     desktop.layout(SURFACE, &FixedSizes);
     assert!(!desktop.holds_keyboard());
@@ -399,4 +399,26 @@ fn a_part_that_is_dragged_by_itself_tells_the_logic_how_far() {
     // Theme pixels: the surface's scale is 2.
     assert_eq!(desktop.take_events(), [InterfaceEvent::PartDragged { screen, part, distance: [2.0, -20.0] }]);
     assert_eq!(desktop.view(screen).unwrap().offset(), [0.0, 0.0]);
+}
+
+#[test]
+fn a_secret_input_shows_stars_and_the_tab_key_goes_around_the_shown_inputs() {
+    let mut view = view_of("window#dialog { input#first input#hidden input#second }", "* { position: absolute; }\n#dialog { left: 0; top: 0; width: 100; height: 50; }\ninput { left: 0; top: 0; width: 50; height: 20; }\n#hidden { display: none; }");
+    view.set_input_rule("second", InputRule { is_secret: true, ..InputRule::default() });
+    let mut desktop = Desktop::new();
+    let dialog = desktop.open(view, ScreenRole::Window);
+    desktop.layout(SURFACE, &FixedSizes);
+    assert!(!desktop.focus_next_input(), "no input has the keyboard");
+    desktop.focus_input(dialog, "first");
+    desktop.text_typed("ad");
+    assert!(desktop.focus_next_input());
+    desktop.text_typed("şey");
+    desktop.layout(SURFACE, &FixedSizes);
+    let view = desktop.view(dialog).unwrap();
+    let texts: Vec<String> = view.paint(&FixedSizes).into_iter().filter_map(|command| if let PaintContent::Text { text, .. } = command.content { Some(text) } else { None }).collect();
+    assert_eq!(texts, ["ad", "***"]);
+    assert_eq!(view.text("second"), Some("şey"), "the logic reads what was typed");
+    desktop.focus_next_input();
+    desktop.text_typed("!");
+    assert_eq!(desktop.view(dialog).unwrap().text("first"), Some("ad!"));
 }

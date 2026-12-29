@@ -1716,6 +1716,25 @@ mod special_pages {
     }
 
     #[test]
+    fn what_lies_on_the_table_of_a_trade_stays_where_it_is() {
+        let tables = tables();
+        let mut character = warrior_with(vec![carried(1, 3, BOOK, 1), carried(2, 30, POTION, 5), carried(3, 40, POTION, 9)], &tables);
+        character.inventory.set_offered([1, 2].into());
+        assert!(character.collect_special_items(&ids(), Some(&tables)).packets.is_empty());
+        character.sort_inventory(0..180, Instant::now(), Some(&tables));
+        assert_eq!(places(&character), [(1, 3, 1), (2, 30, 5), (3, 0, 9)]);
+    }
+
+    #[test]
+    fn collected_items_do_not_join_a_stack_on_the_table_of_a_trade() {
+        let tables = tables();
+        let mut character = warrior_with(vec![carried(1, 0, STONE, 10), carried(2, 360, STONE, 5)], &tables);
+        character.inventory.set_offered([2].into());
+        character.collect_special_items(&ids(), Some(&tables));
+        assert_eq!(places(&character), [(1, 361, 10), (2, 360, 5)]);
+    }
+
+    #[test]
     fn the_dead_do_not_sort() {
         let tables = tables();
         let mut character = warrior_with(vec![carried(2, 30, POTION, 5)], &tables);
@@ -1790,4 +1809,46 @@ fn the_dead_the_poisoned_and_the_bleeding_get_nothing_back() {
         assert_eq!(character.recover_spell_points(Activity::Resting).is_some(), recovers, "affect flag {flag}");
         assert_eq!(character.recover_hit_points(Activity::Resting).is_some(), recovers, "affect flag {flag}");
     }
+}
+
+/// Original `ComputeRolePoint`: the tanker of a party is harder to kill, as long as it is the tanker.
+#[test]
+fn the_role_in_a_party_adds_to_the_points_and_the_party_is_seen() {
+    let mut character = warrior();
+    let (alone, tanker) = (character.max_hit_points(), RoleBonuses { hit_points: 100, ..RoleBonuses::default() });
+    assert_eq!(character.character_add_packet().state_flag, 0);
+    assert!(!character.set_party(Some(tanker)).expect("it is in a party now").is_empty());
+    assert_eq!(character.max_hit_points(), alone + 100);
+    assert_eq!(character.character_add_packet().state_flag, ADD_CHARACTER_STATE_PARTY as u8);
+    assert_eq!(character.set_party(Some(tanker)), None, "nothing new");
+    assert!(character.set_party(None).is_some());
+    assert_eq!((character.max_hit_points(), character.character_add_packet().state_flag), (alone, 0));
+}
+
+#[test]
+fn a_weapon_is_handed_over_only_when_the_costume_on_it_finds_room() {
+    use hyunasf_protocol::generated::constants::{COSTUME_WEAPON, ITEM_COSTUME, ITEM_WEAPON, WEARABLE_WEAPON};
+    use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem};
+    let sword = ItemTable { vnum: 10, kind: ITEM_WEAPON as u8, wear_flags: WEARABLE_WEAPON, size: 2, ..ItemTable::default() };
+    let skin = ItemTable { vnum: 40_101, kind: ITEM_COSTUME as u8, sub_type: COSTUME_WEAPON as u8, size: 2, ..ItemTable::default() };
+    let potion = ItemTable { vnum: 101, size: 1, ..ItemTable::default() };
+    let tables = BootTables { items: [(10, sword), (40_101, skin), (101, potion)].into(), ..BootTables::default() };
+    let worn = |id, cell: u8, vnum| PlayerItem { id, window: WINDOW_EQUIPMENT, pos: u16::from(cell), vnum, count: 1, ..PlayerItem::default() };
+    let weapon_slot = (WINDOW_EQUIPMENT, u16::from(equipment::WEAR_WEAPON));
+    let dressed = vec![worn(1, equipment::WEAR_WEAPON, 10), worn(2, equipment::WEAR_COSTUME_WEAPON, 40_101)];
+
+    let mut character = warrior();
+    character.inventory.load(dressed.clone(), Some(&tables));
+    let (item, change) = character.hand_over_item(weapon_slot, &tables);
+    assert_eq!((item.map(|item| item.id), character.inventory.len()), (Some(1), 1));
+    assert!(change.destroys.is_empty(), "it changes hands, it is not deleted");
+    assert_eq!(change.saves.iter().map(|item| (item.id, item.window)).collect::<Vec<_>>(), [(2, WINDOW_INVENTORY)]);
+
+    // Every carried cell is taken, the costume pages too: the costume stays on, and the weapon with it.
+    let mut character = warrior();
+    let full = (0..1080).chain(SpecialInventoryKind::Costumes.cells()).map(|cell| PlayerItem { id: 100 + u32::from(cell), window: WINDOW_INVENTORY, pos: cell, vnum: 101, count: 1, ..PlayerItem::default() });
+    character.inventory.load(dressed.into_iter().chain(full).collect(), Some(&tables));
+    let (item, change) = character.hand_over_item(weapon_slot, &tables);
+    assert_eq!((item, change.info_line), (None, Some(NO_ROOM_LINE)));
+    assert!(character.inventory.get(weapon_slot).is_some());
 }

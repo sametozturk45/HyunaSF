@@ -1,0 +1,51 @@
+/* whisper, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: uiscript/whisperdialog.py (hyunasf-tools classic-theme).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* Basılıp sürüklenince pencereyi taşıyan parçalar (orijinalde `movable` + `attach`). */
+#whisper-window, #board, #name-slot, #game-master-mark { drag: window; }
+
+/* --- whisper --- */
+
+#whisper-window { left: 0; top: 0; width: 280; height: 200; }
+#board { left: 0; top: 0; width: 280; height: 200; }
+#name-slot { left: 10; top: 10; image: "d:/ymir work/ui/public/Parameter_Slot_05.sub"; }
+#partner-name { left: 3; top: 3; }
+#address-input { left: 3; top: 3; width: 120; height: 17; }
+#game-master-mark { left: 206; top: 6; width: 49; height: 25; image: "locale/tr/effect/ymirred.tga"; }
+#ignorebutton { left: 145; top: 10; image: "d:/ymir work/ui/public/small_thin_button_01.sub"; }
+#ignorebutton:hover { image: "d:/ymir work/ui/public/small_thin_button_02.sub"; }
+#ignorebutton:pressed, #ignorebutton:selected { image: "d:/ymir work/ui/public/small_thin_button_03.sub"; }
+#reportviolentwhisperbutton { left: 145; top: 10; image: "d:/ymir work/ui/public/large_button_01.sub"; }
+#reportviolentwhisperbutton:hover { image: "d:/ymir work/ui/public/large_button_02.sub"; }
+#reportviolentwhisperbutton:pressed { image: "d:/ymir work/ui/public/large_button_03.sub"; }
+#address-accept { left: 145; top: 10; image: "d:/ymir work/ui/public/small_thin_button_01.sub"; }
+#address-accept:hover { image: "d:/ymir work/ui/public/small_thin_button_02.sub"; }
+#address-accept:pressed { image: "d:/ymir work/ui/public/small_thin_button_03.sub"; }
+#minimize-button { left: 239; top: 12; image: "d:/ymir work/ui/public/minimize_button_01.sub"; }
+#minimize-button:hover { image: "d:/ymir work/ui/public/minimize_button_02.sub"; }
+#minimize-button:pressed { image: "d:/ymir work/ui/public/minimize_button_03.sub"; }
+#close-button { left: 256; top: 12; image: "d:/ymir work/ui/public/close_button_01.sub"; }
+#close-button:hover { image: "d:/ymir work/ui/public/close_button_02.sub"; }
+#close-button:pressed { image: "d:/ymir work/ui/public/close_button_03.sub"; }
+#whisper-scroll-bar { left: 255; top: 35; width: 17; height: 120; }
+#whisper-scroll-bar-handle { top: 17; }
+#edit-bar { left: 10; top: 140; width: 262; height: 50; background: #00000077; }
+#whisper-input { left: 5; top: 5; width: 210; height: 40; }
+#whisper-send { left: 200; top: 10; image: "d:/ymir work/ui/public/xlarge_thin_button_01.sub"; }
+#whisper-send:hover { image: "d:/ymir work/ui/public/xlarge_thin_button_02.sub"; }
+#whisper-send:pressed { image: "d:/ymir work/ui/public/xlarge_thin_button_03.sub"; }
+
+/* Ekran mantığının parçalara verdiği sınıflar (orijinalde Python başka resim yükler ya da parçayı taşır). */
+#whisper-window { width: auto; height: auto; }
+#board { width: 100%; height: 100%; }
+#ignorebutton, #reportviolentwhisperbutton { display: none; }
+#minimize-button { left: 100%; margin: 0 0 0 -42; }
+#close-button { left: 100%; margin: 0 0 0 -24; }
+#whisper-lines { left: 20; top: 36; right: 30; bottom: 64; }
+#whisper-lines .line { position: flow; text-wrap: wrap; line-height: 15; }
+#whisper-scroll-bar { left: 100%; bottom: 65; margin: 0 0 0 -25; height: auto; }
+#edit-bar { top: auto; right: 8; bottom: 10; width: auto; }
+#whisper-input { right: 67; width: auto; text-wrap: wrap; line-height: 13; }
+#whisper-send { left: 100%; margin: 0 0 0 -62; }
+#whisper-grip { right: 0; bottom: 0; width: 20; height: 20; drag: part; }

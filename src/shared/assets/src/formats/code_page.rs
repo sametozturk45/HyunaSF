@@ -1,4 +1,4 @@
-//! Decoding the client's localised text to `String`. The client stores the text of every language in that language's
+//! Decoding the client's localised text to `String`, and encoding what the player typed for the server. The client stores the text of every language in that language's
 //! single byte Windows code page (the binary proto tables and the `locale/<language>/*.txt` files alike); nothing in
 //! the packs is UTF-8, but [`TextEncoding::detect`] still recognises it so a re-encoded file keeps working.
 //!
@@ -75,6 +75,23 @@ impl CodePage {
     /// do), never an error.
     pub fn decode(self, bytes: &[u8]) -> String {
         self.encoding().decode_without_bom_handling(bytes).0.into_owned()
+    }
+
+    /// Encodes `text`, the other way round of [`Self::decode`]; a character the code page does not have becomes `?`.
+    pub fn encode(self, text: &str) -> Vec<u8> {
+        let mut encoder = self.encoding().new_encoder();
+        // Every character is one byte in these code pages, a replaced one too.
+        let mut bytes = Vec::with_capacity(text.len());
+        let mut rest = text;
+        while !rest.is_empty() {
+            bytes.reserve(rest.len());
+            let (result, read_length) = encoder.encode_from_utf8_to_vec_without_replacement(rest, &mut bytes, true);
+            rest = &rest[read_length..];
+            if let encoding_rs::EncoderResult::Unmappable(_) = result {
+                bytes.push(b'?');
+            }
+        }
+        bytes
     }
 }
 

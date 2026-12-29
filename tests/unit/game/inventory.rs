@@ -149,3 +149,14 @@ fn a_new_item_opens_the_free_sockets_its_table_gives() {
     assert_eq!(new_item(19, 1, Some(&tables)).sockets, [1; 6], "never more than six");
     assert_eq!(new_item(19, 1, None).sockets, [0; 6]);
 }
+
+#[test]
+fn nothing_joins_a_stack_that_lies_on_the_table_of_a_trade() {
+    let mut inventory = Inventory::default();
+    inventory.load(vec![item(1, WINDOW_INVENTORY, 4, 11), item(2, WINDOW_INVENTORY, 5, 11)], Some(&tables_knowing(&[11])));
+    assert_eq!(inventory.stack_with_room(11, 1, 200), Some((WINDOW_INVENTORY, 4)));
+    inventory.set_offered([1].into());
+    assert_eq!(inventory.stack_with_room(11, 1, 200), Some((WINDOW_INVENTORY, 5)));
+    inventory.set_offered(BTreeSet::new());
+    assert_eq!(inventory.stack_with_room(11, 1, 200), Some((WINDOW_INVENTORY, 4)));
+}

@@ -157,7 +157,7 @@ fn a_part_the_logic_says_is_not_full_keeps_that_share_of_its_size() {
 
 #[test]
 fn a_part_takes_the_size_of_what_the_program_draws_in_it_where_its_style_is_silent() {
-    let mut view = view_of("window#map { panel#picture panel#fixed }", "#map { position: absolute; left: 10; top: 20; padding: 5; }\n#fixed { width: 40; height: 30; }");
+    let mut view = view_of("window#map { panel#picture panel#fixed }", "#map { position: absolute; left: 10; top: 20; padding: 5; }\n#fixed { width: 40; height: 30; }\n#picture { height: auto; }");
     let (map, picture, fixed) = (view.structure().find("map").unwrap(), view.structure().find("picture").unwrap(), view.structure().find("fixed").unwrap());
     assert_eq!(view.rectangle(picture).width, 0.0, "nothing to draw yet");
     view.set_content_size("picture", Some([171.0, 214.0]));

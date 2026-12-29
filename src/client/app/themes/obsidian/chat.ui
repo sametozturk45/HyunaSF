@@ -14,6 +14,7 @@ window#chat {
         panel#chat-input-bar {
             button#chat-mode.chip { text#chat-mode-name }
             input#chat-input
+            button#chat-whisper.chip { image#chat-whisper-icon  tooltip "@CHAT_SEND_MEMO" }
             button#chat-send.chip-primary { text "›" tooltip "@CHAT_SEND_CHAT" }
         }
     }

@@ -25,6 +25,10 @@ name = "database_character_flow"
 path = "database/character_flow.rs"
 
 [[test]]
+name = "database_core_relay_flow"
+path = "database/core_relay_flow.rs"
+
+[[test]]
 name = "database_event_manager_flow"
 path = "database/event_manager_flow.rs"
 
@@ -113,8 +117,24 @@ name = "in_game_client_handshake"
 path = "in-game/client_handshake.rs"
 
 [[test]]
+name = "in_game_client_party"
+path = "in-game/client_party.rs"
+
+[[test]]
 name = "in_game_client_session"
 path = "in-game/client_session.rs"
+
+[[test]]
+name = "in_game_client_storage"
+path = "in-game/client_storage.rs"
+
+[[test]]
+name = "in_game_client_trade"
+path = "in-game/client_trade.rs"
+
+[[test]]
+name = "in_game_client_whisper"
+path = "in-game/client_whisper.rs"
 
 [[test]]
 name = "in_game_client_world"
@@ -165,6 +185,10 @@ name = "inventory_attributes"
 path = "inventory/attributes.rs"
 
 [[test]]
+name = "inventory_chests"
+path = "inventory/chests.rs"
+
+[[test]]
 name = "inventory_items"
 path = "inventory/items.rs"
 
@@ -175,6 +199,10 @@ path = "inventory/random_bonuses.rs"
 [[test]]
 name = "inventory_refine"
 path = "inventory/refine.rs"
+
+[[test]]
+name = "inventory_safebox"
+path = "inventory/safebox.rs"
 
 [[test]]
 name = "inventory_stones"
@@ -229,6 +257,10 @@ name = "player_natural_recovery"
 path = "player/natural_recovery.rs"
 
 [[test]]
+name = "player_party"
+path = "player/party.rs"
+
+[[test]]
 name = "player_persistence"
 path = "player/persistence.rs"
 
@@ -237,12 +269,24 @@ name = "player_pets"
 path = "player/pets.rs"
 
 [[test]]
+name = "player_trade"
+path = "player/trade.rs"
+
+[[test]]
+name = "player_whisper"
+path = "player/whisper.rs"
+
+[[test]]
 name = "quest_boot"
 path = "quest/boot.rs"
 
 [[test]]
 name = "quest_dialogue"
 path = "quest/dialogue.rs"
+
+[[test]]
+name = "quest_party_kill"
+path = "quest/party_kill.rs"
 
 [dev-dependencies]
 anyhow.workspace = true

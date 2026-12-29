@@ -7,11 +7,12 @@ use std::collections::{HashMap, VecDeque};
 use glam::Vec2;
 use hyunasf_client::events::{ItemPlace, ItemProperties, ServerEvent, SkillRank};
 use hyunasf_client::session::PlayedCharacter;
-use hyunasf_protocol::generated::constants::{CHAR_TYPE_MONSTER, CHAR_TYPE_NPC, CHAR_TYPE_PC, CHAR_TYPE_STONE, CHAR_TYPE_WARP, CHAT_TYPE_COMMAND, CHAT_TYPE_INFO, FUNC_ATTACK, FUNC_COMBO, FUNC_MOB_SKILL, FUNC_MOVE, FUNC_SKILL};
+use hyunasf_protocol::generated::constants::{ADD_CHARACTER_STATE_PARTY, CHAR_TYPE_MONSTER, CHAR_TYPE_NPC, CHAR_TYPE_PC, CHAR_TYPE_STONE, CHAR_TYPE_WARP, CHAT_TYPE_COMMAND, CHAT_TYPE_INFO, CHAT_TYPE_NOTICE, FUNC_ATTACK, FUNC_COMBO, FUNC_MOB_SKILL, FUNC_MOVE, FUNC_SKILL};
 use hyunasf_assets::formats::motion::motion_names::{MotionName, motion_name};
 use hyunasf_assets::formats::motion::player_motion_table::PlayerRace;
 
 use super::dragon_soul::deck_of_affect;
+use super::party::Party;
 use super::emotions::{MEETING_DELAY_SECONDS, MEETING_DISTANCE, MeetingForEmotion, ShownEmotion, meeting_place, motions_for_two, shown_emotion};
 use super::monster_elements::ElementStrengths;
 use super::player_movement::run_speed;
@@ -65,6 +66,8 @@ pub mod point_type {
     pub const ATTACK_GRADE_BONUS: u8 = 95;
     /// Won, the second currency (`POINT_CHEQUE`); one won is worth `YANG_PER_CHEQUE` yang.
     pub const CHEQUE: u8 = 145;
+    /// Gaya (`POINT_GEM`), which only a trade shows so far.
+    pub const GEM: u8 = 182;
 }
 
 /// How many 32 bit words the visible conditions of an actor take in the packets (`CAffectFlagContainer`).
@@ -211,6 +214,8 @@ pub struct Actor {
     /// The lasting conditions everybody can see on the actor, one bit each (`dwAffectFlag`; bit numbers in
     /// [`affect_bit`]).
     pub affect_flags: [u32; AFFECT_FLAG_WORD_COUNT],
+    /// It is in a party, whichever (`ADD_CHARACTER_STATE_PARTY`).
+    pub is_in_party: bool,
     /// Whom the actor aims at, in the order its shots go to them.
     pub flight_targets: VecDeque<FlightTarget>,
 }
@@ -290,6 +295,8 @@ pub struct PlayerStatus {
     pub gold: i64,
     /// Won (`POINT_CHEQUE`).
     pub cheque: i64,
+    /// Gaya (`POINT_GEM`).
+    pub gem: i64,
     pub moving_speed: i64,
     pub attack_speed: i64,
     pub strength: i64,
@@ -324,6 +331,7 @@ impl PlayerStatus {
             point_type::MAXIMUM_SPELL_POINTS => &mut self.maximum_spell_points,
             point_type::GOLD => &mut self.gold,
             point_type::CHEQUE => &mut self.cheque,
+            point_type::GEM => &mut self.gem,
             point_type::MOVING_SPEED => &mut self.moving_speed,
             point_type::ATTACK_SPEED => &mut self.attack_speed,
             point_type::STRENGTH => &mut self.strength,
@@ -463,6 +471,13 @@ pub struct WorldState {
     active_stone_deck: Option<usize>,
     /// The emotions for two that were announced and are not shown yet (see [`Self::advance_meetings`]).
     meetings_for_emotion: Vec<MeetingForEmotion>,
+    /// The party of the played character.
+    party: Party,
+}
+
+/// Whether an actor with these `ADD_CHARACTER_STATE_*` bits is in a party.
+fn shows_party(state_flag: u8) -> bool {
+    u32::from(state_flag) & ADD_CHARACTER_STATE_PARTY != 0
 }
 
 impl WorldState {
@@ -480,6 +495,11 @@ impl WorldState {
     /// How far the played character has trained the skill `vnum`; untrained when the server said nothing of it.
     pub fn skill_rank(&self, vnum: u32) -> SkillRank {
         self.skill_ranks.get(vnum as usize).copied().unwrap_or_default()
+    }
+
+    /// The party of the played character; without members while it is in none.
+    pub fn party(&self) -> &Party {
+        &self.party
     }
 
     pub fn player(&self) -> Option<&PlayedCharacter> {
@@ -583,6 +603,11 @@ impl WorldState {
         self.push_chat_line(ChatLine { kind: CHAT_TYPE_INFO as u8, text, received_at: now });
     }
 
+    /// Adds a line that draws attention to something (`CHAT_TYPE_NOTICE`): a whisper came.
+    pub fn add_announcement(&mut self, text: String, now: f64) {
+        self.push_chat_line(ChatLine { kind: CHAT_TYPE_NOTICE as u8, text, received_at: now });
+    }
+
     fn push_chat_line(&mut self, line: ChatLine) {
         if self.chat_lines.len() == MAXIMUM_CHAT_LINES {
             self.chat_lines.pop_front();
@@ -658,6 +683,7 @@ impl WorldState {
                     actor.moving_speed = added.moving_speed;
                     actor.attack_speed = added.attack_speed;
                     actor.affect_flags = added.affect_flag;
+                    actor.is_in_party = shows_party(added.state_flag);
                     return;
                 }
                 let actor = Actor {
@@ -679,6 +705,7 @@ impl WorldState {
                     emotion_cue: None,
                     hit_sequence: 0,
                     affect_flags: added.affect_flag,
+                    is_in_party: shows_party(added.state_flag),
                     flight_targets: VecDeque::new(),
                 };
                 self.actors.insert(added.vid, actor);
@@ -698,8 +725,10 @@ impl WorldState {
                     actor.moving_speed = update.moving_speed;
                     actor.attack_speed = update.attack_speed;
                     actor.affect_flags = update.affect_flag;
+                    actor.is_in_party = shows_party(update.state_flag);
                 }
             }
+            ServerEvent::PartyNoticed(notice) => self.party.apply(&notice, self.player_vid()),
             ServerEvent::WalkModeChanged { vid, walks } => {
                 if let Some(actor) = self.actors.get_mut(&vid) {
                     actor.walks = walks;

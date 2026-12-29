@@ -453,3 +453,11 @@ fn a_shot_meets_the_bow_resistance_and_is_dodged_but_not_blocked_or_reflected() 
     assert_eq!((missed.damage, missed.flag), (0, DAMAGE_FLAG_DODGE));
     assert_eq!(missed.ailments, [Ailment::Poison], "rolled before the dodge");
 }
+
+#[test]
+fn the_attacker_of_a_party_hits_harder_before_its_percent_bonuses_count() {
+    let hit = |attacker: &AttackerProfile| melee_damage(attacker, &DefenderProfile::new(10, 0), &mut fastrand::Rng::with_seed(1));
+    let doubled = AttackerProfile { attack_bonus_percent: 100, ..steady() };
+    assert_eq!(hit(&AttackerProfile { party_attack_bonus: 60, ..steady() }), hit(&steady()) + 60);
+    assert_eq!(hit(&AttackerProfile { party_attack_bonus: 60, ..doubled }), hit(&doubled) + 120);
+}

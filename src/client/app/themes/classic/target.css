@@ -31,6 +31,15 @@
 #close-button:hover { image: "d:/ymir work/ui/ingame/btn_target_close_over.tga"; }
 #close-button:pressed { image: "d:/ymir work/ui/ingame/btn_target_close_down.tga"; }
 
+/* Oyuncu düğmeleri: orijinalde tahtanın hemen altındaki kutuda, 74 aralıkla ortalanır (playerBoard,
+   __ArrangeButtonPosition). Öbür düğmeler ve kutu henüz yok; fısıltı, ticaret ve grup için yapılabilecek tek şeyin düğmesi
+   yan yana durur (grubun düğmesi yoksa yeri boş kalır). */
+#whisper-button, #trade-button, .party-button { left: 50%; top: 60; margin: 0 0 0 -108; image: "d:/ymir work/ui/ingame/btn_target_normal.tga"; }
+#trade-button { margin: 0 0 0 -34; }
+.party-button { margin: 0 0 0 40; }
+#whisper-button:hover, #trade-button:hover, .party-button:hover { image: "d:/ymir work/ui/ingame/btn_target_over.tga"; }
+#whisper-button:pressed, #trade-button:pressed, .party-button:pressed { image: "d:/ymir work/ui/ingame/btn_target_down.tga"; }
+
 /* Duygu izni düğmesi (emoButton), yalnız seçili oyuncuda görünür. Orijinalde tahtanın altındaki oyuncu düğmeleri
    kutusunun sağ üstündedir (sağdan 20, kutunun 12 üstünde); o kutu henüz olmadığından tahtanın sağında durur. */
 #emotion-allow-button { left: 362; top: 22; image: "d:/ymir work/ui/ingame/btn_emo_normal.tga"; }

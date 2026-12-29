@@ -26,3 +26,8 @@
 #chat-input:focus { background: #19130f; border-color: $mint; }
 #chat-send { min-width: 36; padding: 4 10; }
 #chat-send text { font-size: 14; }
+/* Fısıltı penceresini açar. */
+#chat-whisper { min-width: 36; padding: 0 9; }
+#chat-whisper-icon { width: 18; height: 18; image: "theme:neo/assets/icon-letter.png"; color: $gold; pointer: none; }
+#chat-whisper:hover #chat-whisper-icon { color: #f5e6c4; }
+#chat-whisper:pressed #chat-whisper-icon { color: #201811; }

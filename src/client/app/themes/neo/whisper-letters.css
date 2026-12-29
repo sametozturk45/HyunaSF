@@ -1,0 +1,18 @@
+/* Mektuplar (neo): okunmamış olan mum mühürlü, okunmuş olan açıktır. Fareyi yalnız mektupların kendisi tutar. */
+#whisper-letters-area { position: absolute; right: 6; top: 30%; width: 280; height: 38%; pointer: none; }
+#whisper-letters { width: 100%; height: 100%; pointer: none; }
+/* Düğme içeriği kadardır; uzun ad sola doğru büyür. */
+.letter { align-self: end; direction: row; align: center; gap: 5; height: 34; margin: 0 0 5 0; }
+.letter .name { padding: 3 8; background: #171514e0; radius: 3; border-color: #44362a; font-size: 11; text-color: $muted; }
+.letter .envelope { width: 32; height: 28; image: "theme:neo/assets/letter-open.png"; pointer: none; }
+
+.letter.unread .name { background: #4c2420f0; border-color: #a2553f; text-color: #f5e6c4; }
+.letter.unread .envelope { image: "theme:neo/assets/letter-sealed.png"; }
+.letter.game-master .name { text-color: #ffb43c; }
+/* Yanıp sönmenin sönük yarısı. */
+.letter.blink .name { background: #2a1917e0; border-color: #5c3529; }
+.letter.blink .envelope { opacity: 0.4; }
+
+.letter:hover .name { background: $surface-raised; border-color: $mint; }
+.letter:hover .envelope { opacity: 1; }
+.letter:pressed .name { background: $mint; text-color: #201811; }

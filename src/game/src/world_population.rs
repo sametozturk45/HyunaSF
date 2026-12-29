@@ -15,6 +15,7 @@ use tracing::{info, warn};
 use crate::connection::now_ms;
 use crate::motion_data::MotionCatalog;
 use crate::drop_tables::DropTables;
+use crate::treasure_chests::{TREASURE_CHESTS_FILE_NAME, TreasureChests};
 use crate::population::SpawnCatalog;
 use crate::spawn_planner::plan_spawns;
 use crate::event_log;
@@ -37,18 +38,32 @@ async fn read_latin1(path: &Path) -> String {
     tokio::fs::read(path).await.map(|bytes| bytes.iter().map(|byte| char::from(*byte)).collect()).unwrap_or_default()
 }
 
-/// Reads the drop data (`mob_drop_item.txt`, `etc_drop_item.txt`); item fields are vnums or the item's original
-/// name.
-async fn load_drop_tables(group_dir: &Path, tables: &crate::boot_tables::BootTables) -> DropTables {
-    let (mob_drops, etc_drops) = (read_latin1(&group_dir.join("mob_drop_item.txt")).await, read_latin1(&group_dir.join("etc_drop_item.txt")).await);
+/// Finds the item a field of the group files names: a vnum or the item's original name.
+fn item_resolver(tables: &crate::boot_tables::BootTables) -> impl Fn(&str) -> Option<u32> + '_ {
     let by_name: std::collections::HashMap<Vec<u8>, u32> = tables.items.values().map(|item| (item.name.as_bytes().to_vec(), item.vnum)).collect();
-    let resolve = |field: &str| -> Option<u32> {
+    move |field: &str| {
         if let Some(vnum) = field.parse::<u32>().ok().filter(|vnum| tables.item(*vnum).is_some()) {
             return Some(vnum);
         }
         let bytes: Vec<u8> = field.chars().map(|character| character as u32 as u8).collect();
         by_name.get(&bytes).copied()
-    };
+    }
+}
+
+/// Reads what the chests hold (`special_item_group.txt`).
+async fn load_treasure_chests(group_dir: &Path, tables: &crate::boot_tables::BootTables) -> TreasureChests {
+    let text = read_latin1(&group_dir.join(TREASURE_CHESTS_FILE_NAME)).await;
+    let (chests, problems) = TreasureChests::parse(&text, &item_resolver(tables));
+    for problem in problems {
+        warn!(problem, "a row of the treasure chests is left out");
+    }
+    chests
+}
+
+/// Reads the drop data (`mob_drop_item.txt`, `etc_drop_item.txt`).
+async fn load_drop_tables(group_dir: &Path, tables: &crate::boot_tables::BootTables) -> DropTables {
+    let (mob_drops, etc_drops) = (read_latin1(&group_dir.join("mob_drop_item.txt")).await, read_latin1(&group_dir.join("etc_drop_item.txt")).await);
+    let resolve = item_resolver(tables);
     let (drops, skipped) = DropTables::parse(&mob_drops, &etc_drops, &resolve);
     if !skipped.is_empty() {
         warn!(count = skipped.len(), "drop lines name items that do not exist, they are skipped");
@@ -106,6 +121,9 @@ pub async fn run_population(context: Arc<ServiceContext>, map_dir: std::path::Pa
     let drops = load_drop_tables(&group_dir, &tables).await;
     info!(empty = drops.is_empty(), "drop tables loaded");
     let _ = context.drop_tables.set(drops);
+    let chests = load_treasure_chests(&group_dir, &tables).await;
+    info!(chests = chests.len(), "treasure chests loaded");
+    let _ = context.treasure_chests.set(chests);
     info!(total = context.population.lock().expect("population poisoned").len(), "the world is populated");
 
     let mut ticker = tokio::time::interval(WORLD_TICK);

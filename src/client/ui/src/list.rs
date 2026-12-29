@@ -34,6 +34,12 @@ pub struct ListRow {
     /// quest's talk): the class of a part of the template and red, green, blue, alpha. A part that is not named
     /// has the color its style gives it.
     pub text_colors: Vec<(String, [u8; 4])>,
+    /// How full the row's gauges are, in hundredths of their own size: the class of a part of the template and how
+    /// much of it is shown ([`crate::view::ScreenView::set_filled_share`]). A part that is not named is full.
+    pub filled_percents: Vec<(String, u8)>,
+    /// The classes of the parts of the template this row does without: they are not shown and take no room, like a
+    /// part hidden with [`crate::view::ScreenView::set_hidden`].
+    pub left_out_parts: Vec<String>,
 }
 
 impl ListRow {
@@ -52,6 +58,20 @@ impl ListRow {
     /// of the color of its style.
     pub fn with_text_color(mut self, part_class: impl Into<String>, color: [u8; 4]) -> Self {
         self.text_colors.push((part_class.into(), color));
+        self
+    }
+
+    /// Shows only `percent` hundredths of the row's part with the class `part_class` (a gauge), from its start.
+    pub fn with_filled_percent(mut self, part_class: impl Into<String>, percent: u8) -> Self {
+        self.filled_percents.push((part_class.into(), percent.min(100)));
+        self
+    }
+
+    /// Leaves the row's parts with the class `part_class` out when `is_left_out`.
+    pub fn without_part(mut self, part_class: impl Into<String>, is_left_out: bool) -> Self {
+        if is_left_out {
+            self.left_out_parts.push(part_class.into());
+        }
         self
     }
 

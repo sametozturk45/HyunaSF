@@ -27,6 +27,9 @@ const SCALE_STEP_FACTOR: f32 = 2.0;
 /// How far from the played character actors are marked: 64 metres (`__SetPosition`: `6400 / CELLSCALE * scale`
 /// pixels), though never beyond the round window's edge.
 const MARKED_DISTANCE_CENTIMETERS: f32 = 6400.0;
+/// How far inside the window's edge the members of the party are marked who are farther away than the window shows
+/// (`Update`: 54 of the window's 64 pixels).
+const PARTY_MARK_EDGE_DISTANCE: f32 = 10.0;
 /// Monsters and other players are marked only from this scale on (`Render`: `if (m_fScale >= 2.0f)`); at smaller
 /// scales they would cover the map.
 const CROWD_MARK_MINIMUM_SCALE: f32 = 2.0;
@@ -49,6 +52,8 @@ pub enum MarkKind {
     NonPlayer,
     Warp,
     OtherPlayer,
+    /// Somebody of the played character's own party.
+    PartyMember,
 }
 
 impl MarkKind {
@@ -74,6 +79,7 @@ impl MarkKind {
             Self::NonPlayer => [122, 231, 93],
             Self::Warp => [136, 218, 241],
             Self::OtherPlayer => [255, 215, 76],
+            Self::PartyMember => [128, 192, 255],
         };
         [f32::from(red) / 255.0, f32::from(green) / 255.0, f32::from(blue) / 255.0, 1.0]
     }
@@ -82,7 +88,7 @@ impl MarkKind {
     pub fn is_shown_at(self, scale: f32) -> bool {
         match self {
             Self::Monster | Self::OtherPlayer => scale >= CROWD_MARK_MINIMUM_SCALE,
-            Self::Stone | Self::NonPlayer | Self::Warp => true,
+            Self::Stone | Self::NonPlayer | Self::Warp | Self::PartyMember => true,
         }
     }
 }
@@ -144,6 +150,13 @@ impl MiniMapView {
         Some(self.centered_rectangle(offset, mark_size))
     }
 
+    /// Where the mark of a member of the party lies, centred on its place `position` or, when that is beyond the window,
+    /// at the window's edge in its direction.
+    pub fn party_mark_rectangle(&self, position: Vec2, mark_size: [f32; 2]) -> PixelRectangle {
+        let farthest = (self.window_size[0].min(self.window_size[1]) * 0.5 - PARTY_MARK_EDGE_DISTANCE).max(0.0);
+        self.centered_rectangle(self.offset_of(position).clamp_length_max(farthest), mark_size)
+    }
+
     /// The rectangle of `size` whose middle lies `offset` from the window's middle.
     pub fn centered_rectangle(&self, offset: Vec2, size: [f32; 2]) -> PixelRectangle {
         let top_left = self.window_middle() + offset - Vec2::new(size[0], size[1]) * 0.5;
@@ -155,6 +168,13 @@ impl MiniMapView {
 /// `facing_degrees` (0 = towards +y, the south; 90 = towards +x, the east): `540 - rotation` in the old client.
 pub fn player_mark_rotation_radians(facing_degrees: f32) -> f32 {
     (180.0 - facing_degrees).rem_euclid(360.0).to_radians()
+}
+
+/// The color of the marks of the party's members at `now` (seconds): it swells and fades (`Render`).
+pub fn party_mark_color(now: f64) -> [f32; 4] {
+    let brightness = ((1.0 + (now * 6.0).sin()) / 5.0 + 0.8) as f32;
+    let [red, green, blue, alpha] = MarkKind::PartyMember.color();
+    [(red * brightness).min(1.0), (green * brightness).min(1.0), (blue * brightness).min(1.0), alpha]
 }
 
 /// The line under the map that says where the character stands: the position in metres from the map's first

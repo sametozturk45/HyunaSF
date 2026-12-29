@@ -89,6 +89,10 @@ impl PeerRegistry {
         peers.len() != before
     }
 
+    pub fn find(&self, peer_id: PeerId) -> Option<Arc<PeerHandle>> {
+        self.peers.read().expect("peer registry poisoned").iter().find(|peer| peer.id() == peer_id).cloned()
+    }
+
     /// Snapshot of all peers, newest connection first.
     pub fn newest_first(&self) -> Vec<Arc<PeerHandle>> {
         self.peers.read().expect("peer registry poisoned").iter().rev().cloned().collect()

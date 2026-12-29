@@ -1,0 +1,48 @@
+/* Takas (neo): envanterin hemen solunda; hedef tahtası takas boyunca açık durduğu için onun altından başlar.
+   Kendi masan altın çerçeveli ve sıcak zeminlidir, karşı tarafınki çerçevesiz ve soluktur. */
+#trade { right: 364; top: 72; width: 360; gap: 8; padding: 9 9 12 9; }
+window#trade.window { background: #00000000; frame-fill: "theme:neo/assets/board-content-seamless.png"; shadow: none; }
+#header { direction: row; justify: between; align: center; gap: 8; min-height: 30; padding: 1 3 5 3; drag: window; border-color: #56412d; border-width: 0 0 1 0; }
+/* Uzun adlı oyuncuda başlık ikinci satıra iner, kapatma düğmesini itmez. */
+#title { grow: 1; basis: 0; min-width: 0; font-size: 14; line-height: 17; text-wrap: wrap; text-color: #f0d7ac; }
+#close { shrink: 0; }
+
+#sides { direction: row; gap: 8; }
+.side { grow: 1; basis: 0; min-width: 0; direction: column; gap: 5; padding: 6; radius: 4; background: #100f1099; border-color: #3a2e24; }
+#own-side { background: #3a2618d0; border-color: #a27a45; }
+.side-head { direction: row; justify: between; align: center; height: 20; }
+.side-title { font-size: 11; text-color: $muted; }
+#own-side .side-title { text-color: #f0d7ac; }
+
+/* Kabul ışığı: sönükken "Bekliyor", kabulde yeşil lamba. */
+.accept-light { direction: row; align: center; gap: 4; height: 18; padding: 0 6; background: $surface-inset; radius: 3; border-color: #44362a; pointer: none; }
+.lamp { width: 6; height: 6; radius: 3; background: #4a3c30; pointer: none; }
+.accept-light text { font-size: 9; text-color: $muted; }
+.accept-light .accepted { display: none; }
+.accept-light:selected { background: #22391f; border-color: #86b860; shadow: #7fc05a60 8 0 0; }
+.accept-light:selected .lamp { background: #b6ec83; }
+.accept-light:selected .waiting { display: none; }
+.accept-light:selected .accepted { display: flex; text-color: #dcf5c4; }
+
+.table { align: center; justify: center; padding: 9 0; }
+#partner-items, #own-items { columns: 4; rows: 3; cell-size: 32; gap: 2; }
+#partner-items { cell-background: #211a15; cell-border-color: #5e4833; }
+
+/* Para satırları: karşı tarafınki düz yazı, kendininki tıklanan düğme. */
+.amount { direction: row; justify: between; align: center; height: 23; padding: 0 7; background: $surface-inset; radius: 3; border-color: #33291f; }
+.amount text { font-size: 11; }
+.amount .caption { font-size: 10; }
+#own-side .amount { background: $surface-raised; border-color: $stroke; }
+#own-side .amount:hover { background: #49352a; border-color: #d2a258; }
+#own-side .amount:pressed { background: $mint; border-color: $mint; }
+#own-side .amount:pressed text { text-color: #201811; }
+#own-gold, #partner-gold { text-color: $mint; }
+
+#accept-button { align-self: center; min-width: 150; height: 30; padding: 4 14; justify: center; align: center; background: #632a25; radius: 4; border-color: #d2a258; }
+#accept-button text { text-color: #f5e6c4; }
+#accept-button:hover { background: #7d362e; border-color: #f0bd6c; }
+#accept-button:pressed { background: $mint; border-color: $mint; }
+#accept-button:pressed text { text-color: #201811; }
+#accept-button:disabled { background: $surface-inset; border-color: #44362a; }
+#accept-button:disabled text { text-color: #75685a; }
+.item-tooltip { position: absolute; }

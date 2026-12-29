@@ -37,7 +37,8 @@ TCP -> FramedRead<DbFrameCodec> -> HandlerRegistry::dispatch -> FrameHandler::ha
 2. İstek paketini üretilmiş tiple çöz (`Tip::decode(&mut &frame.payload[..])?`), yanıtı `peer.send_packet(db_to_game::X, frame.handle, &yanıt)` ile gönder.
 3. SQL gerekiyorsa `repository/` altına metot ekle (bind parametresi kullan, tablo adı için `table()` ile postfix ekle).
 4. `handlers::register_all` içinde `registry.register(game_to_db::X, Handler)`.
-5. Salt-okuma ise `execution_mode()` ile `Concurrent` seçilebilir; **yazma/okuma sırası önemliyse Sequential bırak**.
+5. Salt-okuma ise `execution_mode()` ile `Concurrent` seçilebilir; **yazma/okuma sırası önemliyse Sequential bırak**. `Immediate` hiçbir şey beklemeyen
+   handler içindir (çekirdekler arası iletim): sıradaki kayıtların önüne geçer, kendi aralarında sıralıdır; SQL çalıştıran handler onu seçemez.
 6. Test: sahte çekirdek (`tests/common`) ile uçtan uca; veritabanı gerekiyorsa `tests/login_flow.rs` örneği.
 
 ## Peer kaydı ve `GD_SETUP`

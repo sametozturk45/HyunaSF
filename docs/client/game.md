@@ -613,7 +613,7 @@ ve uçan efektler aynı yolu kullanır (`LoadedEffect::draw`: önce parçacıkla
   efekti çizilmiyor.
 - Dövüşte eksikler: itilme / yere düşme / sersemleme, vuruş ve silah izi
   efektleri, sesler, oyuncuya saldırı (düello, savaş), ölüm penceresi (şimdilik `R` / `T` tuşları).
-- Takas, depo ve oyuncu dükkânı yok (envanter, NPC ile konuşma ve NPC dükkânı var: `docs/client/ui.md`).
+- Depo ve oyuncu dükkânı yok (envanter, NPC ile konuşma, NPC dükkânı ve takas var: `docs/client/ui.md`).
 - Ağaç çarpışması yok (içinden geçilir).
 - Nesnelerin yürünebilir yüzeyleri (köprü, merdiven; bina `.mdatr` dosyasındaki yükseklik üçgenleri) var
   (2026-12-02): `app/src/walkable_surface.rs` (`CAttributeInstance::GetHeight` portu), `BlockObjects::walkable_surfaces`,

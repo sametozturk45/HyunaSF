@@ -17,5 +17,8 @@ skip_name_resolve = ON
 lock_wait_timeout        = 60
 innodb_lock_wait_timeout = 30
 
+# Zamanlanmış işler (EVENT): hyn_log'un süresi dolan kayıtlarını silen işler buna bağlıdır (log/050_retention.sql).
+event_scheduler = ON
+
 [client]
 default_character_set = utf8mb4

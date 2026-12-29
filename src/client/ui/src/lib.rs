@@ -19,6 +19,7 @@ pub mod slots;
 pub mod structure;
 pub mod style;
 pub mod stylesheet;
+mod text_wrap;
 pub mod value;
 pub mod view;
 

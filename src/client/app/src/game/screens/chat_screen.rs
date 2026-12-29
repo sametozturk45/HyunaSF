@@ -9,10 +9,10 @@
 //!   [`INPUT_ID`], the button [`MODE_BUTTON_ID`] and the text [`MODE_NAME_ID`] with the mode's name in it.
 //!
 //! Both lists have the row template [`LINE_TEMPLATE`]; every row brings its color. A theme may also have the button
-//! [`SEND_BUTTON_ID`], the scroll bar [`SCROLL_BAR`], and the part [`GRIP_ID`] with the style `drag: part`: dragging it up
+//! [`SEND_BUTTON_ID`], the button [`WHISPER_BUTTON_ID`], the scroll bar [`SCROLL_BAR`], and the part [`GRIP_ID`] with the style `drag: part`: dragging it up
 //! makes [`LINES_LIST_ID`] taller, whose height is the logic's as long as the theme does not write one.
 //!
-//! Not here yet: the window of old lines (`ChatLogWindow`), whispering, the language and empire filters and the
+//! Not here yet: the window of old lines (`ChatLogWindow`), the language and empire filters and the
 //! automatic shout.
 
 use anyhow::Result;
@@ -38,6 +38,8 @@ pub const INPUT_ID: &str = "chat-input";
 pub const MODE_BUTTON_ID: &str = "chat-mode";
 pub const MODE_NAME_ID: &str = "chat-mode-name";
 pub const SEND_BUTTON_ID: &str = "chat-send";
+/// Opens the window for a whisper to somebody.
+pub const WHISPER_BUTTON_ID: &str = "chat-whisper";
 pub const GRIP_ID: &str = "chat-grip";
 /// The scroll bar of [`LINES_LIST_ID`].
 pub const SCROLL_BAR: ScrollBarParts<'static> = ScrollBarParts { bar: "chat-scroll-bar", handle: "chat-scroll-bar-handle", up_button: Some("chat-scroll-bar-up"), down_button: Some("chat-scroll-bar-down") };
@@ -50,6 +52,9 @@ const GREATEST_LINES_HEIGHT: f32 = 500.0;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChatRequest {
     Say { mode: ChatMode, text: String },
+    /// Whisper to the player `name` (`/w name text`), or open the window for it when there is no text; an empty name asks
+    /// for the window that asks for one (the button [`WHISPER_BUTTON_ID`]).
+    Whisper { name: String, text: Option<String> },
     /// The player shouted again before the pause was over: nothing is sent, the player is told.
     RefuseShout,
 }
@@ -195,9 +200,22 @@ impl ChatScreen {
     /// window closes.
     fn accept_line(&mut self, host: &mut InterfaceHost, now: f64) -> Option<ChatRequest> {
         let typed = self.typed_text(host).to_owned();
-        let TypedLine::Say { mode, text } = TypedLine::read(&typed) else {
-            self.stop_typing(host);
-            return None;
+        let (mode, text) = match TypedLine::read(&typed) {
+            TypedLine::Say { mode, text } => (mode, text),
+            // The whisper window gets the keyboard.
+            TypedLine::Whisper { name, text: None } => {
+                self.stop_typing(host);
+                return Some(ChatRequest::Whisper { name, text: None });
+            }
+            TypedLine::Whisper { name, text } => {
+                self.history.remember(&typed);
+                self.write_typed_text(host, self.mode.starting_text());
+                return Some(ChatRequest::Whisper { name, text });
+            }
+            TypedLine::Nothing => {
+                self.stop_typing(host);
+                return None;
+            }
         };
         self.history.remember(&typed);
         self.write_typed_text(host, self.mode.starting_text());
@@ -222,6 +240,10 @@ impl ChatScreen {
         match event {
             InterfaceEvent::InputAccepted { .. } => self.accept_line(host, now),
             InterfaceEvent::ButtonClicked { button, .. } if id_of(*button) == Some(SEND_BUTTON_ID) => self.accept_line(host, now),
+            InterfaceEvent::ButtonClicked { button, .. } if id_of(*button) == Some(WHISPER_BUTTON_ID) => {
+                self.stop_typing(host);
+                Some(ChatRequest::Whisper { name: String::new(), text: None })
+            }
             InterfaceEvent::ButtonClicked { button, .. } if id_of(*button) == Some(MODE_BUTTON_ID) => {
                 self.mode = self.mode.next();
                 self.typed_text = self.mode.starting_text();
@@ -255,7 +277,7 @@ impl ThemedScreen for ChatScreen {
         let mode_name = host.texts().get(self.mode.name_key()).unwrap_or(self.mode.name_key()).to_owned();
         let Some(view) = host.desktop.view_mut(self.handle) else { return };
         view.bind_scroll_bar(LINES_LIST_ID, SCROLL_BAR);
-        view.set_input_rule(INPUT_ID, InputRule { maximum_length: MAXIMUM_TYPED_LENGTH, digits_only: false });
+        view.set_input_rule(INPUT_ID, InputRule { maximum_length: MAXIMUM_TYPED_LENGTH, ..InputRule::default() });
         view.anchor_list_to_end(LINES_LIST_ID);
         view.set_content_height(LINES_LIST_ID, Some(self.lines_height));
         view.set_hidden(TYPING_PANEL_ID, !self.is_typing);

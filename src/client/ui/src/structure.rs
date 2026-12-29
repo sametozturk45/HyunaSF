@@ -55,6 +55,10 @@ pub struct CopiedPart {
     pub text: Option<String>,
     /// The color the row gives the part's text; `None` when its style decides.
     pub text_color: Option<[u8; 4]>,
+    /// How many hundredths of the part the row shows; `None` for all of it.
+    pub filled_percent: Option<u8>,
+    /// The row does without the part.
+    pub is_left_out: bool,
 }
 
 /// The parts of one screen.
@@ -188,7 +192,9 @@ impl Structure {
         let copy = ElementId(self.elements.len());
         let text = row.texts.iter().find(|(part_class, _)| template.classes.contains(part_class)).map(|(_, text)| text.clone());
         let text_color = row.text_colors.iter().find(|(part_class, _)| template.classes.contains(part_class)).map(|(_, color)| *color);
-        copied_parts.push(CopiedPart { source, text, text_color });
+        let filled_percent = row.filled_percents.iter().find(|(part_class, _)| template.classes.contains(part_class)).map(|(_, percent)| *percent);
+        let is_left_out = row.left_out_parts.iter().any(|part_class| template.classes.contains(part_class));
+        copied_parts.push(CopiedPart { source, text, text_color, filled_percent, is_left_out });
         self.elements.push(Element { id: None, parent: Some(parent), children: Vec::new(), is_template: false, list_row: None, ..template.clone() });
         for child in template.children {
             let child_copy = self.copy_template(child, copy, row, copied_parts);

@@ -32,6 +32,8 @@ pub enum ConnectionRequest {
     GiveExperience { amount: u32 },
     /// A quest gave the player a timed bonus (`affect.add`): the look and the defense follow.
     AffectsChanged,
+    /// A quest bought the safebox for the account or changed its size in pages (`game.set_safebox_level`).
+    SetSafeboxSize { size: u8 },
     /// The alchemist opens the refine window of the dragon soul stones (`ds.open_refine_window`).
     OpenDragonSoulRefine,
 }
@@ -54,13 +56,15 @@ pub struct PlayerAccess<'a> {
     pub population: Option<Arc<std::sync::Mutex<crate::population::Population>>>,
     /// The players in the game (quests look for them and point at them).
     pub world: Option<Arc<crate::world::World>>,
+    /// The parties of the channel.
+    pub parties: Option<Arc<std::sync::Mutex<crate::party::PartyRegistry>>>,
     /// The map layout (which map a position is on).
     pub regions: Arc<crate::map_regions::MapRegions>,
 }
 
 impl<'a> PlayerAccess<'a> {
     pub fn new(character: &'a mut PlayerCharacter, item_ids: Arc<ItemIdAllocator>, tables: Option<Arc<BootTables>>, regions: Arc<crate::map_regions::MapRegions>) -> Self {
-        Self { character, packets: Vec::new(), item_change: ItemChange::default(), quest: None, requests: Vec::new(), item_ids, tables, population: None, world: None, regions }
+        Self { character, packets: Vec::new(), item_change: ItemChange::default(), quest: None, requests: Vec::new(), item_ids, tables, population: None, world: None, parties: None, regions }
     }
 }
 
@@ -74,6 +78,12 @@ impl PlayerAccess<'_> {
     /// Gives the task a view of the other players.
     pub fn with_world(mut self, world: Arc<crate::world::World>) -> Self {
         self.world = Some(world);
+        self
+    }
+
+    /// Gives the task a view of the parties.
+    pub fn with_parties(mut self, parties: Arc<std::sync::Mutex<crate::party::PartyRegistry>>) -> Self {
+        self.parties = Some(parties);
         self
     }
 

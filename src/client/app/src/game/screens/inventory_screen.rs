@@ -17,6 +17,8 @@
 //! ([`super::special_inventory_screen`]), which the window's special inventory button opens. What the two windows have in
 //! common, and what the user's doings with items mean, is in [`super::item_cells`].
 
+use std::collections::HashSet;
+
 use anyhow::Result;
 use hyunasf_protocol::generated::constants::{INVENTORY_NORMAL_MAX_NUM, INVENTORY_PAGE_SIZE, WEAR_ARROW, WEAR_BELT, WEAR_BODY, WEAR_BUFFI_BODY, WEAR_BUFFI_HEAD, WEAR_BUFFI_RING_0, WEAR_BUFFI_RING_1, WEAR_BUFFI_RING_2, WEAR_BUFFI_SASH, WEAR_BUFFI_WEAPON, WEAR_COSTUME_ACCE, WEAR_COSTUME_BODY, WEAR_COSTUME_HAIR, WEAR_COSTUME_MOUNT, WEAR_COSTUME_WEAPON, WEAR_EAR, WEAR_FOOTS, WEAR_GLOVE, WEAR_HEAD, WEAR_NECK, WEAR_PENDANT, WEAR_SHIELD, WEAR_SHINING_ARMOR_1, WEAR_SHINING_ARMOR_2, WEAR_SHINING_WEAPON_1, WEAR_SHINING_WEAPON_2, WEAR_SHINING_WEAPON_3, WEAR_UNIQUE1, WEAR_UNIQUE2, WEAR_WEAPON, WEAR_WRIST};
 use hyunasf_ui::{CellAddress, InterfaceEvent, ScreenHandle, ScreenRole};
@@ -38,9 +40,10 @@ const EQUIPMENT_PAGE_PANEL_IDS: [&str; 3] = ["equipment-panel", "costume-panel",
 const NEVER_SHOWN_PANEL_ID: &str = "pendants-panel";
 const BAG_ID: &str = "bag";
 /// Opens and closes the special inventory. A theme may leave it out. The old client opened it with the item mall's
-/// storage button (`ClickMallButton`); here it has a button of its own (the user's choice, 2026-12-18), and the mall
-/// button (`mall-button`) is left to the item mall's storage, which this client does not have yet: it does nothing.
+/// storage button (`ClickMallButton`); here it has a button of its own (the user's choice, 2026-12-18).
 const SPECIAL_INVENTORY_BUTTON_ID: &str = "special-inventory-button";
+/// Opens and closes the mall, where bought items wait ([`super::storage_screen`]). A theme may leave it out.
+const MALL_BUTTON_ID: &str = "mall-button";
 /// Opens and closes the window of the dragon stones. A theme may leave it out.
 const DRAGON_SOUL_BUTTON_ID: &str = "dragon-soul-button";
 /// Opens and closes the wiki window (`ClickWiki`). A theme may leave it out.
@@ -98,6 +101,8 @@ pub struct InventoryScreen {
     bag_page: usize,
     equipment_page: usize,
     items: ShownItems,
+    /// The cells of the inventory window whose items lie on the table of a trade; they are dimmed.
+    offered_cells: HashSet<u16>,
 }
 
 impl InventoryScreen {
@@ -111,7 +116,7 @@ impl InventoryScreen {
         let contract = Self::contract();
         let handle = host.open_screen(contract.screen_name, &contract.required_ids, ScreenRole::Window)?;
         host.desktop.set_shown(handle, false);
-        let screen = Self { handle, bag_page: 0, equipment_page: 0, items: ShownItems::default() };
+        let screen = Self { handle, bag_page: 0, equipment_page: 0, items: ShownItems::default(), offered_cells: HashSet::new() };
         screen.refresh(host);
         Ok(screen)
     }
@@ -133,6 +138,14 @@ impl InventoryScreen {
     /// Shows the ones of `items` that lie in this window's cells, and no others.
     pub fn set_items(&mut self, host: &mut InterfaceHost, items: &[InventoryItem]) {
         if self.items.set(items.iter().filter(|item| Self::shows_cell(item.cell)).cloned().collect()) {
+            self.refresh(host);
+        }
+    }
+
+    /// Dims the items of these cells of the inventory window: they lie on the table of a trade.
+    pub fn set_offered_cells(&mut self, host: &mut InterfaceHost, cells: &HashSet<u16>) {
+        if self.offered_cells != *cells {
+            self.offered_cells.clone_from(cells);
             self.refresh(host);
         }
     }
@@ -175,6 +188,9 @@ impl InventoryScreen {
         }
         if id == DRAGON_SOUL_BUTTON_ID {
             return Some(InventoryRequest::ToggleDragonSoul);
+        }
+        if id == MALL_BUTTON_ID {
+            return Some(InventoryRequest::ToggleMall);
         }
         if id == WIKI_BUTTON_ID {
             return Some(InventoryRequest::ToggleWiki);
@@ -227,7 +243,7 @@ impl ThemedScreen for InventoryScreen {
             view.set_hidden(id, true);
         }
         for part in self.item_parts() {
-            self.items.write_part(view, part);
+            self.items.write_part_dimming(view, part, |cell| self.offered_cells.contains(&cell));
         }
     }
 }

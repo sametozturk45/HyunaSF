@@ -215,14 +215,15 @@ fn the_special_inventory_has_a_button_of_its_own_and_the_mall_button_does_not_op
     // The user's choice (2026-12-18): the old client opened the special inventory with the mall button.
     assert_eq!(SPECIAL_INVENTORY_BUTTON_ID, "special-inventory-button");
     let (mut host, mut inventory) = classic_inventory();
-    click(&mut host, &mut inventory, "mall-button");
+    let button = host.desktop.view(inventory.handle).unwrap().structure().find(MALL_BUTTON_ID).unwrap();
+    assert_eq!(inventory.handle_event(&mut host, &InterfaceEvent::ButtonClicked { screen: inventory.handle, button }), Some(InventoryRequest::ToggleMall), "it opens the storage of bought items");
     // Both themes of this client have the button.
     for theme_name in ["classic", "modern"] {
         let mut host = InterfaceHost::new(ThemeLibrary::discover().unwrap().theme_directory(theme_name), InterfaceTexts::default());
         let inventory = InventoryScreen::open(&mut host).unwrap();
         let structure = host.desktop.view(inventory.handle).unwrap().structure();
         assert!(structure.find(SPECIAL_INVENTORY_BUTTON_ID).is_some(), "{theme_name}");
-        assert!(structure.find("mall-button").is_some(), "{theme_name}: the mall button stays");
+        assert!(structure.find(MALL_BUTTON_ID).is_some(), "{theme_name}: the mall button stays");
     }
 }
 
@@ -262,4 +263,23 @@ fn the_dragon_stones_have_a_button_in_the_inventory() {
 fn the_window_shows_the_bag_and_what_is_worn_and_no_special_page() {
     assert!([0, 179, 1080, 1157].into_iter().all(InventoryScreen::shows_cell));
     assert!(![180, 1079, 1158, 1170, 1349].into_iter().any(InventoryScreen::shows_cell), "the costume pages lie behind the worn items and are the special inventory's");
+}
+
+#[test]
+fn an_item_on_the_table_of_a_trade_is_dimmed_until_the_trade_is_over() {
+    let (mut host, mut inventory) = classic_inventory();
+    inventory.set_items(&mut host, &[item(3, "potion", 20), item(4, "stone", 1)]);
+    let dimmed = |host: &mut InterfaceHost, inventory: &InventoryScreen| {
+        host.desktop.layout(SURFACE, &RoughSizes);
+        let view = host.desktop.view(inventory.handle).unwrap();
+        let bag = view.structure().find(BAG_ID).unwrap();
+        [3, 4].map(|cell| view.item_at((bag, cell)).unwrap().is_dimmed)
+    };
+    inventory.set_offered_cells(&mut host, &HashSet::from([3]));
+    assert_eq!(dimmed(&mut host, &inventory), [true, false]);
+    // New items (the stack was told anew) and a new theme keep it.
+    inventory.set_items(&mut host, &[item(3, "potion", 19), item(4, "stone", 1)]);
+    assert_eq!(dimmed(&mut host, &inventory), [true, false]);
+    inventory.set_offered_cells(&mut host, &HashSet::new());
+    assert_eq!(dimmed(&mut host, &inventory), [false, false]);
 }

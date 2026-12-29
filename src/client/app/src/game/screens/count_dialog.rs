@@ -1,6 +1,6 @@
-//! The little window that asks for a number: how many of a stack (`uiPickETC.PickETCDialog`).
+//! The little window that asks for a number: how many of a stack (`uiPickETC.PickETCDialog`), how much money.
 //!
-//! It opens above the pointer with 1 in its input, which has the keyboard. The Enter key and the accept button
+//! It opens above the pointer with 1 in its input (with nothing in it when it asks for money), which has the keyboard. The Enter key and the accept button
 //! answer with the number typed, at most the limit it was opened with; the cancel button, the close button and
 //! the Escape key answer with nothing. Whoever asks keeps what the number is for.
 
@@ -22,6 +22,8 @@ const ACCEPT_ID: &str = "accept";
 const CANCEL_ID: &str = "cancel";
 /// The most digits a count has (`input_limit` of the old window).
 const MAXIMUM_DIGITS: usize = 6;
+/// The most digits an amount of money has: those of the largest number there is an answer for.
+const MAXIMUM_AMOUNT_DIGITS: usize = 10;
 /// What the input holds when the window opens.
 const FIRST_COUNT_TEXT: &str = "1";
 
@@ -39,6 +41,7 @@ pub struct CountDialog {
     title: String,
     /// The most that can be answered, as last asked.
     limit: u32,
+    maximum_digits: usize,
 }
 
 impl CountDialog {
@@ -52,7 +55,7 @@ impl CountDialog {
         let contract = Self::contract();
         let handle = host.open_screen(contract.screen_name, &contract.required_ids, ScreenRole::Window)?;
         host.desktop.set_shown(handle, false);
-        let dialog = Self { handle, title: String::new(), limit: 0 };
+        let dialog = Self { handle, title: String::new(), limit: 0, maximum_digits: MAXIMUM_DIGITS };
         dialog.refresh(host);
         Ok(dialog)
     }
@@ -63,10 +66,19 @@ impl CountDialog {
 
     /// Asks for a number from 1 to `limit` under the heading `title`.
     pub fn ask(&mut self, host: &mut InterfaceHost, title: String, limit: u32) {
-        (self.title, self.limit) = (title, limit);
+        self.ask_with(host, title, limit, MAXIMUM_DIGITS, FIRST_COUNT_TEXT);
+    }
+
+    /// Asks for an amount of money from 1 to `limit`. The input starts empty: an Enter too many gives nothing away.
+    pub fn ask_amount(&mut self, host: &mut InterfaceHost, title: String, limit: u32) {
+        self.ask_with(host, title, limit, MAXIMUM_AMOUNT_DIGITS, "");
+    }
+
+    fn ask_with(&mut self, host: &mut InterfaceHost, title: String, limit: u32, maximum_digits: usize, first_text: &str) {
+        (self.title, self.limit, self.maximum_digits) = (title, limit, maximum_digits);
         self.refresh(host);
         if let Some(view) = host.desktop.view_mut(self.handle) {
-            view.set_text(COUNT_ID, FIRST_COUNT_TEXT);
+            view.set_text(COUNT_ID, first_text);
         }
         host.desktop.show_at_pointer(self.handle);
         host.desktop.focus_input(self.handle, COUNT_ID);
@@ -79,8 +91,9 @@ impl CountDialog {
 
     /// The number in the input, held to the limit; `None` for no number and for zero.
     fn typed_count(&self, host: &InterfaceHost) -> Option<u32> {
-        let typed: u32 = host.desktop.view(self.handle)?.text(COUNT_ID)?.parse().ok()?;
-        Some(typed.min(self.limit)).filter(|count| *count > 0)
+        // Ten digits can be more than the limit's type holds.
+        let typed: u64 = host.desktop.view(self.handle)?.text(COUNT_ID)?.parse().ok()?;
+        u32::try_from(typed.min(u64::from(self.limit))).ok().filter(|count| *count > 0)
     }
 
     /// The answer the user gave with `event`, if it is one; the window is hidden by then. Events of other
@@ -105,7 +118,7 @@ impl CountDialog {
 impl ThemedScreen for CountDialog {
     fn refresh(&self, host: &mut InterfaceHost) {
         if let Some(view) = host.desktop.view_mut(self.handle) {
-            view.set_input_rule(COUNT_ID, InputRule { maximum_length: MAXIMUM_DIGITS, digits_only: true });
+            view.set_input_rule(COUNT_ID, InputRule { maximum_length: self.maximum_digits, digits_only: true, ..InputRule::default() });
             view.set_text(TITLE_ID, self.title.clone());
             view.set_text(LIMIT_ID, format!(" / {}", self.limit));
         }

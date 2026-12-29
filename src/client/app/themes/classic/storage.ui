@@ -1,0 +1,17 @@
+// storage, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+// Kaynak: uiscript/safeboxwindow.py (hyunasf-tools classic-theme).
+window#storage-window {
+    panel#board.board {
+        panel#title-bar.title-bar {
+            button#close.close-button { tooltip "@UI_CLOSE" }
+            text#title "@SAFE_TITLE"
+        }
+        button#change-password-button.large-button { text.button-label "@SAFE_CHANGE_PASSWORD" }
+        button#close-button.large-button { text.button-label "@CLOSE" }
+        slots#items
+        button#page-1 { text.button-label "I" }
+        button#page-2 { text.button-label "II" }
+        button#page-3 { text.button-label "III" }
+        tooltip#item-tooltip.item-tooltip.thin-board { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket }
+    }
+}

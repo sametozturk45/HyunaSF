@@ -84,9 +84,10 @@ pub struct DragonSoulScreen {
     active_deck: Option<usize>,
     stones: ShownItems,
     worn_stones: ShownItems,
-    /// The stones that are shown as held back: their time is over, or they lie in the refining window.
+    /// The stones that are shown as held back: their time is over, or they lie in the refining window or on the table of a
+    /// trade.
     expired_places: HashSet<ItemPlace>,
-    refined_places: HashSet<ItemPlace>,
+    held_back_places: HashSet<ItemPlace>,
 }
 
 impl DragonSoulScreen {
@@ -100,7 +101,7 @@ impl DragonSoulScreen {
         let contract = Self::contract();
         let handle = host.open_screen(contract.screen_name, &contract.required_ids, ScreenRole::Window)?;
         host.desktop.set_shown(handle, false);
-        let screen = Self { handle, kind: 0, grade: 0, deck: 0, active_deck: None, stones: ShownItems::default(), worn_stones: ShownItems::default(), expired_places: HashSet::new(), refined_places: HashSet::new() };
+        let screen = Self { handle, kind: 0, grade: 0, deck: 0, active_deck: None, stones: ShownItems::default(), worn_stones: ShownItems::default(), expired_places: HashSet::new(), held_back_places: HashSet::new() };
         screen.refresh(host);
         Ok(screen)
     }
@@ -137,10 +138,10 @@ impl DragonSoulScreen {
         }
     }
 
-    /// The stones that lie in the refining window now: they are shown as held back.
-    pub fn set_refined_places(&mut self, host: &mut InterfaceHost, places: HashSet<ItemPlace>) {
-        if self.refined_places != places {
-            self.refined_places = places;
+    /// The stones that lie in the refining window or on the table of a trade now: they are shown as held back.
+    pub fn set_held_back_places(&mut self, host: &mut InterfaceHost, places: HashSet<ItemPlace>) {
+        if self.held_back_places != places {
+            self.held_back_places = places;
             self.refresh(host);
         }
     }
@@ -285,7 +286,7 @@ impl ThemedScreen for DragonSoulScreen {
         mark_chosen(view, &DECK_BUTTON_IDS, self.deck);
         view.set_selected(ACTIVATE_BUTTON_ID, self.active_deck.is_some());
         view.set_text(KIND_TITLE_ID, kind_title);
-        let is_held_back = |place: ItemPlace| self.expired_places.contains(&place) || self.refined_places.contains(&place);
+        let is_held_back = |place: ItemPlace| self.expired_places.contains(&place) || self.held_back_places.contains(&place);
         self.stones.write_part_dimming(view, self.bag_part(), |cell| is_held_back(stone_inventory_place(cell)));
         for part in self.worn_parts() {
             self.worn_stones.write_part_dimming(view, part, |cell| is_held_back(ItemPlace { window: INVENTORY as u8, cell }));

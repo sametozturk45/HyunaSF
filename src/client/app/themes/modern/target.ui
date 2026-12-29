@@ -4,6 +4,12 @@ window#target-board {
     panel#target-body {
         panel#title-row {
             text#name ""
+            button#whisper-button.icon-button { tooltip "@TARGET_BUTTON_WHISPER" }
+            button#trade-button.icon-button { tooltip "@TARGET_BUTTON_EXCHANGE" }
+            button#party-invite-button.icon-button { tooltip "@TARGET_BUTTON_INVITE_PARTY" }
+            button#party-request-button.icon-button { tooltip "@TARGET_BUTTON_REQUEST_ENTER_PARTY" }
+            button#party-leave-button.icon-button { tooltip "@TARGET_BUTTON_LEAVE_PARTY" }
+            button#party-expel-button.icon-button { tooltip "Gruptan çıkar" }
             button#emotion-allow-button.icon-button { tooltip "@TARGET_BUTTON_EMOTION_ALLOW" }
             button#close-button.close-button
         }

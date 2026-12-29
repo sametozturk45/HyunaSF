@@ -26,8 +26,8 @@ pub fn experience_for_share(share: u32, monster_level: u8, player_level: u8, bon
 
 /// Splits the experience of a kill among those who hurt the monster (original `DistributeExp`): the one who did
 /// the most damage gets a fifth first, then everybody (that one included) gets a part of the rest in proportion to
-/// their damage. `damage` lists (player id, damage); players are returned in the same order.
-pub fn split_by_damage(total: u32, damage: &[(u32, u32)]) -> Vec<(u32, u32)> {
+/// their damage. `damage` lists (player or party, damage); they are returned in the same order.
+pub fn split_by_damage<Taker: Copy>(total: u32, damage: &[(Taker, u32)]) -> Vec<(Taker, u32)> {
     let total_damage: u64 = damage.iter().map(|(_, dealt)| u64::from(*dealt)).sum();
     if total_damage == 0 {
         return Vec::new();

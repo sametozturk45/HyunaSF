@@ -18,6 +18,7 @@ window#chat {
             panel#chat-input-middle-line { panel#chat-input-inner-line }
             button#chat-mode { text#chat-mode-name.button-label }
             input#chat-input
+            button#chat-whisper { tooltip "@CHAT_SEND_MEMO" }
             button#chat-send { tooltip "@CHAT_SEND_CHAT" }
         }
     }

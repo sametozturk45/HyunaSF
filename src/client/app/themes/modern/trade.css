@@ -1,0 +1,20 @@
+/* Takas: envanterin solunda, dükkânın açıldığı yerde. */
+#trade { right: 258; bottom: 126; width: 336; }
+#sides { direction: row; justify: between; }
+.side { direction: column; gap: 5; width: 142; }
+.side-head { direction: row; justify: between; align: center; height: 18; }
+#partner-items, #own-items { align-self: center; columns: 4; rows: 3; cell-size: 32; gap: 2; }
+#between { width: 1; background: $line; pointer: none; }
+
+/* Kabul ışığı: söner gibi durur, kabul edilince kızarır. */
+.accept-light { padding: 2 7; background: $well; border-color: #2a221d; pointer: none; }
+.accept-light text { font-size: 10; text-color: #5f564b; }
+.accept-light:selected { background: #a82022 #640f12; border-color: #ee8a68; }
+.accept-light:selected text { text-color: #fbe9dc; }
+
+/* Para satırları; kendi tarafımdakiler tıklanır. */
+.amount { direction: row; justify: between; align: center; height: 22; padding: 0 8; background: $well; border-color: #2a221d; }
+#own-cheque-button, #own-gold-button, #own-gem-button { background: #2a231f #161210; border-color: $line; }
+#own-cheque-button:hover, #own-gold-button:hover, #own-gem-button:hover { background: #3a2f28 #1e1815; border-color: $bronze; }
+#own-cheque-button:pressed, #own-gold-button:pressed, #own-gem-button:pressed { background: #0f0c0b #1c1613; border-color: $bronze-bright; }
+#own-gold, #partner-gold { text-color: #f0cf8e; }

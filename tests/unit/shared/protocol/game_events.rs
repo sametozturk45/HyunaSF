@@ -12,7 +12,7 @@ fn all_kinds() -> Vec<GameEventKind> {
 #[test]
 fn every_event_has_a_code_of_its_own_in_the_form_the_database_accepts() {
     let kinds = all_kinds();
-    assert_eq!(kinds.len(), 19);
+    assert_eq!(kinds.len(), 24);
     let codes: std::collections::HashSet<&str> = kinds.iter().map(|kind| kind.code()).collect();
     assert_eq!(codes.len(), kinds.len());
     // `ck_game_event_event_type`: a capital letter, then capitals, digits and underscores; the column has 32 characters.
@@ -31,7 +31,7 @@ fn every_code_is_described_in_the_document_of_the_database() {
 #[test]
 fn records_come_back_as_they_were_sent() {
     let subject = EventSubject { account_id: 5, character_id: 900, character_name: "Işık".into(), character_level: 12, ip_address: "192.0.2.7".into(), map_index: 1, x: 100, y: -5 };
-    let event = GameEvent { happened_at_ms: 1_766_000_000_123, kind: GameEventKind::NpcShopBuy, subject: subject.clone(), item: Some(EventItem { id: Some(7), vnum: 27001, count: 3 }), gold_change: Some(-300), cheque_change: None, counterpart: Some(EventCounterpart { character_id: 901, name: "Ayşe".into() }), counterpart_vnum: Some(9003), detail: None };
+    let event = GameEvent { happened_at_ms: 1_766_000_000_123, kind: GameEventKind::NpcShopBuy, operation_id: Some(1 << 40), subject: subject.clone(), item: Some(EventItem { id: Some(7), vnum: 27001, count: 3 }), gold_change: Some(-300), cheque_change: None, counterpart: Some(EventCounterpart { character_id: 901, name: "Ayşe".into() }), counterpart_vnum: Some(9003), detail: None };
     let chat = ChatRecord { happened_at_ms: 1, kind: ChatRecordKind::Talk, subject, message: "selam".into() };
     let records = vec![LogRecord::Event { event }, LogRecord::Chat { chat }];
     assert_eq!(Vec::<LogRecord>::from_message_bytes(&records.to_message_bytes()), Ok(records));

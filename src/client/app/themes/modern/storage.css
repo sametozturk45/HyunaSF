@@ -1,0 +1,5 @@
+/* Depo: envanterin hemen solunda, onunla aynı çanta düzeni. Nesne market, ikisi birden açılabildiği için deponun solunda. */
+#storage-window { right: 258; bottom: 126; width: 234; }
+#storage-window.mall { right: 500; }
+#storage-row { direction: row; justify: between; }
+#items { columns: 5; rows: 9; cell-size: 32; gap: 2; }

@@ -27,10 +27,11 @@ use hyunasf_client::quest_notice::QuestNotice;
 use hyunasf_client::quest_script::{QuestScript, ScriptSyntaxError, parse_script};
 use hyunasf_client::shop::ShopOffer;
 use hyunasf_client::session::PlayedCharacter;
+use hyunasf_client::whisper::WhisperNotice;
 use hyunasf_render::{Camera, CameraAxes, DirectionalLight, DrawList, FrameOutcome, FrameView, GpuContext, OrbitCameraController, PerspectiveProjection, PixelRectangle, Renderer, TextDraw};
 use hyunasf_ui::{InterfaceSurface, TooltipLine};
 
-use hyunasf_protocol::generated::constants::{DRAGON_SOUL_INVENTORY, INVENTORY, INVENTORY_MAX_NUM, WEAR_ARROW, WEAR_WEAPON};
+use hyunasf_protocol::generated::constants::{DRAGON_SOUL_INVENTORY, INVENTORY, INVENTORY_MAX_NUM, ITEM_ANTIFLAG_GIVE, WEAR_ARROW, WEAR_WEAPON};
 use super::actor_animation::{ActorAnimator, ActorSignals, MotionRequest, RequestedMotion};
 use super::area_map::{AreaMapView, AreaMark, PLAYER_MARK_PICTURE_PATH as AREA_MAP_PLAYER_MARK_PICTURE_PATH, area_mark, area_picture_paths, is_player_mark_shown};
 use super::quest_dialogue::{DialogueNames, DialoguePage, write_out_names};
@@ -49,7 +50,7 @@ use super::flying_objects::{FlyingObjects, LaunchOrder, quiver_fly_file};
 use super::ground_item_pose::{GroundItemPose, REST_HEIGHT_ABOVE_GROUND};
 use super::item_on_item::effect_on_items;
 use super::item_tooltip::{TooltipCatalog, TooltipViewer, is_switched_on, item_tooltip_lines, line_class};
-use super::mini_map::{MarkKind, MiniMapView, player_mark_rotation_radians, position_text};
+use super::mini_map::{MarkKind, MiniMapView, party_mark_color, player_mark_rotation_radians, position_text};
 use super::monster_elements::elements_strongest_first;
 use super::network::NetworkCommand;
 use super::player_combat::{CombatSituation, ComboStep, MELEE_HIT_REACH, Opponent, PlayerCombat, SwingTurn, swing_connects, swing_reach};
@@ -67,6 +68,8 @@ use super::screens::character_skill_page::{ShownSkill, ShownSkillGroup, SkillShe
 use super::quick_slots::position_of;
 use super::skill_book::{SKILL_GROUP_COUNT, SUPPORT_SKILL_CELLS, ShownSkillRank, can_spend_point_on, is_skill_switched_on, job_skill_vnums, skill_group_name_key, skill_slot_of, skill_vnum_in_slot};
 use super::shop::{offer_price_lines, sale_price};
+use super::storage::StoredItem;
+use super::trade::LaidItem;
 use super::skill_tooltip::skill_tooltip_lines;
 use super::screens::inventory_screen::InventoryItem;
 use super::screens::target_screen::{ShownTarget, monster_title, player_title};
@@ -1052,6 +1055,38 @@ impl GameScene {
         shown.collect()
     }
 
+    /// What lies on one side of a trade's table as the trade window shows it, each item in the table's cell it lies in. One
+    /// the client's tables have no picture for is left out, as in [`Self::inventory_items`].
+    pub fn laid_items(&self, items: &[LaidItem], texts: &InterfaceTexts, now_seconds: i64) -> Vec<InventoryItem> {
+        let viewer = self.tooltip_viewer(now_seconds);
+        let owned = items.iter().map(|item| OwnedItem { place: ItemPlace { window: 0, cell: u16::from(item.cell) }, vnum: item.vnum, properties: item.properties });
+        owned.filter_map(|item| self.shown_owned_item(&item, viewer, texts)).collect()
+    }
+
+    /// What lies in a storage of the account as its window shows it, each item in the storage's cell it lies in. One the
+    /// client's tables have no picture for is left out, as in [`Self::inventory_items`].
+    pub fn stored_items(&self, items: &[StoredItem], texts: &InterfaceTexts, now_seconds: i64) -> Vec<InventoryItem> {
+        let viewer = self.tooltip_viewer(now_seconds);
+        let owned = items.iter().map(|item| OwnedItem { place: ItemPlace { window: 0, cell: u16::from(item.cell) }, vnum: item.vnum, properties: item.properties });
+        owned.filter_map(|item| self.shown_owned_item(&item, viewer, texts)).collect()
+    }
+
+    /// How many cells an item is high; one for an item the client's tables do not know.
+    pub fn item_height(&self, vnum: u32) -> u8 {
+        self.actor_catalog.item(vnum).map_or(1, |entry| entry.details.size.max(1))
+    }
+
+    /// Whether the item may be given to another player (`ITEM_ANTIFLAG_GIVE`). The server says no to one the client's
+    /// tables do not know, if it has to.
+    pub fn may_be_given(&self, vnum: u32) -> bool {
+        self.actor_catalog.item(vnum).is_none_or(|entry| entry.details.anti_flags & ITEM_ANTIFLAG_GIVE == 0)
+    }
+
+    /// The other player `vid`, as far as the character sees it.
+    pub fn visible_player(&self, vid: u32) -> Option<&Actor> {
+        self.state.actor(vid).filter(|actor| actor.kind == ActorKind::Player && Some(actor.vid) != self.state.player_vid())
+    }
+
     /// What a shopkeeper gives for `count` of the item `vnum`; `None` when nobody takes it.
     pub fn sale_price(&self, vnum: u32, count: u16) -> Option<i64> {
         sale_price(&self.actor_catalog.item(vnum)?.details, count)
@@ -1113,6 +1148,17 @@ impl GameScene {
         interface.layout(surface, context, &mut self.renderer, &self.resources);
     }
 
+    /// The names of the other members of the party who are on the map being played on, and where they are on it
+    /// (centimetres from the map's first corner).
+    fn party_places(&self) -> Vec<(&str, Vec2)> {
+        let Some(map) = &self.map else { return Vec::new() };
+        let (width, height) = map.world.map().block_count();
+        let map_size = Vec2::new(f32::from(width), f32::from(height)) * BLOCK_SIDE_LENGTH;
+        let places = self.state.party().places_of_others(|vid| self.state.actor(vid).map(|actor| actor.position)).map(|(name, position)| (name, map.entry.to_map_position(position)));
+        // The server does not say which map a member is on; one on another map is beyond the edges of this one.
+        places.map(|(name, position)| (name, Vec2::new(position.x, position.y))).filter(|(_, place)| place.cmpge(Vec2::ZERO).all() && place.cmple(map_size).all()).collect()
+    }
+
     /// What the mini map shows right now, for a map window of `window_size` (its own units) at `scale`: the
     /// pictures of the map's blocks around the played character, the marks of the actors in sight and, in the
     /// middle, the mark of the character itself. Back to front, in the units and from the corner of the window
@@ -1139,8 +1185,13 @@ impl GameScene {
         let mark_size = mark.size();
         let player_vid = self.state.player_vid();
         // Marks of one sort lie under the marks of the sorts after it, as the old client draws them.
-        for mark_kind in [MarkKind::Monster, MarkKind::OtherPlayer, MarkKind::NonPlayer, MarkKind::Stone, MarkKind::Warp].into_iter().filter(|kind| kind.is_shown_at(scale)) {
-            let marked = self.state.actors().filter(|actor| Some(actor.vid) != player_vid && MarkKind::of_actor(actor.kind) == Some(mark_kind) && self.concealment_of_shown(actor.vid).is_drawn);
+        for mark_kind in [MarkKind::Monster, MarkKind::OtherPlayer, MarkKind::PartyMember, MarkKind::NonPlayer, MarkKind::Stone, MarkKind::Warp].into_iter().filter(|kind| kind.is_shown_at(scale)) {
+            if mark_kind == MarkKind::PartyMember {
+                let color = party_mark_color(self.now());
+                pieces.extend(self.party_places().into_iter().map(|(_, place)| EmbeddedPiece { picture: Some(mark.clone()), rectangle: view.party_mark_rectangle(place, mark_size), color, rotation_radians: 0.0 }));
+                continue;
+            }
+            let marked = self.state.actors().filter(|actor| Some(actor.vid) != player_vid && MarkKind::of_actor(actor.kind) == Some(mark_kind) && !self.state.party().has_actor(actor.vid) && self.concealment_of_shown(actor.vid).is_drawn);
             for actor in marked {
                 let position = map.entry.to_map_position(actor.position);
                 if let Some(rectangle) = view.mark_rectangle(Vec2::new(position.x, position.y), mark_size) {
@@ -1176,7 +1227,7 @@ impl GameScene {
     }
 
     /// What the area map shows right now: the picture of the whole map, the marks of its people, then of its
-    /// gates and, blinking, the mark of the played character turned the way it faces. Back to front, in the
+    /// gates, the members of the party and, blinking, the mark of the played character turned the way it faces. Back to front, in the
     /// picture's pixels from its top left corner ([`crate::game::area_map`]). Empty on a map without a picture.
     pub fn area_map_pieces(&mut self, context: &GpuContext) -> Vec<EmbeddedPiece> {
         let (Some(view), Some(map)) = (self.area_map_view(context), &self.map) else { return Vec::new() };
@@ -1186,6 +1237,8 @@ impl GameScene {
             for mark_kind in [MarkKind::NonPlayer, MarkKind::Warp] {
                 pieces.extend(map.area_marks.iter().filter(|area_mark| area_mark.kind == mark_kind).map(|area_mark| EmbeddedPiece { picture: Some(mark.clone()), rectangle: view.mark_rectangle(area_mark.position, mark.size()), color: mark_kind.color(), rotation_radians: 0.0 }));
             }
+            let color = party_mark_color(self.now());
+            pieces.extend(self.party_places().into_iter().map(|(_, place)| EmbeddedPiece { picture: Some(mark.clone()), rectangle: view.mark_rectangle(place, mark.size()), color, rotation_radians: 0.0 }));
         }
         let player_position = self.player_position().map(|position| map.entry.to_map_position(position));
         if let (Some(position), true, Ok(player_mark)) = (player_position, is_player_mark_shown((self.now() * 1000.0) as u128), self.resources.interface_picture(context, &self.renderer, AREA_MAP_PLAYER_MARK_PICTURE_PATH)) {
@@ -1202,7 +1255,7 @@ impl GameScene {
         let (Some(view), Some(map)) = (self.area_map_view(context), &self.map) else { return String::new() };
         let player_name = self.state.player_actor().map_or("", |actor| actor.name.as_str());
         let player = self.player_position().map(|position| map.entry.to_map_position(position)).map(|position| (player_name, Vec2::new(position.x, position.y)));
-        view.pointed_place(pointer, player, &map.area_marks).map_or_else(String::new, |place| place.text())
+        view.pointed_place(pointer, player, &map.area_marks, &self.party_places()).map_or_else(String::new, |place| place.text())
     }
 
     /// How many people and gates the area map of the map being played on marks.
@@ -1226,12 +1279,14 @@ impl GameScene {
         let actor = self.state.actor(target.vid).filter(|actor| self.state.player_actor().is_none_or(|player| player.vid != actor.vid))?;
         // A monster the client's table does not name is shown by its number.
         let name = if actor.name.is_empty() { format!("ırk {}", actor.race) } else { actor.name.clone() };
+        let player_name = (actor.kind == ActorKind::Player).then(|| actor.name.clone());
         let title = match actor.kind {
             ActorKind::Player => player_title(&name, actor.level),
             ActorKind::NonPlayer => name,
             _ => monster_title(&name, self.monster_names.standing(actor.race), texts),
         };
-        Some(ShownTarget { title, health: target.health, elements: elements_strongest_first(target.elements), can_allow_emotion: actor.kind == ActorKind::Player })
+        let party_choice = (actor.kind == ActorKind::Player).then(|| self.state.party().choice_for(actor.vid, actor.is_in_party)).flatten();
+        Some(ShownTarget { party_choice, title, health: target.health, elements: elements_strongest_first(target.elements), can_allow_emotion: actor.kind == ActorKind::Player, player_name })
     }
 
     /// What the slots of the quick slot bar's `page` show, first slot first.
@@ -1359,6 +1414,17 @@ impl GameScene {
         // page's markup themselves (`RecvScriptPacket`).
         let text = self.server_texts.translate(&write_out_names(&text, &names));
         Ok(DialoguePage::read(script.skin, &parse_script(&text)?, &names))
+    }
+
+    /// The text of a whisper as the player reads it: decoded, and with what the server wrote by number written out.
+    /// Unlike a chat line it is known to be in the server's code page, for whoever sends a whisper encodes it so.
+    pub fn read_whisper(&self, notice: &WhisperNotice) -> String {
+        let text = CodePage::for_language_code(CLIENT_LANGUAGE).decode(&notice.text);
+        // Marks the server did not write are letters a player typed.
+        if !notice.has_marks {
+            return text;
+        }
+        self.server_texts.translate(&write_out_names(&text, &ClientTables { actor_catalog: &self.actor_catalog, monster_names: &self.monster_names }))
     }
 
     /// The name shown for the item `vnum` (see [`Self::item_display_name`]).
@@ -2174,10 +2240,11 @@ impl GameScene {
         (screen.x >= 0.0 && screen.y >= 0.0 && screen.x < viewport.x && screen.y < viewport.y).then_some(Vec2::new(screen.x, screen.y))
     }
 
-    /// Where the nearest living actor of the race `race` that is in view is on the screen (scripted runs click there).
+    /// Where the nearest living actor of the race `race` that is in view is on the screen (scripted runs click there);
+    /// the played character is not meant.
     pub fn nearest_actor_in_view(&self, context: &GpuContext, race: u32) -> Option<Vec2> {
         let position = self.player_position()?;
-        let visible = self.state.actors().filter(|actor| actor.race == race && !actor.is_dead).filter_map(|actor| Some((actor.position.distance(position), self.actor_screen_position(context, actor.vid)?)));
+        let visible = self.state.actors().filter(|actor| actor.race == race && !actor.is_dead && Some(actor.vid) != self.state.player_vid()).filter_map(|actor| Some((actor.position.distance(position), self.actor_screen_position(context, actor.vid)?)));
         visible.min_by(|first, second| first.0.total_cmp(&second.0)).map(|(_, screen_position)| screen_position)
     }
 

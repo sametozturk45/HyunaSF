@@ -29,7 +29,10 @@
 #chat-mode:hover   { image: "d:/ymir work/ui/ingame/chat_mode_over.tga"; }
 #chat-mode:pressed { image: "d:/ymir work/ui/ingame/chat_mode_down.tga"; }
 #chat-mode-name { text-color: #f1e2c7; }
-#chat-input { left: 52; top: 3; right: 36; height: 18; padding: 2 4; text-color: #f1e2c7; }
-#chat-send         { right: 5; top: 4; image: "d:/ymir work/ui/ingame/chat_enter_normal.tga"; }
+#chat-input { left: 52; top: 3; right: 64; height: 18; padding: 2 4; text-color: #f1e2c7; }
+#chat-send         { right: 33; top: 4; image: "d:/ymir work/ui/ingame/chat_enter_normal.tga"; }
 #chat-send:hover   { image: "d:/ymir work/ui/ingame/chat_enter_over.tga"; }
 #chat-send:pressed { image: "d:/ymir work/ui/ingame/chat_enter_down.tga"; }
+#chat-whisper         { right: 5; top: 4; image: "d:/ymir work/ui/ingame/chat_mess_normal.tga"; }
+#chat-whisper:hover   { image: "d:/ymir work/ui/ingame/chat_mess_over.tga"; }
+#chat-whisper:pressed { image: "d:/ymir work/ui/ingame/chat_mess_down.tga"; }

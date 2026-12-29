@@ -7,8 +7,8 @@
 //! width and height as of the map's. Places inside the picture are told from its top left corner in the
 //! picture's own pixels (which are the units of the part a theme draws it in).
 //!
-//! Not here yet: the marks the server sends (dungeons, bosses with the time until they come back), the members
-//! of the party, way points, the lands of guilds.
+//! Not here yet: the marks the server sends (dungeons, bosses with the time until they come back), way points, the
+//! lands of guilds.
 
 use std::ops::RangeInclusive;
 
@@ -109,17 +109,20 @@ impl AreaMapView {
     }
 
     /// Whom a pointer at `pointer` of the picture names: the played character (`player`: its name and where it
-    /// stands) before the people of the map, those before its gates, as the old client looks them up. The reach
-    /// around a mark is the old client's, lopsided as it is there: half of it to the left and above the place,
+    /// stands) before the people of the map, those before its gates and the gates before the members of the party (their
+    /// names and where they stand), as the old client looks them up. The reach around a person or a gate is the old client's,
+    /// lopsided as it is there: half of it to the left and above the place,
     /// all of it to the right and below.
-    pub fn pointed_place<'names>(&self, pointer: [f32; 2], player: Option<(&'names str, Vec2)>, marks: &'names [AreaMark]) -> Option<PointedPlace<'names>> {
+    pub fn pointed_place<'names>(&self, pointer: [f32; 2], player: Option<(&'names str, Vec2)>, marks: &'names [AreaMark], party_members: &[(&'names str, Vec2)]) -> Option<PointedPlace<'names>> {
         let pointed = self.map_position(Vec2::new(pointer[0], pointer[1]));
         let reach = self.map_size / self.picture_extent() * POINTING_REACH_PIXELS;
-        if let Some((name, position)) = player.filter(|(_, position)| (*position - pointed).abs().cmplt(reach).all()) {
+        let is_person_pointed_at = |person: &(&str, Vec2)| (person.1 - pointed).abs().cmplt(reach).all();
+        if let Some((name, position)) = player.filter(is_person_pointed_at) {
             return Some(PointedPlace { name, position, kind: None });
         }
         let is_pointed_at = |mark: &AreaMark| mark.position.x - reach.x / 2.0 < pointed.x && mark.position.x + reach.x > pointed.x && mark.position.y - reach.x / 2.0 < pointed.y && mark.position.y + reach.y > pointed.y;
-        [MarkKind::NonPlayer, MarkKind::Warp].into_iter().find_map(|kind| marks.iter().find(|mark| mark.kind == kind && is_pointed_at(mark))).map(|mark| PointedPlace { name: &mark.name, position: mark.position, kind: Some(mark.kind) })
+        let pointed_mark = [MarkKind::NonPlayer, MarkKind::Warp].into_iter().find_map(|kind| marks.iter().find(|mark| mark.kind == kind && is_pointed_at(mark))).map(|mark| PointedPlace { name: &mark.name, position: mark.position, kind: Some(mark.kind) });
+        pointed_mark.or_else(|| party_members.iter().copied().find(is_person_pointed_at).map(|(name, position)| PointedPlace { name, position, kind: Some(MarkKind::PartyMember) }))
     }
 }
 

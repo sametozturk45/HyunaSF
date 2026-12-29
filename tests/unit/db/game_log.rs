@@ -67,6 +67,7 @@ fn event(number: i64) -> LogRow {
     let event = GameEvent {
         happened_at_ms: number,
         kind: hyunasf_protocol::game_events::GameEventKind::Login,
+        operation_id: None,
         subject: Default::default(),
         item: None,
         gold_change: None,

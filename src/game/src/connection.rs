@@ -9,7 +9,10 @@
 //!    phase (`AUTH` on the auth core, `LOGIN` on a channel core) with an encrypted `GC_PHASE`.
 
 mod orders;
+mod party;
 mod reporting;
+mod storage;
+mod trading;
 
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
@@ -17,8 +20,11 @@ use std::time::Instant;
 use bytes::Bytes;
 use hyunasf_common::login::{is_valid_login, normalize_login};
 use hyunasf_crypto::CipherRole;
+use hyunasf_protocol::core_relay::headers::{DB_TO_GAME_RELAY, GAME_TO_DB_RELAY};
+use hyunasf_protocol::core_relay::{RelayDelivery, RelayRequest, RelayedWhisper};
 use hyunasf_protocol::db_frame::DbFrame;
-use hyunasf_protocol::generated::client_to_game::{Empire as ClientEmpire, Chat as ClientChat, Handshake as ClientHandshake, ItemMove, ItemUse, ItemUseToItem, DragonSoulRefine as ClientDragonSoulRefine, Login2, Attack as ClientAttack, UseSkill as ClientUseSkill, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, ItemDestroy, ItemDrop, ItemDrop2, ItemPickup as ClientItemPickup, Target as ClientTarget, Move as ClientMove, Login3, OnClick, PlayerCreate, PlayerDelete, PlayerSelect, GiveItem, QuestInputString, Refine as ClientRefine, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, ScriptSelectItem, SellRenewal};
+use hyunasf_protocol::message_codec::{MessageCodec, Packed};
+use hyunasf_protocol::generated::client_to_game::{Empire as ClientEmpire, Chat as ClientChat, Handshake as ClientHandshake, ItemMove, ItemUse, ItemUseToItem, DragonSoulRefine as ClientDragonSoulRefine, Login2, Attack as ClientAttack, UseSkill as ClientUseSkill, FlyTargeting as ClientFlyTargeting, Whisper as ClientWhisper, Shoot as ClientShoot, ItemDestroy, ItemDrop, ItemDrop2, ItemPickup as ClientItemPickup, Target as ClientTarget, Move as ClientMove, Login3, OnClick, PlayerCreate, PlayerDelete, PlayerSelect, GiveItem, QuestInputString, Refine as ClientRefine, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, ScriptSelectItem, SellRenewal};
 use hyunasf_protocol::generated::common_packets::{AffectElement, KeyAgreement, KeyAgreementCompleted};
 use hyunasf_protocol::generated::constants::{DS_SUB_HEADER_OPEN, DS_SUB_HEADER_REFINE_FAIL_INVALID_MATERIAL, ITEM_ANTIFLAG_DROP, EMPIRE_MAX_NUM, FUNC_ATTACK, FUNC_COMBO, FUNC_SKILL, PHASE_AUTH, PHASE_CLOSE, PHASE_GAME, PHASE_HANDSHAKE, PHASE_LOADING, PHASE_LOGIN, PHASE_SELECT, PLAYER_PER_ACCOUNT};
 use hyunasf_protocol::generated::db_to_game::CreateSuccess;
@@ -32,7 +38,8 @@ use hyunasf_protocol::wire::{FixedCString, WireCodec};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tracing::{debug, info, warn};
 
-use crate::affects::AffectChange;
+use crate::affects::{AFFECT_BLOCK_CHAT, AffectChange};
+use crate::block_mode::BlockMode;
 use crate::item_attributes::NewItemBonuses;
 use crate::auth_sessions::LoginTicket;
 use crate::character_creation::build_new_character;
@@ -56,8 +63,12 @@ use crate::quest::context::QuestItem;
 use crate::quest::host::QuestCommand;
 use crate::quest::player_link::{ConnectionRequest, PlayerAccess, PlayerLink, PlayerTask};
 use crate::refine::{self, BlacksmithAnswer, RefineRequest, RefineWindow};
+use crate::safebox::StorageKind;
 use crate::shop::{self, NpcShop};
 use crate::player_character::PlayerCharacter;
+use crate::trade;
+use crate::treasure_chests;
+use crate::whisper::{self, FloodGuard, WhisperRefusal, WhisperText};
 use crate::world::{self, PlayerEvent, WorldMember};
 use crate::service_config::ServiceRole;
 use crate::service_context::ServiceContext;
@@ -152,6 +163,8 @@ pub struct ClientConnection<S> {
     potion_timer: Option<tokio::time::Interval>,
     /// Every minute the jewels of the worn accessories wear (original `accessory_socket_expire_event`).
     accessory_timer: Option<tokio::time::Interval>,
+    /// Runs while the character is in a party or waits for the answer to an invitation or a request.
+    party_beat: Option<party::PartyBeat>,
     /// The character's place in the world (see [`crate::world`]) and the channel the world talks to this client on.
     world_member: Option<WorldMember>,
     world_inbox: Option<tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>>,
@@ -162,6 +175,8 @@ pub struct ClientConnection<S> {
     quest_tasks: Option<tokio::sync::mpsc::UnboundedReceiver<PlayerTask>>,
     /// The NPC shop the player has open, and the shopkeeper it belongs to.
     open_shop: Option<OpenShop>,
+    /// The safebox and the mall of the account (see [`crate::safebox`]).
+    storages: storage::Storages,
     /// The refine the server offered and waits an answer for (see [`crate::refine`]).
     open_refine: Option<RefineWindow>,
     /// The refine window of the dragon soul stones is open (original `m_pointsInstant.m_pDragonSoulRefineWindowOpener`):
@@ -173,6 +188,8 @@ pub struct ClientConnection<S> {
     affects_handed_over: bool,
     /// Client time of the last step (the pace of a walk comes from the time between steps).
     last_move_time: Option<u32>,
+    /// Counts the whispers of the last seconds.
+    whisper_guard: FloodGuard,
     /// When the character last attacked and moved: how fast its spell points come back depends on it.
     activity: ActivityClock,
     /// The pet that follows the character.
@@ -219,10 +236,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             revive_deadline: None,
             potion_timer: None,
             accessory_timer: None,
+            party_beat: None,
             world_member: None,
             world_inbox: None,
             player_events: None,
             open_shop: None,
+            storages: Default::default(),
             open_refine: None,
             soul_refine_open: false,
             pending_affects: None,
@@ -230,6 +249,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             quest_link: None,
             quest_tasks: None,
             last_move_time: None,
+            whisper_guard: FloodGuard::default(),
             activity: ActivityClock::default(),
             pet: None,
             walking_mount: None,
@@ -267,6 +287,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 () = next_exit_tick(&mut self.recovery_timer) => self.on_recovery_tick().await?,
                 () = next_exit_tick(&mut self.potion_timer) => self.on_potion_tick().await?,
                 () = next_exit_tick(&mut self.accessory_timer) => self.on_accessory_tick().await?,
+                () = party::next_beat(&mut self.party_beat) => self.on_party_beat(),
                 () = until_deadline(self.revive_deadline) => self.on_revive_protection_over().await?,
                 Some(packet) = next_world_packet(&mut self.world_inbox) => self.stream.send(&packet).await?,
                 Some(event) = next_player_event(&mut self.player_events) => self.on_player_event(event).await?,
@@ -303,6 +324,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
 
     /// Gives the login back to the db service when the connection of a logged in account ends.
     fn release_account(&mut self) {
+        self.end_trade();
+        self.forget_windows();
+        self.leave_party_view();
         // Leaving the game, however it happens, stores the character (original `CHARACTER::Disconnect`).
         self.save_character();
         self.store_running_affects();
@@ -350,6 +374,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             (ConnectionPhase::Select, client_to_game::CHARACTER_SELECT) => self.on_character_select(&packet).await?,
             (ConnectionPhase::Loading, client_to_game::ENTERGAME) => self.on_enter_game().await?,
             (ConnectionPhase::Game, client_to_game::CHAT) => self.on_chat(&packet).await?,
+            (ConnectionPhase::Game, client_to_game::WHISPER) => self.on_whisper(&packet).await?,
             (ConnectionPhase::Game, client_to_game::MOVE) => self.on_move(&packet).await?,
             (ConnectionPhase::Game, client_to_game::ATTACK) => self.on_attack(&packet).await?,
             (ConnectionPhase::Game, client_to_game::USE_SKILL) => self.on_use_skill(&packet).await?,
@@ -369,6 +394,17 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             (ConnectionPhase::Game, client_to_game::QUICKSLOT_DEL) => self.on_quickslot_delete(&packet).await?,
             (ConnectionPhase::Game, client_to_game::QUICKSLOT_SWAP) => self.on_quickslot_swap(&packet).await?,
             (ConnectionPhase::Game, client_to_game::ITEM_GIVE) => self.on_item_give(&packet).await?,
+            (ConnectionPhase::Game, client_to_game::EXCHANGE) => self.on_exchange(&packet).await?,
+            (ConnectionPhase::Game, client_to_game::PARTY_INVITE) => self.on_party_invite(&packet).await?,
+            (ConnectionPhase::Game, client_to_game::PARTY_INVITE_ANSWER) => self.on_party_invite_answer(&packet).await?,
+            (ConnectionPhase::Game, client_to_game::PARTY_REMOVE) => self.on_party_remove(&packet).await?,
+            (ConnectionPhase::Game, client_to_game::PARTY_SET_STATE) => self.on_party_set_state(&packet).await?,
+            (ConnectionPhase::Game, client_to_game::PARTY_USE_SKILL) => self.on_party_use_skill(&packet).await?,
+            (ConnectionPhase::Game, client_to_game::PARTY_PARAMETER) => self.on_party_parameter(&packet).await?,
+            (ConnectionPhase::Game, client_to_game::SAFEBOX_CHECKIN) => self.on_safebox_checkin(&packet).await?,
+            (ConnectionPhase::Game, client_to_game::SAFEBOX_CHECKOUT) => self.on_storage_checkout(&packet, StorageKind::Safebox).await?,
+            (ConnectionPhase::Game, client_to_game::MALL_CHECKOUT) => self.on_storage_checkout(&packet, StorageKind::Mall).await?,
+            (ConnectionPhase::Game, client_to_game::SAFEBOX_ITEM_MOVE) => self.on_safebox_item_move(&packet).await?,
             (ConnectionPhase::Game, client_to_game::REFINE) => self.on_refine(&packet).await?,
             (ConnectionPhase::Game, client_to_game::DRAGON_SOUL_REFINE) => self.on_dragon_soul_refine(&packet).await?,
             (ConnectionPhase::Game, client_to_game::SCRIPT_BUTTON) => self.on_script_button(&packet).await?,
@@ -581,6 +617,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// Original `CInputMain::ItemUse`: double click on an item.
     async fn on_item_use(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = ItemUse::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        if self.is_on_trade_table(&[&request.cell]) {
+            return Ok(());
+        }
         if self.soul_refine_open {
             return Ok(());
         }
@@ -598,6 +637,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         if let Some(slot) = character.pet_item_at(&request.cell, tables.as_deref()) {
             return self.use_pet_item(slot).await;
         }
+        let chest_slot = inventory::slot_of_client_cell(&request.cell).filter(|slot| tables.as_deref().is_some_and(|tables| treasure_chests::is_chest(character, *slot, tables)));
+        if let Some(slot) = chest_slot {
+            return self.open_chest(slot).await;
+        }
         // A potion may start an effect with a look (the speed potions): the look is sent when it changed.
         let look_before = character.effect_look();
         let before = Holdings::of(character);
@@ -608,6 +651,24 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             self.after_affects_changed().await?;
         }
         Ok(())
+    }
+
+    /// Original `ITEM_GIFTBOX` in `UseItemEx`: the chest is opened, a monster inside comes out beside the player.
+    async fn open_chest(&mut self, slot: inventory::Slot) -> Result<(), StreamError> {
+        // Both are there long before somebody plays.
+        let (Some(chests), Some(tables), Some(character)) = (self.context.treasure_chests.get(), self.context.tables.current(), &mut self.character) else { return Ok(()) };
+        let Some(chest) = character.inventory.get(slot).cloned() else { return Ok(()) };
+        let opened = treasure_chests::open_chest(character, slot, chests, &self.context.item_ids, &tables, &mut self.random);
+        let (x, y, _) = character.position();
+        let map_index = self.context.regions.map_index_at(x, y);
+        for vnum in opened.monsters() {
+            let has_appeared = self.context.population.lock().expect("population poisoned").release_from_chest(&self.context.world, map_index, (x, y), vnum, &tables.mobs, now_ms(), || self.context.next_vid());
+            if !has_appeared {
+                warn!(chest = chest.vnum, vnum, "the monster of a chest does not exist");
+            }
+        }
+        self.record(event_log::chest_opened(&chest, &opened.rewards));
+        self.apply_item_change(opened.change).await
     }
 
     /// Original `SummonPetFromItem`: the pet of the item comes; when one is out already it goes instead, whichever item
@@ -714,6 +775,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// Original `CInputMain::ItemGive`: the player hands an item to an NPC; the `take` scripts of the NPC decide what happens.
     async fn on_item_give(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = GiveItem::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        if self.is_on_trade_table(&[&request.item_pos]) {
+            return Ok(());
+        }
         if self.soul_refine_open {
             return Ok(());
         }
@@ -773,10 +837,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let Ok(request) = ClientRefine::decode(&mut &packet.bytes[..]) else { return self.close().await };
         // Whatever the answer says, the offer is answered (original `ClearRefineMode`).
         let window = self.open_refine.take();
+        if self.is_on_trade_table(&[&inventory::client_cell((inventory::WINDOW_INVENTORY, request.pos))]) {
+            return Ok(());
+        }
         if self.soul_refine_open {
             return Ok(());
         }
-        if self.open_shop.is_some() {
+        if self.has_exclusive_window() {
             return self.send_info(refine::OTHER_WINDOW_LINE).await;
         }
         let (Some(window), Some(character), Some(tables)) = (window, &mut self.character, self.context.tables.current()) else { return Ok(()) };
@@ -799,6 +866,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// Original `CInputMain::ItemUseToItem`: an item is put down on another one to be used on it.
     async fn on_item_use_to_item(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = ItemUseToItem::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        if self.is_on_trade_table(&[&request.cell, &request.target_cell]) {
+            return Ok(());
+        }
         if self.soul_refine_open {
             return Ok(());
         }
@@ -907,6 +977,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// Original `CInputMain::ItemMove`: an item is dragged to another cell.
     async fn on_item_move(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = ItemMove::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        if self.is_on_trade_table(&[&request.cell, &request.cell_to]) {
+            return Ok(());
+        }
         if self.soul_refine_open {
             return self.send_info(dragon_soul::REFINE_WINDOW_OPEN_LINE).await;
         }
@@ -1096,7 +1169,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
 
     /// Original `CInputLogin::Entergame`: the client finished loading; the character appears in the world.
     async fn on_enter_game(&mut self) -> Result<(), StreamError> {
-        let Some(character) = &self.character else { return self.close().await };
+        let Some(character) = &mut self.character else { return self.close().await };
+        // A member of a party is seen as one from the first moment.
+        character.set_party(self.context.parties.lock().expect("parties poisoned").bonuses_of(character.player_id()));
         let (name, add, info, update) = (character.name(), character.character_add_packet(), character.additional_info_packet(), character.update_packet());
         self.set_phase(ConnectionPhase::Game).await?;
         info!(%name, "entered the game");
@@ -1111,6 +1186,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             // Quests look for players of a level and a skill group.
             self.context.world.update_progress(character.vid(), character.progress());
             self.context.world.attach_player_id(character.vid(), character.player_id());
+            self.context.world.introduce(character.vid(), character.table().name, character.empire());
             self.context.world.update_riding(character.vid(), character.is_riding());
             // Monsters hit the character through its vitals and the defense the world knows.
             let tables = self.context.tables.current();
@@ -1153,7 +1229,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         if self.character.as_ref().is_some_and(|character| character.quests.is_loaded()) {
             self.quest_command(|link| QuestCommand::Login { link });
         }
+        self.announce_block_mode(false).await?;
         self.report_entered();
+        self.enter_party_view();
         self.settle_walking_mount();
         self.resume_pet().await?;
         self.resume_stored_affects().await
@@ -1181,11 +1259,85 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                     None => self.stream.send(&packet).await,
                 }
             }
+            ChatInput::Speech(message) if request.kind == chat::CHAT_TYPE_PARTY => self.say_to_party(&message).await,
             ChatInput::Speech(_) => {
                 debug!(kind = request.kind, "chat kind not ported yet");
                 Ok(())
             }
         }
+    }
+
+    /// Original `CInputMain::Whisper`: a private message to a player of this name. The db service brings it to a
+    /// player on another core and answers when there is none (`on_relay_answer`).
+    async fn on_whisper(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
+        let Ok(request) = ClientWhisper::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        // An announced length below the fixed part is no whisper (the original closed the connection too).
+        if usize::from(request.size) < <ClientWhisper as WireCodec>::WIRE_SIZE {
+            return self.close().await;
+        }
+        if self.whisper_guard.is_flooding(now_ms()) {
+            info!("too many whispers in a few seconds, the connection is closed");
+            return self.close().await;
+        }
+        let Some(character) = &self.character else { return Ok(()) };
+        if character.has_affect(AFFECT_BLOCK_CHAT) {
+            return self.send_info(whisper::CHAT_BLOCKED_LINE).await;
+        }
+        let target_name = request.name_to.to_text_lossy();
+        if character.name().eq_ignore_ascii_case(&target_name) {
+            return Ok(());
+        }
+        let target = self.context.world.addressed_player(&target_name, character.vid());
+        match whisper::check_delivery(BlockMode::stored_in(&character.quests), target.map(|target| target.block_mode)) {
+            // Perhaps on another core.
+            Ok(()) | Err(WhisperRefusal::NotInGame) => {}
+            Err(refusal) => return self.stream.send(&whisper::refusal_packet(refusal, request.name_to)).await,
+        }
+        let tables = self.context.tables.current();
+        let raw_text = packet.bytes.get(<ClientWhisper as WireCodec>::WIRE_SIZE..).unwrap_or_default();
+        match whisper::prepare_text(raw_text, tables.as_deref().map_or(&[], |tables| &tables.banned_words)) {
+            WhisperText::Empty => Ok(()),
+            WhisperText::ColorsWithoutLink => match tables.as_deref().and_then(|tables| tables.item(whisper::ITEM_PRISM)) {
+                Some(prism) => self.stream.send(&whisper::colors_refused_packet(request.name_to, prism.locale_name.as_bytes())).await,
+                None => Ok(()),
+            },
+            WhisperText::Message { text, has_links } => {
+                let message = whisper::message_packet(character.table().name, character.empire(), character.gm_level().is_game_master(), &text, has_links);
+                match target {
+                    Some(target) => self.context.world.send_to(target.vid, message),
+                    None => {
+                        let request = RelayRequest::Whisper { whisper: RelayedWhisper { target_name: Packed(request.name_to), packet: message } };
+                        self.db.send(GAME_TO_DB_RELAY, Bytes::from(request.to_message_bytes()));
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// A whisper to a player on another core did not arrive.
+    async fn on_relay_answer(&mut self, frame: &DbFrame) -> Result<(), StreamError> {
+        match RelayDelivery::from_message_bytes(&frame.payload) {
+            // Meanwhile the player may have left the game for the character selection.
+            Ok(RelayDelivery::WhisperRefused { target_name: Packed(target_name), refusal }) if self.phase == ConnectionPhase::Game => self.stream.send(&whisper::refusal_packet(refusal, target_name)).await,
+            Ok(_) => Ok(()),
+            Err(error) => {
+                warn!(%error, "the answer to a message for another core cannot be read");
+                Ok(())
+            }
+        }
+    }
+
+    /// The world learns what the player refuses, and the client when the player just chose it (`was_chosen`) or refuses
+    /// anything (original `SetBlockMode`, `SetBlockModeForce`).
+    async fn announce_block_mode(&mut self, was_chosen: bool) -> Result<(), StreamError> {
+        let Some(character) = &self.character else { return Ok(()) };
+        let block_mode = BlockMode::stored_in(&character.quests);
+        self.context.world.update_block_mode(character.vid(), block_mode);
+        if was_chosen || block_mode != BlockMode::default() {
+            self.stream.send(&chat::chat_packet(chat::CHAT_TYPE_COMMAND, 0, 0, &block_mode.client_command())).await?;
+        }
+        Ok(())
     }
 
     /// Original `CInputMain::Move`: the client reports where it walks. The position is taken as it comes (the
@@ -1237,6 +1389,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 member.moved(map_index, movement.x, movement.y, &step.to_wire_bytes(), character.appearance_packets());
             }
         }
+        self.end_trade_out_of_reach();
         self.report_presence();
         Ok(())
     }
@@ -1257,7 +1410,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         // Without a character the task is dropped; the quest thread, waiting for its answer, learns the player is gone.
         let Some(character) = &mut self.character else { return Ok(()) };
         let (progress_before, before) = (character.progress(), Holdings::of(character));
-        let mut access = PlayerAccess::new(character, Arc::clone(&self.context.item_ids), self.context.tables.current(), Arc::clone(&self.context.regions)).with_population(Arc::clone(&self.context.population)).with_world(Arc::clone(&self.context.world));
+        let mut access = PlayerAccess::new(character, Arc::clone(&self.context.item_ids), self.context.tables.current(), Arc::clone(&self.context.regions)).with_population(Arc::clone(&self.context.population)).with_world(Arc::clone(&self.context.world)).with_parties(Arc::clone(&self.context.parties));
         task(&mut access);
         let (packets, change, requests, quest) = (access.packets, access.item_change, access.requests, access.quest);
         if let Some(quest) = &quest {
@@ -1290,6 +1443,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                     self.soul_refine_open = true;
                     self.stream.send(&dragon_soul::window_packet(DS_SUB_HEADER_OPEN, None)).await?;
                 }
+                ConnectionRequest::SetSafeboxSize { size } => self.set_safebox_size(size),
                 ConnectionRequest::AffectsChanged => self.after_affects_changed().await?,
             }
         }
@@ -1309,6 +1463,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         if self.open_shop.is_some() {
             return Ok(());
         }
+        if self.is_trading() || self.has_exclusive_window() {
+            return self.send_info(trade::NO_SHOP_DURING_TRADE_LINE).await;
+        }
         let (keeper_position, keeper_empire) = {
             let population = self.context.population.lock().expect("population poisoned");
             (population.position_of(keeper_vid), population.empire_of(keeper_vid))
@@ -1327,6 +1484,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let other_empire = keeper_empire.is_some_and(|empire| empire != character.empire());
         let packet = shop.start_packet(keeper_vid, other_empire);
         self.open_shop = Some(OpenShop { shop, keeper_vid });
+        self.tell_world_of_open_windows();
         self.stream.send(&packet).await
     }
 
@@ -1357,6 +1515,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
 
     async fn close_shop(&mut self) -> Result<(), StreamError> {
         if self.open_shop.take().is_some() {
+            self.tell_world_of_open_windows();
             self.stream.send(&shop::answer_packet(shop::answer::END)).await?;
         }
         Ok(())
@@ -1396,6 +1555,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
 
     /// Original `CShopManager::Sell`.
     async fn sell_to_shop(&mut self, cell: u16, count: u32) -> Result<(), StreamError> {
+        if self.is_on_trade_table(&[&inventory::client_cell((inventory::WINDOW_INVENTORY, cell))]) {
+            return Ok(());
+        }
         if self.soul_refine_open {
             return Ok(());
         }
@@ -1531,7 +1693,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         self.take_hit_gains(gains).await?;
         self.stream.send(&report.target_packet).await?;
         if let Some(kill) = report.kill {
-            population::credit_kill(&self.context.world, &kill);
+            population::credit_kill(&self.context.world, &self.context.parties, &kill);
         }
         Ok(())
     }
@@ -1602,6 +1764,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             let effects = skill_casting::support_effects(skill, &caster, &mut self.random);
             let own_vid = character.vid();
             let self_only = skill.flag & skill_casting::FLAG_SELF_ONLY != 0;
+            if !self_only && self.reaches_the_party(skill, own_vid, request.vid) {
+                let near = self.context.parties.lock().expect("parties poisoned").near_members_of(character.player_id());
+                for member_vid in near.iter().filter(|member_vid| **member_vid != own_vid) {
+                    self.context.world.notify(*member_vid, PlayerEvent::SkillEffects { skill_vnum: request.vnum, effects: effects.clone() });
+                }
+                // Those near the leader get it, wherever the caster is; when nobody is there, the caster alone (original
+                // `ComputeSkillParty`).
+                return if near.is_empty() || near.contains(&own_vid) { self.apply_skill_effects(request.vnum, &effects).await } else { Ok(()) };
+            }
             if self_only || request.vid == 0 || request.vid == own_vid {
                 return self.apply_skill_effects(request.vnum, &effects).await;
             }
@@ -1809,7 +1980,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 self.stream.send(&report.target_packet).await?;
             }
             if let Some(kill) = report.kill {
-                population::credit_kill(&self.context.world, &kill);
+                population::credit_kill(&self.context.world, &self.context.parties, &kill);
             }
         }
         Ok(())
@@ -1841,6 +2012,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
 
     /// One second of potion recovery.
     async fn on_potion_tick(&mut self) -> Result<(), StreamError> {
+        self.close_safebox_of_the_dead().await?;
         let Some(character) = &mut self.character else { return Ok(()) };
         if !character.is_recovering() {
             return Ok(());
@@ -1885,11 +2057,27 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 // The one who did the most damage counts as the killer for the quests.
                 let monster_vnum = kill.vnum;
                 self.quest_command(|link| QuestCommand::Kill { link, monster_vnum });
+                self.tell_party_of_kill(monster_vnum);
                 Ok(())
             }
             PlayerEvent::PetLeaves => self.dismiss_pet().await,
             PlayerEvent::ResetAllData => self.reset_all_data().await,
             PlayerEvent::SkillEffects { skill_vnum, effects } => self.apply_skill_effects(skill_vnum, &effects).await,
+            PlayerEvent::TradeStarted => {
+                self.introduce_to_trade();
+                Ok(())
+            }
+            PlayerEvent::TradeEnded => {
+                self.mark_offered_items();
+                Ok(())
+            }
+            PlayerEvent::TradeSettles { trade_id, operation, reply } => self.on_trade_settles(trade_id, operation, &reply).await,
+            PlayerEvent::PartyChanged => self.on_party_changed().await,
+            PlayerEvent::PartySummons { x, y } => self.on_party_summons(x, y).await,
+            PlayerEvent::PartyKill { monster_vnum } => {
+                self.quest_command(|link| QuestCommand::PartyKill { link, monster_vnum });
+                Ok(())
+            }
             PlayerEvent::Management { order, reply } => self.on_management_order(*order, &reply).await,
         }
     }
@@ -1914,7 +2102,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         self.record(fallen.map(|item| EventDraft::new(GameEventKind::ItemLoot).item(item).counterpart(Some(kill.vnum))));
         for (index, item) in items.iter().enumerate() {
             let position = if index == 0 { (kill.x, kill.y) } else { scatter(&mut self.random) };
-            ground.drop_item(&self.context.world, self.context.next_vid(), GroundDrop::new(kill.map_index, position, item.vnum, item.count, Some(owner.clone()), false), now);
+            // Of several items the members of the party near the monster own one after the other (original
+            // `GetNextOwnership`); a single one belongs to who did the most damage.
+            let next_owner = if items.len() > 1 { self.context.parties.lock().expect("parties poisoned").next_owner(owner.player_id, kill.map_index, kill.x, kill.y) } else { None };
+            let owner = next_owner.map_or_else(|| owner.clone(), |(player_id, name)| Owner { player_id, name: name.to_text_lossy() });
+            ground.drop_item(&self.context.world, self.context.next_vid(), GroundDrop::new(kill.map_index, position, item.vnum, item.count, Some(owner), false), now);
         }
     }
 
@@ -1928,6 +2120,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             let Ok(request) = ItemDrop::decode(&mut &packet.bytes[..]) else { return self.close().await };
             (request.cell, request.gold, 0)
         };
+        if gold == 0 && self.is_on_trade_table(&[&cell]) {
+            return Ok(());
+        }
         if self.soul_refine_open {
             return if gold > 0 { Ok(()) } else { self.send_info(dragon_soul::REFINE_WINDOW_OPEN_LINE).await };
         }
@@ -1961,6 +2156,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// Original `CInputMain::ItemDestroy`: the item is thrown away for good.
     async fn on_item_destroy(&mut self, packet: &ClientPacket) -> Result<(), StreamError> {
         let Ok(request) = ItemDestroy::decode(&mut &packet.bytes[..]) else { return self.close().await };
+        if self.is_on_trade_table(&[&request.cell]) {
+            return Ok(());
+        }
         if self.soul_refine_open {
             return self.send_info(dragon_soul::REFINE_WINDOW_OPEN_LINE).await;
         }
@@ -2130,6 +2328,15 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         if outcome.affects_changed {
             self.after_affects_changed().await?;
         }
+        if let Some(command) = outcome.party {
+            self.run_party_command(command);
+        }
+        if let Some(request) = outcome.storage {
+            self.on_storage_request(request).await?;
+        }
+        if outcome.block_mode_changed {
+            self.announce_block_mode(true).await?;
+        }
         if let (Some(summon), Some(character), Some(tables)) = (outcome.summon, &self.character, &tables) {
             let (x, y, _) = character.position();
             let map_index = self.context.regions.map_index_at(x, y);
@@ -2224,6 +2431,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         if character.is_riding() && crate::mounts::is_map_closed_to_mounts(map_index) {
             return self.send_info(crate::mounts::LOCALE_MAP_CLOSED_TO_MOUNTS).await;
         }
+        self.end_trade();
+        self.forget_windows();
+        self.leave_party_view();
+        let Some(character) = &mut self.character else { return Ok(()) };
         let (_, _, z) = character.position();
         character.warp_to(x, y, z);
         info!(name = %character.name(), x, y, map_index, "warping");
@@ -2276,6 +2487,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
 
     /// The countdown is over: tell the db service and leave the game the way the command asked.
     async fn finish_exit(&mut self, command: ExitCommand) -> Result<(), StreamError> {
+        self.end_trade();
+        self.forget_windows();
+        self.leave_party_view();
         // The character leaves the world: the others see it vanish.
         (self.world_member, self.world_inbox, self.player_events, self.pet, self.walking_mount) = (None, None, None, None, None);
         if let Some(account) = &self.account {
@@ -2460,12 +2674,18 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             db_to_game::AFFECT_LOAD => self.on_affects_loaded(&frame).await,
             db_to_game::QUEST_LOAD => {
                 self.on_quests_loaded(&frame);
-                Ok(())
+                // Before the character is in the game its entering tells the choice.
+                if self.phase == ConnectionPhase::Game { self.announce_block_mode(false).await } else { Ok(()) }
             }
             db_to_game::NEED_LOGIN_LOG => {
                 self.on_login_log_asked();
                 Ok(())
             }
+            db_to_game::SAFEBOX_LOAD => self.on_storage_loaded(StorageKind::Safebox, &frame).await,
+            db_to_game::MALL_LOAD => self.on_storage_loaded(StorageKind::Mall, &frame).await,
+            db_to_game::SAFEBOX_WRONG_PASSWORD => self.on_storage_password_wrong().await,
+            db_to_game::SAFEBOX_CHANGE_PASSWORD_ANSWER => self.on_storage_password_changed(&frame).await,
+            DB_TO_GAME_RELAY => self.on_relay_answer(&frame).await,
             db_to_game::EMPIRE_SELECT => self.on_empire_stored(&frame).await,
             db_to_game::PLAYER_CREATE_SUCCESS => self.on_character_created(&frame).await,
             db_to_game::PLAYER_CREATE_ALREADY => self.stream.send(&CreateFailure { header: game_to_client::CHARACTER_CREATE_FAILURE, kind: 1 }.to_wire_bytes()).await,

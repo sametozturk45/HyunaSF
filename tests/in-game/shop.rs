@@ -5,12 +5,14 @@ mod common;
 use common::*;
 
 use hyunasf_client::events::ServerEvent;
+use hyunasf_client::session::PlayedCharacter;
 use hyunasf_client::shop::{ShopNotice, ShopRefusal};
 use hyunasf_client::transport::ServerConnection;
 use hyunasf_game_service::boot_tables::BootTables;
 use hyunasf_game_service::quest::engine::QuestPaths;
 use hyunasf_game_service::quest::host::QuestHost;
-use hyunasf_protocol::generated::constants::ON_CLICK_SHOP;
+use hyunasf_protocol::generated::client_to_game::Exchange;
+use hyunasf_protocol::generated::constants::{EXCHANGE_SUBHEADER_CG_START, ON_CLICK_SHOP};
 use hyunasf_protocol::generated::tables::{AdminInfo, ItemTable, MobTable, ShopItemTable, ShopTable};
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -23,8 +25,8 @@ async fn wait_for_shop<S: AsyncRead + AsyncWrite + Unpin>(connection: &mut Serve
     wait_for_event(connection, |event| if let ServerEvent::ShopNoticed(notice) = event { Some(notice) } else { None }).await
 }
 
-#[tokio::test]
-async fn a_click_on_a_shopkeeper_opens_its_shop() {
+/// The hero in the game next to a shopkeeper that sells potions, whose vid is returned too.
+async fn hero_at_a_shop() -> (ServerConnection<tokio::io::DuplexStream>, PlayedCharacter, u32, Arc<ServiceContext>) {
     let locale_directory = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../data/server/locale");
     let (client, first_connection, _requests, mut context) = connect_full(ServiceRole::GameChannelCore, None).await;
     drop(client);
@@ -40,14 +42,19 @@ async fn a_click_on_a_shopkeeper_opens_its_shop() {
         shop_by_npc: [(SHOPKEEPER, 3)].into(),
         ..BootTables::default()
     });
-    let (mut connection, _character) = enter_game_as_core(&context).await;
+    let (mut connection, hero) = enter_game_as_core(&context).await;
     connection.send(&chat_request(chat::CHAT_TYPE_TALKING, &format!("/mob {SHOPKEEPER}"))).await.unwrap();
     let shopkeeper = wait_for_event(&mut connection, |event| match event {
         ServerEvent::CharacterAdded(added) if added.race_num == SHOPKEEPER => Some(added.vid),
         _ => None,
     })
     .await;
+    (connection, hero, shopkeeper, context)
+}
 
+#[tokio::test]
+async fn a_click_on_a_shopkeeper_opens_its_shop() {
+    let (mut connection, _hero, shopkeeper, _context) = hero_at_a_shop().await;
     connection.send_click(shopkeeper).await.unwrap();
     let ShopNotice::Opened { shopkeeper_vid, offers } = wait_for_shop(&mut connection).await else { panic!("the shop opens") };
     // The shopkeeper a game master called belongs to no empire: like one of another empire it shows three times the price.
@@ -64,4 +71,57 @@ async fn a_click_on_a_shopkeeper_opens_its_shop() {
     assert_eq!(wait_for_shop(&mut connection).await, ShopNotice::Closed);
     connection.send_click(shopkeeper).await.unwrap();
     assert!(matches!(wait_for_shop(&mut connection).await, ShopNotice::Opened { .. }));
+}
+
+/// The next line of the chat window that is one of the numbered lines of the server.
+async fn wait_for_line<S: AsyncRead + AsyncWrite + Unpin>(connection: &mut ServerConnection<S>) -> String {
+    wait_for_event(connection, |event| match event {
+        ServerEvent::Chat(line) if line.text.starts_with("[LS;") => Some(line.text),
+        _ => None,
+    })
+    .await
+}
+
+fn ask_for_a_trade(vid: u32) -> Vec<u8> {
+    Exchange { header: client_to_game::EXCHANGE, sub_header: EXCHANGE_SUBHEADER_CG_START as u8, arg1: i64::from(vid), ..Exchange::default() }.to_wire_bytes()
+}
+
+#[tokio::test]
+async fn nobody_shops_and_trades_at_the_same_time() {
+    let (mut hero, hero_character, shopkeeper, context) = hero_at_a_shop().await;
+    let (mut neighbour, neighbour_character) = enter_game_as_core_with(&context, NEIGHBOUR_NAME).await;
+    hero.send_click(shopkeeper).await.unwrap();
+    assert!(matches!(wait_for_shop(&mut hero).await, ShopNotice::Opened { .. }));
+    neighbour.send(&ask_for_a_trade(hero_character.vid)).await.unwrap();
+    assert_eq!(wait_for_line(&mut neighbour).await, "[LS;895]");
+    hero.send(&ask_for_a_trade(neighbour_character.vid)).await.unwrap();
+    assert_eq!(wait_for_line(&mut hero).await, "[LS;664]");
+
+    hero.send_shop_end().await.unwrap();
+    assert_eq!(wait_for_shop(&mut hero).await, ShopNotice::Closed);
+    hero.send(&ask_for_a_trade(neighbour_character.vid)).await.unwrap();
+    hero.send_click(shopkeeper).await.unwrap();
+    assert_eq!(wait_for_line(&mut hero).await, "[LS;876]");
+    assert!(context.trades.lock().unwrap().is_trading(neighbour_character.vid));
+}
+
+#[tokio::test]
+async fn no_shop_opens_beside_an_open_safebox() {
+    let (mut connection, _hero, shopkeeper, _context) = hero_at_a_shop().await;
+    connection.send(&chat_request(chat::CHAT_TYPE_TALKING, "/safebox_open")).await.unwrap();
+    connection.send_click(shopkeeper).await.unwrap();
+    assert_eq!(wait_for_line(&mut connection).await, "[LS;876]");
+    // Closed again it is in nobody's way.
+    connection.send(&chat_request(chat::CHAT_TYPE_TALKING, "/safebox_close")).await.unwrap();
+    connection.send_click(shopkeeper).await.unwrap();
+    assert!(matches!(wait_for_shop(&mut connection).await, ShopNotice::Opened { .. }));
+}
+
+#[tokio::test]
+async fn no_safebox_opens_beside_an_open_shop() {
+    let (mut connection, _hero, shopkeeper, _context) = hero_at_a_shop().await;
+    connection.send_click(shopkeeper).await.unwrap();
+    assert!(matches!(wait_for_shop(&mut connection).await, ShopNotice::Opened { .. }));
+    connection.send(&chat_request(chat::CHAT_TYPE_TALKING, "/safebox_open")).await.unwrap();
+    assert_eq!(wait_for_line(&mut connection).await, "[LS;773]");
 }

@@ -5,6 +5,7 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use bytes::{Buf, Bytes};
 use futures::{SinkExt, StreamExt};
+use hyunasf_protocol::core_relay::headers::DB_TO_GAME_RELAY;
 use hyunasf_protocol::db_frame::{DbFrame, DbFrameCodec};
 use hyunasf_protocol::game_events::headers::GAME_TO_DB_CORE_NAME;
 use hyunasf_protocol::generated::db_to_game::P2P;
@@ -21,6 +22,7 @@ use tracing::{info, warn};
 use crate::boot_tables::{BootTableStore, BootTables};
 use crate::item_ids::ItemIdAllocator;
 use crate::map_locations::MapLocations;
+use crate::party_link;
 use crate::service_config::{GameServiceConfig, ServiceRole};
 use crate::service_context::ServiceContext;
 
@@ -85,6 +87,14 @@ pub async fn run_db_link(stream: TcpStream, config: &GameServiceConfig, context:
                 // The handle of an order is the number of the order, not one of a connection here.
                 if frame.header == DB_TO_GAME_ORDER {
                     crate::management::receive_order(context, &frame);
+                    continue;
+                }
+                // Under a handle it is an answer for a connection and goes the way of the others.
+                if frame.header == DB_TO_GAME_RELAY && frame.handle == 0 {
+                    crate::core_relay::receive(context, &frame);
+                    continue;
+                }
+                if party_link::receive_announcement(context, &frame) {
                     continue;
                 }
                 // Answers go back to the connection that asked; everything else is an announcement.

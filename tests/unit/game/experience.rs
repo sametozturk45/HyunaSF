@@ -26,6 +26,6 @@ fn the_experience_is_shared_by_damage_with_a_bonus_for_the_hardest_hitter() {
     // 1000 experience: 200 bonus for the top, the other 800 by damage (75 percent and 25 percent).
     assert_eq!(split_by_damage(1_000, &[(1, 300), (2, 100)]), [(1, 800), (2, 200)]);
     assert_eq!(split_by_damage(500, &[(7, 40)]), [(7, 500)], "a lone fighter gets everything");
-    assert!(split_by_damage(500, &[]).is_empty());
+    assert!(split_by_damage::<u32>(500, &[]).is_empty());
     assert!(split_by_damage(500, &[(1, 0)]).is_empty(), "nobody hurt it");
 }

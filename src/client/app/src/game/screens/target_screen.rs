@@ -3,7 +3,9 @@
 //!
 //! This is the old client's `uitarget.py` (`TargetBoard`), as far as the client has what its parts show: the name
 //! line, the health gauge with its two texts, the button that lets go of the target and, for a selected player,
-//! the button that allows that player to show emotions for two with the played character (`emoButton`). The board is there only
+//! the buttons that open a whisper to that player, ask it for a trade, invite it into the party (or whatever else there is
+//! to do about parties with it: [`PartyChoice`]) and that allow it to show emotions for two with the played character
+//! (`emoButton`). The board is there only
 //! while somebody is selected. Until the server tells the health of the selected one (it tells it for monsters and
 //! stones, after the first hit), the gauge is hidden and the board carries no [`WITH_HEALTH_CLASS`]: the old
 //! client centres the name then and moves it to the left once the gauge appears, and a theme can do the same.
@@ -14,7 +16,7 @@
 //!
 //! The board changes nothing by itself: a button comes back as a [`TargetRequest`].
 //!
-//! Not here yet: the buttons below the board for a selected player (whisper, trade, duel, party, guild, ...), the
+//! Not here yet: the other buttons below the board for a selected player (duel, guild, ...), the
 //! monster information window and its button.
 
 use anyhow::Result;
@@ -24,6 +26,7 @@ use hyunasf_ui::{InterfaceEvent, ScreenHandle, ScreenRole};
 
 use super::ThemedScreen;
 use super::money_screen::grouped_amount;
+use crate::game::party::PartyChoice;
 use crate::game::monster_elements::{ELEMENT_COUNT, MonsterElement};
 use crate::game::world_state::TargetHealth;
 use crate::interface_host::InterfaceHost;
@@ -47,6 +50,15 @@ const HEALTH_AMOUNT_ID: &str = "hp-amount";
 /// Allows the selected player to show emotions for two with the played character; shown for players only. A
 /// theme may leave it out.
 const EMOTION_ALLOW_BUTTON_ID: &str = "emotion-allow-button";
+/// Opens the window for whispering to the selected player; shown for players only. A theme may leave it out.
+const WHISPER_BUTTON_ID: &str = "whisper-button";
+/// Opens a trade with the selected player; shown for players only. A theme may leave it out.
+const TRADE_BUTTON_ID: &str = "trade-button";
+/// What there is to do about parties with the selected player; at most one of them is shown. A theme may leave them out.
+const PARTY_INVITE_BUTTON_ID: &str = "party-invite-button";
+const PARTY_REQUEST_BUTTON_ID: &str = "party-request-button";
+const PARTY_LEAVE_BUTTON_ID: &str = "party-leave-button";
+const PARTY_EXPEL_BUTTON_ID: &str = "party-expel-button";
 /// The row of the element pictures, hidden when there are none; a theme may leave it out.
 const ELEMENT_ROW_ID: &str = "element-icons";
 /// The places for the pictures of the elements, first place first: as many are shown as the monster has elements, each
@@ -93,15 +105,36 @@ pub struct ShownTarget {
     pub elements: Vec<MonsterElement>,
     /// The selected one is another player: it can be allowed to show emotions for two with the played character.
     pub can_allow_emotion: bool,
+    /// The name of the selected one when it is another player, who can be whispered to.
+    pub player_name: Option<String>,
+    /// What the board offers about parties for a selected player.
+    pub party_choice: Option<PartyChoice>,
 }
 
 /// What the user asks for on the target board.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TargetRequest {
     /// Let go of the selected one.
     ClearTarget,
     /// Allow the selected player to show emotions for two with the played character (`__OnEmotionAllow`).
     AllowEmotion,
+    /// Open the window for whispering to the selected player.
+    Whisper { name: String },
+    /// Trade with the selected player (`OnExchange`).
+    Trade,
+    /// Invite the selected player into the party, leave the one it leads, ... (`OnPartyInvite`, `OnPartyExit`,
+    /// `OnPartyRemove`, `__OnRequestParty`).
+    Party(PartyChoice),
+}
+
+/// The button that stands for `choice`.
+fn party_button_id(choice: PartyChoice) -> &'static str {
+    match choice {
+        PartyChoice::Invite => PARTY_INVITE_BUTTON_ID,
+        PartyChoice::AskToJoin => PARTY_REQUEST_BUTTON_ID,
+        PartyChoice::Leave => PARTY_LEAVE_BUTTON_ID,
+        PartyChoice::Expel { .. } => PARTY_EXPEL_BUTTON_ID,
+    }
 }
 
 /// How full the gauge of this health is, from 0 to 1.
@@ -161,7 +194,9 @@ impl TargetScreen {
         match view.id_of(*button)? {
             CLOSE_BUTTON_ID => Some(TargetRequest::ClearTarget),
             EMOTION_ALLOW_BUTTON_ID => Some(TargetRequest::AllowEmotion),
-            _ => None,
+            TRADE_BUTTON_ID => self.shown.as_ref()?.player_name.as_ref().map(|_| TargetRequest::Trade),
+            WHISPER_BUTTON_ID => Some(TargetRequest::Whisper { name: self.shown.as_ref()?.player_name.clone()? }),
+            button_id => self.shown.as_ref()?.party_choice.filter(|choice| party_button_id(*choice) == button_id).map(TargetRequest::Party),
         }
     }
 }
@@ -176,6 +211,11 @@ impl ThemedScreen for TargetScreen {
         view.set_class(BOARD_ID, WITH_HEALTH_CLASS, shown.health.is_some());
         view.set_hidden(HEALTH_BOARD_ID, shown.health.is_none());
         view.set_hidden(EMOTION_ALLOW_BUTTON_ID, !shown.can_allow_emotion);
+        view.set_hidden(WHISPER_BUTTON_ID, shown.player_name.is_none());
+        view.set_hidden(TRADE_BUTTON_ID, shown.player_name.is_none());
+        for button_id in [PARTY_INVITE_BUTTON_ID, PARTY_REQUEST_BUTTON_ID, PARTY_LEAVE_BUTTON_ID, PARTY_EXPEL_BUTTON_ID] {
+            view.set_hidden(button_id, shown.party_choice.map(party_button_id) != Some(button_id));
+        }
         view.set_hidden(ELEMENT_ROW_ID, shown.elements.is_empty());
         for (place, icon_id) in ELEMENT_ICON_IDS.into_iter().enumerate() {
             let shown_element = shown.elements.get(place).copied();

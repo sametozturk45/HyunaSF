@@ -1,0 +1,107 @@
+/* Parti paneli, klasik tema. ELLE YAZILMIŞ (bkz. party.ui). Ölçüler root/uiparty.py ve
+   uiscript/partymemberinfoboard.py içindeki sayılardır. Ortak kurallar: common.css */
+
+/* Sol üstte (10, 52); üyeler alt alta, altlarında menü düğmesi ve menü. Panel dünyaya geçirir, fareyi yalnız
+   parçalar tutar: üyenin sağında rol düğmelerine yer ayrılır. */
+#party-panel { left: 10; top: 52; width: 320; height: auto; direction: column; pointer: none; }
+#party-members { position: flow; width: 100%; height: auto; pointer: none; }
+.member { position: flow; width: 100%; height: 36; margin: 0 0 2 0; pointer: none; }
+
+.card { left: 22; top: 0; width: 84; height: 36; }
+.card .name { left: 0; top: 0; width: 84; height: 17; padding: 2 3; background: #00000099; text-color: #c2c2c2; pointer: none; }
+.member.away .name { text-color: #808080; }
+/* Gösterge (ui.py, Gauge): boş oluğun üstünde can kadar kırmızı. */
+.health-board { left: 0; top: 17; width: 84; height: 7; background: #00000099; pointer: none; }
+.health { left: 0; top: 0; width: 84; height: 7; image: "d:/ymir work/ui/pattern/gauge_red.tga"; image-fit: tile; fill-axis: horizontal; pointer: none; }
+
+/* Bonuslar 12 aralıkla. Orijinalde her birinin yeri sabittir ve bazıları üst üste biner; burada yan yana dizilir. */
+.bonuses { left: 22; top: 24; width: 84; height: 12; direction: row; pointer: none; }
+.bonus { position: relative; width: 12; height: 12; }
+.experience { image: "d:/ymir work/ui/game/windows/party_affect_experience.sub"; }
+.attack { image: "d:/ymir work/ui/game/windows/party_affect_attackgrade.sub"; }
+.hit-points { image: "d:/ymir work/ui/game/windows/party_affect_defencegrade.sub"; }
+.support { image: "d:/ymir work/ui/game/windows/party_affect_bufferbonus.sub"; }
+.spell-points { image: "d:/ymir work/ui/game/windows/party_affect_skillmasterbonus.sub"; }
+.attack-speed { image: "d:/ymir work/ui/game/windows/party_affect_timebonus.sub"; }
+.defense { image: "d:/ymir work/ui/game/windows/party_affect_regenbonus.sub"; }
+
+/* Üyenin rolü; liderde rol düğmelerini açar. */
+.role { left: 0; top: 0; width: 22; height: 36; }
+.role-normal .role { image: "d:/ymir work/ui/game/windows/party_state_normal_01.sub"; }
+.role-leader .role { image: "d:/ymir work/ui/game/windows/party_state_leader_01.sub"; }
+.role-attacker .role { image: "d:/ymir work/ui/game/windows/party_state_attacker_01.sub"; }
+.role-haste .role { image: "d:/ymir work/ui/game/windows/party_state_berserker_01.sub"; }
+.role-tanker .role { image: "d:/ymir work/ui/game/windows/party_state_tanker_01.sub"; }
+.role-buffer .role { image: "d:/ymir work/ui/game/windows/party_state_buffer_01.sub"; }
+.role-skill-master .role { image: "d:/ymir work/ui/game/windows/party_state_skill_master_01.sub"; }
+.role-defender .role { image: "d:/ymir work/ui/game/windows/party_state_defender_01.sub"; }
+.role-normal .role:hover { image: "d:/ymir work/ui/game/windows/party_state_normal_02.sub"; }
+.role-leader .role:hover { image: "d:/ymir work/ui/game/windows/party_state_leader_02.sub"; }
+.role-attacker .role:hover { image: "d:/ymir work/ui/game/windows/party_state_attacker_02.sub"; }
+.role-haste .role:hover { image: "d:/ymir work/ui/game/windows/party_state_berserker_02.sub"; }
+.role-tanker .role:hover { image: "d:/ymir work/ui/game/windows/party_state_tanker_02.sub"; }
+.role-buffer .role:hover { image: "d:/ymir work/ui/game/windows/party_state_buffer_02.sub"; }
+.role-skill-master .role:hover { image: "d:/ymir work/ui/game/windows/party_state_skill_master_02.sub"; }
+.role-defender .role:hover { image: "d:/ymir work/ui/game/windows/party_state_defender_02.sub"; }
+.role-normal .role:pressed { image: "d:/ymir work/ui/game/windows/party_state_normal_03.sub"; }
+.role-leader .role:pressed { image: "d:/ymir work/ui/game/windows/party_state_leader_03.sub"; }
+.role-attacker .role:pressed { image: "d:/ymir work/ui/game/windows/party_state_attacker_03.sub"; }
+.role-haste .role:pressed { image: "d:/ymir work/ui/game/windows/party_state_berserker_03.sub"; }
+.role-tanker .role:pressed { image: "d:/ymir work/ui/game/windows/party_state_tanker_03.sub"; }
+.role-buffer .role:pressed { image: "d:/ymir work/ui/game/windows/party_state_buffer_03.sub"; }
+.role-skill-master .role:pressed { image: "d:/ymir work/ui/game/windows/party_state_skill_master_03.sub"; }
+.role-defender .role:pressed { image: "d:/ymir work/ui/game/windows/party_state_defender_03.sub"; }
+
+/* Liderin düğmeleri üyenin sağında, 23 aralıkla (__ShowStateButton). */
+.orders { left: 110; top: 0; width: 210; height: 36; direction: row; gap: 1; pointer: none; }
+.order { position: relative; width: 22; height: 36; }
+.give-attacker { image: "d:/ymir work/ui/game/windows/party_state_attacker_01.sub"; }
+.give-haste { image: "d:/ymir work/ui/game/windows/party_state_berserker_01.sub"; }
+.give-tanker { image: "d:/ymir work/ui/game/windows/party_state_tanker_01.sub"; }
+.give-buffer { image: "d:/ymir work/ui/game/windows/party_state_buffer_01.sub"; }
+.give-skill-master { image: "d:/ymir work/ui/game/windows/party_state_skill_master_01.sub"; }
+.give-defender { image: "d:/ymir work/ui/game/windows/party_state_defender_01.sub"; }
+.take-role { image: "d:/ymir work/ui/game/windows/party_state_normal_01.sub"; }
+.call { image: "d:/ymir work/ui/game/windows/party_skill_warp_01.sub"; }
+.expel { image: "d:/ymir work/ui/game/windows/party_expel_01.sub"; }
+.give-attacker:hover { image: "d:/ymir work/ui/game/windows/party_state_attacker_02.sub"; }
+.give-haste:hover { image: "d:/ymir work/ui/game/windows/party_state_berserker_02.sub"; }
+.give-tanker:hover { image: "d:/ymir work/ui/game/windows/party_state_tanker_02.sub"; }
+.give-buffer:hover { image: "d:/ymir work/ui/game/windows/party_state_buffer_02.sub"; }
+.give-skill-master:hover { image: "d:/ymir work/ui/game/windows/party_state_skill_master_02.sub"; }
+.give-defender:hover { image: "d:/ymir work/ui/game/windows/party_state_defender_02.sub"; }
+.take-role:hover { image: "d:/ymir work/ui/game/windows/party_state_normal_02.sub"; }
+.call:hover { image: "d:/ymir work/ui/game/windows/party_skill_warp_02.sub"; }
+.expel:hover { image: "d:/ymir work/ui/game/windows/party_expel_02.sub"; }
+.give-attacker:pressed { image: "d:/ymir work/ui/game/windows/party_state_attacker_03.sub"; }
+.give-haste:pressed { image: "d:/ymir work/ui/game/windows/party_state_berserker_03.sub"; }
+.give-tanker:pressed { image: "d:/ymir work/ui/game/windows/party_state_tanker_03.sub"; }
+.give-buffer:pressed { image: "d:/ymir work/ui/game/windows/party_state_buffer_03.sub"; }
+.give-skill-master:pressed { image: "d:/ymir work/ui/game/windows/party_state_skill_master_03.sub"; }
+.give-defender:pressed { image: "d:/ymir work/ui/game/windows/party_state_defender_03.sub"; }
+.take-role:pressed { image: "d:/ymir work/ui/game/windows/party_state_normal_03.sub"; }
+.call:pressed { image: "d:/ymir work/ui/game/windows/party_skill_warp_03.sub"; }
+.expel:pressed { image: "d:/ymir work/ui/game/windows/party_expel_03.sub"; }
+/* Yeri dolu rol: verilemez. */
+.no-attacker .give-attacker, .no-haste .give-haste, .no-tanker .give-tanker, .no-buffer .give-buffer, .no-skill-master .give-skill-master, .no-defender .give-defender { opacity: 0.4; }
+
+#menu-button { position: flow; width: 111; height: 20; image: "d:/ymir work/ui/game/windows/party_menu_open_01.sub"; }
+#menu-button:hover { image: "d:/ymir work/ui/game/windows/party_menu_open_02.sub"; }
+#menu-button:pressed { image: "d:/ymir work/ui/game/windows/party_menu_open_03.sub"; }
+#menu-button:selected { image: "d:/ymir work/ui/game/windows/party_menu_close_01.sub"; }
+#menu-button:selected:hover { image: "d:/ymir work/ui/game/windows/party_menu_close_02.sub"; }
+#menu-button:selected:pressed { image: "d:/ymir work/ui/game/windows/party_menu_close_03.sub"; }
+
+#party-menu { position: flow; width: 106; height: 140; margin: 2 0 0 0; }
+#leave-button { left: 37; top: 15; image: "d:/ymir work/ui/game/windows/party_exit_01.sub"; }
+#leave-button:hover { image: "d:/ymir work/ui/game/windows/party_exit_02.sub"; }
+#leave-button:pressed { image: "d:/ymir work/ui/game/windows/party_exit_03.sub"; }
+#leave-button.break-up { image: "d:/ymir work/ui/game/windows/party_disband_01.sub"; }
+#leave-button.break-up:hover { image: "d:/ymir work/ui/game/windows/party_disband_02.sub"; }
+#leave-button.break-up:pressed { image: "d:/ymir work/ui/game/windows/party_disband_03.sub"; }
+#leave-text { top: 34; }
+#sharing-title { left: 53; top: 62; width: 0; text-align: center; }
+.sharing { left: 9; top: 85; image: "d:/ymir work/ui/public/large_button_01.sub"; }
+.sharing:hover { image: "d:/ymir work/ui/public/large_button_02.sub"; }
+.sharing:pressed, .sharing:selected { image: "d:/ymir work/ui/public/large_button_03.sub"; }
+#share-equally-button { top: 110; }

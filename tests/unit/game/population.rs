@@ -356,6 +356,21 @@ fn the_whole_group_walks_back_when_one_member_gives_up() {
 }
 
 #[test]
+fn the_monster_of_a_chest_appears_close_by_and_attacks() {
+    let tables: HashMap<u32, MobTable> = [(101, wolf())].into();
+    let mut arena = Arena::new(tables.clone(), &[]);
+    let vid = arena.next + 1;
+    assert!(arena.population.release_from_chest(&arena.world, 1, (1_100, 1_000), 101, &tables, 0, || vid));
+    let mob = &arena.population.mobs[&vid];
+    assert!((mob.x - 1_100).abs() <= CHEST_MONSTER_SPREAD_UNITS && (mob.y - 1_000).abs() <= CHEST_MONSTER_SPREAD_UNITS);
+    assert!(!arena.population.release_from_chest(&arena.world, 1, (1_100, 1_000), 999, &tables, 0, || 0), "an unknown one does not come");
+    for now_ms in (0..30_000).step_by(200) {
+        arena.tick(now_ms);
+    }
+    assert!(arena.hero.vitals.snapshot().hit_points < 1_000, "nobody hurt it, it attacks all the same");
+}
+
+#[test]
 fn summoned_monsters_appear_around_the_caller_and_do_not_come_back() {
     let tables: HashMap<u32, MobTable> = [(101, wolf())].into();
     let mut arena = Arena::new(tables.clone(), &[]);

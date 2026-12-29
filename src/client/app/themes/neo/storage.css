@@ -1,0 +1,19 @@
+/* Depo (neo): envanterin hemen solunda; market deposu, ikisi birden açılabildiği için deponun solunda. Marketin yeri ekranın üst ortasına
+   uzandığından ikisi de hedef tahtasının altından başlar. */
+#storage-window { right: 364; top: 72; width: 206; gap: 8; padding: 9 9 12 9; }
+#storage-window.mall { right: 578; }
+window#storage-window.window { background: #00000000; frame-fill: "theme:neo/assets/board-content-seamless.png"; shadow: none; }
+#header { direction: row; justify: between; align: center; min-height: 30; padding: 1 3 5 3; drag: window; border-color: #56412d; border-width: 0 0 1 0; }
+#title { font-size: 14; text-color: #f0d7ac; }
+/* Sekmeler sabit genişliktedir: tek sayfalı depoda kalan sekme satırı doldurmaz. */
+#page-row { direction: row; justify: between; align: center; min-height: 24; padding: 0 3; }
+#page-label { font-size: 10; text-color: #e1c491; }
+#page-tabs { direction: row; gap: 5; }
+#page-tabs .tab { grow: 0; basis: auto; width: 38; height: 24; }
+#items-frame { align: center; justify: center; padding: 9 0; }
+#items { columns: 5; rows: 9; cell-size: 32; gap: 2; }
+#actions { direction: row; justify: center; gap: 6; }
+#actions .chip { min-width: 58; padding: 4 8; }
+#actions text { font-size: 11; }
+#change-password-button { grow: 1; }
+.item-tooltip { position: absolute; }

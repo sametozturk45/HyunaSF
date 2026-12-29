@@ -21,7 +21,9 @@
 //! * `class=id:name`: gives a part a class (the look the game's logic would choose);
 //! * `hide=id`: takes a part away (the pages of a window that are not the open one);
 //! * `row=list:template[:classes[:texts]]`: adds a row to a list part: a copy of the template with that first
-//!   class, with the classes `a,b` and the texts `part class=text;part class=text`;
+//!   class, with the classes `a,b` and the texts `part class=text;part class=text`; `part class%=40` shows only that many
+//!   hundredths of a part (a gauge), `part class!=` leaves a part out;
+//! * `size=id:width,height`: how large the logic makes a part whose style does not say it (a window the player resizes);
 //! * `scroll=list:offset`: scrolls a list part by that many theme pixels.
 
 use std::path::PathBuf;
@@ -40,7 +42,7 @@ use hyunasf_ui::{InterfaceSurface, ListRow, PointerButton, ScreenHandle, ScreenR
 const USAGE: &str = "kullanım: interface_viewer <tema klasörü> <ekran> <çıktı.png> [genişlik yükseklik [ölçek [kelime ...]]]
   kelimeler: selected=kimlik  disabled=kimlik  hover=kimlik  pressed=kimlik  pointer=x,y  text=kimlik:metin
              item=kimlik:hücre:yükseklik:ikon[:adet[:ipucu]]  carry=kimlik:hücre  mark=kimlik:hücre  rest=kimlik:hücre:pay  usable=kimlik:sayı
-             hide=kimlik  class=kimlik:sınıf  row=liste:şablon[:sınıf,sınıf[:parça=metin;parça=metin]]  scroll=liste:uzaklık";
+             hide=kimlik  class=kimlik:sınıf  row=liste:şablon[:sınıf,sınıf[:parça=metin;ölçer%=yüzde;parça!=]]  scroll=liste:uzaklık  size=kimlik:genişlik,yükseklik";
 /// The locale folder the `@KEY` texts are read from.
 const INTERFACE_LANGUAGE: &str = "tr";
 const DEFAULT_SURFACE_SIZE: (u32, u32) = (480, 640);
@@ -64,6 +66,8 @@ struct Staging {
     rows: Vec<(String, ListRow)>,
     /// (list part, theme pixels)
     scrolls: Vec<(String, f32)>,
+    /// (part, width and height in theme pixels)
+    sizes: Vec<(String, [f32; 2])>,
     /// The part whose middle the pointer is on.
     hovered: Option<String>,
     pointer: Option<[f32; 2]>,
@@ -107,13 +111,24 @@ impl Staging {
                     }
                     for text in rest.get(1).into_iter().flat_map(|texts| texts.split(';')) {
                         let (part_class, text) = text.split_once('=').ok_or_else(|| anyhow!("'parça=metin' bekleniyordu: '{text}' ('{word}')"))?;
-                        row = row.with_text(part_class, text);
+                        row = if let Some(gauge_class) = part_class.strip_suffix('%') {
+                            row.with_filled_percent(gauge_class, number(text)?.clamp(0.0, 100.0) as u8)
+                        } else if let Some(left_out_class) = part_class.strip_suffix('!') {
+                            row.without_part(left_out_class, true)
+                        } else {
+                            row.with_text(part_class, text)
+                        };
                     }
                     staging.rows.push(((*list).to_owned(), row));
                 }
                 "scroll" => {
                     let (list, distance) = value.split_once(':').ok_or_else(|| anyhow!("'scroll=liste:uzaklık' bekleniyordu: '{word}'"))?;
                     staging.scrolls.push((list.to_owned(), number(distance)?));
+                }
+                "size" => {
+                    let fields = value.split_once(':').and_then(|(id, size)| Some((id, size.split_once(',')?)));
+                    let (id, (width, height)) = fields.ok_or_else(|| anyhow!("'size=kimlik:genişlik,yükseklik' bekleniyordu: '{word}'"))?;
+                    staging.sizes.push((id.to_owned(), [number(width)?, number(height)?]));
                 }
                 "item" => {
                     let fields: Vec<&str> = value.splitn(6, ':').collect();
@@ -191,6 +206,7 @@ fn main() -> Result<()> {
             view.set_slot_items(id, staging.items.iter().filter(|(item_id, _)| item_id == id).map(|(_, item)| item.clone()).collect());
         }
         staging.usable_cells.iter().for_each(|(id, count)| view.set_usable_cell_count(id, Some(*count)));
+        staging.sizes.iter().for_each(|(id, size)| view.set_content_size(id, Some(*size)));
         staging.selected.iter().for_each(|id| view.set_selected(id, true));
         staging.disabled.iter().for_each(|id| view.set_disabled(id, true));
         staging.texts.iter().for_each(|(id, text)| view.set_text(id, text.clone()));

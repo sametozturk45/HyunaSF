@@ -87,6 +87,11 @@ impl PartyRegistry {
         Ok(())
     }
 
+    /// The channels on which the player is in a party.
+    pub fn channels_of(&self, player: u32) -> Vec<u8> {
+        self.channels.iter().filter(|(_, parties)| parties.values().any(|members| members.contains_key(&player))).map(|(channel, _)| *channel).collect()
+    }
+
     /// Every party of a channel, leaders and members in id order.
     pub fn snapshot(&self, channel: u8) -> Vec<PartySnapshot> {
         let Some(parties) = self.channels.get(&channel) else { return Vec::new() };

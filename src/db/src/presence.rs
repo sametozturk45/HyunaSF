@@ -8,6 +8,7 @@ use std::sync::Mutex;
 use futures::future::BoxFuture;
 use hyunasf_protocol::game_events::{CharacterPresence, PresenceChange};
 
+use crate::handlers;
 use crate::peer::{PeerHandle, PeerId};
 use crate::state::{DbState, PeerLifecycleListener};
 
@@ -21,27 +22,41 @@ impl PresenceRegistry {
         self.characters.lock().expect("presence registry poisoned")
     }
 
-    pub fn apply(&self, peer: PeerId, change: PresenceChange) {
+    /// The answer tells whether somebody came to this core or left the game; another map or level of somebody who was there
+    /// is no news.
+    pub fn apply(&self, peer: PeerId, change: PresenceChange) -> bool {
         let mut characters = self.lock();
         match change {
             PresenceChange::InGame { character } => {
-                characters.insert(character.player_id, (peer, character));
+                let before = characters.insert(character.player_id, (peer, character));
+                before.is_none_or(|(owner, _)| owner != peer)
             }
             // A character that moved to another core is announced there; the old core has no say any more.
             PresenceChange::Left { player_id } => {
-                if characters.get(&player_id).is_some_and(|(owner, _)| *owner == peer) {
+                let is_here = characters.get(&player_id).is_some_and(|(owner, _)| *owner == peer);
+                if is_here {
                     characters.remove(&player_id);
                 }
+                is_here
             }
         }
     }
 
-    pub fn forget_peer(&self, peer: PeerId) {
-        self.lock().retain(|_, (owner, _)| *owner != peer);
+    /// The characters that went with the core.
+    pub fn forget_peer(&self, peer: PeerId) -> Vec<u32> {
+        let mut characters = self.lock();
+        let gone = characters.iter().filter(|(_, (owner, _))| *owner == peer).map(|(player_id, _)| *player_id).collect();
+        characters.retain(|_, (owner, _)| *owner != peer);
+        gone
     }
 
     pub fn find(&self, player_id: u32) -> Option<(PeerId, CharacterPresence)> {
         self.lock().get(&player_id).cloned()
+    }
+
+    /// The character of this name; upper and lower case do not matter, as in the game.
+    pub fn find_by_name(&self, name: &str) -> Option<(PeerId, CharacterPresence)> {
+        self.lock().values().find(|(_, character)| character.character_name.eq_ignore_ascii_case(name)).cloned()
     }
 
     /// Everybody in the game, by character id.
@@ -56,7 +71,9 @@ pub struct PresenceListener;
 impl PeerLifecycleListener for PresenceListener {
     fn on_peer_disconnected<'a>(&'a self, state: &'a DbState, peer: &'a PeerHandle) -> BoxFuture<'a, ()> {
         Box::pin(async move {
-            state.presence.forget_peer(peer.id());
+            for player_id in state.presence.forget_peer(peer.id()) {
+                handlers::party::announce_member(state, player_id);
+            }
             state.core_orders.forget_peer(peer.id());
         })
     }

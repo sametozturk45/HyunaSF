@@ -15,9 +15,12 @@ use hyunasf_protocol::generated::headers::game_to_client;
 use hyunasf_protocol::wire::WireCodec;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
+use crate::block_mode::BlockMode;
 use crate::combat::DefenderProfile;
 use crate::job::CharacterJob;
 use crate::mob_ai::{self, WalkPath};
+use crate::party::{Candidate, PlayerName};
+use crate::trade::TradeCandidate;
 use crate::vitals::Vitals;
 
 /// Players closer than this on both axes (world units) see each other.
@@ -41,6 +44,26 @@ pub enum PlayerEvent {
     SkillEffects { skill_vnum: u32, effects: Vec<crate::skill_casting::SkillEffect> },
     /// A management tool wants something done to this character.
     Management { order: Box<hyunasf_protocol::management::CharacterOrder>, reply: crate::management::OrderReply },
+    /// Another player opened a trade with this one.
+    TradeStarted,
+    /// The trade is over, done or not.
+    TradeEnded,
+    /// Both have accepted: the other connection is ready and wants to know whether this side is too.
+    /// The rows of the log share `operation_id`.
+    TradeSettles { trade_id: u32, operation: crate::event_log::Operation, reply: crate::trade::SettlementReply },
+    /// The player is in a party now, or not any more, or its role gives it something else.
+    PartyChanged,
+    /// The leader of the party calls the player to this place.
+    PartySummons { x: i32, y: i32 },
+    /// A member of the party this player leads killed a monster: the quests of the leader hear of it.
+    PartyKill { monster_vnum: u32 },
+}
+
+/// A packet for one player.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Delivery {
+    pub vid: u32,
+    pub packet: Vec<u8>,
 }
 
 /// Bytes that go to one client, already encoded (and not yet encrypted).
@@ -76,6 +99,12 @@ struct Entry {
     progress: Option<PlayerProgress>,
     /// The number of a player's character in the database, once its connection told it; `None` for everything else.
     player_id: Option<u32>,
+    /// The name of a player as its client has it, and its empire, once its connection told them.
+    introduction: Option<(PlayerName, u8)>,
+    /// What a player refuses to be asked or told by others.
+    block_mode: BlockMode,
+    /// Whether a player has the window of a shop open: nobody trades with it then.
+    is_shopping: bool,
 }
 
 /// The level and the skill group of a player.
@@ -105,6 +134,13 @@ pub struct PlayerPlace {
     pub y: i32,
     /// `None` when the player's connection has not told its race.
     pub race: Option<u16>,
+}
+
+/// Somebody a player addresses by name, wherever on this core it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AddressedPlayer {
+    pub vid: u32,
+    pub block_mode: BlockMode,
 }
 
 /// A player somebody sees, as far as the world knows it.
@@ -279,7 +315,7 @@ impl World {
     /// Puts a character into the world. Everybody within sight appears on its client and it appears on theirs.
     pub fn join(self: &Arc<Self>, vid: u32, name: &str, map_index: i32, x: i32, y: i32, appearance: Vec<u8>) -> (WorldMember, UnboundedReceiver<Vec<u8>>) {
         let (outbox, inbox) = unbounded_channel();
-        let entry = Entry { name: name.to_string(), map_index, x, y, walk: None, outbox: Some(outbox), appearance, vitals: None, defense: DefenderProfile::new(0, 0), is_hidden: false, events: None, removal: None, race: None, is_riding: false, progress: None, player_id: None };
+        let entry = Entry { name: name.to_string(), map_index, x, y, walk: None, outbox: Some(outbox), appearance, vitals: None, defense: DefenderProfile::new(0, 0), is_hidden: false, events: None, removal: None, race: None, is_riding: false, progress: None, player_id: None, introduction: None, block_mode: BlockMode::default(), is_shopping: false };
         let mut space = self.lock();
         for other_vid in space.near(map_index, x, y, false) {
             let other = &space.entries[&other_vid];
@@ -302,7 +338,7 @@ impl World {
     }
 
     fn spawn_entry(&self, vid: u32, map_index: i32, x: i32, y: i32, appearance: Vec<u8>, removal: Option<Vec<u8>>) {
-        let entry = Entry { name: String::new(), map_index, x, y, walk: None, outbox: None, appearance, vitals: None, defense: DefenderProfile::new(0, 0), is_hidden: false, events: None, removal, race: None, is_riding: false, progress: None, player_id: None };
+        let entry = Entry { name: String::new(), map_index, x, y, walk: None, outbox: None, appearance, vitals: None, defense: DefenderProfile::new(0, 0), is_hidden: false, events: None, removal, race: None, is_riding: false, progress: None, player_id: None, introduction: None, block_mode: BlockMode::default(), is_shopping: false };
         let mut space = self.lock();
         for other_vid in space.near(map_index, x, y, true) {
             space.entries[&other_vid].deliver(entry.appearance.clone());
@@ -390,6 +426,13 @@ impl World {
         }
     }
 
+    /// Tells the world the name (in the bytes of the client) and the empire of the player `vid`.
+    pub fn introduce(&self, vid: u32, name: PlayerName, empire: u8) {
+        if let Some(entry) = self.lock().entries.get_mut(&vid) {
+            entry.introduction = Some((name, empire));
+        }
+    }
+
     /// Tells the character `player_id` something; `false` when it is not in the game here.
     pub fn notify_player_id(&self, player_id: u32, event: PlayerEvent) -> bool {
         let space = self.lock();
@@ -437,6 +480,16 @@ impl World {
     pub fn send_to(&self, vid: u32, bytes: Vec<u8>) {
         if let Some(entry) = self.lock().entries.get(&vid) {
             entry.deliver(bytes);
+        }
+    }
+
+    /// Sends packets to one player each, in their order.
+    pub fn deliver(&self, deliveries: Vec<Delivery>) {
+        let space = self.lock();
+        for Delivery { vid, packet } in deliveries {
+            if let Some(entry) = space.entries.get(&vid) {
+                entry.deliver(packet);
+            }
         }
     }
 
@@ -520,6 +573,46 @@ impl World {
         let space = self.lock();
         let named = space.player_cells.values().flatten().filter(|vid| **vid != except_vid).filter_map(|vid| space.entries.get(vid)).find(|entry| entry.name.eq_ignore_ascii_case(name))?;
         Some((named.player_id?, named.name.clone()))
+    }
+
+    /// Tells the world what the player `vid` refuses.
+    pub fn update_block_mode(&self, vid: u32, block_mode: BlockMode) {
+        if let Some(entry) = self.lock().entries.get_mut(&vid) {
+            entry.block_mode = block_mode;
+        }
+    }
+
+    /// Tells the world whether the player `vid` has a shop or its safebox open.
+    pub fn update_shopping(&self, vid: u32, is_shopping: bool) {
+        if let Some(entry) = self.lock().entries.get_mut(&vid) {
+            entry.is_shopping = is_shopping;
+        }
+    }
+
+    /// What a trade has to know about the player `vid`; `None` when it is not in the world or not a player.
+    pub fn trade_candidate(&self, vid: u32) -> Option<TradeCandidate> {
+        let space = self.lock();
+        let entry = space.entries.get(&vid).filter(|entry| entry.outbox.is_some())?;
+        let is_dead = entry.vitals.as_ref().is_some_and(|vitals| vitals.is_dead());
+        Some(TradeCandidate { map_index: entry.map_index, x: entry.x, y: entry.y, is_dead, is_shopping: entry.is_shopping, block_mode: entry.block_mode })
+    }
+
+    /// What a party has to know about the player `vid`; `None` when it is not in the world, not a player, or its connection
+    /// has not told who it is.
+    pub fn party_candidate(&self, vid: u32) -> Option<Candidate> {
+        let space = self.lock();
+        let entry = space.entries.get(&vid)?;
+        let ((name, empire), progress) = (entry.introduction?, entry.progress?);
+        let health = entry.vitals.as_ref()?.snapshot();
+        let hit_points_percent = if health.max_hit_points <= 0 { 0 } else { (health.hit_points * 100 / health.max_hit_points).clamp(0, 100) as u8 };
+        Some(Candidate { vid, player_id: entry.player_id?, name, empire, level: progress.level, has_skill_group: progress.skill_group != 0, block_mode: entry.block_mode, hit_points_percent, map_index: entry.map_index, x: entry.x, y: entry.y })
+    }
+
+    /// The player of this name on this core (original `FindPC`), leaving out the asking character itself.
+    pub fn addressed_player(&self, name: &str, except_vid: u32) -> Option<AddressedPlayer> {
+        let space = self.lock();
+        let others = space.player_cells.values().flatten().copied().filter(|vid| *vid != except_vid);
+        others.filter_map(|vid| Some((vid, space.entries.get(&vid)?))).find(|(_, entry)| entry.name.eq_ignore_ascii_case(name)).map(|(vid, entry)| AddressedPlayer { vid, block_mode: entry.block_mode })
     }
 
     /// Number of players in the world.

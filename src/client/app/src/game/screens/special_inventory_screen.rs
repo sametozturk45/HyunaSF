@@ -13,6 +13,8 @@
 //! Not here: the storeroom and the item shop storage, which the old client shows as two more categories of this
 //! window; sorting and stacking; the mouse wheel turning the pages.
 
+use std::collections::HashSet;
+
 use anyhow::Result;
 use hyunasf_protocol::carried_cells::{INVENTORY_COSTUME_END, INVENTORY_COSTUME_START, is_carried_cell};
 use hyunasf_protocol::generated::constants::{INVENTORY_BOOK_START, INVENTORY_CHEST_START, INVENTORY_PAGE_SIZE, INVENTORY_SPECIAL_PAGE_COUNT, INVENTORY_STONE_START, INVENTORY_SWITCHER_START, INVENTORY_UPGRADE_START};
@@ -96,6 +98,8 @@ pub struct SpecialInventoryScreen {
     /// The page each category was left at.
     page_of_category: [usize; SpecialInventoryCategory::ALL.len()],
     items: ShownItems,
+    /// The cells of the inventory window whose items lie on the table of a trade; they are dimmed.
+    offered_cells: HashSet<u16>,
 }
 
 impl SpecialInventoryScreen {
@@ -109,7 +113,7 @@ impl SpecialInventoryScreen {
         let contract = Self::contract();
         let handle = host.open_screen(contract.screen_name, &contract.required_ids, ScreenRole::Window)?;
         host.desktop.set_shown(handle, false);
-        let screen = Self { handle, category: SpecialInventoryCategory::Books, page_of_category: [0; SpecialInventoryCategory::ALL.len()], items: ShownItems::default() };
+        let screen = Self { handle, category: SpecialInventoryCategory::Books, page_of_category: [0; SpecialInventoryCategory::ALL.len()], items: ShownItems::default(), offered_cells: HashSet::new() };
         screen.refresh(host);
         Ok(screen)
     }
@@ -136,6 +140,14 @@ impl SpecialInventoryScreen {
     /// Shows the ones of `items` that lie in this window's cells, and no others.
     pub fn set_items(&mut self, host: &mut InterfaceHost, items: &[InventoryItem]) {
         if self.items.set(items.iter().filter(|item| Self::shows_cell(item.cell)).cloned().collect()) {
+            self.refresh(host);
+        }
+    }
+
+    /// Dims the items of these cells of the inventory window: they lie on the table of a trade.
+    pub fn set_offered_cells(&mut self, host: &mut InterfaceHost, cells: &HashSet<u16>) {
+        if self.offered_cells != *cells {
+            self.offered_cells.clone_from(cells);
             self.refresh(host);
         }
     }
@@ -200,7 +212,7 @@ impl ThemedScreen for SpecialInventoryScreen {
         mark_chosen(view, &SpecialInventoryCategory::ALL.map(SpecialInventoryCategory::button_id), category.index());
         mark_chosen(view, &PAGE_BUTTON_IDS, page);
         for part in self.item_parts() {
-            self.items.write_part(view, part);
+            self.items.write_part_dimming(view, part, |cell| self.offered_cells.contains(&cell));
         }
     }
 }

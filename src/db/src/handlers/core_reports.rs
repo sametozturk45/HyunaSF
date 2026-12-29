@@ -56,7 +56,14 @@ struct PresenceHandler;
 impl FrameHandler for PresenceHandler {
     fn handle<'a>(&'a self, context: &'a HandlerContext, frame: DbFrame) -> BoxFuture<'a, Result<(), HandlerError>> {
         Box::pin(async move {
-            context.state.presence.apply(context.peer.id(), PresenceChange::from_message_bytes(&frame.payload)?);
+            let change = PresenceChange::from_message_bytes(&frame.payload)?;
+            let player_id = match &change {
+                PresenceChange::InGame { character } => character.player_id,
+                PresenceChange::Left { player_id } => *player_id,
+            };
+            if context.state.presence.apply(context.peer.id(), change) {
+                super::party::announce_member(&context.state, player_id);
+            }
             Ok(())
         })
     }

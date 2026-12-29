@@ -336,3 +336,88 @@ fn the_skill_master_of_the_class_teaches_a_level_five_warrior_his_group() {
     assert_eq!(character.table().skill_point, 4, "the skill points of level 5");
     assert_eq!(character.quests.quest_state("skill_group"), Some(0), "the quest is over");
 }
+
+/// The horse exam of the stable boy, begun: a leader or a lone player hunts a hundred monsters of race 2105.
+fn player_in_the_horse_exam(runtime: &QuestRuntime) -> FakePlayer {
+    let state = {
+        let registry = runtime.engine().registry();
+        registry.state_index(registry.quest_index("horse_upgrade").expect("the quest exists"), "test").expect("it has a test state")
+    };
+    let row = |flag: &str, value: i32| QuestTable { pid: 7, name: FixedCString::from_text("horse_upgrade"), state: FixedCString::from_text(flag), value };
+    FakePlayer::with_quests(40, 0, &[row("__status", state), row("kill_count", 5), row("limit_time", i32::MAX)])
+}
+
+#[test]
+fn a_kill_of_the_party_counts_for_the_quest_that_listens_to_it() {
+    let Some(mut runtime) = runtime() else { return };
+    let player = player_in_the_horse_exam(&runtime);
+    runtime.party_kill(&player.link, 2105);
+    runtime.party_kill(&player.link, 101); // another monster
+    runtime.kill(&player.link, 2105); // the own kill comes as a party kill of its own
+    assert_eq!(player.finish().quests.flag("horse_upgrade.kill_count"), 6);
+}
+
+#[test]
+fn a_leader_in_a_dialogue_misses_the_kill_and_keeps_the_dialogue() {
+    let Some(mut runtime) = runtime() else { return };
+    let player = player_in_the_horse_exam(&runtime);
+    assert!(runtime.click(&player.link, 1, FISHER_VNUM, 0));
+    let menu = player.next_page();
+    runtime.party_kill(&player.link, 2105);
+    // The last entry of the menu still closes the window.
+    runtime.select(&player.link, menu.matches('|').count() - 1);
+    assert!(player.next_page().ends_with("[DONE]"));
+    assert_eq!(player.finish().quests.flag("horse_upgrade.kill_count"), 5);
+}
+
+const STOREKEEPER: u32 = 9005;
+
+#[test]
+fn the_storekeeper_opens_the_mall_and_the_safebox_of_somebody_who_has_one() {
+    use hyunasf_game_service::chat::{CHAT_TYPE_COMMAND, chat_packet};
+    let Some(mut runtime) = runtime() else { return };
+    let quest = runtime.engine().registry().quest_index("stash").expect("the quest exists");
+    let bought = runtime.engine().registry().state_index(quest, "use").unwrap();
+    let row = |flag: &str, value: i32| QuestTable { pid: 7, name: FixedCString::from_text("stash"), state: FixedCString::from_text(flag), value };
+    // The introductions were read three times already.
+    let rows = [row("__status", bought), row("open_count", 3), row("open_item_storage_count", 3)];
+    let mut opened = Vec::new();
+    for choice in 0..2 {
+        let player = FakePlayer::with_quests(30, 0, &rows);
+        assert!(runtime.click(&player.link, 3, STOREKEEPER, 0));
+        println!("menu: {}", player.next_page());
+        runtime.select(&player.link, choice);
+        opened.extend(drain_packets(&player).into_iter().filter(|packet| ["ShowMeSafeboxPassword", "ShowMeMallPassword"].iter().any(|command| *packet == chat_packet(CHAT_TYPE_COMMAND, 0, 0, command))));
+        player.finish();
+    }
+    assert_eq!(opened.len(), 2, "one storage for each entry");
+    assert_ne!(opened[0], opened[1]);
+}
+
+/// Clicks through to the offer of the storekeeper; what is said then is the last text.
+fn ask_for_a_safebox(runtime: &mut QuestRuntime, gold: i32) -> (FakePlayer, String) {
+    let player = FakePlayer::new(30, gold);
+    assert!(runtime.click(&player.link, 3, STOREKEEPER, 0));
+    runtime.select(&player.link, 0);
+    drain_packets(&player);
+    runtime.resume(&player.link);
+    let said = drain_packets(&player).iter().map(|packet| String::from_utf8_lossy(packet).into_owned()).collect();
+    (player, said)
+}
+
+#[test]
+fn the_storekeeper_sells_the_safebox_for_five_hundred_yang() {
+    let Some(mut runtime) = runtime() else { return };
+    let quest = runtime.engine().registry().quest_index("stash").expect("the quest exists");
+    let bought = runtime.engine().registry().state_index(quest, "use").unwrap();
+
+    let (player, offer) = ask_for_a_safebox(&mut runtime, 1_000);
+    assert!(offer.contains("[QUESTION "), "{offer}");
+    runtime.select(&player.link, 0);
+    let character = player.finish();
+    assert_eq!((character.gold(), character.quests.quest_state("stash")), (500, Some(bought)));
+
+    let (player, refusal) = ask_for_a_safebox(&mut runtime, 499);
+    assert!(!refusal.contains("[QUESTION "), "{refusal}");
+    assert_eq!(player.finish().gold(), 499);
+}

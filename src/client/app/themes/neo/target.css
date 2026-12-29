@@ -1,7 +1,8 @@
 /* Hedef tahtası, neo tema. GEÇİCİ (bkz. target.ui): görünümü Arayüz Tasarımcısı'nındır. */
 
 #target-board { position: absolute; left: 0; right: 0; top: 12; direction: row; justify: center; pointer: none; }
-#target-body { direction: column; gap: 7; width: 300; padding: 9 12; background: $surface; radius: 4; border-color: $stroke; shadow: #050404c9 22 0 5; }
+/* Genişlik içerikten büyür: 24 harflik oyuncu adı düğmeleri dışarı itmez. */
+#target-body { direction: column; gap: 7; width: auto; min-width: 300; padding: 9 12; background: $surface; radius: 4; border-color: $stroke; shadow: #050404c9 22 0 5; }
 #title-row { direction: row; align: center; justify: between; gap: 8; }
 #name { font-size: 13; text-color: $mint; }
 #hp-gauge-board { direction: column; gap: 4; }
@@ -9,8 +10,27 @@
 #hp-gauge { width: 100%; height: 100%; radius: 2; background: #bd493e; fill-axis: horizontal; }
 #hp-texts { direction: row; justify: between; }
 
-/* Ad satırının sağındaki düğmeler: duygu izni (yalnız seçili oyuncuda görünür) ve kapatma. */
+/* Ad satırının sağındaki düğmeler: fısıltı, ticaret, grup ve duygu izni (yalnız seçili oyuncuda görünür), kapatma. */
 #title-buttons { direction: row; align: center; gap: 6; }
+#whisper-button, #trade-button { width: 22; height: 20; justify: center; align: center; background: $surface-raised; radius: 2; border-color: #a2643c; }
+#whisper-button-icon, #trade-button-icon { width: 16; height: 16; color: $mint; pointer: none; }
+#whisper-button-icon { image: "theme:neo/assets/icon-letter.png"; }
+#trade-button-icon { image: "theme:neo/assets/icon-trade.png"; }
+#whisper-button:hover, #trade-button:hover { background: #49352a; border-color: $mint; }
+#whisper-button:hover #whisper-button-icon, #trade-button:hover #trade-button-icon { color: #f5e6c4; }
+#whisper-button:pressed, #trade-button:pressed { background: $mint; }
+#whisper-button:pressed #whisper-button-icon, #trade-button:pressed #trade-button-icon { color: #201811; }
+/* Grup için yapılabilecek tek şeyin düğmesi görünür: davet, katılma isteği, ayrılma, atma. */
+.party-button { width: 22; height: 20; justify: center; align: center; background: $surface-raised; radius: 2; border-color: #a2643c; }
+.party-icon { width: 16; height: 16; color: $mint; pointer: none; }
+.party-button:hover { background: #49352a; border-color: $mint; }
+.party-button:hover .party-icon { color: #f5e6c4; }
+.party-button:pressed { background: $mint; }
+.party-button:pressed .party-icon { color: #201811; }
+#party-invite-button .party-icon { image: "theme:neo/assets/icon-party-invite.png"; }
+#party-request-button .party-icon { image: "theme:neo/assets/icon-party-request.png"; }
+#party-leave-button .party-icon { image: "theme:neo/assets/icon-party-leave.png"; }
+#party-expel-button .party-icon { image: "theme:neo/assets/icon-party-expel.png"; }
 #emotion-allow-button { image: "d:/ymir work/ui/ingame/btn_emo_normal.tga"; }
 #emotion-allow-button:hover { image: "d:/ymir work/ui/ingame/btn_emo_over.tga"; }
 #emotion-allow-button:pressed { image: "d:/ymir work/ui/ingame/btn_emo_down.tga"; }

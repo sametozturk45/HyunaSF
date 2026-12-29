@@ -1,0 +1,39 @@
+// Parti paneli, modern tema. ELLE YAZILMIŞ. Kendi ekranı olmayan temalar bunu ödünç alır.
+// Zorunlu: `party-members` listesi (satır şablonu `member`), `leave-button`. Kimlikler: docs/client/ui.md, "Parti (U16)".
+window#party-panel {
+    list#party-members {
+        panel.member {
+            button.role { image.role-icon }
+            button.card { text.name  panel.health-board { panel.health } }
+            panel.bonuses {
+                image.bonus.experience { tooltip.experience-text }
+                image.bonus.attack { tooltip.attack-text }
+                image.bonus.hit-points { tooltip.hit-points-text }
+                image.bonus.support { tooltip.support-text }
+                image.bonus.spell-points { tooltip.spell-points-text }
+                image.bonus.attack-speed { tooltip.attack-speed-text }
+                image.bonus.defense { tooltip.defense-text }
+            }
+            panel.orders {
+                button.order.give-attacker { tooltip "@PARTY_SET_ATTACKER" }
+                button.order.give-haste { tooltip "@PARTY_SET_BERSERKER" }
+                button.order.give-tanker { tooltip "@PARTY_SET_TANKER" }
+                button.order.give-buffer { tooltip "@PARTY_SET_BUFFER" }
+                button.order.give-skill-master { tooltip "@PARTY_SET_SKILL_MASTER" }
+                button.order.give-defender { tooltip "@PARTY_SET_DEFENDER" }
+                button.order.take-role { tooltip "@PARTY_SET_NORMAL" }
+                button.order.call { tooltip "@PARTY_RECALL_MEMBER" }
+                button.order.expel { tooltip "Gruptan çıkar" }
+            }
+        }
+    }
+    button#menu-button { text "Grup"  tooltip "Grup menüsü" }
+    panel#party-menu {
+        text.section-title "@PARTY_EXP_DISTRIBUTION_MODE"
+        panel.sharing-row {
+            button#share-by-level-button.tab { text "@PARTY_EXP_DISTRIBUTION_MODE_LEVEL"  tooltip "@PARTY_EXP_DISTRIBUTION_MODE_LEVEL_TOOLTIP" }
+            button#share-equally-button.tab { text "@PARTY_EXP_DISTRIBUTION_MODE_PARITY"  tooltip "@PARTY_EXP_DISTRIBUTION_MODE_PARITY_TOOLTIP" }
+        }
+        button#leave-button.chip { text#leave-text "" }
+    }
+}

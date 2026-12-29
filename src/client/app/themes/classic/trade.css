@@ -1,0 +1,46 @@
+/* trade, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: uiscript/exchangedialog_new.py (hyunasf-tools classic-theme).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* Basılıp sürüklenince pencereyi taşıyan parçalar (orijinalde `movable` + `attach`). */
+#trade, #board, #title-bar { drag: window; }
+
+/* --- trade --- */
+
+#trade { left: 50%; top: 50%; margin: -104 0 0 -145; width: 290; height: 209; }
+#board { left: 0; top: 0; width: 290; height: 209; }
+#title-bar { left: 8; top: 8; width: 276; }
+#title { left: 133; top: 3; width: 0; text-align: center; }
+#middle-bar { left: 142; top: 31; width: 4; height: 149; image: "d:/ymir work/ui/game/windows/middlebar.sub"; }
+#owner { left: 150; top: 33; width: 130; height: 166; }
+#own-items { left: 0; top: 0; columns: 4; rows: 3; cell-size: 32; image: "d:/ymir work/ui/public/slot_base.sub"; image-fit: tile; }
+#own-cheque-button { left: 0; top: 102; }
+#own-cheque { left: 59; top: 2; width: 0; text-align: end; }
+#own-gem-button { left: 0; top: 142; }
+#own-gem { left: 59; top: 2; width: 0; text-align: end; }
+#own-gold-button { left: 0; top: 124; }
+#own-gold { left: 59; top: 2; width: 0; text-align: end; }
+#own-accept-light { left: 95; top: 102; }
+#accept-button { left: 90; top: 144; image: "d:/ymir work/ui/public/small_button_01.sub"; }
+#accept-button:hover { image: "d:/ymir work/ui/public/small_button_02.sub"; }
+#accept-button:pressed, #accept-button:selected { image: "d:/ymir work/ui/public/small_button_03.sub"; }
+#str-owner-gem { left: 67; top: 144; }
+#str-owner-cheque { left: 67; top: 104; }
+#str-owner-yang { left: 67; top: 126; }
+#target { left: 10; top: 33; width: 130; height: 150; }
+#partner-items { left: 0; top: 0; columns: 4; rows: 3; cell-size: 32; image: "d:/ymir work/ui/public/slot_base.sub"; image-fit: tile; }
+#target-gem { left: 0; top: 142; image: "d:/ymir work/ui/public/parameter_slot_02.sub"; }
+#partner-gem { left: 59; top: 2; width: 0; text-align: end; }
+#target-cheque { left: 0; top: 102; image: "d:/ymir work/ui/public/parameter_slot_02.sub"; }
+#partner-cheque { left: 59; top: 2; width: 0; text-align: end; }
+#target-money { left: 0; top: 124; image: "d:/ymir work/ui/public/parameter_slot_02.sub"; }
+#partner-gold { left: 59; top: 2; width: 0; text-align: end; }
+#partner-accept-light { left: 95; top: 102; }
+#str-target-gem { left: 67; top: 144; }
+#str-target-cheque { left: 67; top: 104; }
+#str-target-yang { left: 67; top: 126; }
+
+/* Ekran mantığının parçalara verdiği sınıflar (orijinalde Python başka resim yükler ya da parçayı taşır). */
+#own-accept-light, #partner-accept-light { pointer: none; }
+#own-accept-light:selected, #partner-accept-light:selected { image: "d:/ymir work/ui/game/windows/accept_button_on.sub"; }
+#accept-button:disabled { image: "d:/ymir work/ui/public/small_button_03.sub"; }

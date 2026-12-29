@@ -37,13 +37,17 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
 
     /// Reports what happened to the character just now.
     pub(super) fn record(&self, drafts: impl IntoIterator<Item = EventDraft>) {
+        self.record_at(unix_milliseconds(), drafts);
+    }
+
+    /// Reports what happened to the character at a time that others report too.
+    pub(super) fn record_at(&self, happened_at_ms: i64, drafts: impl IntoIterator<Item = EventDraft>) {
         let mut drafts = drafts.into_iter().peekable();
         if drafts.peek().is_none() {
             return;
         }
         let Some(subject) = self.event_subject() else { return };
-        let now = unix_milliseconds();
-        self.send_log(drafts.map(|draft| LogRecord::Event { event: draft.happened(now, subject.clone()) }).collect());
+        self.send_log(drafts.map(|draft| LogRecord::Event { event: draft.happened(happened_at_ms, subject.clone()) }).collect());
     }
 
     /// Reports a line the character said (the bytes of the client).

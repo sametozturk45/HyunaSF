@@ -1,6 +1,6 @@
 # İlerleme ve kararlar
 
-Son güncelleme: 2026-12-27 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
+Son güncelleme: 2026-12-29 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
 
 ## Faz durumu
 
@@ -1101,11 +1101,169 @@ aynı sonucu verdiği sınanıyor); `channel-1` yeniden kuruldu (beş servis de 
 2656'ya (buz gücü 50) vurdu ama saldırısı savunmayı aşmıyor: eski sunucuda da yenisinde de vuruş 0..3; 4326'ya (güç 90) vurulamadı. Daha güçlü bir
 karakter gerekir. Release client yenilenmedi (client kodu değişmedi).
 
+**2026-12-28 (F4.34a fısıltı, aynı çekirdek, Files Geliştirici, commit'lendi):** **kararlar (kullanıcı, 12-28):** sıra fısıltı, takas, parti,
+sandık / depo, zindan, lonca; fısıltılar kaydedilmez; depo, arkadaş listesi ve lonca eski şemaya yazılır. Aynı çekirdekteki oyuncuya fısıltı
+ve engelleme seçimi (`/setblockmode`) sunucuda çalışıyor. Ayrıntı `docs/game/phase4-game-service.md` F4.34a. Doğrulama: clippy sıfır uyarı, workspace
+testleri yeşil (2633; 70 atlandı); on bir kural bozuldu, hepsi yakalandı; `channel-1` yeniden kuruldu (imaj doğrulandı); canlıda test hesabı `/setblockmode 8` ile
+seçimi kaydetti, `0` ile sildi. **Doğrulanmadı:** iki gerçek client arasında fısıltı, özgün client. Client'ın paket tablosu (`server_packets.rs`)
+`GC_WHISPER`'ı sabit 34 bayt sanıyor: düzelene kadar fısıltı alan Rust client'ın akışı kayar. Bu düzeltme ve pencere Client Geliştirici'ye devredildi.
+~~**Bekleyen (kullanıcı):** çekirdekler arası yol~~ (F4.34b, aşağıda). **Bulgu:** yasaklı kelime süzgeci ve sel koruması normal
+sohbette yok (orijinalde var).
+
+**2026-12-28 (U14 fısıltı, client, Client Geliştirici, commit'lendi):** Rust client fısıldıyor: kişi başına pencere, gelen fısıltının
+mektubu ve haberi, ret satırları; `/w ad mesaj`, `Shift+Enter`, sohbet ve hedef tahtası düğmeleriyle açılır. `GC_WHISPER` artık değişken boylu
+çerçeveleniyor (akış kayması düzeldi). Ayrıntı `docs/client/ui.md` "Fısıltı (U14)". Kite `text-wrap` geldi. Doğrulama: clippy sıfır uyarı;
+workspace testlerinde tek kırmızı `every_theme_of_the_repository_keeps_every_screen_contract` (`neo` ve `obsidian`da `whisper`,
+`whisper-letters` dosyaları yok; Arayüz Tasarımcısı'na devredildi, dosyalar gelince yeşile döner); başsız canlı koşuda pencere, "bağlı değil"
+satırı, mektup ve art arda iki satır görüldü. **Doğrulanmadı:** iki gerçek oyuncu, gerçek pencerede fare, özgün client ile karşılıklı.
+Release client yeniden kuruldu; yığın değişmedi. ~~**Bekleyen (devredildi):** klasik temanın `whisperdialog` ad tablosu girdisi (Tool Developer)~~ (yapıldı, aşağıda).
+
+**2026-12-28 (klasik fısıltı penceresi üretiliyor, Tool Developer, commit'lendi):** ad tablosuna (`tools/client-ui/classic-theme-names.json`)
+`whisperdialog` -> `whisper` girdisi eklendi; `src/client/app/themes/classic/whisper.ui` ve `whisper.css` artık `hyunasf-tools classic-theme`
+çıktısıdır, elle düzenlenmez. `whisper-letters.*`, `chat.*`, `target.*` elle yazılmış kalır. Üretilmiş dosyaları üreticiyle karşılaştıran test
+(`classic_theme_real_data.rs`) `whisper`i de kapsıyor. Doğrulama: konuşma (330 x 260, 1x; 400 x 300, 2x) ve ad sorma (280 x 200) görüntüleri
+elle yazılmış hâliyle bayt bayt aynı; clippy sıfır uyarı; workspace testleri 2678 yeşil, 70 atlandı, tek kırmızı `neo` / `obsidian` fısıltı
+dosyalarını bekleyen `every_theme_of_the_repository_keeps_every_screen_contract` (dosyalar aynı gün gelince tek başına yeniden koşuldu: yeşil).
+**Doğrulanmadı:** canlı oyun ve gerçek pencere. İkililer yeniden
+kurulmadı (Rust kodu değişmedi; tema ve ad tablosu çalışırken diskten okunur).
+
+**2026-12-28 (U14 fısıltı: `neo` ve `obsidian`, Arayüz Tasarımcısı, commit'lendi):** iki temaya `whisper` ve `whisper-letters` ekranları,
+`chat` içine `chat-whisper`, `target` içine `whisper-button` yazıldı; pencere artık `modern`den ödünç alınmıyor. Simgeler özgün, küçük PNG
+(`assets/`). Ayrıntı `docs/client/ui.md` "Fısıltı (U14)". Doğrulama: `cargo test -p hyunasf-app` yeşil (579; sözleşme testi dahil), önizleme
+1x / 1,5x / 2x ve 280x170, 280x200, 800x600 boylarında, başsız canlı koşuda iki temada pencere, "bağlı değil" satırı ve mektup (0 uyarı).
+**Doğrulanmadı:** gerçek pencerede fare (taşıma, boyutlandırma, mektuba tıklama), canlıda okunmamış mektup ve GM görünümü (yalnız önizlemede).
+İkili yeniden kurulmadı: tema dosyaları derlenmez. **Bulgu:** kit yazıyı kutusuna kırpmıyor, çok geniş adlar başlıktaki düğmelerin altına taşar.
+
+**2026-12-28 (F4.34b çekirdekler arası fısıltı, Files Geliştirici, commit'lendi):** **kararlar (kullanıcı, 12-28):** çekirdekler arası mesajı db
+servisi iletir ve hiçbirini yazmaz; `hyn_log` saklama süresi: oyun olayları 90 gün, sohbet 30 gün, yönetim işlemleri süresiz (silme işi DB Admin'e
+devredildi; compose'da MariaDB zamanlayıcısı açıldı). Ayrıntı `docs/game/phase4-game-service.md` F4.34b. Doğrulama: clippy sıfır uyarı, workspace (2688)
+ve gerçek MariaDB (79) testleri yeşil; beş kural bozuldu, hepsi yakalandı; canlıda test hesabı bağlı olmayan birine fısıldadı: "bağlı değil" yanıtı db servisinden dolaşıp geldi, `hyn_log` satır sayısı değişmedi, çekirdek ve db loglarında yeni hata yok. **Doğrulanmadı:** iki gerçek oyuncu farklı çekirdeklerde,
+özgün client. ~~Sırada takas (F4.35).~~
+
+**2026-12-28 (F4.35 takas, Files Geliştirici, commit'lendi):** iki oyuncu eşya, altın, won ve gaya değiştiriyor; ya iki taraf birden ya hiçbiri.
+Kurallar, paketler ve orijinalden farklar `docs/game/phase4-game-service.md` F4.35. Doğrulama: clippy sıfır uyarı; workspace (2710) ve gerçek
+MariaDB (79) testleri yeşil; 18 kural bozma denemesinin 17'si yakalandı. Yığın yeniden kuruldu, test hesabıyla giriş temiz (takasın kendisi canlıda denenmedi).
+**Doğrulanmadı:** iki gerçek oyuncu (Rust client'ta takas penceresi yok), özgün client; kaydın client paketinden önce gittiğinin testi yok.
+~~Sırada parti (F4.36)~~, sonra sandık ve depo, zindanlar, lonca (kullanıcı sırası, 12-28).
+
+**2026-12-28 (`hyn_log` saklama süresi, DB Admin, commit'lendi):** `log/050_retention.sql` iki zamanlanmış iş kuruyor: `game_event` 90 gün
+(her saatin 10. dakikası), `chat_message` 30 gün (40. dakikası); `management_action`'ı silen iş yok. Silme `event_date` index'iyle 5.000 satırlık
+parçalarla, çalışma başına en çok 100.000 satır. Yeni sunucunun `hyunasf.cnf`'inde de zamanlayıcı açıldı; fısıltıların kaydedilmediği `KURULUM.md`
+ve `030_chat_message.sql`'e yazıldı. Ayrıntı `KURULUM.md` 6.1 "Saklama süresi". Doğrulama: geçici MariaDB 10.6'da temiz kurulum (`40_hyn_log.sh`)
+betiği kendiliğinden çalıştırdı; 230.001 süresi dolmuş olay zamanlayıcıyla üç turda silindi (ilk turda tam 100.000), 100.001 yeni olay, 20.001 yeni
+sohbet satırı ve 2.000 yönetim satırı kaldı; tam 90 / 30 günlük satır kalıyor, 1 ms eskisi siliniyor; `EXPLAIN` iki silmede de `event_date`
+index'ini gösterdi, 5.000 satır için 5.000 satır okundu; silme sırasında eklenen 4.000 satırın en yavaşı 0,5 ms; kilitli satırda iş 5 saniyede hatayla
+bitti. Geçici 12.3'te baştan kurulum uyarısız, çıktısı rehberle aynı. Çalışan veritabanına silmeden kuruldu: süresi dolmuş satır 0'dı, satır sayıları
+değişmedi. **Doğrulanmadı:** canlıda işin saatinde kendiliğinden çalışması, gerçek oyuncu yükü altında silme (deneme bellekteki diskte yapıldı).
+`hyunasf-db` (yeni sunucu, 3307) yeniden kurulmadı; işler orada bir sonraki `rebuild.sh` ile gelir.
+
+**2026-12-28 (U15 takas penceresi, Client Geliştirici, commit'lendi):** Rust client'ta iki oyuncu takas yapıyor: hedef tahtasındaki ticaret
+düğmesi, 4 x 3 iki masa, yang / won / gaya, iki kabul ışığı. Ayrıntı ve özgünden farklar `docs/client/ui.md` "Takas penceresi (U15)". Doğrulama:
+clippy sıfır uyarı; workspace testleri 2730 geçti, **1 kırmızı** (`every_theme_of_the_repository_keeps_every_screen_contract`: `classic`, `neo`,
+`obsidian` içinde `trade.ui` yok; Tool Developer ve Arayüz Tasarımcısı'na devredildi, oyunda pencere o temalarda `modern`den ödünç alınır);
+kural bozma denemeleri yakalandı. Ayrı geçici sunucuda (tohum verisi, kendi hesapları; sonra kaldırıldı) iki başsız client takası tamamladı,
+veritabanında sahiplik, yang, won ve `TRADE_*` kayıtları doğru; uzaklaşınca ve taraf çıkınca takas bitti. Sunucuda hata bulunmadı.
+**Doğrulanmadı:** gerçek pencerede fare, tamamlanan takasta gaya, kabulün düşmesi, ejderha taşı, `ALREADY` / `LESS_*` canlıda; özgün client ile
+takas. `build/release/hyunasf-app` yeniden kuruldu; yığına dokunulmadı.
+
+**2026-12-28 (U15 takas: `neo` ve `obsidian`, Arayüz Tasarımcısı, commit'lendi):** iki temaya `trade` ekranı ve hedef tahtasına `trade-button`
+yazıldı; pencere bu temalarda artık `modern`den ödünç alınmıyor. Hedef tahtası uzun adla genişliyor (önceden düğmeler tahtanın dışına
+taşıyordu). Simgeler özgün, küçük PNG. Ayrıntı `docs/client/ui.md` "Takas penceresi (U15)". Doğrulama: `every_theme_of_the_repository_keeps_every_screen_contract`
+yeşil (`classic` dosyaları da ağaçta), önizleme 1x / 1,5x / 2x ve bütün durumlar, başsız oyunda iki tema 0 uyarı. **Doğrulanmadı:** oyun
+içinde açık takas penceresi ve oyuncu seçiliyken tahta (iki oyuncu gerekir), gerçek pencerede fare. İkili yeniden kurulmadı: tema dosyaları derlenmez.
+
+**2026-12-28 (klasik takas penceresi üretiliyor, Tool Developer, commit'lendi):** ad tablosuna `exchangedialog_new` -> `trade` girdisi eklendi;
+`src/client/app/themes/classic/trade.ui` ve `trade.css` `hyunasf-tools classic-theme` çıktısıdır, elle düzenlenmez. Ad tablosuna `texts` alanı geldi
+(betikteki düz yazının yerine metin anahtarı; `docs/setup/tools.md`). Pencere özgündeki gibi ekranın ortasında açılır. Ayrıntı ve sınır
+`docs/client/ui.md` "Takas penceresi (U15)" klasik tema maddesi. Doğrulama: üreticiyle karşılaştıran test `trade`i de kapsıyor, öteki üretilmiş
+klasik dosyalar değişmedi; `interface_viewer` 1x ve 2x, iki masada eşya, iki ışık ayrı ayrı (0 uyarı); clippy sıfır uyarı; workspace testleri 2732
+yeşil, 70 atlandı (`neo` / `obsidian` dosyaları koşu sırasında geldi, sözleşme testi artık yeşil). **Doğrulanmadı:** canlı oyun ve gerçek pencere,
+eşya ipucunun görünümü (satır sınıfları envanterinkiyle aynı). `build/release/hyunasf-tools` ve `hyunasf-toolkit` yeniden kuruldu.
+
+**2026-12-28 (F4.36 parti, Files Geliştirici, commit'lendi):** sunucuda parti var: davet ve istek, ayrılma / atma, roller ve bonusları, tecrübe ve eşya
+paylaşımı, parti sohbeti, üyeyi yanına çağırma, partiye işleyen buff'lar; üyeler kanalın farklı çekirdeklerinde olabilir. Paketler, kurallar ve
+orijinalden farklar `docs/game/phase4-game-service.md` F4.36. Doğrulama: clippy sıfır uyarı; workspace (2772) ve gerçek MariaDB (80) testleri yeşil;
+19 kural tek tek bozuldu, hepsi yakalanıyor (geç kabul için test eklendi). Yığın ve `build/release/hyunasf-app` yeniden kuruldu; test hesabıyla giriş temiz, yeni sunucu
+uyarısı yok. **Doğrulanmadı:** iki gerçek oyuncuyla parti (Rust client'ta parti paneli yok), özgün client, üyeyi çağırmanın ve eşya sırasının uçtan uca akışı
+(kuralları birim testinde). **Karar bekleyen (kullanıcı):** tecrübe paylaşımını yalnız lider mi değiştirsin (şimdi orijinaldeki gibi her üye); parti
+sohbeti `hyn_log`'a yazılsın mı (şimdi yazılmıyor). Sırada: ~~F4.36c (quest'lerin `party.*` fonksiyonları ve `party_kill`)~~ (yapıldı, aşağıda), sonra sandık ve depo, zindanlar,
+lonca. Client'ta parti paneli Client Geliştirici'ye devredildi.
+
+**2026-12-28 (U16 parti paneli, Client Geliştirici, commit'lendi):** Rust client'ta grup var: solda üye paneli (rol, can, bonuslar; lidere rol verme,
+çağırma, atma), hedef tahtasında davet / istek / ayrılma / atma, davet soruları, grup sohbeti, iki haritada üye işaretleri. Ayrıntı ve özgünden
+farklar `docs/client/ui.md` "Parti (U16)". Doğrulama: clippy sıfır uyarı; workspace testleri 2800 geçti, 70 atlandı, **1 kırmızı**
+(`every_theme_of_the_repository_keeps_every_screen_contract`: `neo` ve `obsidian` içinde `party.ui` yok; Arayüz Tasarımcısı'na devredildi, panel
+orada `modern`den ödünç alınır); altı kural bozuldu, hepsi yakalandı; iki client'lı in-game testi; `interface_viewer`; başsız oyunda grupsuz giriş (modern, klasik).
+**Doğrulanmadı:** canlıda iki oyuncuyla grup, gerçek pencerede fare, canlıda harita işaretleri, üyeyi çağırma ve çekirdekler arası grup sohbeti,
+özgün client ile ortak grup. `build/release/hyunasf-app` yeniden kuruldu; yığına dokunulmadı. **Bulgular (karar kullanıcının):**
+`PARTY_BONUS_SKILL_MASTER` metni SP yerine HP diyor; `TARGET_BUTTON_EXCLUDE` metni "Reddetmek". Tecrübe paylaşımı kararı (yukarıda) hâlâ bekliyor; client
+yalnız liderin tıklamasını yollar.
+
+**2026-12-28 (U16 `neo` ve `obsidian`, Arayüz Tasarımcısı, commit'lendi):** iki temaya `party` ekranı, hedef tahtasının dört grup düğmesi ve özgün
+simgeleri eklendi; yukarıdaki kırmızı sözleşme testi artık yeşil. Ayrıntı `docs/client/ui.md` "Parti (U16)" ve "Görevler". Doğrulama:
+`every_theme` testleri (6), önizleme üç ölçekte ve 1280 x 720'de öbür ekranlarla, oyunda grupsuz giriş (iki tema 0 uyarı). **Doğrulanmadı:** oyunda
+gerçek grupla görünüm, gerçek pencerede fare; workspace testleri yeniden koşulmadı (Rust koduna dokunulmadı). İkili yeniden kurulmadı, gerekmez.
+
+**2026-12-29 (F4.36c quest'lerde parti, Files Geliştirici, commit'lendi):** partideki birinin öldürdüğü canavar liderin görevlerine sayılıyor
+(`party_kill`), betikler partiyi sorabiliyor (`party.*`, on bir fonksiyon). Ayrıntı `docs/game/phase4-game-service.md` F4.36c. Doğrulama: clippy sıfır
+uyarı; workspace testleri 2811 yeşil, 70 atlandı (gerçek MariaDB testleri koşulmadı: db koduna dokunulmadı); sekiz kural bozuldu, hepsi yakalandı;
+iki client'lı test gerçek quest ağacıyla. `channel-1` yeniden kuruldu (imaj doğrulandı); canlıda test hesabı partisizken
+bir canavar öldürdü, sunucu loglarında yeni hata yok. Release client yenilenmedi (client kodu değişmedi). **Doğrulanmadı:** canlıda iki oyuncuyla; at
+sınavları oyunda başlatılamıyor (`horse.*` yok). **Bulgu (karar kullanıcının):** özgünde oyuncu diyalogdayken hiçbir olay betiği başlamaz; bizde öldürme,
+seviye, eşya ve çıkış olaylarının ilk betiği yine çalışıyor ve yanıt bekleyen bir betik açık diyaloğun yerine geçiyor. Öneri: özgündeki gibi yapmak.
+**Sıradaki:** sandık ve depo (kullanıcı sırası, 12-28), sonra zindanlar, lonca.
+
+**2026-12-29 (F4.37 depo ve nesne market deposu, sunucu; Files Geliştirici, commit'lendi):** iki depo sunucuda çalışıyor: açma, parola, koyma, alma, depo içinde
+taşıma, depocu görevi. Paket tablosu ve kurallar `docs/game/phase4-game-service.md` F4.37. Doğrulama: clippy sıfır uyarı; workspace testleri 2841 yeşil, 70 atlandı
+(gerçek MariaDB testleri koşulmadı: db koduna dokunulmadı); on bir kural bozuldu, hepsi yakalandı. `channel-1` yeniden kuruldu (imaj doğrulandı). Canlıda test hesabıyla,
+geçici bir denemeyle: eşya depoya kondu, veritabanında `SAFEBOX` satırı görüldü, ikinci girişte geri alındı. Release client yenilenmedi.
+**Doğrulanmadı:** canlıda nesne market, parola değiştirme, depocuyla konuşma, takas / dükkân kilidi, ölünce kapanma (hepsi testlerde geçti); gerçek pencere (client'ta yok).
+**Bulgu:** Rust client'ın çerçeve tablosunda 85 ve 128 numaralı paketler 59 bayt, sunucu 80 yolluyor: içinde eşya olan depo açılırsa client'ın bağlantısı bozulur.
+Düzeltme ve depo penceresi Client Geliştirici'ye devredildi. **Eksik:** depo hareketleri `hyn_log`'a yazılmıyor; önce araçlara etiket eklenir (`SAFEBOX_PUT`, `SAFEBOX_GET`,
+`MALL_GET`; Tool Developer'a devredildi), sonra sunucuda `GameEventKind`'a üç tür ve `connection/storage.rs`'e kayıt, `KURULUM.md` listesine satır (DB Admin).
+**Kullanıcıdan bekleyenler:** depo parolası hash'lensin mi (öneri: evet).
+**Sıradaki:** sandık (kapsamı kullanıcıyla netleşecek), sonra zindanlar, lonca.
+
+**2026-12-29 (U17 depo ve nesne market penceresi, Client Geliştirici, commit'lendi):** Rust client'ta iki depo var: açma, şifre sorusu, eşya koyma / taşıma / alma, şifre
+değiştirme, envanterdeki market düğmesi. Çerçeve tablosunda 85 ve 128 numaralı paketler 59 yerine 80 bayt (yukarıdaki bulgu kapandı; F4.37'nin "Client:" notu
+artık eski). Ayrıntı ve özgünden farklar `docs/client/ui.md` "Depo ve nesne market deposu (U17)". Doğrulama: clippy sıfır uyarı; workspace testleri 2864 geçti,
+70 atlandı (gerçek MariaDB testleri koşulmadı: db koduna dokunulmadı), **1 kırmızı** (`every_theme_of_the_repository_keeps_every_screen_contract`: üç yeni ekran `classic`,
+`neo` ve `obsidian`da yok; Tool Developer'a ve Arayüz Tasarımcısı'na devredildi, o zamana kadar `modern`den ödünç alınır); on iki kural bozuldu, hepsi yakalandı.
+Canlıda test hesabıyla, başsız: Depocu'dan satın alma, şifre sorusu, yanlış şifre, değiştirme ve geri alma, eşya koyma / taşıma / alma, market düğmesi, uzaklaşınca kapanma.
+**Doğrulanmadı:** gerçek pencerede fare; içinde eşya olan market ve marketten alma; üç sayfalık depo; ölünce kapanma. `build/release/hyunasf-app` yeniden kuruldu; yığına
+dokunulmadı. **Bulgu (karar kullanıcının):** Depocu'dan depo almamış hesaba `/safebox_open` depoyu yine açıyor; o hesapta şifre değiştirme hep "Yanlış şifre" der.
+
+**2026-12-29 (U17 temaları, Arayüz Tasarımcısı, commit'lendi):** `neo` ve `obsidian` temalarına `storage`, `storage-password`, `storage-password-change` ekranları
+yazıldı; yeni resim yok, Rust koduna dokunulmadı. Yerleşim `docs/client/ui.md` "Depo ve nesne market deposu (U17)" tema satırında. Doğrulama: `cargo test -p hyunasf-app --lib
+every_theme` 7 yeşil (`classic` dosyaları da yerindeydi); önizleme 1x, 1,5x, 2x, 0 uyarı; test hesabıyla başsız 1280 x 720'de iki temada depo + market + envanter üst üste
+binmiyor, şifre değiştirme kutusu `*` gösteriyor. **Doğrulanmadı:** şifre sorusu oyunda (hesap sorusuz açıldı; yalnız önizleme), gerçek pencerede fare, içinde eşya olan depo
+oyunda. İkili ve yığın yeniden kurulmadı (tema dosyaları derlenmez). **Bulgu (karar kullanıcının):** `obsidian` envanteri 1280 x 720'de ekrandan uzun, başlığının üst
+kenarı dışarıda kalıyor (bu işten önce de böyleydi).
+
+**2026-12-29 (U17 klasik tema, Tool Developer, commit'lendi):** `storage`, `storage-password` ve `storage-password-change` ekranları klasik tema için üretildi
+(`tools/client-ui/classic-theme-names.json`: üç yeni girdi) ve `src/client/app/themes/classic/` altına kopyalandı; öbür üretilmiş ekranlar değişmedi. Ayrıntı
+`docs/client/ui.md` "Depo ve nesne market deposu (U17)", "Klasik tema". Doğrulama: clippy sıfır uyarı; workspace testleri 2865 geçti, 70 atlandı, kırmızı yok (sözleşme testi
+ve depodaki klasik temayı üretici çıktısıyla karşılaştıran test dahil; ona üç ekranın denetimi eklendi); `interface_viewer` ile üç ekran ve `mall` sınıfıyla `storage`
+0 uyarı, çizimlere bakıldı. **Doğrulanmadı:** klasik temayla depo oyunda ve gerçek pencerede. İkili ve yığın yeniden kurulmadı (yalnız veri ve test değişti).
+**Bulgu (Client Geliştirici'nin):** şifre sorusunun başlığını mantık yazmıyor; market için de "Depo Şifresi" görünür (özgünde "Şifre").
+
+**2026-12-29 (F4.37b depo kayıtları ve F4.38a sandık açma, Files Geliştirici, commit'lendi):** depoya konan, depodan ve nesne marketten alınan eşya `hyn_log`'a yazılıyor;
+sandıklar açılıyor, içindekiler (eşya ya da canavar) `special_item_group.txt`'ten geliyor. Kurallar, farklar ve taşınmayanlar `docs/game/phase4-game-service.md` F4.37 "Log" ve
+F4.38a. Doğrulama: clippy sıfır uyarı; workspace testleri 2876 yeşil, 70 atlandı (gerçek MariaDB testleri koşulmadı: db servisinin SQL'ine dokunulmadı), **1 kırmızı**
+(`every_code_is_described_in_the_document_of_the_database`: `KURULUM.md`'de üç yeni olay kodunun satırı yok; DB Admin'e devredildi; **kapandı, 2026-12-29:** satırlar eklendi, `cargo test -p hyunasf-protocol` 38 yeşil, kırmızı yok); on bir kural
+bozuldu, hepsi yakalandı. `channel-1` yeniden kuruldu (imaj doğrulandı). Canlıda test hesabıyla: 50187 açıldı (altı ödül, sohbet satırları, iç içe sandık), 71057'den çağrılan nesne belirdi,
+27001 depoya konup geri alındı (geçici bir ağ denemesiyle); hepsinin satırı veritabanında. Release client yenilenmedi (client kodu değişmedi). **Doğrulanmadı:** canlıda nesne marketten
+alma kaydı, saldıran canavar çıkaran sandık, dolu çantayla açma, özgün client. **Bulgular:** başsız client'ta (`modern`) depoya tıklayarak koyma bu oturumda tutmadı, istek sunucuya ulaşmadı; nedeni
+araştırılmadı (deneme girdisi de olabilir, Client Geliştirici'nin alanı). Eşya tablosundaki 499 sandık satırının yaklaşık yarısının içeriği tanımlı değil (veri, karar kullanıcının).
+**Kullanıcıdan bekleyenler:** sandığın kalanı: F4.38b toplu açma ve içeriğe bakma (öneri: evet, client penceresiyle birlikte), F4.38c anahtarlı kutular ve özel gün eşyaları (öneri: sonra);
+depo parolası hash'lensin mi (öneri: evet).
+**Sıradaki:** F4.38b (onaylanırsa), sonra zindanlar (önce ayrı harita örnekleri tasarımı, `docs/plans/remaining-systems.md`), lonca.
+
 **Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~, ~~F4.21a binek kostümleri~~ (2026-12-22; ardından öneri F4.21b at) (2026-12-21; canlıya geçti, 2026-12-22; sırada `item_award` atışı kararı; ~~AR7~~ F4.28, 2026-12-27), ~~Q6 köy başlangıç görevleri~~ (Q6a 2026-12-20, Q6b 2026-12-22), F4.12b kalanları (~~durum etkileri~~ F4.23a, 2026-12-23; ~~ok becerileri ve ok hasarı~~ F4.23b, 2026-12-23; ~~buff kaydı ve SP düşümü~~ F4.26, 2026-12-24), araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
 kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2
 (at / buffi sayfaları; önce karar: binek ve yardımcı client'ta / sunucuda yokken bu sayfalar yalnız gösterim olur).
 
-**Kullanıcıdan bekleyenler:** `hyn_log` (2026-12-24): ~~çalışan veritabanı sunucusuna kurulsun mu~~ (kuruldu, 2026-12-25), kayıtlar ne kadar saklansın (öneri: olaylar 180 gün, sohbet 30 gün, yönetim işlemleri süresiz), özel mesajlar kaydedilsin mi (öneri: hayır); yürüyen binek ve evcil hayvanın yol süresi yürüme hızından mı (şimdiki, öneri) özgündeki gibi koşu hızından mı hesaplansın (F4.21a-3, 2026-12-24); kış setlerinin elde edilişi ve efsunları (F4.25, 2026-12-23); köylerde çimen işareti olmayan zemine çimen eklensin mi (2026-12-23); girişte can / SP özgündeki gibi tamamen dolsun mu (şimdi kayıtlı değer gelir); canavarların kendi kritik / zehir / sersemletme / yavaşlatma şansları (F4.22, F4.23a); durum etkilerinin client'ta çizilmesinin önceliği (F4.23a); ok becerilerinin menziline yay menzili puanı eklensin mi (önce sunucu, sonra client; 2026-12-23); inmiş bineğin efsunları yayayken de sayılsın mı (F4.21a-2, 2026-12-23; şimdi yalnız binekteyken); F4.21b (at) onayı ve ilk giriş hediyeleri kararı (F4.21a); `item_award` eşyalarının atışı kararı; 6-8 Aralık işlerinin gerçek pencerede denenmesi; F4.17a hasar testi;
+**Kullanıcıdan bekleyenler:** `hyn_log` (2026-12-24): ~~çalışan veritabanı sunucusuna kurulsun mu~~ (kuruldu, 2026-12-25), ~~kayıtlar ne kadar saklansın~~ (90 / 30 gün / süresiz, 2026-12-28), ~~özel mesajlar kaydedilsin mi~~ (hayır, 2026-12-28); yürüyen binek ve evcil hayvanın yol süresi yürüme hızından mı (şimdiki, öneri) özgündeki gibi koşu hızından mı hesaplansın (F4.21a-3, 2026-12-24); kış setlerinin elde edilişi ve efsunları (F4.25, 2026-12-23); köylerde çimen işareti olmayan zemine çimen eklensin mi (2026-12-23); girişte can / SP özgündeki gibi tamamen dolsun mu (şimdi kayıtlı değer gelir); canavarların kendi kritik / zehir / sersemletme / yavaşlatma şansları (F4.22, F4.23a); durum etkilerinin client'ta çizilmesinin önceliği (F4.23a); ok becerilerinin menziline yay menzili puanı eklensin mi (önce sunucu, sonra client; 2026-12-23); inmiş bineğin efsunları yayayken de sayılsın mı (F4.21a-2, 2026-12-23; şimdi yalnız binekteyken); F4.21b (at) onayı ve ilk giriş hediyeleri kararı (F4.21a); `item_award` eşyalarının atışı kararı; 6-8 Aralık işlerinin gerçek pencerede denenmesi; F4.17a hasar testi;
 mip zinciri eksik 39 dokunun yeniden sıkıştırılması kararı.
 
 ## SON DURUM — 2026-12-01 gece yarısı (Rust client: gökyüzü kutusu)
@@ -1411,6 +1569,19 @@ Hafıza notu: eski C++ kaynağını (`extern/legacy`) okumak yerine port edilmi�
   **Bulgular (karar kullanıcının):** biyolog ve nesne market oyun çekirdeğinde yok, bu yüzden biyolog ilerlemesi ve EP şimdilik oyunda
   etkisiz; `biolog_rewards.apply_type` sütunu `POINT_*` adları taşıyor ama orijinal kod sırasını `APPLY_*` numarası olarak
   kullanıyor (ilk görevin "POINT_MAX_HP 60" ödülü büyük olasılıkla başka bir özelliğe gidiyor).
+- **Araçlar: ToolKit menüsü solda (2026-12-28, commit'lendi):** sayfa sekmeleri üst çubuktan sola indi; üst çubuğun solundaki ☰
+  (ya da `Ctrl+B`) menüyü genişletir / simgelere daraltır, seçim saklanır (kullanıcı isteği). Ayrıntı `docs/setup/tools.md` "Görünüm".
+  ToolKit testleri, workspace clippy ve başsız ekran görüntüleriyle (1280x720, koyu / açık) doğrulandı; release ikilisi yenilendi.
+  **Doğrulanmadı:** düğmeye canlı tıklama, `Ctrl+B` ve 1100 pikselden dar pencere.
+- **Araçlar: sandık şansları (2026-12-29, commit'lendi):** ToolKit'in eşya sayfası ve `game-data item` sandık içeriğini "dosyadaki değer"
+  yerine açılış başına yüzdeyle gösteriyor; satırlar sunucunun okuyucusundan (`treasure_chests`, F4.38a) geliyor
+  (`game_data/chests.rs`). Türü sandık olmayan eşyalar artık sandık görünmüyor (10000-10030 arasındaki zırhların numarası eski gruplarla
+  çakışıyordu); anahtarlı kutu 50012 "sunucu henüz açmıyor" notuyla duruyor. JSON'a `chest` ve `in_chests` eklendi, eski alanlar aynı.
+  `EVENT_KINDS` yorumu düzeltildi. Ayrıntı `docs/setup/tools.md` "`game-data`". Doğrulama: araç testleri (sunucunun `roll` zarıyla
+  200 000 atışlık karşılaştırma ve gerçek dosya dahil), workspace clippy sıfır uyarı, gerçek veride koşu, başsız ekran görüntüleri
+  (koyu tema); release `hyunasf-tools` ve `hyunasf-toolkit` yenilendi. **Doğrulanmadı:** kutulara tıklama ve ipuçları, açık tema.
+  **Bulgu (karar kullanıcının):** `special_item_group.txt` 51548 numaralı sandıkta 1-6 sıraları iki kez yazılı; ikinci altı satır
+  (111000-161000, değer 70) ne orijinalde ne Rust'ta sayılıyor (dosya satırı 1964-1969, `data-check` uyarıyor).
 - `ClientPackageCryptInfo` portu (görev #15, düşük öncelik).
 - Faz 4: oyun çekirdeği; Lua quest motoru kararı o aşamada.
 - **R1 Granny BitKnit + animasyon (2026-11-29):** `formats/granny/bitknit.rs` (BitKnit 2, pybg3 portu; sıkıştırılmış

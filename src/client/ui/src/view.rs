@@ -45,11 +45,13 @@ pub struct InputRule {
     pub maximum_length: usize,
     /// Only the digits 0 to 9 are taken.
     pub digits_only: bool,
+    /// A password: every character is drawn as a star. The text itself stays what was typed.
+    pub is_secret: bool,
 }
 
 impl Default for InputRule {
     fn default() -> Self {
-        Self { maximum_length: usize::MAX, digits_only: false }
+        Self { maximum_length: usize::MAX, digits_only: false, is_secret: false }
     }
 }
 
@@ -240,6 +242,15 @@ impl ScreenView {
         self.touch();
     }
 
+    /// The shown `input` part that comes after the one with the keyboard, in the order they are written and around; the
+    /// same one when there is no other. `None` while no input has the keyboard.
+    pub(crate) fn input_after_focused(&self) -> Option<ElementId> {
+        let focused = self.focused_input?;
+        let elements = self.structure.elements();
+        let is_shown_input = |index: &usize| kinds::takes_text(&elements[*index].kind) && !self.hidden[*index];
+        (focused.index() + 1..elements.len()).chain(0..=focused.index()).find(is_shown_input).map(ElementId)
+    }
+
     /// Shows or hides the caret of the focused input (the desktop makes it blink).
     pub(crate) fn set_caret_shown(&mut self, is_shown: bool) {
         if self.is_caret_shown != is_shown {
@@ -363,7 +374,7 @@ impl ScreenView {
 
     /// Says how large what the program draws inside the part `id` is (`content: <name>`), in the part's own
     /// units (pixels at interface scale 1); `None` when there is nothing to draw. The part takes that width and
-    /// height wherever its style sets none, as a part with a picture takes the picture's: this is how a window
+    /// height wherever its style sets none (or `auto`), as a part with a picture takes the picture's: this is how a window
     /// can be as large as a map picture that differs from map to map.
     pub fn set_content_size(&mut self, id: &str, size: Option<[f32; 2]>) {
         let Some(element) = self.structure.find(id) else { return };
@@ -474,6 +485,8 @@ impl ScreenView {
             // A part the row does not name shows its template's text, translated like every written text.
             self.texts[written_count + index] = part.text.or_else(|| self.texts[part.source.index()].clone());
             self.text_colors[written_count + index] = part.text_color.map(|color| color.map(|channel| f32::from(channel) / 255.0));
+            self.filled_shares[written_count + index] = part.filled_percent.map_or(1.0, |percent| f32::from(percent) / 100.0);
+            self.hidden_by_logic[written_count + index] = part.is_left_out;
         }
         self.touch();
     }
@@ -717,10 +730,11 @@ impl ScreenView {
         for (style, _) in self.styles.iter_mut().zip(&self.hidden_by_logic).filter(|(_, hidden)| **hidden) {
             style.set("display", vec![Value::Keyword("none".to_owned())]);
         }
-        // A part takes the size of what the program draws in it wherever its style is silent.
+        // A part takes the size of what the program draws in it wherever its style is silent; `auto` leaves it open, too
+        // (a rule that takes back the size another one gave).
         for (style, content_size) in self.styles.iter_mut().zip(&self.content_sizes).filter_map(|(style, size)| Some((style, (*size)?))) {
             for (property, length) in [("width", content_size[0]), ("height", content_size[1])] {
-                if style.values(property).is_empty() {
+                if style.values(property).is_empty() || style.keyword(property) == Some("auto") {
                     style.set(property, vec![Value::Number(length)]);
                 }
             }
@@ -810,7 +824,7 @@ impl ScreenView {
 
     fn paint_input(&self) -> Option<PaintInput<'_>> {
         let hovered_cell = self.hovered.and_then(|target| Some((target.element, target.cell?)));
-        Some(PaintInput { structure: &self.structure, styles: &self.styles, rectangles: &self.rectangles, hidden: &self.hidden, texts: &self.texts, text_colors: &self.text_colors, slot_items: &self.slot_items, first_shown_cells: &self.first_shown_cells, usable_cell_counts: &self.usable_cell_counts, clips: &self.clips, hovered_cell, carried_cell: self.carried_cell, caret: self.focused_input.filter(|_| self.is_caret_shown).map(|input| (input, self.caret)), scale: self.surface?.scale })
+        Some(PaintInput { structure: &self.structure, styles: &self.styles, rectangles: &self.rectangles, hidden: &self.hidden, texts: &self.texts, input_rules: &self.input_rules, text_colors: &self.text_colors, slot_items: &self.slot_items, first_shown_cells: &self.first_shown_cells, usable_cell_counts: &self.usable_cell_counts, clips: &self.clips, hovered_cell, carried_cell: self.carried_cell, caret: self.focused_input.filter(|_| self.is_caret_shown).map(|input| (input, self.caret)), scale: self.surface?.scale })
     }
 
     /// The screen's drawing steps, back to front, as of the last [`Self::layout`].

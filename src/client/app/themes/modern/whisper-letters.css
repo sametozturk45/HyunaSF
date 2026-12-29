@@ -1,0 +1,16 @@
+/* Ekranın sağ kenarında bir sütun, en yenisi üstte. Yalnız mektupların kendisi fareyi tutar. */
+#whisper-letters-area { position: absolute; right: 4; top: 30%; width: 108; height: 38%; pointer: none; }
+#whisper-letters { width: 100%; height: 100%; pointer: none; }
+.letter { direction: column; align: center; gap: 3; height: 58; margin: 0 0 5 0; }
+.seal { width: 38; height: 34; justify: center; align: center; background: #241d19 #0b0908; border-color: $line; shadow: #000000b0 8 0 2; pointer: none; }
+.envelope { width: 24; height: 24; image: "theme:modern/assets/icon-letter.png"; color: $muted; pointer: none; }
+.letter .name { font-size: 11; text-color: $bone; text-align: center; }
+.letter.game-master .name { text-color: #ffb43c; }
+/* Okunmamış mektup kızarır ve yanıp söner. */
+.letter.unread .seal { background: #86171a #4a0b0e; border-color: #b0493c; }
+.letter.unread .envelope { color: #fbe9dc; }
+.letter.unread .name { text-color: $bone-bright; }
+.letter.blink .seal { background: #3c090b; border-color: $line; }
+.letter.blink .envelope { opacity: 0.25; }
+.letter:hover .seal { border-color: $bronze-bright; }
+.letter:hover .envelope { opacity: 1; color: $bone-bright; }

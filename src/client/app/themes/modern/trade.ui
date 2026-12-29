@@ -1,0 +1,38 @@
+// Takas, modern tema. ELLE YAZILMIŞ. Solda karşı taraf, sağda oyuncunun kendisi. `title` dışında hepsi zorunludur
+// (docs/client/ui.md, "Kimlik sözleşmesi"): iki taraf da karşısındakinin teklifinin tamamını görmelidir.
+window#trade.window {
+    image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
+    image.crest
+    panel#header.header {
+        text#title.window-title "@TARGET_BUTTON_EXCHANGE"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel.divider { panel.line-left  image.gem  panel.line-right }
+    panel#sides {
+        panel.side {
+            panel.side-head {
+                text.section-title "Karşı taraf"
+                panel#partner-accept-light.accept-light { text "Kabul etti" }
+            }
+            slots#partner-items
+            panel.amount { text.caption "@CHEQUE_SYSTEM_UNIT_WON"  text#partner-cheque "0" }
+            panel.amount { text.caption "@CHEQUE_SYSTEM_UNIT_YANG"  text#partner-gold "0" }
+            panel.amount { text.caption "@GEM_SYSTEM_NAME"  text#partner-gem "0" }
+        }
+        panel#between
+        panel.side {
+            panel.side-head {
+                text.section-title "Ben"
+                panel#own-accept-light.accept-light { text "Kabul ettim" }
+            }
+            slots#own-items
+            button#own-cheque-button.amount { text.caption "@CHEQUE_SYSTEM_UNIT_WON"  text#own-cheque "0"  tooltip "Won koy" }
+            button#own-gold-button.amount { text.caption "@CHEQUE_SYSTEM_UNIT_YANG"  text#own-gold "0"  tooltip "Yang koy" }
+            button#own-gem-button.amount { text.caption "@GEM_SYSTEM_NAME"  text#own-gem "0"  tooltip "Gaya koy" }
+        }
+    }
+    panel.button-row {
+        button#accept-button.chip.primary { text "@EXCHANGE_ACCEPT" }
+    }
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
+}

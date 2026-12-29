@@ -167,21 +167,37 @@ impl QuestRuntime {
     }
 
     /// The player killed a monster (original `CQuestManager::Kill`): the scripts of that monster race run, then the
-    /// scripts of every quest that listens to any kill. Party kill scripts wait for the party system.
+    /// scripts of every quest that listens to any kill.
     pub fn kill(&mut self, link: &PlayerLink, monster_vnum: u32) {
+        let session = self.take_session(link);
+        self.run_kill_event(link, session, monster_vnum, QuestEvent::Kill);
+    }
+
+    /// The same for the `party_kill` scripts, which run for the leader of the party of whoever killed the monster. The
+    /// leader may be talking to somebody meanwhile: the kill is then lost to its quests (original `PC::IsRunning`).
+    pub fn party_kill(&mut self, link: &PlayerLink, monster_vnum: u32) {
+        let session = self.take_session(link);
+        if session.running.is_some() {
+            debug!(player = link.player_id(), monster_vnum, "a dialogue is running: the quests do not hear of the kill of the party");
+            self.end_turn(link, session);
+            return;
+        }
+        self.run_kill_event(link, session, monster_vnum, QuestEvent::PartyKill);
+    }
+
+    fn run_kill_event(&mut self, link: &PlayerLink, mut session: DialogueSession, monster_vnum: u32, event: QuestEvent) {
         {
             let mut context = self.engine.context().borrow_mut();
             context.npc_vid = 0;
             context.npc_vnum = monster_vnum;
         }
-        let mut session = self.take_session(link);
         if let Some((true, states)) = self.player_states(link) {
             // Numbers below the number of player races are not monsters (original `MAIN_RACE_MAX_NUM`).
             if let (true, Some(npc)) = (monster_vnum >= PLAYER_RACE_COUNT, self.engine.script_index().npc(monster_vnum)) {
-                self.handle_event(&mut session, link, npc, QuestEvent::Kill, &states);
+                self.handle_event(&mut session, link, npc, event, &states);
             }
             if let Some(npc) = self.engine.script_index().npc(NO_TARGET_VNUM) {
-                self.receive_all(&mut session, link, npc, QuestEvent::Kill, &states, false);
+                self.receive_all(&mut session, link, npc, event, &states, false);
             }
         }
         self.end_turn(link, session);

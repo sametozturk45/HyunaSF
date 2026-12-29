@@ -25,6 +25,16 @@ fn the_first_letter_of_a_line_says_whom_it_is_for_and_is_not_sent() {
 }
 
 #[test]
+fn a_line_can_be_a_whisper_to_one_player() {
+    let whisper = |name: &str, text: Option<&str>| TypedLine::Whisper { name: name.to_owned(), text: text.map(str::to_owned) };
+    assert_eq!(TypedLine::read("/w Cabbar selam, nasılsın"), whisper("Cabbar", Some("selam, nasılsın")));
+    assert_eq!(TypedLine::read("/w  Cabbar  "), whisper("Cabbar", None));
+    assert_eq!(TypedLine::read("/w"), whisper("", None));
+    assert_eq!(TypedLine::read("/wiki"), say(ChatMode::Normal, "/wiki"), "a longer command is another one");
+    assert_eq!(TypedLine::read("#/w Cabbar"), say(ChatMode::Party, "/w Cabbar"));
+}
+
+#[test]
 fn the_mode_button_goes_around_through_every_mode() {
     let mut mode = ChatMode::default();
     let seen: Vec<(String, u8)> = (0..5).map(|_| {

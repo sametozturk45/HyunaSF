@@ -2,7 +2,7 @@
 //! hits of players, lets monsters strike players and keeps groups and metin stones working.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use hyunasf_protocol::battle_codes::{FLY_HP_SMALL, FLY_SP_SMALL};
 use hyunasf_protocol::generated::tables::MobTable;
@@ -12,12 +12,12 @@ use crate::ailments::Throb;
 use crate::boot_tables::BootTables;
 use crate::companions::{APPEAR_SPREAD_UNITS, CompanionKind, FOLLOW_INTERVAL_MS, FollowStep, first_stroll_pause_ms, is_left_behind, mount_approach_distance, pet_follow_step};
 use crate::combat::{self, DefenderProfile, HitGain, HitOutcome};
-use crate::experience;
 use crate::metin_stone;
 use crate::mob_elements::MobElementTable;
 use crate::mob_ai::approach_point;
 use crate::motion_data::MotionCatalog;
 use crate::non_player::{Life, MOB_KIND_MONSTER, MOB_KIND_STONE, MobAction, NonPlayer, time_reached};
+use crate::party::PartyRegistry;
 use crate::spawn_planner::{PlannedSpawn, place_group_members, plan_rule_instance, random_point_in};
 use crate::spawn_rules::{MobGroups, SpawnArea, SpawnKind, SpawnRule};
 use crate::world::{PlayerEvent, PlayerSnapshot, World};
@@ -55,6 +55,8 @@ pub struct HitReport {
     pub kill: Option<KillReport>,
 }
 
+/// How far from the player the monster of a chest may appear (original `GiveItemFromSpecialItemGroup`).
+const CHEST_MONSTER_SPREAD_UNITS: i32 = 500;
 /// How far from the game master summoned monsters may appear (five metres to every side).
 const SUMMON_SPREAD_UNITS: i32 = 500;
 /// Degrees of a full turn: summoned monsters face a random way.
@@ -79,6 +81,8 @@ pub struct Population {
     pending_groups: Vec<PendingGroup>,
     /// The monster each player has selected (player VID, monster VID): its client shows the health bar.
     selections: HashMap<u32, u32>,
+    /// Members of a party share the experience of a kill.
+    parties: Arc<Mutex<PartyRegistry>>,
 }
 
 /// Whose companion it is and where that player stands.
@@ -116,7 +120,12 @@ impl Default for Population {
 
 impl Population {
     pub fn new(random: fastrand::Rng) -> Self {
-        Self { mobs: HashMap::new(), random, catalog: None, elements: MobElementTable::default(), last_group_id: 0, pending_groups: Vec::new(), selections: HashMap::new() }
+        Self { mobs: HashMap::new(), random, catalog: None, elements: MobElementTable::default(), last_group_id: 0, pending_groups: Vec::new(), selections: HashMap::new(), parties: Arc::default() }
+    }
+
+    /// The parties that share the experience of the monsters.
+    pub fn with_parties(self, parties: Arc<Mutex<PartyRegistry>>) -> Self {
+        Self { parties, ..self }
     }
 
     /// Gives the population the groups and tables it needs to create monsters on its own.
@@ -223,7 +232,7 @@ impl Population {
         for reflection in reflections {
             let hit = HitOutcome::plain(reflection.damage);
             if let Some(kill) = self.hit(world, reflection.mob_vid, reflection.player_vid, &hit, now_ms, &mut next_vid).and_then(|report| report.kill) {
-                credit_kill(world, &kill);
+                credit_kill(world, &self.parties, &kill);
             }
         }
         for (vid, throb) in throbs {
@@ -359,7 +368,7 @@ impl Population {
             world.send_to(*player_vid, health_bar.clone());
         }
         if let Some(kill) = kill {
-            credit_kill(world, &kill);
+            credit_kill(world, &self.parties, &kill);
         }
     }
 
@@ -439,12 +448,24 @@ impl Population {
     /// They do not come back when they die. Returns how many appeared (none for an unknown vnum).
     #[allow(clippy::too_many_arguments)]
     pub fn summon_around(&mut self, world: &World, map_index: i32, center: (i32, i32), vnum: u32, count: u32, mobs: &HashMap<u32, MobTable>, now_ms: u32, next_vid: impl FnMut() -> u32) -> usize {
-        let area = SpawnArea { min_x: center.0 - SUMMON_SPREAD_UNITS, min_y: center.1 - SUMMON_SPREAD_UNITS, max_x: center.0 + SUMMON_SPREAD_UNITS, max_y: center.1 + SUMMON_SPREAD_UNITS };
-        let rule = Arc::new(SpawnRule { kind: SpawnKind::Monster, aggressive: false, area, facing_degrees: None, respawn_seconds: 0, percent: 100, count, vnum });
+        self.summon(world, map_index, center, SUMMON_SPREAD_UNITS, false, vnum, count, mobs, now_ms, next_vid)
+    }
+
+    /// A monster comes out of a chest that was opened at `center`: it attacks whoever it sees and does not come back when
+    /// it dies. Returns whether it appeared.
+    #[allow(clippy::too_many_arguments)]
+    pub fn release_from_chest(&mut self, world: &World, map_index: i32, center: (i32, i32), vnum: u32, mobs: &HashMap<u32, MobTable>, now_ms: u32, next_vid: impl FnMut() -> u32) -> bool {
+        self.summon(world, map_index, center, CHEST_MONSTER_SPREAD_UNITS, true, vnum, 1, mobs, now_ms, next_vid) > 0
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn summon(&mut self, world: &World, map_index: i32, center: (i32, i32), spread: i32, aggressive: bool, vnum: u32, count: u32, mobs: &HashMap<u32, MobTable>, now_ms: u32, next_vid: impl FnMut() -> u32) -> usize {
+        let area = SpawnArea { min_x: center.0 - spread, min_y: center.1 - spread, max_x: center.0 + spread, max_y: center.1 + spread };
+        let rule = Arc::new(SpawnRule { kind: SpawnKind::Monster, aggressive, area, facing_degrees: None, respawn_seconds: 0, percent: 100, count, vnum });
         let planned: Vec<PlannedSpawn> = (0..count)
             .map(|_| {
                 let (x, y) = random_point_in(&area, &mut self.random);
-                PlannedSpawn { vnum, x, y, facing_degrees: self.random.u16(0..FULL_TURN_DEGREES), home: area, aggressive: false, respawn_seconds: 0, group_slot: None, group_order: 0, rule: Arc::clone(&rule) }
+                PlannedSpawn { vnum, x, y, facing_degrees: self.random.u16(0..FULL_TURN_DEGREES), home: area, aggressive, respawn_seconds: 0, group_slot: None, group_order: 0, rule: Arc::clone(&rule) }
             })
             .collect();
         self.spawn_map(world, map_index, &planned, mobs, now_ms, next_vid).len()
@@ -572,10 +593,11 @@ pub fn gain_packet(gain: HitGain, from_vid: u32, to_vid: u32) -> Vec<u8> {
 }
 
 /// Tells the players what a killed monster brings them: everybody who hurt it a share of its experience (original
-/// `DistributeExp`), the one who did the most damage its drops (original: the attacker `DistributeExp` returns).
-pub fn credit_kill(world: &World, kill: &KillReport) {
+/// `DistributeExp`; a party divides its share among its members), the one who did the most damage its drops (original: the attacker `DistributeExp` returns).
+pub fn credit_kill(world: &World, parties: &Mutex<PartyRegistry>, kill: &KillReport) {
     debug!(vnum = kill.vnum, "a monster was killed");
-    for (player_vid, share) in experience::split_by_damage(kill.experience, &kill.damage_by_player) {
+    let shares = parties.lock().expect("parties poisoned").share_experience(kill.experience, &kill.damage_by_player, kill.map_index, kill.x, kill.y);
+    for (player_vid, share) in shares {
         world.notify(player_vid, PlayerEvent::KillCredit { experience: share, monster_level: kill.level });
     }
     let top_attacker = kill.damage_by_player.iter().max_by_key(|(_, damage)| *damage).map(|(player_vid, _)| *player_vid);

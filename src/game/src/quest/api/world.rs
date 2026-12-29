@@ -11,6 +11,9 @@ use hyunasf_lua::{Lua, Value};
 use super::super::context::QuestContext;
 use super::super::native_names::define;
 use super::super::player_link::ConnectionRequest;
+use super::{number_argument, with_player};
+use crate::chat;
+use crate::safebox::StorageKind;
 
 pub fn register(lua: &Lua, context: &Rc<RefCell<QuestContext>>) {
     // The NPC the player clicked.
@@ -72,6 +75,30 @@ pub fn register(lua: &Lua, context: &Rc<RefCell<QuestContext>>) {
             let (Some(Value::Number(first)), Some(Value::Number(last))) = (arguments.first(), arguments.get(1)) else { return Ok(vec![Value::Number(0.0)]) };
             let (low, high) = ((*first as i32).min(*last as i32), (*first as i32).max(*last as i32));
             Ok(vec![Value::Number(f64::from(fastrand::i32(low..=high)))])
+        }),
+    );
+    // game.open_safebox() / game.open_mall(): the client asks for the password and opens the storage with it.
+    for (name, kind) in [("game.open_safebox", StorageKind::Safebox), ("game.open_mall", StorageKind::Mall)] {
+        let storage_context = Rc::clone(context);
+        define(
+            lua,
+            name,
+            lua.native_values(name, move |_, _| {
+                with_player(&storage_context, move |access| access.packets.push(chat::chat_packet(chat::CHAT_TYPE_COMMAND, 0, 0, kind.password_prompt())))?;
+                Ok(Vec::new())
+            }),
+        );
+    }
+    // game.set_safebox_level(pages): the account owns a safebox from now on. The size is only kept in the database, what
+    // the window shows depends on the player (see `crate::safebox`).
+    let size_context = Rc::clone(context);
+    define(
+        lua,
+        "game.set_safebox_level",
+        lua.native_values("game.set_safebox_level", move |_, arguments| {
+            let size = number_argument(&arguments, 0) as u8;
+            with_player(&size_context, move |access| access.requests.push(ConnectionRequest::SetSafeboxSize { size }))?;
+            Ok(Vec::new())
         }),
     );
     // Event flags live in the db service; none is set until they are ported.

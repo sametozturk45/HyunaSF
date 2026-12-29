@@ -6,6 +6,7 @@ use hyunasf_protocol::wire::FixedCString;
 
 fn caster() -> SkillCaster {
     SkillCaster {
+        support_seconds_bonus: 0,
         level: 30,
         strength: 40,
         dexterity: 30,
@@ -341,4 +342,13 @@ fn a_bow_does_not_strike_up_close_for_a_melee_skill() {
 fn the_flying_arrow_skills_hit_only_by_a_shot() {
     let only_by_shot: Vec<u32> = (0..256).filter(|vnum| hits_only_by_shot(*vnum)).collect();
     assert_eq!(only_by_shot, [46, 47, 48, 50, 140]);
+}
+
+#[test]
+fn the_buffer_of_a_party_makes_support_skills_last_longer() {
+    let buffer = SkillCaster { support_seconds_bonus: 27, ..caster() };
+    let effects = support_effects(&buff_skill(), &buffer, &mut fastrand::Rng::with_seed(1));
+    assert!(matches!(effects[..], [SkillEffect::Timed { duration_seconds: 187, .. }]));
+    let heal = SkillTable { duration_poly: FixedCString::from_text("0"), ..buff_skill() };
+    assert!(matches!(support_effects(&heal, &buffer, &mut fastrand::Rng::with_seed(1))[..], [SkillEffect::Immediate { .. }]), "what works at once stays so");
 }

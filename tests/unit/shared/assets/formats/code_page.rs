@@ -81,3 +81,17 @@ fn decoding_follows_the_encoding() {
     assert_eq!(TextEncoding::CodePage(CodePage::Windows1254).decode(b"K\xFDl\xFD\xE7"), "Kılıç");
     assert_eq!((TextEncoding::Utf8.label(), TextEncoding::CodePage(CodePage::Windows1256).label()), ("utf-8", "windows-1256"));
 }
+
+#[test]
+fn typed_text_is_encoded_and_reads_the_same_again() {
+    assert_eq!(CodePage::Windows1254.encode("Kılıç ğüşöİ"), b"K\xFDl\xFD\xE7 \xF0\xFC\xFE\xF6\xDD");
+    let text = "Şu an 'yan' kanaldayım: 5€";
+    assert_eq!(CodePage::Windows1254.decode(&CodePage::Windows1254.encode(text)), text);
+    assert_eq!(CodePage::Windows1254.encode(""), b"");
+}
+
+#[test]
+fn a_letter_the_code_page_lacks_becomes_a_question_mark() {
+    assert_eq!(CodePage::Windows1254.encode("a漢b🙂c"), b"a?b?c");
+    assert_eq!(CodePage::Windows1254.encode("Ж"), b"?");
+}

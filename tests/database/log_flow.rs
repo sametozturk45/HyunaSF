@@ -20,7 +20,7 @@ fn subject(character_id: u32) -> EventSubject {
 }
 
 fn event(happened_at_ms: i64, kind: GameEventKind, subject: EventSubject) -> GameEvent {
-    GameEvent { happened_at_ms, kind, subject, item: None, gold_change: None, cheque_change: None, counterpart: None, counterpart_vnum: None, detail: None }
+    GameEvent { happened_at_ms, kind, operation_id: None, subject, item: None, gold_change: None, cheque_change: None, counterpart: None, counterpart_vnum: None, detail: None }
 }
 
 async fn wait_for_rows(pool: &MySqlPool, table: &str, character_id: u32, count: i64) {
@@ -50,7 +50,7 @@ async fn events_and_chat_are_stored_with_their_core_and_without_zeroes() {
     // The database has no such year: this row is refused, its neighbours are kept.
     let nonsense = event(i64::MAX, GameEventKind::LevelUp, subject(character_id));
     let gone = event(1_798_146_002_000, GameEventKind::ItemDestroy, EventSubject { character_id, ..EventSubject::default() });
-    let visited = GameEvent { counterpart: Some(EventCounterpart { character_id: 960_002, name: "Ayşe".into() }), ..event(1_798_146_002_500, GameEventKind::GmCommand, subject(character_id)) };
+    let visited = GameEvent { operation_id: Some(u64::from(u32::MAX) + 7), counterpart: Some(EventCounterpart { character_id: 960_002, name: "Ayşe".into() }), ..event(1_798_146_002_500, GameEventKind::GmCommand, subject(character_id)) };
     let said = ChatRecord { happened_at_ms: 1_798_146_003_000, kind: ChatRecordKind::Talk, subject: subject(character_id), message: "günaydın 'dostlar'; -- ş".into() };
     let mut records: Vec<LogRecord> = [login, nonsense, bought, gone, visited].into_iter().map(|event| LogRecord::Event { event }).collect();
     records.push(LogRecord::Chat { chat: said });
@@ -60,7 +60,7 @@ async fn events_and_chat_are_stored_with_their_core_and_without_zeroes() {
     wait_for_rows(&pool, "chat_message", character_id, 1).await;
     assert_eq!(server.state.game_log.lost_rows(), 1);
 
-    let columns = "CAST(event_date AS CHAR), CONVERT(event_type USING utf8mb4), account_id, character_name, CAST(channel AS SIGNED), core_name, position_y, item_id, gold_change, counterpart_vnum, detail, counterpart_character_id, counterpart_name";
+    let columns = "CAST(event_date AS CHAR), CONVERT(event_type USING utf8mb4), account_id, character_name, CAST(channel AS SIGNED), core_name, position_y, item_id, gold_change, counterpart_vnum, detail, counterpart_character_id, counterpart_name, operation_id";
     let rows = sqlx::query(&format!("SELECT {columns} FROM game_event WHERE character_id=? ORDER BY event_date")).bind(character_id).fetch_all(&pool).await.unwrap();
     let first = &rows[0];
     assert_eq!((first.get::<String, _>(0).as_str(), first.get::<String, _>(1).as_str()), ("2026-12-24 21:00:00.123", "LOGIN"));
@@ -74,6 +74,7 @@ async fn events_and_chat_are_stored_with_their_core_and_without_zeroes() {
     assert_eq!((third.get::<Option<u64>, _>(11), third.get::<Option<String>, _>(12)), (None, None), "none is NULL");
     let fourth = &rows[3];
     assert_eq!((fourth.get::<Option<u64>, _>(11), fourth.get::<Option<String>, _>(12).as_deref()), (Some(960_002), Some("Ayşe")));
+    assert_eq!((third.get::<Option<u64>, _>(13), fourth.get::<Option<u64>, _>(13)), (None, Some(u64::from(u32::MAX) + 7)));
 
     let message: String = sqlx::query_scalar("SELECT message FROM chat_message WHERE character_id=?").bind(character_id).fetch_one(&pool).await.unwrap();
     assert_eq!(message, "günaydın 'dostlar'; -- ş");

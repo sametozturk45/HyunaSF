@@ -1,0 +1,33 @@
+// Takas penceresi, neo tema. Solda karşı taraf, sağda (envanterin yanında) oyuncunun kendi masası: başlığı ve çerçevesi parlaktır.
+// `title`, `close` ve `item-tooltip` dışındaki kimlikler zorunludur (docs/client/ui.md, "Kimlik sözleşmesi").
+// Kabul ışığında iki yazı durur; hangisinin görüneceğini `:selected` seçer.
+window#trade.window {
+    panel#header {
+        text#title.window-title "@TARGET_BUTTON_EXCHANGE"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel#sides {
+        panel#partner-side.side {
+            panel.side-head {
+                text.side-title "Karşı taraf"
+                panel#partner-accept-light.accept-light { panel.lamp  text.waiting "Bekliyor"  text.accepted "Kabul etti" }
+            }
+            panel.table { slots#partner-items }
+            panel.amount { text.caption "@CHEQUE_SYSTEM_UNIT_YANG"  text#partner-gold "0" }
+            panel.amount { text.caption "@CHEQUE_SYSTEM_UNIT_WON"  text#partner-cheque "0" }
+            panel.amount { text.caption "@GEM_SYSTEM_NAME"  text#partner-gem "0" }
+        }
+        panel#own-side.side {
+            panel.side-head {
+                text.side-title "Senin masan"
+                panel#own-accept-light.accept-light { panel.lamp  text.waiting "Bekliyor"  text.accepted "Kabul ettin" }
+            }
+            panel.table.gold-frame { slots#own-items }
+            button#own-gold-button.amount { text.caption "@CHEQUE_SYSTEM_UNIT_YANG"  text#own-gold "0"  tooltip "Yang koy" }
+            button#own-cheque-button.amount { text.caption "@CHEQUE_SYSTEM_UNIT_WON"  text#own-cheque "0"  tooltip "Won koy" }
+            button#own-gem-button.amount { text.caption "@GEM_SYSTEM_NAME"  text#own-gem "0"  tooltip "Gaya koy" }
+        }
+    }
+    button#accept-button { text "@EXCHANGE_ACCEPT" }
+    tooltip#item-tooltip.item-tooltip { text.title  text.special-title  text.description  text.condition  text.normal  text.positive  text.bonus  text.rare-bonus  text.random-bonus  text.negative  text.disabled  text.look-title  text.look-name  text.socket  text.gold-socket  text.game-master-vnum  text.game-master-kind  text.game-master-sockets }
+}

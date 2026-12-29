@@ -1,0 +1,28 @@
+/* storage, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
+   Kaynak: uiscript/safeboxwindow.py (hyunasf-tools classic-theme).
+   Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
+
+/* Basılıp sürüklenince pencereyi taşıyan parçalar (orijinalde `movable` + `attach`). */
+#storage-window { drag: window; }
+
+/* --- storage --- */
+
+#storage-window { left: 100; top: 20; width: 176; height: 250; }
+#board { left: 0; top: 0; width: 176; height: 250; }
+#title-bar { left: 8; top: 7; width: 161; }
+#title { left: 77; top: 3; width: 0; text-align: center; }
+#change-password-button { left: 44; top: 192; }
+#close-button { left: 44; top: 213; }
+
+/* Ekran mantığının parçalara verdiği sınıflar (orijinalde Python başka resim yükler ya da parçayı taşır). */
+#storage-window, #board { height: 418; }
+#storage-window.mall { left: 284; }
+#items { left: 8; top: 35; columns: 5; rows: 9; cell-size: 32; image: "d:/ymir work/ui/public/Slot_Base.sub"; image-fit: tile; }
+#page-1, #page-2, #page-3 { top: 335; image: "d:/ymir work/ui/game/windows/tab_button_middle_01.sub"; }
+#page-1:hover, #page-2:hover, #page-3:hover { image: "d:/ymir work/ui/game/windows/tab_button_middle_02.sub"; }
+#page-1:pressed, #page-1:selected, #page-2:pressed, #page-2:selected, #page-3:pressed, #page-3:selected { image: "d:/ymir work/ui/game/windows/tab_button_middle_03.sub"; }
+#page-1 { left: 10; }
+#page-2 { left: 62; }
+#page-3 { left: 114; }
+#change-password-button { top: 360; }
+#close-button { top: 381; }

@@ -1,0 +1,18 @@
+/* Mektuplar (obsidian): okunmuş olan çelik, okunmamış olan altın yuvadadır. Fareyi yalnız mektupların kendisi tutar. */
+#whisper-letters-area { position: absolute; right: 6; top: 30%; width: 280; height: 38%; pointer: none; }
+#whisper-letters { width: 100%; height: 100%; pointer: none; }
+/* Düğme içeriği kadardır; uzun ad sola doğru büyür. */
+.letter { align-self: end; direction: row; align: center; gap: 5; height: 34; margin: 0 0 5 0; }
+.letter .name { padding: 3 8; background: #0a0d14e0; radius: 3; border-color: $line; font-size: 11; text-color: $muted; }
+.letter .envelope { width: 34; height: 34; image: "theme:obsidian/assets/icon-letter-normal.png"; pointer: none; }
+
+.letter.unread .name { background: #2a2110f0; border-color: $gold-dim; text-color: $gold-bright; }
+.letter.unread .envelope { image: "theme:obsidian/assets/icon-letter-selected.png"; }
+.letter.game-master .name { text-color: #ffb43c; }
+/* Yanıp sönmenin sönük yarısı. */
+.letter.blink .name { background: #0a0d14e0; border-color: $line; }
+.letter.blink .envelope { image: "theme:obsidian/assets/icon-letter-normal.png"; }
+
+.letter:hover .name { background: $surface-hi; border-color: $gold; }
+.letter:hover .envelope { image: "theme:obsidian/assets/icon-letter-hover.png"; }
+.letter:pressed .name { background: $gold; text-color: #0e1118; }

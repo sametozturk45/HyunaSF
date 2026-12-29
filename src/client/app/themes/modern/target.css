@@ -3,6 +3,13 @@
 #target-body { direction: column; gap: 6; width: 520; height: auto; padding: 8 60; image: "theme:modern/assets/shade-both.png"; pointer: none; }
 #title-row { direction: row; align: center; justify: center; gap: 6; height: 22; pointer: none; }
 #name { font-size: 15; text-color: $bone-bright; }
+#whisper-button { image: "theme:modern/assets/icon-letter.png"; }
+#trade-button { image: "theme:modern/assets/icon-trade.png"; }
+/* Grup için yapılabilecek tek şeyin düğmesi görünür. */
+#party-invite-button { image: "theme:modern/assets/icon-party-invite.png"; }
+#party-request-button { image: "theme:modern/assets/icon-party-request.png"; }
+#party-leave-button { image: "theme:modern/assets/icon-party-leave.png"; }
+#party-expel-button { image: "theme:modern/assets/icon-party-expel.png"; }
 #emotion-allow-button { image: "theme:modern/assets/icon-emotion.png"; }
 
 #hp-gauge-board { direction: column; gap: 5; pointer: none; }

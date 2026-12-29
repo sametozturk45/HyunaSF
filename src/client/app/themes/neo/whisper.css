@@ -1,0 +1,44 @@
+/* Fısıltı penceresi (neo): oymalı ahşap çerçeve, oyuk satır alanı, bronz tutamak. Ortak kurallar: common.css
+   Kökün boyunu ekran mantığı verir (280 x 170 ile 800 x 600 arası): burada width / height yazılmaz, içi akışla esner. */
+#whisper-window { position: absolute; left: 24; top: 150; }
+#whisper-board { left: 0; top: 0; width: 100%; height: 100%; padding: 12; gap: 7; }
+
+#whisper-header { direction: row; align: center; gap: 6; height: 22; }
+#whisper-icon { shrink: 0; width: 18; height: 18; image: "theme:neo/assets/icon-letter.png"; color: $gold; pointer: none; }
+#partner-name { min-width: 0; font-size: 13; text-color: $mint; }
+.game-master #partner-name { text-color: #ffb43c; }
+#game-master-mark { shrink: 0; padding: 2 5; background: #6b4200; radius: 2; border-color: #ffa100; font-size: 9; text-color: #ffd28a; }
+#address-input { grow: 1; basis: 0; min-width: 0; height: 22; padding: 0 7; background: $surface-inset; radius: 3; border-color: $stroke; font-size: 12; text-align: start center; text-color: $copy; caret-color: $mint; }
+#address-input:focus { background: #19130f; border-color: $mint; }
+#address-accept { min-width: 0; height: 22; padding: 0 9; }
+#close-button { shrink: 0; }
+/* Düğmeleri sağa iter; ad sorulurken yerini ad kutusu alır. */
+#whisper-spring { grow: 1; pointer: none; }
+.unaddressed #whisper-spring { display: none; }
+#minimize-button { shrink: 0; image: "d:/ymir work/ui/public/minimize_button_01.sub"; }
+#minimize-button:hover { image: "d:/ymir work/ui/public/minimize_button_02.sub"; }
+#minimize-button:pressed { image: "d:/ymir work/ui/public/minimize_button_03.sub"; }
+
+/* Satırlar sarılır; rengini mantık verir (beyaz oyuncu, turuncu GM, pembemsi sistem). */
+#whisper-lines-row { direction: row; grow: 1; basis: 0; min-height: 0; gap: 6; padding: 5 4 5 8; background: $surface-inset; radius: 3; border-color: #44362a; }
+#whisper-lines { grow: 1; basis: 0; min-width: 0; height: 100%; }
+#whisper-lines .line { font-size: 12; line-height: 16; text-wrap: wrap; }
+#whisper-scroll-bar { width: 8; height: 100%; radius: 4; background: #1c1613; border-color: #473528; }
+#whisper-scroll-bar-handle { position: absolute; left: 0; top: 0; width: 8; height: 22; radius: 4; background: #977044; }
+#whisper-scroll-bar-handle:hover, #whisper-scroll-bar-handle:pressed { background: $mint; }
+
+#whisper-input-row { direction: row; gap: 6; height: 48; }
+#whisper-input { grow: 1; basis: 0; min-width: 0; height: 100%; padding: 4 7; background: $surface-inset; radius: 3; border-color: $stroke; font-size: 12; line-height: 13; text-wrap: wrap; text-align: start; text-color: $copy; caret-color: $mint; }
+#whisper-input:focus { background: #19130f; border-color: $mint; }
+#whisper-send { min-width: 36; width: 36; height: 100%; padding: 0; }
+#whisper-send text { font-size: 16; }
+#whisper-send:hover text { text-color: $mint; }
+#whisper-send:pressed text { text-color: #201811; }
+/* Ad sorulurken yazacak kimse yok. */
+.unaddressed #whisper-input-row { opacity: 0.45; }
+
+/* Sağ alt köşe: boyutlandırma tutamağı. */
+#whisper-grip { position: absolute; right: 0; bottom: 0; width: 16; height: 16; drag: part; }
+.grip-mark-long { position: absolute; right: 5; bottom: 5; width: 10; height: 2; background: #977044; pointer: none; }
+.grip-mark-short { position: absolute; right: 5; bottom: 5; width: 2; height: 10; background: #977044; pointer: none; }
+#whisper-grip:hover panel, #whisper-grip:pressed panel { background: $mint; }

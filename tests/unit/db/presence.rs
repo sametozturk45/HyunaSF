@@ -39,3 +39,25 @@ fn a_core_that_is_gone_takes_its_characters_with_it() {
     registry.forget_peer(1);
     assert_eq!(places(&registry), [(2, 8, 41)]);
 }
+
+#[test]
+fn a_character_is_found_by_its_name_in_any_case() {
+    let registry = PresenceRegistry::default();
+    let character = CharacterPresence { player_id: 7, character_name: "İsmail".into(), ..CharacterPresence::default() };
+    registry.apply(3, PresenceChange::InGame { character });
+    assert_eq!(registry.find_by_name("İSMAIL").map(|(peer, character)| (peer, character.player_id)), Some((3, 7)));
+    assert!(registry.find_by_name("İsmai").is_none());
+}
+
+/// Only then the parties are told.
+#[test]
+fn it_is_news_when_a_character_comes_or_goes_but_not_when_it_changes_maps() {
+    let registry = PresenceRegistry::default();
+    assert!(registry.apply(1, in_game(7, 21)));
+    assert!(!registry.apply(1, in_game(7, 41)));
+    assert!(registry.apply(2, in_game(7, 1)), "it is on another core now");
+    assert!(!registry.apply(1, PresenceChange::Left { player_id: 7 }));
+    assert!(registry.apply(2, PresenceChange::Left { player_id: 7 }));
+    registry.apply(3, in_game(8, 1));
+    assert_eq!(registry.forget_peer(3), [8]);
+}

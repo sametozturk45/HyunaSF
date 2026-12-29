@@ -1,0 +1,10 @@
+// Penceresi olmayan fısıltıların mektupları, klasik tema. ELLE YAZILMIŞ: orijinalde uiscript yok, düğmeleri kod kurar
+// (root/interfacemodule.py, __MakeWhisperButton / __ArrangeWhisperButton).
+window#whisper-letters-area {
+    list#whisper-letters {
+        button.letter {
+            image.envelope
+            text.name
+        }
+    }
+}

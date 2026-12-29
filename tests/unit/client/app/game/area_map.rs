@@ -36,7 +36,7 @@ fn people_and_gates_are_marked_and_monsters_are_not() {
 #[test]
 fn the_pointer_names_the_character_before_people_and_people_before_gates() {
     let marks = [mark(MarkKind::Warp, "Geçit", 51_200.0, 32_000.0), mark(MarkKind::NonPlayer, "Demirci", 51_200.0, 32_000.0), mark(MarkKind::NonPlayer, "Balıkçı", 10_000.0, 10_000.0)];
-    let named = |pointer: [f32; 2], player: Option<(&'static str, Vec2)>| view().pointed_place(pointer, player, &marks).map(|place| (place.name.to_owned(), place.kind));
+    let named = |pointer: [f32; 2], player: Option<(&'static str, Vec2)>| view().pointed_place(pointer, player, &marks, &[]).map(|place| (place.name.to_owned(), place.kind));
     assert_eq!(named([80.0, 50.0], None), Some(("Demirci".to_owned(), Some(MarkKind::NonPlayer))));
     assert_eq!(named([80.0, 50.0], Some(("Cabbar", Vec2::new(51_000.0, 32_100.0)))), Some(("Cabbar".to_owned(), None)));
     assert_eq!(named([80.0, 50.0], Some(("Cabbar", Vec2::new(90_000.0, 90_000.0)))), Some(("Demirci".to_owned(), Some(MarkKind::NonPlayer))));
@@ -46,7 +46,7 @@ fn the_pointer_names_the_character_before_people_and_people_before_gates() {
 #[test]
 fn a_mark_is_reached_from_farther_on_its_right_and_lower_side() {
     let marks = [mark(MarkKind::NonPlayer, "Demirci", 51_200.0, 32_000.0)];
-    let is_named = |pointer: [f32; 2]| view().pointed_place(pointer, None, &marks).is_some();
+    let is_named = |pointer: [f32; 2]| view().pointed_place(pointer, None, &marks, &[]).is_some();
     // The reach is 5 pixels: half of it while the pointer is to the left of or above the place, all of it on the
     // other side.
     assert!(is_named([78.0, 50.0]) && !is_named([77.0, 50.0]));
@@ -70,4 +70,16 @@ fn the_mark_of_the_character_blinks_twice_a_second() {
 #[test]
 fn the_picture_is_looked_for_in_the_map_folder_first() {
     assert_eq!(area_picture_paths("metin2_map_c1"), ["metin2_map_c1/atlas.sub".to_owned(), "d:/ymir work/ui/atlas/metin2_map_c1/atlas.sub".to_owned()]);
+}
+
+#[test]
+fn a_member_of_the_party_is_named_unless_somebody_of_the_map_stands_there() {
+    let marks = [AreaMark { kind: MarkKind::NonPlayer, name: "Demirci".to_owned(), position: Vec2::new(10_000.0, 10_000.0) }];
+    let members = [("Cabbar", Vec2::new(10_000.0, 10_000.0)), ("Ayşe", Vec2::new(20_000.0, 10_000.0))];
+    let named = |position: Vec2| {
+        let point = view().picture_point(position);
+        view().pointed_place([point.x, point.y], None, &marks, &members).map(|place| (place.name.to_owned(), place.kind))
+    };
+    assert_eq!(named(members[0].1), Some(("Demirci".to_owned(), Some(MarkKind::NonPlayer))));
+    assert_eq!(named(members[1].1), Some(("Ayşe".to_owned(), Some(MarkKind::PartyMember))));
 }

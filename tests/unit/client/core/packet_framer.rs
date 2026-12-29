@@ -1,9 +1,9 @@
 //! Unit tests of `src/client/core/src/packet_framer.rs`; compiled into that module as its `tests` child.
 
 use hyunasf_protocol::battle_codes::FLY_HP_SMALL;
-use hyunasf_protocol::generated::game_to_client::CreateFly;
+use hyunasf_protocol::generated::game_to_client::{CreateFly, Whisper};
 use hyunasf_protocol::generated::headers::game_to_client as header;
-use hyunasf_protocol::wire::WireCodec;
+use hyunasf_protocol::wire::{FixedCString, WireCodec};
 
 use crate::events::{ServerEvent, decode_server_packet};
 
@@ -63,4 +63,15 @@ fn a_flying_light_leaves_the_stream_intact() {
     }
     assert_eq!(decode_server_packet(take_packet(&mut buffer).unwrap().unwrap()).unwrap(), ServerEvent::PhaseChanged(3));
     assert!(buffer.is_empty());
+}
+
+/// The text behind a whisper once was read as packets of its own.
+#[test]
+fn a_whisper_is_cut_with_its_text() {
+    let mut whisper = Whisper { header: header::WHISPER, size: Whisper::WIRE_SIZE as u16 + 5, name_from: FixedCString::from_text("Cabbar"), ..Default::default() }.to_wire_bytes();
+    whisper.extend_from_slice(b"hello");
+    let mut buffer = BytesMut::from(&[whisper.as_slice(), &[253, 7]].concat()[..]);
+    let ServerEvent::Whispered(notice) = decode_server_packet(take_packet(&mut buffer).unwrap().unwrap()).unwrap() else { panic!("not a whisper") };
+    assert_eq!((notice.partner_name.as_str(), notice.text.as_slice()), ("Cabbar", &b"hello"[..]));
+    assert_eq!(take_packet(&mut buffer).unwrap().unwrap().as_ref(), &[253, 7]);
 }

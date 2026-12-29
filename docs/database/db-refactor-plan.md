@@ -27,7 +27,8 @@ League, Ikarus) **başlamadan önce**. Gerekçe: bu işler yeni tablolar ister; 
 5. **Log veritabanı** (karar (kullanıcı, 2026-12-24)): sunucu olayları **ayrı, yeni bir log veritabanına** yazılır; `srv1_log`
    olduğu gibi kalır, taşınmaz. Şema kuruldu: `hyn_log` (`game_event`, `chat_message`, `management_action`),
    `src/db/scripts/mariadb/log/`, belgesi `KURULUM.md` 6.1. Ad, tablo bölünmesi ve kolonlar DB Admin'in varsayımıdır.
-   Bekleyen kararlar: saklama süreleri, özel mesajların kaydı.
+   Kararlar (kullanıcı, 2026-12-28): `game_event` 90 gün, `chat_message` 30 gün, `management_action` süresiz saklanır
+   (silme işi `log/050_retention.sql`); fısıltılar kaydedilmez.
 
 ## 2. Karar verilmesi gerekenler (faz başlamadan cevaplanır)
 1. **Hedef nedir?** (a) yalnızca şema temizliği/normalleştirme, (b) başka bir veritabanı motoru (PostgreSQL, SQLite...), (c) olay

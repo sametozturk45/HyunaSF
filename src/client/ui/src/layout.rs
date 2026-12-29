@@ -17,6 +17,8 @@
 //! | `basis` | length, percentage, `auto` | size before growing and shrinking |
 //! | `columns` `rows` | count | a grid's equally sized tracks |
 //! | `font-size` | length | height of a text part's letters (it sizes the part) |
+//! | `text-wrap` | `nowrap` (default), `wrap` | `wrap` breaks a text that is wider than its part into lines (`text_wrap.rs`), so the part gets as high as its lines |
+//! | `line-height` | length | from one line of a wrapped text to the next; the height of the letters without |
 //! | `image` | picture path | a part without `width` / `height` is as large as its picture |
 //! | `cell-size` | 1 or 2 lengths | a slot part without `width` / `height` is as large as its cells (`slots.rs`) |
 //!
@@ -34,6 +36,7 @@ use crate::kinds;
 use crate::slots::SlotGridStyle;
 use crate::structure::{ElementId, Structure};
 use crate::style::ComputedStyle;
+use crate::text_wrap::{self, WrappedText};
 use crate::value::Value;
 
 /// Letter height of a text part whose style names none, at interface scale 1.
@@ -201,6 +204,21 @@ impl StyleReader<'_> {
 struct MeasuredText<'content> {
     text: &'content str,
     size_pixels: f32,
+    /// How far apart the lines are when the text is broken into lines; `None` for a text of one line.
+    wrapping_line_height: Option<Option<f32>>,
+}
+
+impl MeasuredText<'_> {
+    /// The room the text takes when it is offered `available_width`.
+    fn size(&self, available_width: AvailableSpace, content_measurer: &dyn ContentMeasurer) -> [f32; 2] {
+        let Some(line_height) = self.wrapping_line_height else { return content_measurer.text_size(self.text, self.size_pixels) };
+        let width_limit = match available_width {
+            AvailableSpace::Definite(width) => width,
+            AvailableSpace::MinContent => 0.0,
+            AvailableSpace::MaxContent => f32::INFINITY,
+        };
+        WrappedText::new(self.text, width_limit, self.size_pixels, line_height, content_measurer).size()
+    }
 }
 
 /// Places every part of `structure` on a surface of `viewport_size` physical pixels. `styles` and `texts` are by
@@ -224,7 +242,7 @@ pub fn compute_layout(structure: &Structure, styles: &[ComputedStyle], texts: &[
         let layout_style = StyleReader { style, scale, content_size, is_tooltip: element.kind == kinds::TOOLTIP, is_list: element.kind == kinds::LIST, is_list_row: element.list_row.is_some() }.layout_style();
         let text = texts.get(index).and_then(|text| text.as_deref()).filter(|_| kinds::shows_text(&element.kind));
         let node = match text {
-            Some(text) => tree.new_leaf_with_context(layout_style, MeasuredText { text, size_pixels: style.number("font-size").unwrap_or(DEFAULT_FONT_SIZE) * scale }),
+            Some(text) => tree.new_leaf_with_context(layout_style, MeasuredText { text, size_pixels: style.number("font-size").unwrap_or(DEFAULT_FONT_SIZE) * scale, wrapping_line_height: text_wrap::wrapping_line_height(style, scale) }),
             None => {
                 let children: Vec<NodeId> = element.children.iter().filter_map(|child| nodes[child.index()]).collect();
                 tree.new_with_children(layout_style, &children)
@@ -241,8 +259,8 @@ pub fn compute_layout(structure: &Structure, styles: &[ComputedStyle], texts: &[
     let Ok(viewport_node) = tree.new_with_children(viewport_style, &root_nodes) else { return rectangles };
     let available_space = Size { width: AvailableSpace::Definite(viewport_width), height: AvailableSpace::Definite(viewport_height) };
     let measured = tree.compute_layout_with_measure(viewport_node, available_space, |inputs, _, measured_text, layout_style| {
-        taffy::compute_leaf_layout(inputs, layout_style, |_, _| 0.0, |known_dimensions, _| {
-            let [width, height] = measured_text.map_or([0.0, 0.0], |measured_text| content_measurer.text_size(measured_text.text, measured_text.size_pixels));
+        taffy::compute_leaf_layout(inputs, layout_style, |_, _| 0.0, |known_dimensions, available_space| {
+            let [width, height] = measured_text.map_or([0.0, 0.0], |measured_text| measured_text.size(known_dimensions.width.map_or(available_space.width, AvailableSpace::Definite), content_measurer));
             Size { width: known_dimensions.width.unwrap_or(width), height: known_dimensions.height.unwrap_or(height) }
         })
     });

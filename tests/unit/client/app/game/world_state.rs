@@ -456,3 +456,16 @@ fn an_actor_runs_until_it_is_told_to_walk() {
     world.apply(ServerEvent::WalkModeChanged { vid: 10, walks: true }, 0.5);
     assert!(world.actor(10).is_none());
 }
+
+#[test]
+fn everybody_can_see_who_is_in_a_party() {
+    let mut world = WorldState::default();
+    let ServerEvent::CharacterAdded(player) = added_player(5, 3, 0, 0) else { unreachable!() };
+    // The bit is one of several.
+    world.apply(ServerEvent::CharacterAdded(CharacterAdd { state_flag: 16 | 4, ..player.clone() }), 0.0);
+    assert!(world.actor(5).unwrap().is_in_party);
+    world.apply(ServerEvent::CharacterAdded(CharacterAdd { state_flag: 4, ..player }), 0.0);
+    assert!(!world.actor(5).unwrap().is_in_party, "it appears anew without one");
+    world.apply(ServerEvent::CharacterUpdated(Box::new(CharacterUpdate { vid: 5, state_flag: 16, ..CharacterUpdate::default() })), 0.0);
+    assert!(world.actor(5).unwrap().is_in_party);
+}

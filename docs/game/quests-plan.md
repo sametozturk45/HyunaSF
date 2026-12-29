@@ -119,7 +119,7 @@ Quest scripts: the existing compiled `object/` tree is used now; a Rust port of 
     postpones a one-time timer by 0.5 s.
   * New natives: `char_log`, `is_test_server`, `number`, `item_name`, `mob_name`, `pc.warp`, `pc.warp_local`, `pc.give_exp2`,
     `npc.is_pc`, no-op `target.*`. `ConnectionRequest::{Warp, GiveExperience}` carry warps and experience to the connection.
-  * Not yet: `party_kill`, `server_timer`, item events (`use`/`take`/`pick`), `target.*` markers, PvP kills, `die` event.
+  * Not yet: ~~`party_kill`~~ (F4.36c, 2026-12-29), `server_timer`, item events (`use`/`take`/`pick`), `target.*` markers, PvP kills, `die` event.
 
 * **Q5b done** (2026-11-29): item events and `item.*`.
   * `use`: double click on an `ITEM_QUEST` item without `QUEST_USE`/`QUEST_USE_MULTIPLE` runs the scripts of that item vnum;
@@ -128,7 +128,7 @@ Quest scripts: the existing compiled `object/` tree is used now; a Rust port of 
   * Natives: `item.get_vnum/get_count/get_type/get_sub_type/get_size/get_cell/get_name/get_socket/get_value`, `item.remove`,
     `item.set_count`.
   * Still missing (see `hyunasf-tools quest-inspect natives --missing`): skill group functions (`pc.set_skill_group`, `pc.clear_skill`,
-    `pc.get_skill_level`: with F4.12b), guild/marriage/horse/dungeon (`d.*`) functions, `server_timer`, `party_kill`.
+    `pc.get_skill_level`: with F4.12b), guild/marriage/horse/dungeon (`d.*`) functions, `server_timer`. (`party_kill`: F4.36c, 2026-12-29.)
 * Next: Q6 (starter quests end to end with the Wine client).
 
 * **Q5c done** (2026-11-29): quest targets (the arrow above an NPC / minimap mark).
@@ -186,3 +186,13 @@ Quest scripts: the existing compiled `object/` tree is used now; a Rust port of 
 * **`ds.*` done** (2026-12-23, F4.24; `api/dragon_soul.rs`): `ds.open_refine_window`, `ds.give_qualification` and
   `ds.is_qualified`, which says 1 to everybody (original build: `ENABLE_NO_DSS_QUALIFICATION`). The alchemist's quest
   `dragon_soul_refine` runs end to end (`tests/in-game/dragon_soul.rs`).
+
+* **Parties done** (F4.36c, 2026-12-29): the `party_kill` event (for the leader of the party, or the killer without one) and eleven
+  `party.*` functions. Rules, differences and what is still missing: `phase4-game-service.md` F4.36c. The horse exams that listen to
+  `party_kill` cannot be started yet (`horse.*` is missing).
+  * **Finding (the user's call):** in the original no event script starts while a dialogue of the player waits
+    (`NPC::HandleEvent`, `HandleReceiveAllEvent`: `PC::IsRunning`). Here `kill`, `levelup`, item and logout events still run the
+    first script, and one that waits for an answer replaces the open dialogue. `party_kill` and timers follow the original.
+
+* **The storekeeper done** (F4.37, 2026-12-29; `api/world.rs`): `game.open_safebox`, `game.open_mall` and `game.set_safebox_level`. The quest `stash`
+  (NPC 9005) sells the safebox and opens both storages (`tests/quest/dialogue.rs`). `game.get_safebox_level` is not written: no script calls it.

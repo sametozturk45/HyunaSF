@@ -74,6 +74,9 @@ her seferinde kontrol edilmelidir (bkz. `GD_SETUP`'taki `ENABLE_MOVE_CHANNEL` da
 | `ModifyPoints`: mücevher artışı `MAX(grade, value * pct / 100)` eksi değerli bonusu da yukarı çekiyor | Eksi bonus mücevherle küçülür | Orijinal korundu (F4.20d) |
 | `CInputDB::QuestLoad`: `Login` yalnız quest kayıtları gelince çalışır (oyun aşamasındaysa hemen, değilse olay bekler) | Rust'ta yalnız oyuna girişte çalışıyordu; hızlı client'ta kayıtlar geç gelince giriş betikleri ve görev listesi kayboluyordu | Orijinal gibi yapıldı (Q6a) |
 | `set_quest_state` olmayan görev adında yalnız hata loglar; bilinmeyen durum adı 0 (başlangıç) sayılır | Veri hatası sessizce geçer | Orijinal korundu, uyarı loglanıyor (Q6a) |
+| `GiveItemFromSpecialItemGroup`: `pct` grubunda hiçbir satır tutmazsa hiç yazılmamış `bSuccess` döner | Sandığın harcanıp harcanmayacağı belirsiz (tanımsız davranış) | Boş sayılır, sandık kalır (F4.38a); bugünkü veride oluşmaz |
+| `GiveItemFromSpecialItemGroup`: satırlardan biri verilemezse öncekiler verilmiş hâlde `false` döner, sandık harcanmaz | Sandık yeniden açılıp aynı eşyalar tekrar alınabilir | Tanınmayan eşya dosya okunurken atlanır, durum oluşmaz (F4.38a) |
+| `special_item_group.txt` satırındaki "nadirlik" sayısı `AutoGiveItem`'a verilir ama orada kullanılmaz | Dosyadaki 58 sayının etkisi yok | Okunmuyor (F4.38a) |
 
 ## Item ID aralığı (`ItemIDRangeManager`) bulgusu
 
@@ -146,3 +149,26 @@ Port **amaçlanan kuralı** uygular (hiçbir peer'in çalışma/yedek aralığı
 
 - `SortInventory` eşyaları önce çıkarır, sonra sırayla geri koyar; geriye dönüp boşluk aramadığı için uzun eşyalar sığmayabilir. Sığmayan
   eşya hiçbir yere konmaz ve yeniden girişe kadar görünmez olur. Rust'ta düzeltildi: ya hepsi yerleşir ya hiçbiri kıpırdamaz.
+
+## Takas bulguları (F4.35, 2026-12-28)
+
+- `CExchange::RemoveItem` eşyayı konuluş sırasıyla arar, client ise aynı sayıyı masa hücresi sayar: başka eşya geri alınabilir. Rust'ta iki
+  yönde de hücre numarası.
+- Son denetim won ve gaya sınırına bakar, altına bakmaz. Rust'ta altına da bakılır.
+- Altın sınırı satırı kaynakta bozuk kodlanmış; Rust'ta won satırının kalıbıyla yazıldı.
+
+## Parti bulguları (F4.36, 2026-12-28)
+
+- `PartyInvite` kendini daveti reddetmez: tek kişilik parti kurulur. Rust'ta yok sayılır.
+- `CParty::SetRole` rol sayacını client'ın gönderdiği role göre azaltır; sayaç gerçek sayıdan kayabilir. Rust'ta üyeler sayılır.
+- Liderin yeni ölen üyeyi çağırma hakkı (liderlik 12) 180 saniyeyi milisaniyeyle karşılaştırır: hiç kullanılamaz. Rust'a alınmadı.
+- `PartyParameter` lider denetimi yapmaz: her üye tecrübe paylaşımını değiştirir, öteki çekirdekler duymaz. Rust'ta korundu; karar kullanıcının.
+- Parti sohbeti yalnız konuşanın çekirdeğindeki üyelere gider. Rust'ta kanalın bütün çekirdeklerine.
+
+## Depo bulguları (F4.37, 2026-12-29)
+
+- `CSafebox::MoveItem` eksi adedi denetlemez: kaynak yığın büyür, hedef küçülür (sınırı aşan yığın yapılabilir). Rust'ta reddedilir.
+- Aynı fonksiyon yığının bir kısmı taşınırken kaynağı ızgaradan tümüyle çıkarır: kalan eşya depo yeniden açılana dek kaybolur. Rust'ta yerinde kalır.
+- Nesne marketten alınan ejderha taşının efsunu, alma reddedilse de her denemede yeniden atılır. Rust'ta yalnız gerçekten alınınca atılır.
+- Depo parolası veritabanında düz metindir (`safebox.password`). Rust'ta şimdilik korundu; karar kullanıcının (`docs/plans/social-systems.md` Kararlar 4).
+- Özgün client 85 ve 128 paketleri için boy tablosuna 59 bayt yazar ama paketi tam boy (`TPacketGCItemSet2`) okur; doğru boy sunucununkidir.

@@ -36,7 +36,7 @@ fn rank_texts() -> InterfaceTexts {
 }
 
 fn wild_dog(health: Option<TargetHealth>) -> Option<ShownTarget> {
-    Some(ShownTarget { title: "Lv.1 (1.Seviye) Yabani Köpek".to_owned(), health, elements: Vec::new(), can_allow_emotion: false })
+    Some(ShownTarget { title: "Lv.1 (1.Seviye) Yabani Köpek".to_owned(), health, elements: Vec::new(), can_allow_emotion: false, player_name: None, party_choice: None })
 }
 
 /// The width of the part `id`, after a layout.
@@ -119,7 +119,7 @@ fn a_selected_player_can_be_allowed_to_show_emotions_for_two() {
         // A monster has no such button to click.
         target_board.set_target(&mut host, wild_dog(None));
         assert_eq!(width_of(&mut host, &target_board, EMOTION_ALLOW_BUTTON_ID), 0.0, "{theme_name}");
-        target_board.set_target(&mut host, Some(ShownTarget { title: player_title("Cabbar", 12), health: None, elements: Vec::new(), can_allow_emotion: true }));
+        target_board.set_target(&mut host, Some(ShownTarget { title: player_title("Cabbar", 12), health: None, elements: Vec::new(), can_allow_emotion: true, player_name: Some("Cabbar".to_owned()), party_choice: None }));
         assert!(width_of(&mut host, &target_board, EMOTION_ALLOW_BUTTON_ID) > 0.0, "{theme_name}");
         let button = host.desktop.view(target_board.handle).unwrap().structure().find(EMOTION_ALLOW_BUTTON_ID).unwrap();
         let handle = target_board.handle;
@@ -220,4 +220,50 @@ fn a_new_theme_is_told_who_is_selected() {
     let view = host.desktop.view(target_board.handle).unwrap();
     assert_eq!((view.text(NAME_ID), view.text(HEALTH_PERCENT_ID)), (Some("Lv.1 (1.Seviye) Yabani Köpek"), Some("40%")));
     assert!(target_board.is_shown(&host));
+}
+
+#[test]
+fn a_selected_player_can_be_whispered_to_and_a_monster_cannot() {
+    for theme_name in THEME_NAMES {
+        let (mut host, mut target_board) = target_board(theme_name);
+        target_board.set_target(&mut host, wild_dog(None));
+        assert_eq!(width_of(&mut host, &target_board, WHISPER_BUTTON_ID), 0.0, "{theme_name}");
+        target_board.set_target(&mut host, Some(ShownTarget { title: player_title("Cabbar", 12), health: None, elements: Vec::new(), can_allow_emotion: true, player_name: Some("Cabbar".to_owned()), party_choice: None }));
+        assert!(width_of(&mut host, &target_board, WHISPER_BUTTON_ID) > 0.0, "{theme_name}");
+        let button = host.desktop.view(target_board.handle).unwrap().structure().find(WHISPER_BUTTON_ID).unwrap();
+        let click = InterfaceEvent::ButtonClicked { screen: target_board.handle, button };
+        assert_eq!(target_board.handle_event(&mut host, &click), Some(TargetRequest::Whisper { name: "Cabbar".to_owned() }), "{theme_name}");
+    }
+}
+
+#[test]
+fn a_selected_player_can_be_asked_for_a_trade_and_a_monster_cannot() {
+    for theme_name in THEME_NAMES {
+        let (mut host, mut target_board) = target_board(theme_name);
+        target_board.set_target(&mut host, wild_dog(None));
+        assert_eq!(width_of(&mut host, &target_board, TRADE_BUTTON_ID), 0.0, "{theme_name}");
+        target_board.set_target(&mut host, Some(ShownTarget { title: player_title("Cabbar", 12), health: None, elements: Vec::new(), can_allow_emotion: true, player_name: Some("Cabbar".to_owned()), party_choice: None }));
+        assert!(width_of(&mut host, &target_board, TRADE_BUTTON_ID) > 0.0, "{theme_name}");
+        let button = host.desktop.view(target_board.handle).unwrap().structure().find(TRADE_BUTTON_ID).unwrap();
+        let click = InterfaceEvent::ButtonClicked { screen: target_board.handle, button };
+        assert_eq!(target_board.handle_event(&mut host, &click), Some(TargetRequest::Trade), "{theme_name}");
+    }
+}
+
+#[test]
+fn the_board_offers_one_thing_to_do_about_parties() {
+    let choices = [(PartyChoice::Invite, PARTY_INVITE_BUTTON_ID), (PartyChoice::AskToJoin, PARTY_REQUEST_BUTTON_ID), (PartyChoice::Leave, PARTY_LEAVE_BUTTON_ID), (PartyChoice::Expel { player_id: 9 }, PARTY_EXPEL_BUTTON_ID)];
+    for theme_name in THEME_NAMES {
+        let (mut host, mut target_board) = target_board(theme_name);
+        for shown_choice in choices.iter().map(|(choice, _)| Some(*choice)).chain([None]) {
+            target_board.set_target(&mut host, Some(ShownTarget { title: player_title("Cabbar", 12), health: None, elements: Vec::new(), can_allow_emotion: true, player_name: Some("Cabbar".to_owned()), party_choice: shown_choice }));
+            for (choice, button_id) in choices {
+                let is_offered = shown_choice == Some(choice);
+                assert_eq!(width_of(&mut host, &target_board, button_id) > 0.0, is_offered, "{theme_name}: {button_id} for {shown_choice:?}");
+                let button = host.desktop.view(target_board.handle).unwrap().structure().find(button_id).unwrap();
+                let click = InterfaceEvent::ButtonClicked { screen: target_board.handle, button };
+                assert_eq!(target_board.handle_event(&mut host, &click), is_offered.then_some(TargetRequest::Party(choice)), "{theme_name}");
+            }
+        }
+    }
 }

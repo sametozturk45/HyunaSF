@@ -8,13 +8,16 @@ use crate::auth_sessions::AuthSessions;
 use crate::boot_tables::BootTableStore;
 use crate::commands::CommandRegistry;
 use crate::drop_tables::DropTables;
+use crate::treasure_chests::TreasureChests;
 use crate::ground_items::GroundItems;
 use crate::item_ids::ItemIdAllocator;
 use crate::item_use::ItemUseRegistry;
 use crate::db_client::DbClient;
 use crate::map_locations::MapLocations;
 use crate::map_regions::MapRegions;
+use crate::party::PartyRegistry;
 use crate::population::Population;
+use crate::trade::TradeRegistry;
 use crate::world::World;
 use crate::service_config::ServiceRole;
 
@@ -47,8 +50,14 @@ pub struct ServiceContext {
     pub population: Arc<Mutex<Population>>,
     /// Items and gold on the ground.
     pub ground_items: Arc<Mutex<GroundItems>>,
+    /// Who trades with whom, and what lies on the table between them.
+    pub trades: Arc<Mutex<TradeRegistry>>,
+    /// The parties of the channel. Locked after the population and before the world, never the other way round.
+    pub parties: Arc<Mutex<PartyRegistry>>,
     /// What monsters drop; set once the boot tables are there.
     pub drop_tables: Arc<OnceLock<DropTables>>,
+    /// What the chests hold; set together with the drops.
+    pub treasure_chests: Arc<OnceLock<TreasureChests>>,
     /// The quest thread; `None` when the quest files are not there (quests are then off).
     pub quests: Option<crate::quest::host::QuestHost>,
     /// Last identity handed out to an object of the world (original `CHARACTER_MANAGER::AllocVID`).

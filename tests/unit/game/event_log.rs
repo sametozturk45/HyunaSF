@@ -130,3 +130,29 @@ fn a_game_master_command_is_recorded_with_what_it_brought() {
     let target = EventCounterpart { character_id: 901, name: "Nova".into() };
     assert_eq!(game_master_command("warp nova", &change(&[], &[], 0), Some(target.clone())).counterpart, Some(target));
 }
+
+#[test]
+fn a_trade_has_a_row_for_every_item_and_every_kind_of_money() {
+    use crate::trade::{Introduction, Money};
+    let partner = Introduction { name: "friend".into(), character_id: 42, purse: Money::default() };
+    let giving = Offer { items: vec![item(1, 0, 11, 3)], money: Money { gold: 500, cheque: 2, gem: 0 } };
+    let receiving = Offer { items: vec![item(2, 0, 12, 1)], money: Money { gem: 7, ..Money::default() } };
+    let drafts = trade(&Settlement { trade_id: 1, partner_vid: 9, partner, giving, receiving }, 77);
+    let (give, receive) = (GameEventKind::TradeGive, GameEventKind::TradeReceive);
+    let rows: Vec<_> = drafts.iter().map(|draft| (draft.kind, draft.item, draft.gold_change, draft.cheque_change, draft.detail.as_deref())).collect();
+    let expected = [(give, Some(piece(1, 11, 3)), None, None, None), (give, None, Some(-500), None, None), (give, None, None, Some(-2), None), (receive, Some(piece(2, 12, 1)), None, None, None), (receive, None, None, None, Some("gem +7"))];
+    assert_eq!(rows, expected);
+    assert!(drafts.iter().all(|draft| draft.operation_id == Some(77) && draft.counterpart == Some(EventCounterpart { character_id: 42, name: "friend".into() })));
+}
+
+#[test]
+fn a_storage_and_a_chest_leave_a_row_for_the_item() {
+    let sword = item(1, 0, 11, 3);
+    assert_eq!(put_into_safebox(&sword), EventDraft::new(GameEventKind::SafeboxPut).item(piece(1, 11, 3)));
+    assert_eq!(taken_from_storage(StorageKind::Safebox, &sword).kind, GameEventKind::SafeboxGet);
+    assert_eq!(taken_from_storage(StorageKind::Mall, &sword).kind, GameEventKind::MallGet);
+
+    let rewards = [Reward::Item { vnum: 27001, count: 2 }, Reward::Monster { vnum: 101 }];
+    assert_eq!(chest_opened(&sword, &rewards), Some(EventDraft::new(GameEventKind::ItemUse).item(piece(1, 11, 1)).detail("-> 27001 x2, mob 101")));
+    assert_eq!(chest_opened(&sword, &[]), None);
+}

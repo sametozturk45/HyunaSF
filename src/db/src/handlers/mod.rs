@@ -5,6 +5,7 @@ pub mod boot;
 pub mod building;
 pub mod channel_status;
 pub mod character;
+pub mod core_relay;
 pub mod core_reports;
 pub mod economy;
 pub mod event_flag;
@@ -79,6 +80,7 @@ pub fn register_all(registry: &mut HandlerRegistry) {
     registry.register(game_to_db::SAFEBOX_CHANGE_PASSWORD, safebox::SafeboxChangePasswordHandler);
 
     core_reports::register(registry);
+    core_relay::register(registry);
     party::register(registry);
     guild::register(registry);
     guild_war::register(registry);

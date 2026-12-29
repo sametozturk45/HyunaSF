@@ -8,13 +8,13 @@ Yazıldığı tarih: 2026-12-17. Yaşayan belge: ilerledikçe güncelle.
 
 | Sistem | db servisi (`src/db/src`) | game servisi (`src/game/src`) | Rust client |
 |---|---|---|---|
-| Parti | var: `party.rs`, `handlers/party.rs` (S6a) | yok | yok |
+| Parti | var: `party.rs`, `handlers/party.rs` (S6a) | var, çekirdekler arası dahil: `party.rs` (F4.36, 2026-12-28); quest olayı ve fonksiyonları F4.36c (2026-12-29) | var: U16 (2026-12-28), dört temada |
 | Lonca | var: `guild.rs`, `guild_war.rs`, `guild_reservation.rs`, handler'ları (S6b) | yok | yok |
 | Evlilik | var: `marriage.rs` (S6c) | yok | yok |
-| Depo ve nesne market deposu | var: `handlers/safebox.rs` (`SAFEBOX_LOAD/SAVE/CHANGE_SIZE/CHANGE_PASSWORD`, `MALL_LOAD`) | yok | yok |
-| Takas | gerekmez (tamamen game içinde) | yok | yok |
+| Depo ve nesne market deposu | var: `handlers/safebox.rs` (`SAFEBOX_LOAD/SAVE/CHANGE_SIZE/CHANGE_PASSWORD`, `MALL_LOAD`) | var: F4.37 (2026-12-29) | var: U17 (2026-12-29) |
+| Takas | gerekmez (tamamen game içinde) | var: `trade.rs` (F4.35, 2026-12-28) | var (U15, 2026-12-28) |
 | Mesajlaşma (arkadaş listesi) | yok (aşağıdaki mimari soruna bak) | yok | yok |
-| Fısıltı (özel mesaj) | gerekmez | `variable_packets.rs` paketin uzunluğunu biliyor; işleyici yok | yok |
+| Fısıltı (özel mesaj) | yalnız iletir: `handlers/core_relay.rs` | var, çekirdekler arası dahil (F4.34a/b, 2026-12-28) | var (U14, 2026-12-28) |
 
 Yani db katmanı büyük ölçüde hazır; eksik olan oyun çekirdeğindeki kurallar, paketler ve client pencereleridir.
 
@@ -37,9 +37,25 @@ tarafında tanımlı yeni tipler olarak eklenir. Yeni paket numaralarının orij
 **Bu bir tasarım kararıdır:** ilk böyle paketten önce yaklaşımı (numara aralığı, tiplerin yeri, adlandırma) kullanıcıya
 öner ve onay al; sonra bütün sistemler aynı yolu kullanır.
 
+## Çekirdekler arası iletim
+
+**Karar (kullanıcı, 2026-12-28): A.** db servisi yalnız iletir, hiçbir mesajı yazmaz (veritabanı büyümez). Yapıldı: F4.34b.
+Parti, arkadaş durumu ve lonca sohbeti aynı yolu kullanır (`hyunasf_protocol::core_relay`).
+
+Fısıltı, parti ve arkadaş durumu başka çekirdekteki oyuncuya ulaşmalı. Orijinalde her çekirdek ötekilere doğrudan bağlanır (P2P) ve girişleri
+birbirine duyurur. Bizde çekirdekler yalnız db servisine bağlı; db servisi kimin hangi çekirdekte olduğunu zaten biliyor (`src/db/src/presence.rs`).
+
+| Seçenek | Artı | Eksi |
+|---|---|---|
+| A. db servisi iletir | Yeni bağlantı yok, oyuncu listesi tek yerde | db servisine veritabanı dışı bir iş biner; bir çekirdeğin kareleri sırayla işlendiği için fısıltı, önündeki yavaş bir kaydı bekleyebilir |
+| B. Çekirdekler birbirine bağlanır (orijinal) | db yalnız veriyle ilgilenir, ek durak yok | Yeni dinleyici, kimlik doğrulama, yeniden bağlanma; her çekirdek oyuncu listesinin kopyasını tutar |
+| C. Ayrı iletim servisi | Sorumluluklar ayrı | Bir süreç ve bir kopma noktası daha; oyuncu listesinin oraya taşınması gerekir |
+
+Hangisi seçilirse seçilsin game tarafında tek arayüzün arkasında durur; taşıma yolu sonradan değişebilir.
+
 ## Kararlar (kullanıcıya sorulacak)
 
-1. Lonca, evlilik, depo, mesajlaşma tabloları **eski şemaya** mı yazılsın (bugünkü db servisi), yoksa yeni veritabanı
+1. **Karar (kullanıcı, 2026-12-28): eski şemaya yazılır.** Lonca, evlilik, depo, mesajlaşma tabloları **eski şemaya** mı yazılsın (bugünkü db servisi), yoksa yeni veritabanı
    (Faz 6) hazır olana kadar beklensin mi? Öneri: eski şemaya yazılsın; Faz 6 geçişi zaten bütün repository
    katmanını yeniden yazacak, sistemi beklemek oyunu aylarca kilitler.
 2. Doğrudan SQL'in db servisine taşınma yaklaşımı (yukarıdaki mimari not).
@@ -134,8 +150,8 @@ Sistem geldikçe ona ait quest fonksiyonları da yazılır: `party.*`, `guild.*`
 | 5 | Takas penceresi (client) | Client | 4 |
 | 6 | F4.x Parti (sunucu) | Files | 2 |
 | 7 | Parti paneli ve haritada üyeler (client) | Client | 6 |
-| 8 | F4.x Depo ve nesne market deposu (sunucu) | Files | 1 |
-| 9 | Depo penceresi (client) | Client | 8 |
+| 8 | ~~F4.37 Depo ve nesne market deposu (sunucu)~~ (2026-12-29) | Files | 1 |
+| 9 | ~~Depo penceresi (client)~~ (U17, 2026-12-29) | Client | 8 |
 | 10 | F4.x Mesajlaşma (db paketleri + sunucu) | Files | 1 |
 | 11 | Arkadaş listesi penceresi (client) | Client | 10 |
 | 12-14 | Lonca 6a / 6b / 6c (sunucu) | Files | 1 |

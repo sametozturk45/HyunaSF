@@ -1,0 +1,28 @@
+// Fısıltı penceresi, modern tema. ELLE YAZILMIŞ. Kendi `whisper` ekranı olmayan temalar bu ekranı ödünç alır
+// (interface_host.rs). Zorunlu: `whisper-window`, `partner-name`, `address-input`, `whisper-lines` (satır şablonu
+// `line`), `whisper-input`, `whisper-send`, `close-button`; isteğe bağlı: `address-accept`, `minimize-button`,
+// `game-master-mark`, `whisper-grip`, `whisper-scroll-bar`.
+window#whisper-window {
+    panel.window {
+        image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
+        panel#whisper-header {
+            image#whisper-icon
+            text#partner-name.window-title
+            input#address-input
+            button#address-accept.chip { text "@OK" }
+            text#game-master-mark "GM"
+            panel.spring
+            button#minimize-button.icon-button { tooltip "@MINIMIZE" }
+            button#close-button.close-button { tooltip "@CLOSE" }
+        }
+        panel#whisper-lines-row {
+            list#whisper-lines { text.line }
+            panel#whisper-scroll-bar.scroll-bar { panel#whisper-scroll-bar-handle.scroll-handle }
+        }
+        panel#whisper-input-row {
+            input#whisper-input
+            button#whisper-send.chip.primary { image#whisper-send-icon  tooltip "@WHISPER_SEND" }
+        }
+        panel#whisper-grip { panel.grip-mark-long  panel.grip-mark-short }
+    }
+}

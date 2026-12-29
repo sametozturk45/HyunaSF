@@ -12,6 +12,7 @@ use hyunasf_protocol::generated::tables::PlayerItem;
 use hyunasf_protocol::wire::WireCodec;
 
 use crate::item_attributes::NewItemBonuses;
+use crate::block_mode::BlockMode;
 use crate::boot_tables::BootTables;
 use crate::chat;
 use crate::emotions::{self, EmotionActor, EmotionKind, EmotionRefusal, EmotionStage};
@@ -24,6 +25,7 @@ use crate::item_ids::ItemIdAllocator;
 use crate::map_regions::MapRegions;
 use crate::mounts;
 use crate::player_character::PlayerCharacter;
+use crate::safebox::{StorageKind, StorageRequest};
 use crate::vitals::REVIVE_PROTECTION;
 use crate::world::World;
 
@@ -67,12 +69,28 @@ pub struct CommandOutcome {
     pub revived: bool,
     /// Effects of the character ended: its look and defense are refreshed.
     pub affects_changed: bool,
+    /// The player chose anew what it refuses from others.
+    pub block_mode_changed: bool,
+    /// What the player wants of its party or of somebody else's.
+    pub party: Option<PartyCommand>,
+    /// What the player wants of its safebox or of the mall.
+    pub storage: Option<StorageRequest>,
     /// What the command did to the items (a mount put on or taken off).
     pub item_change: Option<ItemChange>,
     /// Monsters that are to appear around the character.
     pub summon: Option<MonsterSummon>,
     /// The other character the command was aimed at (for the log database).
     pub target: Option<EventCounterpart>,
+}
+
+/// The commands about parties; the numbers are VIDs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartyCommand {
+    Leave,
+    /// Asks the player, or the leader of its party, to be taken in.
+    Request { target_vid: u32 },
+    Accept { guest_vid: u32 },
+    Deny { guest_vid: u32 },
 }
 
 /// Monsters a game master called: the population creates them around the character.
@@ -135,6 +153,19 @@ impl CommandRegistry {
         commands.insert("sort_extra_inventory", Box::new(SortInventory));
         commands.insert("ride", Box::new(Ride));
         commands.insert("unmount", Box::new(Unmount));
+        commands.insert("setblockmode", Box::new(SetBlockMode));
+        commands.insert("ungroup", Box::new(LeaveParty));
+        commands.insert("party_request", Box::new(PartyRequestCommand { usage: "Usage: party_request <vid>", request: |target_vid| PartyCommand::Request { target_vid } }));
+        commands.insert("party_request_accept", Box::new(PartyRequestCommand { usage: "Usage: party_request_accept <vid>", request: |guest_vid| PartyCommand::Accept { guest_vid } }));
+        commands.insert("party_request_deny", Box::new(PartyRequestCommand { usage: "Usage: party_request_deny <vid>", request: |guest_vid| PartyCommand::Deny { guest_vid } }));
+        commands.insert("safebox_open", Box::new(UseStorage { usage: "Usage: safebox_open", request: |_| StorageRequest::Open(StorageKind::Safebox) }));
+        commands.insert("safebox_password", Box::new(UseStorage { usage: "Usage: safebox_password <password>", request: |words| StorageRequest::EnterPassword(StorageKind::Safebox, word(words, 0)) }));
+        commands.insert("safebox_close", Box::new(UseStorage { usage: "Usage: safebox_close", request: |_| StorageRequest::Close(StorageKind::Safebox) }));
+        commands.insert("safebox_change_password", Box::new(UseStorage { usage: "Usage: safebox_change_password <old> <new>", request: |words| StorageRequest::ChangePassword { old: word(words, 0), new: word(words, 1) } }));
+        commands.insert("mall_open", Box::new(UseStorage { usage: "Usage: mall_open", request: |_| StorageRequest::Open(StorageKind::Mall) }));
+        commands.insert("mall_password", Box::new(UseStorage { usage: "Usage: mall_password <password>", request: |words| StorageRequest::EnterPassword(StorageKind::Mall, word(words, 0)) }));
+        commands.insert("mall_close", Box::new(UseStorage { usage: "Usage: mall_close", request: |_| StorageRequest::Close(StorageKind::Mall) }));
+        commands.insert("click_mall", Box::new(UseStorage { usage: "Usage: click_mall", request: |_| StorageRequest::AskPassword(StorageKind::Mall) }));
         Self { commands }
     }
 
@@ -689,6 +720,91 @@ impl GameCommand for Unmount {
 
     fn run(&self, context: &mut CommandContext, _arguments: &[&str]) -> CommandOutcome {
         CommandOutcome { item_change: Some(context.character.dismount(context.tables)), ..CommandOutcome::default() }
+    }
+}
+
+/// `/setblockmode <number>`: what the player refuses from others, as the options window sends it (original
+/// `do_setblockmode`).
+struct SetBlockMode;
+
+impl GameCommand for SetBlockMode {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: setblockmode <number>"
+    }
+
+    fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let Some(bits) = arguments.first().and_then(|number| number.parse().ok()) else { return CommandOutcome::message(self.usage()) };
+        BlockMode(bits).store_in(&mut context.character.quests);
+        CommandOutcome { block_mode_changed: true, ..CommandOutcome::default() }
+    }
+}
+
+/// `/ungroup`: the player leaves its party (original `do_ungroup`).
+struct LeaveParty;
+
+impl GameCommand for LeaveParty {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: ungroup"
+    }
+
+    fn run(&self, _context: &mut CommandContext, _arguments: &[&str]) -> CommandOutcome {
+        CommandOutcome { party: Some(PartyCommand::Leave), ..CommandOutcome::default() }
+    }
+}
+
+/// `/party_request <vid>`, `/party_request_accept <vid>`, `/party_request_deny <vid>`: the client sends them for a
+/// player who asks to be taken into a party (original `do_party_request` and its two answers).
+struct PartyRequestCommand {
+    usage: &'static str,
+    request: fn(u32) -> PartyCommand,
+}
+
+impl GameCommand for PartyRequestCommand {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        self.usage
+    }
+
+    fn run(&self, _context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        // The original does nothing without a number.
+        CommandOutcome { party: arguments.first().and_then(|vid| vid.parse().ok()).map(self.request), ..CommandOutcome::default() }
+    }
+}
+
+/// The commands of the safebox and the mall (original `do_safebox_open`, `do_safebox_password`, `do_mall_open`, ...); the
+/// windows of the client send them. A missing password is an empty one, which is refused like a wrong one.
+struct UseStorage {
+    usage: &'static str,
+    request: fn(&[&str]) -> StorageRequest,
+}
+
+/// The word at `position` of the arguments, or an empty one.
+fn word(arguments: &[&str], position: usize) -> String {
+    arguments.get(position).copied().unwrap_or_default().to_string()
+}
+
+impl GameCommand for UseStorage {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        self.usage
+    }
+
+    fn run(&self, _context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        CommandOutcome { storage: Some((self.request)(arguments)), ..CommandOutcome::default() }
     }
 }
 

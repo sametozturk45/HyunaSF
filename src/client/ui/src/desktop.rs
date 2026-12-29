@@ -334,6 +334,14 @@ impl Desktop {
         self.set_focus(input.map(|input| (handle, input)));
     }
 
+    /// The Tab key: the next input of the same screen gets the keyboard. Returns whether an input had it.
+    pub fn focus_next_input(&mut self) -> bool {
+        let Some((screen, _)) = self.focused else { return false };
+        let next_input = self.view(screen).and_then(ScreenView::input_after_focused);
+        self.set_focus(next_input.map(|input| (screen, input)));
+        true
+    }
+
     /// Takes the keyboard from the screen `handle`, if one of its inputs has it.
     pub fn release_keyboard(&mut self, handle: ScreenHandle) {
         if self.focused.is_some_and(|(screen, _)| screen == handle) {

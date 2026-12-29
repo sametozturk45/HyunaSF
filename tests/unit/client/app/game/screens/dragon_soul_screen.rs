@@ -89,9 +89,9 @@ fn stones_in_the_refining_window_are_held_back_and_new_ones_stand_out_until_look
     let (mut host, mut screen) = screen();
     let place = stone_inventory_place(3);
     screen.set_items(&mut host, &AlchemyItems::new(vec![stone(place, 110_000, true)]));
-    screen.set_refined_places(&mut host, HashSet::from([place]));
+    screen.set_held_back_places(&mut host, HashSet::from([place]));
     assert!(shown(&mut host, &screen, BAG_ID, 3).unwrap().is_dimmed);
-    screen.set_refined_places(&mut host, HashSet::new());
+    screen.set_held_back_places(&mut host, HashSet::new());
     screen.mark_new_item(&mut host, 3);
     let marked = shown(&mut host, &screen, BAG_ID, 3).unwrap();
     assert!(!marked.is_dimmed && marked.is_marked);

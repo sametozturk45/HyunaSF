@@ -39,6 +39,8 @@ pub const FLAG_STUN: u32 = 1 << 13;
 pub const FLAG_FIRE_CONTINUED: u32 = 1 << 16;
 pub const FLAG_POISON: u32 = 1 << 20;
 pub const FLAG_BLEEDING: u32 = 1 << 27;
+/// Reaches every member of the party near its leader (`ENABLE_SKILL_FLAG_PARTY`).
+pub const FLAG_PARTY: u32 = 1 << 28;
 pub const FLAG_TOGGLE: u32 = 1 << 21;
 /// The element of a skill: a monster's resistance against it counts.
 pub const FLAG_WIND: u32 = 1 << 24;
@@ -69,6 +71,9 @@ const SKILL_GONGDAB: u32 = 172;
 /// Weapon sub types that some skills hit harder with (original `WEAPON_DAGGER` / `WEAPON_CLAW`).
 const WEAPON_DAGGER: u8 = 1;
 const WEAPON_CLAW: u8 = 8;
+
+/// The buffs of the shamans that reach the whole party when they are cast on one of its members (original `UseSkill`).
+pub const PARTY_BUFF_SKILLS: [u32; 5] = [94, 95, 96, 110, 111];
 
 /// Skill power of every skill level (percent). The original reads it from the `locale` table of the account db
 /// (`SKILL_POWER_BY_LEVEL`); every class and group row of that table holds the same numbers, so one table serves
@@ -158,6 +163,8 @@ pub struct SkillCaster {
     /// What the character takes off the victim's resistance against magic (original `POINT_RESIST_MAGIC_REDUCTION`,
     /// already limited to what counts).
     pub magic_resist_reduction_percent: i32,
+    /// Seconds the effects of a support skill last longer (original `POINT_PARTY_BUFFER_BONUS`).
+    pub support_seconds_bonus: i32,
     /// Whether the hit comes out of the camouflage (original `GetAffectedEunhyung`): [`SKILL_AMSEOP`] strikes harder then.
     pub is_camouflaged: bool,
     /// Damage numbers of the weapon: physical (original values 3, 4), magical (values 1, 2) and the refine bonus
@@ -520,9 +527,13 @@ pub fn support_effects(skill: &SkillTable, caster: &SkillCaster, random: &mut fa
     let amount = evaluate(&first_formula, &variables, random) as i32;
     let amount2 = evaluate(&skill.point_poly2.to_text_lossy(), &variables, random) as i32;
     let amount3 = evaluate(&skill.point_poly3.to_text_lossy(), &variables, random) as i32;
-    let duration = evaluate(&skill.duration_poly.to_text_lossy(), &variables, random) as i32;
-    let duration2 = evaluate(&skill.duration_poly2.to_text_lossy(), &variables, random) as i32;
-    let duration3 = evaluate(&skill.duration_poly3.to_text_lossy(), &variables, random) as i32;
+    let mut duration_of = |formula: &str| match evaluate(formula, &variables, random) as i32 {
+        seconds if seconds > 0 => seconds + caster.support_seconds_bonus,
+        seconds => seconds,
+    };
+    let duration = duration_of(&skill.duration_poly.to_text_lossy());
+    let duration2 = duration_of(&skill.duration_poly2.to_text_lossy());
+    let duration3 = duration_of(&skill.duration_poly3.to_text_lossy());
     let sp_cost = evaluate(&skill.duration_sp_cost_poly.to_text_lossy(), &variables, random) as i32;
 
     let mut effects = Vec::new();

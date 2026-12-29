@@ -1,0 +1,17 @@
+/* Depo (obsidian): envanterin hemen solunda; market deposu, ikisi birden açılabildiği için deponun solunda. 1280 x 720'de hedef tahtası ile
+   sohbet kutusunun arasına sığar (takasla aynı taban). */
+#storage-window { right: 252; bottom: 164; width: 214; gap: 8; padding: 12 12 13 12; }
+#storage-window.mall { right: 474; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 22; }
+/* Sekmeler sabit genişliktedir: tek sayfalı depoda kalan sekme satırı doldurmaz. */
+#page-row { direction: row; justify: between; align: center; min-height: 24; padding: 0 0 0 2; }
+#page-tabs { direction: row; gap: 4; }
+#page-tabs .tab { grow: 0; basis: auto; width: 40; height: 24; }
+#items-well { padding: 9 9; align: center; justify: center; }
+/* 34'lük karo hücreyi 1 piksel içeriden çizer: 32'lik simgeler büyütülmeden oturur. */
+#items-tiles { width: 170; height: 306; padding: 1; image: "theme:obsidian/assets/slot-tile-34.png"; image-fit: tile; }
+#items { columns: 5; rows: 9; cell-size: 32; gap: 2; }
+#actions { direction: row; justify: center; gap: 6; }
+#actions .chip { min-width: 60; padding: 4 8; }
+#change-password-button { grow: 1; }
+.item-tooltip { position: absolute; }

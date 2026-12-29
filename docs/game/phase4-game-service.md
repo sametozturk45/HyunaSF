@@ -1339,3 +1339,277 @@ Kod: `natural_recovery.rs` (saf kural), `player_character.rs` (`recover_spell_po
 ~850. Aynı okuyucuyu kullanan `mob_drop_item.txt`'te tırnak yok, düşürmeler değişmedi.
 
 Testler: `tests/unit/game/{text_blocks,spawn_rules}.rs` (depodaki grup dosyalarının tamamı okunur, seçilebilen her grup vardır).
+
+## F4.34a — fısıltı, aynı çekirdek (2026-12-28, commit'lendi)
+
+Oyuncu, adını yazdığı oyuncuya özel mesaj atar (orijinal `CInputMain::Whisper`). Bu dilim **aynı çekirdekteki** oyunculara ulaşır; başka
+çekirdektekine F4.34b ulaşır.
+
+* **Paketler:** `CG_WHISPER` (19: toplam boy, alıcının adı, metin) ve `GC_WHISPER` (34, **değişken uzunluklu**: toplam boy, tür, ad, metin). Ulaşan mesajda
+  ad gönderenindir (tür 0, oyun yöneticisinde 5); ret paketinde ad alıcınındır ve metin yoktur: 1 oyunda değil, 2 alıcı kapatmış, 3 gönderen kapatmış.
+  4: renkli metin eşya bağlantısı olmadan yollanamaz (`[LS;1027;<ad>]`).
+* Gönderen kendi mesajını geri almaz (client kendisi yazar); kendine fısıltı sessizce düşer. Adda büyük / küçük harf fark etmez.
+* Metin client'ın yolladığı baytlarla gider (windows-1254), en çok 512 bayt. Yasaklı kelimeler `*` olur, eşya bağlantısının adı `[IN;<vnum>]` olur.
+* **Sel koruması:** 5 saniyede 10. fısıltı bağlantıyı kapatır. Konuşma yasağı (etki 223) `[LS;652]` ile reddeder.
+* **`/setblockmode <sayı>`** (`block_mode.rs`): takas 1, parti daveti 2, lonca daveti 4, fısıltı 8, arkadaşlık isteği 16, parti isteği 32. Fısıltıyı kapatan
+  fısıltı atamaz da. Seçim `game_option.block_*` quest bayraklarında durur. Takas ve parti dilimleri aynı seçimi kullanacak.
+* **Karar (kullanıcı, 12-28):** fısıltılar kaydedilmez. Orijinal yalnız yöneticilerin fısıltısını kaydediyordu; o da kaydedilmez.
+
+**Orijinalden farklar:** engelleme seçimi girişte geri gelir (orijinal bunu `game_option` görevine bırakıyordu, görev derlenmiş ağaçta yok, seçim her çıkışta
+unutuluyordu); 5 saniyelik sayaç oyuncunun ilk fısıltısından başlar, normal sohbeti saymaz (sohbet sınırı taşınmadı).
+
+**Taşınmayanlar:** imparatorluk dili ve prizma bedeli (config'de kapalı), adres başına spam puanı (`spam_db` boş), başarım / savaş bileti sayaçları, ülke kodu.
+
+Kod: `whisper.rs`, `block_mode.rs`, `world.rs` (`addressed_player`), `connection.rs` (`on_whisper`, `announce_block_mode`), `commands.rs` (`SetBlockMode`).
+Testler: `tests/unit/game/{whisper,block_mode}.rs`, `tests/player/whisper.rs`.
+
+## F4.34b — fısıltı çekirdekler arasında (2026-12-28, commit'lendi)
+
+**Karar (kullanıcı, 12-28):** başka çekirdekteki oyuncuya mesajı db servisi iletir ve **yalnız iletir**: ne veritabanına ne `hyn_log`'a bir şey
+yazar. Orijinalde çekirdekler birbirine doğrudan bağlıydı (P2P). Parti, arkadaş durumu ve lonca sohbeti de bu yolu kullanacak.
+
+* **Yol:** gönderenin çekirdeği oyuncuyu kendinde bulamazsa hazır `GC_WHISPER` paketini db servisine yollar (`hyunasf_protocol::core_relay`, başlık 244);
+  db servisi adı oyundakiler listesinde (`presence.rs`) arar, alıcının çekirdeğine geçirir. Bütün kanallara ulaşır (orijinaldeki gibi).
+* **Yanıt:** oyuncu yoksa db servisi, fısıltıyı kapatmışsa ya da o arada çıkmışsa alıcının çekirdeği söyler; gönderen aynı ret paketini alır.
+  **Orijinalden fark:** orada başka çekirdekteki oyuncu kapatmışsa mesaj sessizce kaybolurdu.
+* **Kayıtları beklemez:** db servisi bir çekirdeğin karelerini sırayla işler. İletim karesi (`ExecutionMode::Immediate`) sıradaki yavaş
+  kaydın önüne geçer; fısıltıların kendi sırası korunur. Kareleri okuyan ile işleyen artık ayrı (`server.rs`; en çok 1024 kare bekler, dolunca okuma durur).
+* Yazım denetimi (renkli metin, boş metin) ada bakılmadan önce, gönderenin çekirdeğinde yapılır.
+* Harita değiştiren (yükleme ekranındaki) oyuncu "oyunda değil" görünür.
+
+Kod: `src/shared/protocol/src/core_relay.rs`, `src/db/src/handlers/core_relay.rs`, `src/game/src/core_relay.rs`, `connection.rs` (`on_whisper`, `on_relay_answer`).
+Testler: `tests/database/core_relay_flow.rs` (veritabanına ulaşamayan bir db servisiyle, iki gerçek çekirdek bağlantısı; log'a satır düşmediği dahil), `tests/player/whisper.rs`.
+
+## F4.35 — takas (2026-12-28, commit'lendi)
+
+İki oyuncu eşya ve para değiştirir (orijinal `exchange.cpp`). Pencere ikisinde birden açılır, önceden onay sorulmaz.
+
+**Client'tan: `CG_EXCHANGE`** (27, 14 bayt: `sub_header`, `arg1` i64, `arg2` u8, `pos`). Alt başlıklar `EXCHANGE_SUBHEADER_CG_*`:
+
+| Alt başlık | Anlamı |
+|---|---|
+| 0 `START` | `arg1` = istenen oyuncunun vid'i |
+| 1 `ITEM_ADD` | `pos` = envanter hücresi, `arg2` = masadaki hücre (0-11; masa 4 sütun, 3 satır; uzun eşya alttaki hücreleri de kaplar) |
+| 2 `ITEM_DEL` | `arg1` = masadaki hücre |
+| 3 / 6 / 7 `ELK_ADD` / `CHEQUE_ADD` / `GEM_ADD` | `arg1` = altın / won / gaya miktarı |
+| 4 `ACCEPT`, 5 `CANCEL` | kabul, vazgeçme |
+
+**Client'a: `GC_EXCHANGE`** (42, 70 bayt). Masadaki her değişiklik iki tarafa da gider; `is_me` = 1 ise satır alıcının kendi tarafıdır:
+
+| Alt başlık | Anlamı |
+|---|---|
+| 0 `START` | pencere açılır; `arg1` = karşıdakinin vid'i |
+| 1 `ITEM_ADD` | `arg1` = vnum, `arg2.cell` = masadaki hücre, `arg3` = adet, `arg4` = sahibinin envanterindeki yeri, `sockets`, `attr`, `look` |
+| 2 `ITEM_DEL` | `arg1` = boşalan masa hücresi |
+| 3 / 8 / 10 `GOLD_ADD` / `CHEQUE_ADD` / `GEM_ADD` | `arg1` = miktar |
+| 4 `ACCEPT` | `arg1` = 1 kabul etti, 0 kabulü geri alındı |
+| 5 `END` | pencere kapanır (takas olsa da olmasa da) |
+| 6 `ALREADY` | karşıdaki başka bir takasta |
+| 7 / 9 / 11 `LESS_*` | o kadar altın / won / gaya yok |
+
+**Kurallar**
+
+* Uzaklık 1000'den az, ikisi aynı haritada ve karşıdaki sağ olmalı; uzaklaşmak takası bitirir. Dükkân açıkken takas, takastayken dükkân açılmaz
+  (`[LS;664]`, `[LS;895]`, `[LS;876]`). Takası kapatana (`/setblockmode`) istek gitmez (`[LS;896]`).
+* Giyili ve verilemez (`[LS;710]`) eşya konmaz. Para bir kez konur, değiştirilmez.
+* Masada bir şey değişince iki kabul de düşer; karşıdaki kabul ettikten sonra masa değiştirilemez.
+* Masadaki eşya sahibinin envanterinde kalır ama kullanılamaz, taşınamaz, atılamaz, satılamaz, yükseltilemez, düzenlenmez.
+* **Ya hep ya hiç:** ikinci kabulde iki bağlantı da kendi tarafını denetler (verdiği hâlâ gösterildiği gibi mi, aldığı sığıyor mu, kesesi alıyor mu);
+  ikisi de "evet" demeden hiçbir şey el değiştirmez. Olmazsa neden iki tarafa yazılır: `[LS;897]` / `[LS;898]` eşya ya da para yok,
+  `[LS;1130]` / `[LS;899]` yer yok, `YANG / WON / GAYA LIMIT`. Olursa `[LS;900;<ad>]`. Verilen eşyanın yeri alınana sayılmaz (orijinaldeki gibi).
+* Eşya kimliğini korur, yalnız sahibi değişir. Kayıtlar client'a haber verilmeden önce db servisine yollanır.
+* **Log:** her taraf için `TRADE_GIVE` (20) ve `TRADE_RECEIVE` (21) satırları; bir takasın bütün satırları aynı `operation_id`'yi ve zamanı taşır. Gaya miktarı `detail`'dedir.
+
+**Orijinalden farklar**
+
+* Masadan geri almada eşya hücre numarasıyla bulunur (orijinal konuluş sırasıyla buluyordu, client ise hücreyi boşaltıyordu: başka eşya geri gelebilirdi).
+* Konduktan sonra değişen eşya (süren iksir gibi) takası iptal eder. Altın sınırı sonda da denetlenir (orijinal yalnız won ve gayayı denetliyordu).
+* Çıkış ve harita değişimi takası bitirir (orijinal çıkışı reddediyordu). Kaynakta bozuk olan altın sınırı satırı İngilizce yazıldı.
+
+**Taşınmayanlar:** takastan sonra 10 sn ışınlanma yasağı, depo bekleme süresi, görev çalışırken takas yasağı, oyuncuya eşya verme görevi (`GiveItemToPC`), başarım.
+
+**Client:** takas penceresi Rust client'ta yok; yukarıdaki tablolar onun için yeterlidir.
+
+Kod: `trade.rs` (saf), `connection/trading.rs`, `connection.rs`, `inventory.rs` (`set_offered`), `player_character.rs`, `event_log.rs`, `world.rs`.
+Testler: `tests/unit/game/{trade,inventory,player_character,event_log}.rs`, `tests/player/trade.rs`, `tests/in-game/shop.rs`, `tests/database/log_flow.rs`.
+Kaydın client paketinden **önce** gittiğini gösteren test yok.
+
+## F4.36 — parti (2026-12-28, commit'lendi)
+
+En çok 8 oyuncu parti kurar, tecrübeyi ve düşen eşyayı paylaşır (orijinal `party.cpp`, `CInputMain::Party*`). Parti liderinin karakter
+numarasıyla (pid) anılır ve kanala aittir: üyeler aynı kanalın farklı çekirdeklerinde olabilir, oyundan çıkan üye partide kalır.
+
+**Client'tan**
+
+| Paket | Alanlar | Anlamı |
+|---|---|---|
+| `CG_PARTY_INVITE` (72) | `vid` | partiye çağırır |
+| `CG_PARTY_INVITE_ANSWER` (73) | `leader_vid`, `accept` | davetin yanıtı |
+| `CG_PARTY_REMOVE` (74) | `pid` | kendisi: ayrılır (liderse parti dağılır); başkası: lider atar |
+| `CG_PARTY_SET_STATE` (75) | `pid`, `role`, `flag` | lider rol verir (`flag` 1) ya da geri alır (0) |
+| `CG_PARTY_USE_SKILL` (76) | `skill_index` = 2, `vid` | lider üyeyi yanına çağırır |
+| `CG_PARTY_PARAMETER` (78) | `distribute_mode` | tecrübe paylaşımı: 0 seviyeye göre, 1 eşit |
+| sohbet türü 3 | | parti sohbeti |
+| `/ungroup`, `/party_request <vid>`, `/party_request_accept <vid>`, `/party_request_deny <vid>` | | ayrılma; partiye alınma isteği ve liderin yanıtı |
+
+**Client'a**
+
+| Paket | Alanlar | Anlamı |
+|---|---|---|
+| `GC_PARTY_INVITE` (77) | `leader_vid` | davet penceresi |
+| `GC_PARTY_ADD` (78) | `pid`, `name` | üye; ad boşsa üye oyunda değil. Aynı pid yeniden gelebilir: adı yenilenir |
+| `GC_PARTY_UPDATE` (79) | `pid`, `role`, `percent_hp`, `affects[7]`, `x`, `y` | üyenin durumu; `percent_hp` 255 = bu çekirdekte değil. `affects`: tecrübe %, saldırı, HP, destek süresi (sn), SP, saldırı hızı, savunma |
+| `GC_PARTY_REMOVE` (80) | `pid` | üye çıktı; alıcının kendisiyse partisi bitti |
+| `GC_PARTY_PARAMETER` (83) | `distribute_mode` | tecrübe paylaşımı |
+| `GC_PARTY_LINK` / `UNLINK` (91 / 92) | `pid`, `vid` | üye bu çekirdekte ve bu vid ile / artık değil |
+| `PartyRequest <vid>`, `PartyRequestDenied` (sohbet türü komut) | | lidere istek penceresi; istek geri çevrildi |
+
+`CHARACTER_ADD` / `CHARACTER_UPDATE` `state_flag` alanında `ADD_CHARACTER_STATE_PARTY` biti: karakter bir partide.
+
+**Kurallar**
+
+* Davet: davet eden partisizdir ya da liderdir; aynı imparatorluk, en çok 30 seviye fark, en çok 8 üye. Yanıt 10 sn içinde gelmezse
+  `[LS;838;<ad>]`. Koşullar kabulde yeniden bakılır. `/setblockmode` ile kapatana davet ve istek gitmez. İki kişinin biri ayrılırsa parti dağılır.
+* Roller (lider becerisi `121` seviyesine göre sayıları): saldırgan 10 / 40 (bir / iki kişi), hızlandırıcı ve tank 20, destekçi 25, beceri ustası 35,
+  savunucu 40. Bonus yalnız lidere 5000'den yakınken geçerlidir ve liderlikle büyür; 3 sn'de bir yeniden bakılır.
+* Tecrübe: üyelerin hasarı tek kişininki gibi sayılır, payı canavara 5000'den yakın üyelere bölünür. Lider yakındaysa ek yüzde: 2-8 üye için
+  12, 18, 26, 40, 53, 70, 100; lider tecrübe eşyası takıyorsa (70003, 71012, 76011) +30; parti bir saatten eskiyse +5.
+* Eşya: birden çok eşya düşerse sahipliği canavara 3000'den yakın üyeler arasında döner.
+* Şamanın beş buff'ı (94, 95, 96, 110, 111) parti üyesine atılınca ve parti bayraklı beceriler, lidere yakın bütün üyelere işler.
+* Çağırma liderlik 20 ister.
+* Üyenin canı 250 ms'de bir bakılıp değiştiyse, 3000'den uzak üyelerin yeri 3 sn'de bir gönderilir.
+
+**Çekirdekler arası:** üyelik ve rol `GD_PARTY_*` / `DG_PARTY_*` ile (S6a). Üyenin adı ve oyunda olup olmadığı ile parti sohbeti çekirdekler arası
+iletimle gider (`core_relay`: `PartyMemberPresence`, `PartyChat`). Yeniden başlayan çekirdek kanalının partilerini db servisinden adlarıyla alır.
+
+**Orijinalden farklar**
+
+* Kendini davet yok sayılır (orijinal tek kişilik parti kuruyordu).
+* Bir roldeki üye sayısı her seferinde sayılır (orijinalin sayacı client'ın paketiyle bozulabiliyordu).
+* Parti sohbeti kanalın öteki çekirdeklerindeki üyelere de ulaşır (orada konuşanın vid'i 0); `hyn_log`'a yazılmaz.
+* Çağrılan üye liderin durduğu yere ışınlanır (orijinal 250 birim çevresinde boş yer arıyordu); ölü üye gelmez. Orijinalin "liderlik 12, yeni ölen
+  üye" dalı ölçü hatası yüzünden hiç çalışmıyordu, alınmadı.
+* Can ve yer değişimi anında değil vuruşla gider. Aynı bağlantı paketi iki kez yollanmaz.
+
+**Korunan tuhaflıklar:** tecrübe paylaşımını her üye değiştirebilir ve öteki çekirdekler bunu duymaz; partisiz birine gönderilen istek kabul
+edilince "parti yok" (`[LS;830]`) der.
+
+**Taşınmayanlar:** parti iyileştirmesi (orijinalde kapalı), zindan / gözlemci / arena redleri (sistemler yok), çok eşya düşürmede hasarın %10'undan
+çoğunu veren başka partilerin sırası (yalnız en çok vuranın partisi döner). Quest'lerin `party.*` fonksiyonları ve `party_kill` olayı: F4.36c, aşağıda.
+
+**Client:** parti paneli Rust client'ta yok; yukarıdaki tablolar onun için yeterlidir.
+
+Kod: `party.rs` (saf), `party_link.rs`, `connection/party.rs`, `experience.rs`, `population.rs`, `player_character.rs`, `skill_casting.rs`, `combat.rs`,
+`world.rs`; `shared/protocol/src/core_relay.rs`; db: `handlers/{party,core_relay,core_reports}.rs`, `presence.rs`, `party.rs`.
+Testler: `tests/unit/game/{party,player_character,combat,skill_casting}.rs`, `tests/unit/db/presence.rs`, `tests/unit/shared/protocol/core_relay.rs`,
+`tests/player/party.rs`, `tests/database/{core_relay_flow,party_flow}.rs`.
+
+## F4.36c — quest'lerde parti (2026-12-29, commit'lendi)
+
+**`party_kill` olayı** (orijinal `CQuestManager::Kill`): bir canavar ölünce, en çok vuranın `kill` betiklerinden sonra `party_kill` betikleri
+**parti liderinin** görevlerinde çalışır; partisizse öldürenin kendisinde.
+
+* Liderin uzaklığına bakılmaz, aynı çekirdekte olması yeter. Lider başka çekirdekteyse ya da oyunda değilse kimsenin görevi saymaz (orijinaldeki gibi).
+* Üyenin öldürdüğü yalnız lidere sayılır, üyenin kendi görevine sayılmaz (orijinaldeki gibi).
+* Lider o an bir diyalogdaysa o ölüm görevine sayılmaz, diyalog bozulmaz (orijinal `PC::IsRunning`).
+* Ağaçta kullananlar: at sınavları `horse_upgrade` (2105, 2107) ve `horse_upgrade2` (1002). Sınavlar oyunda henüz başlatılamaz: `horse.*` fonksiyonları yok.
+
+**Fonksiyonlar** (`quest/api/party.rs`): `party.is_party`, `is_leader`, `get_leader_pid` (partisiz -1), `get_near_count`, `get_min_level`,
+`get_max_level` (partisiz 1), `get_member_pids` (aynı haritadaki üyeler), `chat`, `syschat` (bu çekirdekteki üyelere), `setf` / `getf` (parti
+dağılınca silinir, öteki çekirdekler bilmez). Ağacın bugün çağırdıkları `is_party` (ad değiştirme eşyası 71055) ve `get_member_pids`
+(ortak kütüphane); ötekiler zindan betikleri için hazırdır.
+
+**Yazılmayanlar** (hiçbir betik çağırmıyor; çağrılırsa betik açık mesajla durur): `setqf`, `is_map_member_flag_lt`, `give_buff`, `clear_ready`,
+`show_cinematic`, `run_cinematic`, `leave_party`, `delete_party`; `is_in_dungeon` zindanlarla gelir. Oyuncu öldürmenin `kill` / `party_kill` olayı da yok.
+
+Yol: `PlayerEvent::Loot` -> `tell_party_of_kill` -> `PartyRegistry::kill_witness` -> liderin bağlantısına `PlayerEvent::PartyKill` -> `QuestCommand::PartyKill`.
+Testler: `tests/quest/party_kill.rs` (iki client, gerçek quest ağacı), `tests/quest/dialogue.rs`, `tests/unit/game/party.rs`, `tests/unit/game/quest/api/mod.rs`.
+
+## F4.37 — depo ve nesne market deposu (2026-12-29, commit'lendi)
+
+İki depo da **hesabındır**: hesabın bütün karakterleri aynı eşyaları görür. Eşya her değişiklikte hemen veritabanına yazılır; kapatmak yalnız pencereyi kapatır.
+
+**Açma**
+
+| Yol | Ne olur |
+|---|---|
+| `/safebox_open`, `/mall_open` | Hesabın parolası yoksa hemen açılır, varsa client'a parola sordurulur |
+| `/safebox_password <parola>`, `/mall_password <parola>` | Parolayla açar |
+| Depocu (9005): "stash" görevi | 500 Yang'a açılır; sonra `game.open_safebox` / `game.open_mall` client'a parolayı sordurur (parolasız hesapta `000000`) |
+| `/safebox_close`, `/mall_close`, `/click_mall` | Kapatır; nesne marketin parolasını sordurur |
+| `/safebox_change_password <eski> <yeni>` | 1-6 karakter |
+
+* Açma isteğinden ve kapatmadan sonra 10 saniye yeniden açılmaz (`[LS;528]`); iki deponun saati ayrıdır.
+* Boy: depo 1 sayfa (5 x 9), `PREMIUM_SAFEBOX` süresi ya da 72019 / 72020 / 72021 takılıysa 3 sayfa; nesne market hep 3 sayfa. Veritabanındaki boy orijinalde
+  de kullanılmıyor. Premium süresi bugün her zaman 0'dır (db servisi doldurmuyor), yani 3 sayfa şimdilik yalnız eşyayla gelir.
+* Depo açıkken takas (`[LS;664]` / `[LS;895]`), dükkân (`[LS;876]`) ve yükseltme (`[LS;1014]`) olmaz; takas ya da dükkân açıkken depo açılmaz (`[LS;773]`).
+  Nesne market bunlara karışmaz (orijinaldeki gibi).
+* Ölünce depo kapanır (en geç bir saniyede); ölü oyuncu depo açamaz.
+
+**Paketler** (hepsi sabit uzunlukta)
+
+| Yön | Başlık | Düzen | Anlam |
+|---|---|---|---|
+| CG | 70 `SAFEBOX_CHECKIN` | `header, u8 depo hücresi, ItemPos` | Envanterden / üstünden depoya |
+| CG | 71 `SAFEBOX_CHECKOUT`, 69 `MALL_CHECKOUT` | aynı | Depodan verilen envanter hücresine |
+| CG | 77 `SAFEBOX_ITEM_MOVE` | `ItemMove`; hücre numaraları depo hücresi | Depo içinde taşıma, yığın birleştirme |
+| GC | 88 `SAFEBOX_SIZE`, 122 `MALL_OPEN` | `header, u8 satır (9 ya da 27)` | Pencere açılır |
+| GC | 85 `SAFEBOX_SET`, 128 `MALL_SET` | `ItemSet` (80 bayt), pencere 3 / 4 | Hücreye eşya konur |
+| GC | 86 `SAFEBOX_DEL`, 129 `MALL_DEL` | `header, u8 hücre` | Hücre boşalır |
+| GC | 87 `SAFEBOX_WRONG_PASSWORD` | `header` | Yanlış parola (iki depo için de) |
+| GC | 4 `CHAT`, tür 5 (komut) | `ShowMeSafeboxPassword`, `ShowMeMallPassword`, `CloseSafebox`, `CloseMall` | Client'ın yapacağı iş |
+
+**Taşıma kuralları**
+
+* Konamayanlar: `ITEM_ANTIFLAG_SAFEBOX`, depo genişletme eşyası 71009, çalışan iksir (`[LS;667]`); yer yoksa `[LS;666]`. Nesne markete hiçbir şey konmaz.
+* Takılı eşya da konabilir (çıkarılamayanlar hariç). Üstünde silah kostümü olan silahta önce kostüm çıkar; ona yer yoksa ikisi de kalır.
+* Alınan eşya verilen hücreye gider; özel sayfalar yalnız kendi türünü alır; ejderha taşı yalnız taş envanterine, yanlış kutudaysa kendi kutusuna.
+  Nesne marketten çıkan taşın efsunu ve süresi o an başlar.
+
+**Orijinalden bilinçli farklar** (nedenleri `docs/reference/legacy-findings.md`): eksi adetle taşıma reddedilir; yığının bir kısmı taşınınca kalanı yerinde
+durur; eşya kendi kapladığı hücrelerin üstüne kayabilir; parolalı hesap girişte sorguyla değil, ilk açılışta varsayılan parola denenerek öğrenilir (`game`
+veritabanını görmez); aynı anda tek açma isteği yoldadır; hiç değişmeyen altın için `GD_SAFEBOX_SAVE` yollanmaz.
+
+**Log (F4.37b, 2026-12-29):** depoya konan, depodan ve nesne marketten alınan her eşya `hyn_log`'a bir satır yazar: `SAFEBOX_PUT` (22), `SAFEBOX_GET` (23),
+`MALL_GET` (24); reddedilen istek ve depo içinde taşıma yazılmaz (orijinaldeki gibi).
+
+**Taşınmadı:** diyalog sürerken koyma yasağı; ışınlanma
+eşyalarının 10 saniye beklemesi (ışınlanınca depo kapanır, eşya zaten kayıtlıdır); süresi biten eşyanın depodan silinmesi (süreli eşyalar envanterde de henüz
+silinmiyor); kemer envanteri denetimleri (`[LS;1095]`, `[LS;1097]`; kemer envanteri yok); GM komutları `/safebox <boy>` ve `/click_safebox`;
+`game.get_safebox_level` (hiçbir betik çağırmıyor).
+
+**Client:** depo pencereleri ve 85 / 128 numaralı paketlerin boyu U17 ile yapıldı (2026-12-29, `docs/client/ui.md`).
+
+Kod: `safebox.rs` (saf), `connection/storage.rs`, `commands.rs`, `player_character.rs` (`hand_over_item`, `take_over_item`, `is_locked`), `quest/api/world.rs`.
+Testler: `tests/unit/game/safebox.rs`, `tests/unit/game/player_character.rs`, `tests/unit/game/quest/api/mod.rs`, `tests/inventory/safebox.rs`, `tests/in-game/shop.rs`,
+`tests/quest/dialogue.rs` (depocu, gerçek quest ağacı).
+
+## F4.38a — sandık açma (2026-12-29, commit'lendi)
+
+Türü `ITEM_GIFTBOX` olan eşya çift tıklanınca (Rust client'ta sağ tık) açılır. İçindekiler `data/server/locale/special_item_group.txt`'tendir; grubun `Vnum`'u sandığın numarasıdır.
+Bugünkü dosyadan 272 grup okunuyor, hiçbir satır atlanmıyor.
+
+| Grup türü | Ne çıkar | Üçüncü sayının anlamı |
+|---|---|---|
+| (yok) | satırlardan **biri** | ağırlık: olasılık = ağırlık / grubun toplamı |
+| `pct` | her satır **ayrı ayrı** | yüzde şans (bugünkü dosyada hepsi 100: sandık içindekilerin tamamını verir) |
+| `attr`, `quest`, `special` | sandık değildir, okunmaz | — |
+
+* Satır: `<sıra> <eşya> <adet> <değer> [<nadirlik>]`. Eşya yerine `mob` yazarsa ikinci sayı canavarın numarasıdır. Nadirlik sayısını orijinal okur ama hiçbir yerde
+  kullanmaz; biz de okumuyoruz. Değer tam sayı olarak okunur (`2.5` → 2, orijinaldeki `strtol`); 0 olan satır sayılmaz. Satırlar 1'den başlar, ilk eksik sırada
+  okuma biter; aynı sıra ya da aynı `Vnum` iki kez yazılmışsa ilki geçerlidir.
+* Eşyalar çantaya (türünün sayfasına, varsa yığına) girer; yer yoksa oyuncunun ayağının dibine düşer. Sonra sandık bir azalır, sohbete `[LS;35;ad]` / `[LS;204;ad;adet]` yazılır.
+* Canavar en çok 5 metre yakında belirir ve saldırgandır; ölünce geri gelmez. Satırı `[LS;1299]`.
+* Açılmayanlar: seviyesi yetmeyen oyuncu (`[LS;1013]`), ölü oyuncu (yanıt yok), içeriği tanımlı olmayan sandık (`[LS;56]`, sandık kalır; eşya tablosundaki sandıkların yaklaşık yarısı böyle).
+* **Log:** `ITEM_USE`, `detail` = içindekiler (`-> 27001 x2, mob 101`).
+
+**Orijinalden bilinçli farklar:** okunamayan satır uyarıyla atlanır (orijinal bütün dosyadan vazgeçer); `pct` grubunda hiçbir satır tutmazsa sandık boş sayılır ve kalır (orijinal
+burada hiç yazılmamış bir değişkeni döndürüyordu; bugünkü dosyada bu durum oluşmaz).
+
+**Taşınmadı:** toplu açma (CG 172 `OPEN_CHEST`) ve içeriğe bakma (CG / GC 222 `CHEST_DROP_INFO`); anahtarla açılan kutular (`ITEM_TREASURE_BOX`, `ITEM_TREASURE_KEY`); türü sandık olmayıp
+içeriği bu dosyadan gelen eşyalar (yılbaşı, sevgililer günü ve beyaz gün eşyaları), 27987 (istiridye); dosyada hiç kullanılmayan `exp`, `slow`, `drain_hp`, `poison`,
+`bleeding`, `group` satırları (yazılırsa uyarıyla atlanır); quest'lerin sandık grubu fonksiyonu; açma sayısının sıralamaya yazılması. Açma aralığı
+(`g_BoxUseTimeLimitValue`) orijinalde de varsayılan olarak kapalıdır.
+
+Kod: `treasure_chests.rs` (saf), `connection.rs` `open_chest`, `population.rs` `release_from_chest`, `world_population.rs` (dosyanın okunması), `event_log.rs` `chest_opened`.
+Testler: `tests/unit/game/treasure_chests.rs` (gerçek dosya dahil), `tests/unit/game/population.rs`, `tests/unit/game/event_log.rs`, `tests/inventory/chests.rs`.

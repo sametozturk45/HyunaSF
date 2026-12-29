@@ -7,7 +7,7 @@ use anyhow::{Result, bail};
 use hyunasf_common::config::LegacyConfig;
 use hyunasf_common::{shutdown, telemetry};
 use hyunasf_game_service::service_config::GameServiceConfig;
-use hyunasf_game_service::{quest, account_directory, boot_tables, connection, db_client, db_link, dragon_soul_table, emotions, item_apply_random, item_ids, map_locations, map_regions, mob_elements, service_config, service_context, world_population};
+use hyunasf_game_service::{party, population, quest, account_directory, boot_tables, connection, db_client, db_link, dragon_soul_table, emotions, item_apply_random, item_ids, map_locations, map_regions, mob_elements, service_config, service_context, world_population};
 use tokio::net::TcpListener;
 use tracing::{info, warn};
 
@@ -82,6 +82,7 @@ async fn main() -> Result<()> {
     } else {
         None
     };
+    let parties: Arc<std::sync::Mutex<party::PartyRegistry>> = Arc::default();
     let context = Arc::new(service_context::ServiceContext {
         role: config.role,
         channel: config.channel,
@@ -96,10 +97,13 @@ async fn main() -> Result<()> {
         emotions: Arc::new(emotions::EmotionStage::new(config.is_emotion_mask_required)),
         world: Arc::default(),
         item_ids,
-        population: Arc::default(),
+        population: Arc::new(std::sync::Mutex::new(population::Population::default().with_parties(Arc::clone(&parties)))),
         item_uses: Arc::default(),
         ground_items: Arc::default(),
+        trades: Arc::default(),
+        parties,
         drop_tables: Arc::default(),
+        treasure_chests: Arc::default(),
         quests,
         vid_counter: Default::default(),
     });

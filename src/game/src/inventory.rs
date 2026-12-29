@@ -1,7 +1,7 @@
 //! The items a character carries: loading them from the db service and describing them to the client
 //! (original `CInputDB::ItemLoad`, `CItem::AddToCharacter`, `packet_item_set`).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use bytes::Buf;
 use hyunasf_protocol::carried_cells::{WORN_CELLS, is_carried_cell};
@@ -38,9 +38,12 @@ pub const NORMAL_CELL_COUNT: u16 = 180;
 /// Where an item lies: a window and a cell in it.
 pub type Slot = (u8, u16);
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Inventory {
     items: BTreeMap<Slot, PlayerItem>,
+    /// The ids of the items that lie on the table of a trade ([`crate::trade`]): nothing else is done with them
+    /// meanwhile (original `IsExchanging`).
+    offered: BTreeSet<u32>,
     /// The db service delivers the items once per character (original `IsItemLoaded`).
     loaded: bool,
 }
@@ -170,6 +173,16 @@ impl Inventory {
         self.items.get(&(WINDOW_INVENTORY, cell))
     }
 
+    /// The items with these ids lie on the table of a trade now, and no others.
+    pub fn set_offered(&mut self, item_ids: BTreeSet<u32>) {
+        self.offered = item_ids;
+    }
+
+    /// Whether the item lies on the table of a trade.
+    pub fn is_offered(&self, item: &PlayerItem) -> bool {
+        self.offered.contains(&item.id)
+    }
+
     pub fn is_loaded(&self) -> bool {
         self.loaded
     }
@@ -207,7 +220,7 @@ impl Inventory {
 
     /// A stack of carried items of this vnum that still has room for `needed` more (stacks are kept below `limit`).
     pub fn stack_with_room(&self, vnum: u32, needed: u32, limit: u32) -> Option<Slot> {
-        self.items.iter().find(|((window, _), item)| *window == WINDOW_INVENTORY && item.vnum == vnum && item.count + needed <= limit).map(|(slot, _)| *slot)
+        self.items.iter().find(|((window, _), item)| *window == WINDOW_INVENTORY && item.vnum == vnum && item.count + needed <= limit && !self.is_offered(item)).map(|(slot, _)| *slot)
     }
 
     /// Puts an item on the cell its `window` and `pos` name, replacing nothing (the cell must be free).

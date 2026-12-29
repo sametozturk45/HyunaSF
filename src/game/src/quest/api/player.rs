@@ -23,14 +23,14 @@ const LEVEL_JUMP_IGNORED_BY_QUESTS: [&str; 1] = ["give_basic_weapon"];
 
 
 /// What a read of the character gives back (a Lua value cannot cross threads, this can).
-enum Reading {
+pub(super) enum Reading {
     Number(f64),
     Flag(bool),
     Text(String),
 }
 
 impl Reading {
-    fn into_value(self) -> Value {
+    pub(super) fn into_value(self) -> Value {
         match self {
             Reading::Number(number) => Value::Number(number),
             Reading::Flag(flag) => Value::Bool(flag),

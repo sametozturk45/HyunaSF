@@ -20,6 +20,7 @@ mod dragon_soul;
 mod messages;
 mod globals;
 mod item;
+mod party;
 mod player;
 mod target;
 mod timers;
@@ -40,6 +41,7 @@ fn register_written_functions(lua: &Lua, paths: &QuestPaths, settings: &Rc<RefCe
     dragon_soul::register(lua, context);
     item::register(lua, context);
     messages::register(lua, context);
+    party::register(lua, context);
     player::register(lua, context);
     target::register(lua, context);
     timers::register(lua, context);

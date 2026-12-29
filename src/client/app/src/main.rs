@@ -351,7 +351,11 @@ fn run_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
     println!("hedef tahtası: {}", client.target_board_summary());
     println!("ejderha taşları: {}", client.dragon_soul_summary());
     println!("dükkân: {}", client.shop_summary());
+    println!("depo: {}", client.storage_summary());
+    println!("takas: {}", client.trade_summary());
+    println!("grup: {}", client.party_summary());
     println!("sohbet: {}", client.chat_summary());
+    println!("fısıltı: {}", client.whisper_summary());
     println!("fare: {}", client.mouse_summary());
     println!("mini harita: {}", client.mini_map_summary());
     println!("büyük harita: {}", client.area_map_summary());

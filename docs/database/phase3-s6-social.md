@@ -9,6 +9,7 @@ Alt dilimler: S6a parti, S6b lonca, S6c evlilik/düğün, S6d monarş, S6e arazi
 * `handlers/party.rs`: `GD_PARTY_CREATE/DELETE/ADD/REMOVE/STATE_CHANGE/SET_MEMBER_LEVEL`. Değişiklik uygulanırsa gönderen kanalın **diğer** çekirdeklerine iletilir; reddedilirse (zaten var / yok / üye değil) yalnız log yazılır, gönderene cevap yoktur (orijinal). İstisna: `SET_MEMBER_LEVEL` gönderen dahil kanaldaki herkese gider (orijinal `ForwardPacket` çıkarma parametresiz).
 * `STATE_CHANGE`: bayrak açıksa verilen rol, kapalıysa rol 0 saklanır.
 * `PartySetupListener`: yeni kaydolan çekirdeğe kendi kanalının partileri tekrarlanır (parti başına `CREATE`, üye başına `ADD` (rol) + `SET_MEMBER_LEVEL`); orijinal sıra: parti → priv → event flag.
+* F4.36 (2026-12-28): db servisi üyenin adını ve oyunda olup olmadığını kanalın öteki çekirdeklerine bildirir (`RelayDelivery::PartyMemberPresence`): üye eklenince, oyuna girip çıkınca, çekirdeği kopunca ve yeni kaydolan çekirdeğe tekrarda. Orijinalde bunu çekirdekler birbirine doğrudan söylüyordu.
 * Orijinal davranış korunan eksik: çekirdek kopunca onun partileri silinmez.
 * Test: `tests/party_flow.rs` (veritabanı gerekmez) + 2 birim testi.
 

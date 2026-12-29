@@ -259,3 +259,31 @@ fn a_list_read_from_its_end_stands_at_the_bottom_and_follows_new_rows_unless_scr
     view.layout(SURFACE, &FixedSizes);
     assert_eq!(view.list_scroll("quests").offset, 220.0);
 }
+
+#[test]
+fn a_row_shows_only_the_filled_share_of_its_gauge() {
+    let mut view = view_of("window#party { list#members { panel.member { panel.health } } }", "* { position: absolute; }\n#party, #members { left: 0; top: 0; width: 100; height: 100; }\n.member { position: flow; height: 20; }\n.health { left: 0; top: 0; width: 80; height: 10; }");
+    let widths = |view: &ScreenView| (view.structure().written_count()..view.structure().elements().len()).map(ElementId).filter(|part| view.is_inside_class(*part, "health")).map(|part| view.rectangle(part).width).collect::<Vec<_>>();
+    let member = |percent: u8| ListRow::new("member").with_filled_percent("health", percent);
+    view.set_list_rows("members", vec![member(25), ListRow::new("member"), member(200)]);
+    view.layout(SURFACE, &FixedSizes);
+    assert_eq!(widths(&view), [40.0, 160.0, 160.0], "a part that is not named is full, and nothing is fuller than full");
+    // The same rows with other health; the one that is not named any more is full again.
+    view.set_list_rows("members", vec![ListRow::new("member"), member(50), member(0)]);
+    view.layout(SURFACE, &FixedSizes);
+    assert_eq!(widths(&view), [160.0, 80.0, 0.0]);
+}
+
+#[test]
+fn a_row_does_without_the_parts_it_leaves_out() {
+    let mut view = view_of("window#party { list#members { panel.member { button.expel button.call } } }", "#party, #members { width: 100; height: 100; }\n.member { height: 20; direction: row; }\n.expel, .call { width: 30; height: 10; }");
+    let shown = |view: &ScreenView, class: &str| (view.structure().written_count()..view.structure().elements().len()).map(ElementId).filter(|part| view.is_inside_class(*part, class)).map(|part| (view.rectangle(part).left, view.rectangle(part).width)).collect::<Vec<_>>();
+    view.set_list_rows("members", vec![ListRow::new("member").without_part("expel", true), ListRow::new("member").without_part("expel", false)]);
+    view.layout(SURFACE, &FixedSizes);
+    assert_eq!(shown(&view, "expel").iter().map(|(_, width)| *width).collect::<Vec<_>>(), [0.0, 60.0]);
+    assert_eq!(shown(&view, "call"), [(0.0, 60.0), (60.0, 60.0)], "it takes no room");
+    // The same rows the other way round.
+    view.set_list_rows("members", vec![ListRow::new("member"), ListRow::new("member").without_part("expel", true)]);
+    view.layout(SURFACE, &FixedSizes);
+    assert_eq!(shown(&view, "expel").iter().map(|(_, width)| *width).collect::<Vec<_>>(), [60.0, 0.0]);
+}

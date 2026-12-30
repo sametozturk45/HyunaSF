@@ -1,0 +1,51 @@
+/* Giriş ekranı (obsidian). Arka plan yerel üretimdir (obsidyen mağara); logo temanın kendi resmidir. */
+#login { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #06080d; }
+#background { position: absolute; left: 0; top: 0; width: 100%; height: 100%; image: "theme:obsidian/assets/login-background.jpg"; image-fit: cover; }
+#shade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #06080d00 #06080db0; pointer: none; }
+/* Logo, arka plandaki ışık halkasının üstüne oturur: halka resmin üstten yüzde 13,6'sındadır. */
+#logo { position: absolute; left: 50%; top: 13.6%; margin: -90 0 0 -190; width: 380; height: 180; image: "theme:obsidian/assets/logo.png"; pointer: none; }
+#exit-button { position: absolute; right: 18; top: 18; }
+
+#login-row { position: absolute; left: 50%; top: 50%; margin: -150 0 0 -385; width: 770; direction: row; align: stretch; gap: 14; }
+/* Camlar pencere gibi görünür ama taşınmaz. */
+#login-row .window { position: flow; drag: none; }
+#login-row #login-panel { width: 330; gap: 11; padding: 18 24 20 24; }
+#login-panel .window-title { align-self: center; font-size: 17; }
+#login-panel .section-label { font-size: 11; text-color: $gold; }
+#account, #password { width: 100%; height: 38; padding: 0 11; image: "theme:obsidian/assets/input-default.png"; frame: 6 6 6 6; font-size: 14; text-align: start center; text-color: $text-bright; caret-color: $gold-bright; }
+#account:focus, #password:focus { image: "theme:obsidian/assets/input-focus.png"; }
+#notice { width: 100%; height: 34; margin: 4 0; text-align: center; text-wrap: wrap; line-height: 16; text-color: $muted; }
+#notice.problem { text-color: #f08285; }
+#login-button { width: 100%; height: 38; }
+#login-button text { font-size: 14; }
+#login-button:disabled text { text-color: $muted; }
+#cancel-button { width: 100%; }
+
+#choices { grow: 1; basis: 0; direction: column; gap: 14; }
+#choices .window { width: 100%; gap: 9; padding: 13 14 14 14; }
+/* Satırlar ikişer ikişer dizilir: altı kanal ve altı hesap üçer sıraya sığar. */
+#channels, #saved-accounts { display: grid; columns: 2; gap: 4 6; width: 100%; }
+#channels { height: 122; }
+#saved-accounts { height: 110; }
+.channel { width: 100%; height: 38; padding: 0 11; gap: 10; direction: row; align: center; image: "theme:obsidian/assets/tab-default.png"; frame: 8 8 8 8; }
+.channel:hover { image: "theme:obsidian/assets/tab-hover.png"; }
+.channel:pressed, .channel.chosen { image: "theme:obsidian/assets/tab-selected.png"; }
+.channel-texts { grow: 1; basis: 0; direction: row; align: center; justify: between; pointer: none; }
+.channel-state { direction: row; gap: 7; pointer: none; }
+.light { width: 8; height: 8; radius: 4; background: #5a6579; pointer: none; }
+.channel.open .light { background: $emerald; shadow: #7ed4a290 8; }
+.channel.closed .light { background: $crimson; }
+#channels .name { font-size: 13; }
+.channel.closed .name { text-color: $muted; }
+.channel.chosen .name { text-color: $gold-bright; }
+#channels .state, #channels .delay { font-size: 10; text-color: $muted; }
+.channel.open .state { text-color: $emerald; }
+
+.place { width: 100%; height: 34; padding: 0 7 0 0; direction: row; align: center; image: "theme:obsidian/assets/well-frame.png"; frame: 8 8 8 8; }
+.use-account { grow: 1; basis: 0; height: 34; direction: row; align: center; radius: 3; }
+.use-account:hover { background: #e6c4781f; }
+.use-account:pressed { background: #e6c47840; }
+.use-account:hover .name, .use-account:pressed .name { text-color: $gold-bright; }
+.place .key { width: 30; text-align: center; font-size: 10; text-color: $gold; }
+.place .name { grow: 1; basis: 0; }
+.free-place .name { text-color: #6d788b; }

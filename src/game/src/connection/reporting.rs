@@ -31,8 +31,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
 
     fn event_subject(&self) -> Option<hyunasf_protocol::game_events::EventSubject> {
         let character = self.character.as_ref()?;
-        let (x, y, _) = character.position();
-        Some(event_log::subject_of(character, self.account.as_ref().map_or(0, |account| account.id), &self.peer_ip, self.context.regions.map_index_at(x, y)))
+        Some(event_log::subject_of(character, self.account.as_ref().map_or(0, |account| account.id), &self.peer_ip, character.map_index()))
     }
 
     /// Reports what happened to the character just now.
@@ -92,8 +91,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// Tells where the character is and its level, when one of them is new.
     pub(super) fn report_presence(&mut self) {
         let (Some(character), true) = (&self.character, self.reporting.entered_at.is_some()) else { return };
-        let (x, y, _) = character.position();
-        let current = (character.level_value(), self.context.regions.map_index_at(x, y));
+        let current = (character.level_value(), character.map_index());
         if self.reporting.presence == Some(current) {
             return;
         }

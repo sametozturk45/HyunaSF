@@ -1,0 +1,14 @@
+// Yükleme ekranı, modern tema. ELLE YAZILMIŞ.
+// Zorunlu: `progress` (dolan parça). İsteğe bağlı: `background` (her seferinde `picture-1` ... `picture-4` sınıflarından
+// birini alır), `percent`, `character-name`, `map-name`, `status`.
+window#loading {
+    image#background
+    panel#shade
+    image#logo
+    panel#bottom {
+        text#map-name
+        text#character-name
+        panel#track { panel#progress }
+        panel#below { text#status  text#percent }
+    }
+}

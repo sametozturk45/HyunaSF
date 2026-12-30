@@ -1,9 +1,10 @@
 //! Unit tests of `src/client/app/src/game/screens/inventory_screen.rs`; compiled into that module as its `tests` child.
 
 use hyunasf_assets::formats::interface_texts::InterfaceTexts;
-use hyunasf_ui::{ContentMeasurer, InterfaceSurface, TooltipLine};
+use hyunasf_ui::{ContentMeasurer, InterfaceSurface, PointerButton, TooltipLine};
 
 use super::*;
+use crate::game::dragon_soul::worn_stone_place;
 use crate::game::screens::item_cells::FIRST_WORN_CELL;
 use crate::game::item_on_item::EffectOnItems;
 use crate::game::screens::item_use_question::ItemUseQuestionKind;
@@ -17,8 +18,10 @@ impl ContentMeasurer for RoughSizes {
         [text.chars().count() as f32 * size_pixels * 0.5, size_pixels]
     }
 
-    fn picture_size(&self, _path: &str) -> Option<[f32; 2]> {
-        Some([32.0, 32.0])
+    fn picture_size(&self, path: &str) -> Option<[f32; 2]> {
+        // The classic equipment pages are pictures with the slots inside: as big as their panels, or the pointer would
+        // not reach the slots.
+        Some(if path.contains("/equipment_new_") { [178.0, 187.0] } else { [32.0, 32.0] })
     }
 }
 
@@ -262,6 +265,8 @@ fn the_dragon_stones_have_a_button_in_the_inventory() {
 #[test]
 fn the_window_shows_the_bag_and_what_is_worn_and_no_special_page() {
     assert!([0, 179, 1080, 1157].into_iter().all(InventoryScreen::shows_cell));
+    assert!((1142..=1157).all(InventoryScreen::shows_cell), "the belt's cells");
+    assert!(!(1112..=1123).any(InventoryScreen::shows_cell), "worn dragon stones are the business of their own window");
     assert!(![180, 1079, 1158, 1170, 1349].into_iter().any(InventoryScreen::shows_cell), "the costume pages lie behind the worn items and are the special inventory's");
 }
 
@@ -282,4 +287,60 @@ fn an_item_on_the_table_of_a_trade_is_dimmed_until_the_trade_is_over() {
     assert_eq!(dimmed(&mut host, &inventory), [true, false]);
     inventory.set_offered_cells(&mut host, &HashSet::new());
     assert_eq!(dimmed(&mut host, &inventory), [false, false]);
+}
+
+/// Clicks with `button` on the top cell of the slot part `id`, as the user does, and returns what the inventory makes of
+/// it and whether something is carried then.
+fn click_slot(host: &mut InterfaceHost, inventory: &mut InventoryScreen, id: &str, button: PointerButton) -> (Vec<InventoryRequest>, bool) {
+    host.desktop.layout(SURFACE, &RoughSizes);
+    let view = host.desktop.view(inventory.handle).unwrap();
+    let slot = view.rectangle(view.structure().find(id).unwrap());
+    host.desktop.pointer_moved(Some([slot.left + slot.width / 2.0, slot.top + 12.0]));
+    assert!(host.desktop.pointer_inside(inventory.handle, id).is_some(), "{id} can be reached");
+    host.desktop.pointer_button_changed(button, true);
+    host.desktop.pointer_button_changed(button, false);
+    let events = host.desktop.take_events();
+    let requests = events.iter().filter_map(|event| inventory.handle_event(host, event)).collect();
+    (requests, host.desktop.let_go_of_carried_item())
+}
+
+#[test]
+fn a_worn_dragon_stone_is_neither_drawn_nor_touched_on_the_buffi_page() {
+    // The stone of the first deck's second slot lies in the cell that is also the wear place of the buffi's armor.
+    let stone_cell = worn_stone_place(0, 1).cell;
+    assert_eq!((stone_cell, FIRST_WORN_CELL + WEAR_BUFFI_BODY as u16), (1113, 1113));
+    let sword_cell = FIRST_WORN_CELL + WEAR_WEAPON as u16;
+    let library = ThemeLibrary::discover().unwrap();
+    for theme_name in library.theme_names() {
+        let mut host = InterfaceHost::new(library.theme_directory(&theme_name), InterfaceTexts::default());
+        let mut inventory = InventoryScreen::open(&mut host).unwrap();
+        inventory.toggle(&mut host);
+        let stones = (1112..=1123).map(|cell| item(cell, "stone", 1));
+        inventory.set_items(&mut host, &stones.chain([item(3, "potion", 20), item(sword_cell, "sword", 1)]).collect::<Vec<_>>());
+        inventory.mark_new_item(&mut host, stone_cell);
+        assert!(!inventory.items.look_at(stone_cell), "{theme_name}: it is not new to this window");
+        // The same clicks do something on an item the window shows.
+        assert_eq!(click_slot(&mut host, &mut inventory, "weapon", PointerButton::Secondary), (vec![InventoryRequest::Act(InventoryAction::UseItem { cell: sword_cell })], false), "{theme_name}");
+        assert_eq!(click_slot(&mut host, &mut inventory, "weapon", PointerButton::Primary), (vec![], true), "{theme_name}");
+        click(&mut host, &mut inventory, EQUIPMENT_PAGE_BUTTON_IDS[2]);
+        for (_, id) in WORN_SLOTS.into_iter().filter(|(_, id)| id.starts_with("buffi-")) {
+            assert_eq!(shown(&mut host, &inventory, id, 0), None, "{theme_name}: {id}");
+            for button in [PointerButton::Primary, PointerButton::Secondary] {
+                assert_eq!(click_slot(&mut host, &mut inventory, id, button), (vec![], false), "{theme_name}: {id}");
+            }
+            assert_eq!(host.desktop.hovered_item_cell(), None, "{theme_name}: {id} has no item to tell about");
+            // Nothing can be put down there either, and what somehow came from there means nothing.
+            let (potion, slot) = (address(&host, &inventory, BAG_ID, 3), address(&host, &inventory, id, 0));
+            assert_eq!(inventory.cell_at(&host, slot), None, "{theme_name}: {id}");
+            for event in [
+                InterfaceEvent::ItemUsed(slot),
+                InterfaceEvent::ItemMoved { from: slot, to: potion, count: None },
+                InterfaceEvent::ItemMoved { from: potion, to: slot, count: None },
+                InterfaceEvent::ItemDroppedOutside { from: slot, count: None },
+                InterfaceEvent::ItemSplitRequested(slot),
+            ] {
+                assert_eq!(inventory.handle_event(&mut host, &event), None, "{theme_name}: {id}, {event:?}");
+            }
+        }
+    }
 }

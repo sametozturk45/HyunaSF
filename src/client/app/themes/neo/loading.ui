@@ -1,0 +1,14 @@
+// Yükleme ekranı, neo tema: altta ortada haritanın adı ve kor dolgulu gösterge.
+// Zorunlu: `progress` (dolan parça). İsteğe bağlı: `background` (her seferinde `picture-1` ... `picture-4` sınıflarından
+// birini alır), `percent`, `character-name`, `map-name`, `status`.
+window#loading {
+    image#background
+    panel#shade
+    image#logo
+    panel#bottom {
+        text#map-name
+        panel#traveller { panel.heading-line  text#character-name  panel.heading-line }
+        panel#track { panel#progress }
+        panel#below { text#status  text#percent }
+    }
+}

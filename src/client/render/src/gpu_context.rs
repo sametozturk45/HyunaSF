@@ -6,6 +6,8 @@
 
 use thiserror::Error;
 
+use crate::texture::GpuTexture;
+
 #[derive(Debug, Error)]
 pub enum GpuContextError {
     #[error("çizim yüzeyi oluşturulamadı: {0}")]
@@ -222,6 +224,17 @@ impl GpuContext {
 
     fn create_offscreen_texture(device: &wgpu::Device, size: SurfaceSize) -> wgpu::Texture {
         Self::create_target_texture(device, "offscreen color target", size, Self::OFFSCREEN_COLOR_FORMAT, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC)
+    }
+
+    /// The color texture (in the format every pass draws in) and the depth buffer of a picture that is drawn first and
+    /// shown by the interface afterwards. The size is held to what the device can make.
+    pub(crate) fn create_picture_textures(&self, size: SurfaceSize) -> (GpuTexture, wgpu::TextureView) {
+        let maximum_side = self.device.limits().max_texture_dimension_2d;
+        let size = SurfaceSize::new(size.width.clamp(1, maximum_side), size.height.clamp(1, maximum_side));
+        let texture = Self::create_target_texture(&self.device, "interface picture target", size, self.color_format, wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING);
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let memory_bytes = u64::from(size.width) * u64::from(size.height) * 4;
+        (GpuTexture { texture, view, width: size.width, height: size.height, memory_bytes }, Self::create_depth_view(&self.device, size))
     }
 
     fn create_depth_view(device: &wgpu::Device, size: SurfaceSize) -> wgpu::TextureView {

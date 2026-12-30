@@ -217,6 +217,11 @@ async fn connect_to_fake_db(
     let responder = db.clone();
     // The effects that were stored, by character: they come back with the next load.
     let mut stored_affects: std::collections::HashMap<u32, Vec<hyunasf_protocol::generated::common_packets::AffectElement>> = std::collections::HashMap::new();
+    // Where the characters were stored inside a private map or on the way to one, and where they come out: `x`, `y`, map, then
+    // the same of the exit. Other places are not kept: everybody starts at the same spot.
+    let mut stored_places: std::collections::HashMap<u32, [i32; 6]> = std::collections::HashMap::new();
+    // The costumes of the character list (body, hair, weapon) as they were stored, by character.
+    let mut stored_costumes: std::collections::HashMap<u32, [u32; 3]> = std::collections::HashMap::new();
     // The quest flags that were stored, by character and name: they come back too.
     let mut stored_quests: std::collections::BTreeMap<(u32, String, String), hyunasf_protocol::generated::tables::QuestTable> = std::collections::BTreeMap::new();
     // Where items lay and the sockets they had when they were saved, by item id: they come back with the next load too.
@@ -253,6 +258,8 @@ async fn connect_to_fake_db(
                     let (x, y) = if ask.login.to_text_lossy() == "faraway" { (9000, 9000) } else { (1000, 1000) };
                     account.players[0].x = x;
                     account.players[0].y = y;
+                    let costumes = stored_costumes.get(&account.players[0].id).copied().unwrap_or_default();
+                    [account.players[0].costume_armor, account.players[0].costume_hair, account.players[0].costume_weapon] = costumes;
                     let payload = if ask.login_key == 111 { Bytes::from(account.to_wire_bytes()) } else { Bytes::new() };
                     let header = if ask.login_key == 111 { db_to_game::LOGIN_SUCCESS } else { db_to_game::LOGIN_NOT_EXIST };
                     responder.route(DbFrame { header, handle: frame.handle, payload });
@@ -275,8 +282,13 @@ async fn connect_to_fake_db(
                     responder.route(DbFrame { header: db_to_game::PLAYER_CREATE_SUCCESS, handle: frame.handle, payload: Bytes::from(created.to_wire_bytes()) });
                 }
                 game_to_db::PLAYER_SAVE => {
+                    let table = PlayerTable::decode(&mut &frame.payload[..]).unwrap();
+                    if hyunasf_game_service::map_regions::is_instance(table.map_index) || stored_places.contains_key(&table.id) {
+                        stored_places.insert(table.id, [table.x, table.y, table.map_index, table.exit_x, table.exit_y, table.exit_map_index]);
+                    }
+                    stored_costumes.insert(table.id, [table.costume_armor, table.costume_hair, table.costume_weapon]);
                     if let Some(saves) = &saves {
-                        saves.send(PlayerTable::decode(&mut &frame.payload[..]).unwrap()).unwrap();
+                        saves.send(table).unwrap();
                     }
                 }
                 game_to_db::ITEM_SAVE => {
@@ -293,6 +305,11 @@ async fn connect_to_fake_db(
                 game_to_db::PLAYER_LOAD => {
                     let request = PlayerLoadPacket::decode(&mut &frame.payload[..]).unwrap();
                     let table = PlayerTable { id: request.player_id, name: FixedCString::from_text(if request.player_id == NEIGHBOUR_ID { NEIGHBOUR_NAME } else { "hero" }), level: 1, st: 6, ht: 4, dx: 3, iq: 3, hp: 760, sp: 260, x: 1000, y: 1000, gold: if request.player_id == NEIGHBOUR_ID { NEIGHBOUR_GOLD } else { 0 }, ..PlayerTable::default() };
+                    let mut table = table;
+                    if let Some(place) = stored_places.get(&request.player_id) {
+                        [table.x, table.y, table.map_index, table.exit_x, table.exit_y, table.exit_map_index] = *place;
+                    }
+                    [table.costume_armor, table.costume_hair, table.costume_weapon] = stored_costumes.get(&request.player_id).copied().unwrap_or_default();
                     let shoots = matches!(request.player_id, ARCHER_ID | CUTTHROAT_ID);
                     let table = if shoots { assassin_of_group(if request.player_id == ARCHER_ID { 2 } else { 1 }, table) } else { table };
                     responder.route(DbFrame { header: db_to_game::PLAYER_LOAD_SUCCESS, handle: frame.handle, payload: Bytes::from(table.to_wire_bytes()) });
@@ -394,6 +411,9 @@ async fn connect_to_fake_db(
         sessions: Arc::default(),
         regions: Arc::new(regions),
         locations,
+        map_instances: Arc::new(std::sync::Mutex::new(hyunasf_game_service::map_instances::MapInstances::new([1]))),
+        dungeon_runs: Arc::default(),
+        dungeons: Arc::default(),
         tables: Arc::default(),
         commands: Arc::default(),
         emotions: Arc::default(),

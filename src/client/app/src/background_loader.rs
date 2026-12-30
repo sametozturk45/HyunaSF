@@ -41,7 +41,7 @@ impl<Key: Copy + Eq + Hash + Send + 'static, Loaded: Send + 'static> BackgroundL
     /// Asks for `key`, unless it is on its way already. `false` when nobody is there to load it: the thread ended
     /// because `load` panicked.
     pub fn request(&mut self, key: Key) -> bool {
-        if self.thread.as_ref().is_none_or(JoinHandle::is_finished) {
+        if self.is_broken() {
             return false;
         }
         if self.pending.contains(&key) {
@@ -52,6 +52,11 @@ impl<Key: Copy + Eq + Hash + Send + 'static, Loaded: Send + 'static> BackgroundL
             self.pending.insert(key);
         }
         is_sent
+    }
+
+    /// Whether nobody is there to load anything any more: the thread ended because `load` panicked.
+    pub fn is_broken(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
     /// What has been loaded since the last call, in the order it was asked for. Never waits.

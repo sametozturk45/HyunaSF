@@ -236,6 +236,32 @@ pub fn visible_parts(worn: &WornLook, bare_body: u32, head: u32) -> [u32; 5] {
     parts
 }
 
+/// The costumes the character list shows (`costume_armor`, `costume_hair`, `costume_weapon` of the character's table):
+/// the item numbers of the costumes put on last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListedCostumes {
+    pub body: u32,
+    pub hair: u32,
+    pub weapon: u32,
+}
+
+impl ListedCostumes {
+    /// What the list shows once `worn` is worn (original `UseItemEx`: `SetPlayerCostumeArmor`, `SetPlayerCostumeHair`,
+    /// `SetPlayerCostumeWeapon`). An empty cell keeps the number, as in the original: a costume that was taken off stays
+    /// in the list until another one is put on.
+    ///
+    /// Not the original: it set the numbers in the double click only, even when the costume was refused. Here they
+    /// follow what is really worn, however it got there.
+    pub fn after_wearing(self, worn: &WornLook) -> Self {
+        let number = |costume: Option<&ItemTable>, sub_type: u32, listed: u32| costume.filter(|proto| is_costume(proto, sub_type)).map_or(listed, |proto| proto.vnum);
+        Self {
+            body: number(worn.costume_body, COSTUME_BODY, self.body),
+            hair: number(worn.costume_hair, COSTUME_HAIR, self.hair),
+            weapon: number(worn.costume_weapon, COSTUME_WEAPON, self.weapon),
+        }
+    }
+}
+
 /// Weapons, armor, unique items and costumes are the items this service can wear so far.
 pub fn is_equipment(proto: &ItemTable) -> bool {
     matches!(u32::from(proto.kind), ITEM_WEAPON | ITEM_ARMOR | ITEM_UNIQUE | ITEM_COSTUME)

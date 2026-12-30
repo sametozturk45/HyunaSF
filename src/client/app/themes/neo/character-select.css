@@ -1,0 +1,88 @@
+/* Karakter seçme ekranı (neo). Arka plan yerel üretimdir (demirhane salonu, taş kürsü); karakter kürsünün üstünde durur. */
+#character-select { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #100c09; }
+#background { position: absolute; left: 0; top: 0; width: 100%; height: 100%; image: "theme:neo/assets/select-background.jpg"; image-fit: cover; }
+#shade { position: absolute; left: 0; bottom: 0; width: 100%; height: 30%; background: #100c0900 #100c09c0; pointer: none; }
+/* Karakteri oyun buraya çizer: yukarıdan aşağıya 2,5 metre görünür. Alt pay yüzdedir ki ayaklar her pencere boyunda resimdeki kürsüye bassın. Ekran kadar geniştir ki kanat ve silah kesilmesin. */
+#character-preview { position: absolute; left: 0; top: 0; bottom: 12.5%; width: 100%; height: auto; content: character-preview; pointer: none; }
+#exit-button { position: absolute; right: 18; top: 18; }
+
+/* Bildirim karakterin başının üstünde durur; sözü yokken zemini de yoktur. */
+#notice { position: absolute; left: 50%; top: 18; width: 420; height: 44; margin: 0 0 0 -210; padding: 0 14; text-align: center center; text-wrap: wrap; line-height: 16; }
+#notice.told { background: #171514e8; radius: 4; border-color: $stroke; }
+#notice.problem { border-color: #a5483a; text-color: #f0907c; }
+
+/* Panolar pencere gibi görünür ama taşınmaz. */
+#characters-panel { left: 32; top: 50%; width: 276; margin: -222 0 0 0; gap: 12; padding: 18; drag: none; }
+.heading { direction: row; align: center; gap: 10; height: 22; }
+/* Dört yer: 4 x (86 + 6). */
+#characters { height: 368; }
+.place { width: 100%; height: 86; margin: 0 0 6 0; padding: 0 12 0 6; gap: 12; direction: row; align: center; background: $surface-inset; radius: 3; border-color: #44362a; }
+.place:hover { background: $surface-raised; border-color: #a27a45; }
+.place:pressed { background: #4c3028; }
+.place.chosen { background: #632a25; border-color: #d2a258; }
+.portrait-well { width: 58; height: 74; justify: center; align: center; background: #0b0908; radius: 3; border-color: #44362a; pointer: none; }
+.chosen .portrait-well { border-color: #d2a258; }
+.portrait { width: 55; height: 71; pointer: none; }
+.race-0 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/0.png"; }
+.race-1 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/1.png"; }
+.race-2 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/2.png"; }
+.race-3 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/3.png"; }
+.race-4 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/4.png"; }
+.race-5 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/5.png"; }
+.race-6 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/6.png"; }
+.race-7 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/7.png"; }
+/* Lycan'ın büyük portresi yoktur; karakter penceresindeki küçük yüzü kendi boyunda durur. */
+.race-8 .portrait { width: 48; height: 48; image: "icon/face/wolfman_m.tga"; }
+.plus { font-size: 26; text-color: #85765f; }
+.free-slot:hover .plus { text-color: $mint; }
+.place-texts { grow: 1; basis: 0; direction: column; gap: 6; pointer: none; }
+.place .name { font-size: 15; }
+.free-slot .name { text-color: #85765f; }
+.chosen .name, .free-slot:hover .name { text-color: #f5e6c4; }
+.level-row { direction: row; gap: 5; pointer: none; }
+.level-caption { font-size: 11; text-color: $muted; }
+.chosen .level-caption { text-color: #dcc6a4; }
+.place .level { font-size: 11; text-color: $mint; }
+.place .key { position: absolute; right: 9; top: 7; font-size: 10; text-color: $gold; }
+
+#side { position: absolute; right: 32; top: 50%; width: 292; margin: -222 0 0 0; direction: column; gap: 12; pointer: none; }
+#side .window { position: flow; width: 100%; drag: none; }
+#side #details { gap: 9; padding: 18 22; }
+#name { align-self: center; font-size: 21; text-color: #f5e6c4; }
+#job { align-self: center; text-color: $gold; }
+/* Ortak sınıf satır içindir (büyür); alt alta dizilen levhada çizgi bütün eni kaplar. */
+.wide { grow: 0; basis: auto; width: 100%; margin: 3 0; }
+.fact, .statistic { direction: row; align: center; height: 18; gap: 10; }
+.fact { justify: between; }
+.fact-name { text-color: $muted; }
+.empire-1 { text-color: #ee8a78; }
+.empire-2 { text-color: #ecc76a; }
+.empire-3 { text-color: #8fb4ea; }
+.statistic .fact-name { width: 32; }
+.track { grow: 1; basis: 0; height: 11; padding: 2; background: #0b0908; radius: 3; border-color: $stroke; }
+.fill { width: 100%; height: 100%; radius: 1; fill-axis: horizontal; }
+#vitality-gauge { background: #d9553f #7d2219; }
+#intelligence-gauge { background: #6f9fd0 #2f5078; }
+#strength-gauge { background: #e2a24d #8a541c; }
+#dexterity-gauge { background: #a3c36c #4f6d2c; }
+.value { width: 24; text-align: end; text-color: #f5e6c4; }
+#delete-button { align-self: center; min-width: 132; margin: 6 0 0 0; }
+
+/* Silme sorusu, o sırada devre dışı olan başlama düğmesinin üstüne açılır: alçak pencerede de sığar. */
+#delete-panel { left: 50%; bottom: 26; width: 340; margin: 0 0 0 -170; gap: 8; padding: 16 22 18 22; drag: none; }
+#delete-question { width: 100%; text-wrap: wrap; line-height: 16; text-color: #f5e6c4; }
+.field-label { font-size: 11; text-color: $gold; }
+#delete-code { width: 100%; height: 34; padding: 0 11; background: $surface-inset; radius: 3; border-color: $stroke; font-size: 14; text-align: start center; text-color: #ffffff; caret-color: $mint; }
+#delete-code:hover { border-color: #a27a45; }
+#delete-code:focus { background: #1d1611; border-color: $mint; }
+#delete-accept { background: #7a3128 #541f1b; border-color: #a5483a; }
+#delete-accept:hover { background: #94402f #6b2921; border-color: #f0907c; }
+#delete-accept:pressed { background: $mint; border-color: $mint; }
+
+#start-button { position: absolute; left: 50%; bottom: 34; width: 230; height: 46; margin: 0 0 0 -115; justify: center; align: center; background: #7a3128 #541f1b; radius: 4; border-color: #d2a258; shadow: #050404c9 18 0 4; }
+#start-button text { font-size: 17; text-color: #f5e6c4; }
+#start-button:hover { background: #94402f #6b2921; border-color: #f0c884; }
+#start-button:hover text { text-color: #ffffff; }
+#start-button:pressed { background: $mint; border-color: $mint; }
+#start-button:pressed text { text-color: #201811; }
+#start-button:disabled { opacity: 0.45; }

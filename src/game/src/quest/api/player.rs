@@ -57,10 +57,7 @@ pub fn register(lua: &Lua, context: &Rc<RefCell<QuestContext>>) {
     define_getter(lua, context, &["pc.is_gm"], |access| Reading::Flag(access.character.gm_level().is_game_master()));
     define_getter(lua, context, &["pc.get_gm_level"], |access| Reading::Number(f64::from(access.character.gm_level().0)));
     define_getter(lua, context, &["pc.get_skill_group"], |access| Reading::Number(f64::from(access.character.skill_group_index())));
-    define_getter(lua, context, &["pc.get_map_index"], |access| {
-        let (x, y, _) = access.character.position();
-        Reading::Number(f64::from(access.regions.map_index_at(x, y)))
-    });
+    define_getter(lua, context, &["pc.get_map_index"], |access| Reading::Number(f64::from(access.character.map_index())));
     define_getter(lua, context, &["pc.getx", "pc.get_x"], |access| Reading::Number(f64::from(access.character.position().0)));
     define_getter(lua, context, &["pc.gety", "pc.get_y"], |access| Reading::Number(f64::from(access.character.position().1)));
     define_getter(lua, context, &["pc.is_dead"], |access| Reading::Flag(access.character.vitals.is_dead()));

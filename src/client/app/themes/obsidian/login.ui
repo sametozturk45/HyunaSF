@@ -1,0 +1,51 @@
+// Giriş ekranı, obsidian tema: solda giriş camı, sağda üst üste kanallar ve kayıtlı hesaplar (ikişer sütun).
+// Zorunlu: `account`, `password`, `login-button`, `notice`, `channels` (şablon `channel`), `saved-accounts` (şablonlar
+// `saved-account`, `free-place`). İsteğe bağlı: `cancel-button` (yalnız bağlanırken görünür), `exit-button`. `server-name` yok: adı logo söyler.
+window#login {
+    image#background
+    panel#shade
+    image#logo
+    button#exit-button.chip { text "@LOGIN_EXIT" }
+    panel#login-row {
+        panel#login-panel.window {
+            text.window-title "Giriş"
+            panel.header-divider
+            text.section-label "@LOGIN_ID"
+            input#account
+            text.section-label "@LOGIN_PASSWORD"
+            input#password
+            text#notice
+            button#login-button.chip-primary { text "@LOGIN_CONNECT" }
+            button#cancel-button.chip { text "Vazgeç" }
+        }
+        panel#choices {
+            panel#channels-panel.window {
+                text.window-title "Kanal"
+                panel.header-divider
+                list#channels {
+                    button.channel {
+                        panel.light
+                        panel.channel-texts {
+                            text.name
+                            panel.channel-state { text.delay  text.state }
+                        }
+                    }
+                }
+            }
+            panel#accounts-panel.window {
+                text.window-title "Kayıtlı Hesaplar"
+                panel.header-divider
+                list#saved-accounts {
+                    panel.saved-account.place {
+                        button.use-account { text.key  text.name }
+                        button.delete-account.close-button { tooltip "Kayıtlı hesabı sil" }
+                    }
+                    panel.free-place.place {
+                        text.key  text.name "Boş"
+                        button.save-account.raise-button { tooltip "Yazılan hesabı buraya kaydet" }
+                    }
+                }
+            }
+        }
+    }
+}

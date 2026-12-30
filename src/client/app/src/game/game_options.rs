@@ -4,17 +4,20 @@ use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 
-use super::network::{Credentials, ServerAddress};
+use super::network::Credentials;
 use super::screens::dialog_screen::DialogAnswer;
 use super::scripted_input::{InputStep, parse_input_script};
+use super::server_list::{AddressOverrides, ServerList};
 use crate::client_settings::{ClientSettings, SettingsFile};
 use crate::command_line::parse_size;
+use crate::saved_accounts::AccountsFile;
 
 pub const USAGE: &str = "kullanım: hyunasf-app [--login <hesap> --password <şifre>] [--slot <no>] [--host <adres>] [--auth-port <port>] [--channel-port <port>] [--size <genişlik>x<yükseklik>] [--interface-scale <ölçek>] [--theme <ad>] [--watch-theme] [--settings <dosya>]
                     [--screenshot <dosya.png> [--seconds <süre>] [--walk <dx>,<dy>] [--say <metin>] [--zoom <adım>] [--attack] [--pickup] [--inventory] [--character] [--next-theme] [--use-item <hücre>] [--use-skill <beceri>] [--drop-item <hücre> [--drop-answer <drop|destroy|cancel>]] [--pointer <x>,<y>] [--input <adımlar>]]
   --login, --password  giriş ekranını atlayıp bu hesapla bağlanır
   --slot               karakter seçim ekranını atlayıp bu sıradaki (0'dan başlar) karakterle oyuna girer
-  --host               sunucu adresi (varsayılan 127.0.0.1), --auth-port 30001, --channel-port 30003
+  --host               sunucu listesindeki adresin yerine geçer; --auth-port giriş sunucusunun, --channel-port kanalın portu
+                       (liste: ayar dosyasının yanındaki servers.conf, yoksa client'ın içindeki)
   --size               pencere / görüntü boyutu (varsayılan 1600x1080)
   --interface-scale    arayüz ölçeği (1, 1.5, 2...); verilmezse ekranın ölçeği (oyunda Ctrl + / Ctrl - / Ctrl 0)
   --theme              arayüz teması: tema klasöründeki bir klasörün adı (verilmezse son seçilen, o da yoksa classic;
@@ -23,7 +26,7 @@ pub const USAGE: &str = "kullanım: hyunasf-app [--login <hesap> --password <şi
                        ekran görüntüsü kipinde yalnız bu seçenek verilirse ayar okunur ve yazılır
   --watch-theme        tema dosyaları değişince arayüzü oyun açıkken yeniler (tema geliştirirken)
   --screenshot         pencere açmadan oyuna girer, --seconds saniye (varsayılan 3) bekler, tek kare çizip PNG yazar;
-                       --login, --password ve --slot gerekir
+                       --login, --password ve --slot verilmezse oyuna girmez, giriş ekranını çizer (--input orada uygulanır)
   --walk               ekran görüntüsü kipinde karakteri bulunduğu yerden dx,dy santimetre ötedeki noktaya yürütür
   --say                ekran görüntüsü kipinde oyuna girince bu metni sohbete yazar (/ ile başlayan komutlar dahil)
   --zoom               ekran görüntüsü kipinde kamerayı bu kadar tekerlek adımı yakınlaştırır (eksi: uzaklaştırır)
@@ -47,6 +50,10 @@ pub const USAGE: &str = "kullanım: hyunasf-app [--login <hesap> --password <şi
 /// The theme the interface starts with when neither `--theme` nor the settings name one (a folder of the themes
 /// folder).
 pub const DEFAULT_THEME_NAME: &str = "classic";
+
+/// The files beside the settings file: the saved accounts, and a server list that replaces the built-in one.
+const ACCOUNTS_FILE_NAME: &str = "accounts.conf";
+const SERVERS_FILE_NAME: &str = "servers.conf";
 
 /// Size of the game's window (and of a screenshot run's picture) when `--size` is not given.
 pub const DEFAULT_WINDOW_SIZE: (u32, u32) = (1600, 1080);
@@ -90,7 +97,8 @@ pub struct ScreenshotRun {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct GameOptions {
-    pub address: ServerAddress,
+    /// What `--host`, `--auth-port` and `--channel-port` put in place of the server list's.
+    pub address: AddressOverrides,
     /// `None` shows the login screen.
     pub credentials: Option<Credentials>,
     /// `None` shows the character selection screen.
@@ -113,7 +121,7 @@ impl GameOptions {
     /// Parses the arguments after the program name.
     pub fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Self> {
         let mut arguments = arguments.into_iter();
-        let mut address = ServerAddress::default();
+        let mut address = AddressOverrides::default();
         let (mut login, mut password, mut slot, mut size, mut interface_scale) = (None, None, None, DEFAULT_WINDOW_SIZE, None);
         let (mut theme_name, mut watch_theme, mut settings_path) = (None, false, None);
         let (mut screenshot_path, mut seconds, mut walk_offset, mut chat_line, mut zoom_notches, mut attack, mut pickup, mut open_inventory, mut open_character, mut switch_theme, mut use_item_cell, mut use_skill_vnum, mut drop_item_cell, mut drop_answer, mut pointer, mut input_steps) = (None, Self::DEFAULT_SCREENSHOT_SECONDS, None, None, 0.0, false, false, false, false, false, None, None, None, None, None, Vec::new());
@@ -144,9 +152,9 @@ impl GameOptions {
                 "--login" => login = Some(value()?),
                 "--password" => password = Some(value()?),
                 "--slot" => slot = Some(value()?.parse().context("--slot bir sayı olmalı")?),
-                "--host" => address.host = value()?,
-                "--auth-port" => address.auth_port = value()?.parse().context("--auth-port bir port numarası olmalı")?,
-                "--channel-port" => address.channel_port = value()?.parse().context("--channel-port bir port numarası olmalı")?,
+                "--host" => address.host = Some(value()?),
+                "--auth-port" => address.auth_port = Some(value()?.parse().context("--auth-port bir port numarası olmalı")?),
+                "--channel-port" => address.channel_port = Some(value()?.parse().context("--channel-port bir port numarası olmalı")?),
                 "--size" => size = parse_size(&value()?)?,
                 "--screenshot" => screenshot_path = Some(PathBuf::from(value()?)),
                 "--seconds" => seconds = value()?.parse().context("--seconds bir sayı olmalı")?,
@@ -173,8 +181,8 @@ impl GameOptions {
             _ => bail!("--login ve --password birlikte verilmeli"),
         };
         let screenshot = screenshot_path.map(|path| ScreenshotRun { path, seconds, walk_offset, chat_line, zoom_notches, attack, pickup, open_inventory, open_character, switch_theme, use_item_cell, use_skill_vnum, drop_item_cell, drop_answer, pointer, input_steps });
-        if screenshot.is_some() && (credentials.is_none() || slot.is_none()) {
-            bail!("--screenshot için --login, --password ve --slot gerekir");
+        if screenshot.is_some() && credentials.is_some() != slot.is_some() {
+            bail!("--screenshot ya --login, --password ve --slot ile (oyun) ya da hiçbiri olmadan (giriş ekranı) kullanılır");
         }
         Ok(Self { address, credentials, slot, size, interface_scale, theme_name, settings_path, watch_theme, screenshot })
     }
@@ -187,6 +195,22 @@ impl GameOptions {
             (Some(path), _) => Some(SettingsFile::new(path.clone())),
             (None, Some(_)) => None,
             (None, None) => SettingsFile::discover(),
+        }
+    }
+
+    /// Where this run keeps the saved accounts: beside its settings, or nowhere like them.
+    pub fn accounts_file(&self) -> Option<AccountsFile> {
+        self.settings_file().map(|settings_file| AccountsFile::new(settings_file.beside(ACCOUNTS_FILE_NAME)))
+    }
+
+    /// The server list of this run, without the command line's changes: the player's own beside the settings when there
+    /// is one, otherwise the one built into the client.
+    pub fn server_list(&self) -> Result<ServerList> {
+        let Some(path) = self.settings_file().map(|settings_file| settings_file.beside(SERVERS_FILE_NAME)) else { return Ok(ServerList::built_in()) };
+        match std::fs::read_to_string(&path) {
+            Ok(text) => ServerList::parse(&text).with_context(|| format!("sunucu listesinde hata: {}", path.display())),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(ServerList::built_in()),
+            Err(error) => Err(error).with_context(|| format!("sunucu listesi okunamadı: {}", path.display())),
         }
     }
 

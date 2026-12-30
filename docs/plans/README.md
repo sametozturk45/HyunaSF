@@ -2,7 +2,7 @@
 
 Bu klasör, 2026-12-17'de PureKit görev tahtasına yazılan işler (Sprint 1 + birikim, 76 kart) **bittikten sonra** ne
 yapılacağını anlatır. Tahtadaki kartlar ayrıntısı bugün bilinen işlerdir; buradaki planlar ise büyük ve henüz karta
-bölünmemiş dört alanı kapsar. Her plan, ilgili ajanların okuyup kendi başlarına ilerleyebileceği ayrıntıdadır.
+bölünmemiş alanları kapsar. Her plan, ilgili ajanların okuyup kendi başlarına ilerleyebileceği ayrıntıdadır.
 
 | Plan | Kapsam | Başlıca sahipler |
 |---|---|---|
@@ -11,6 +11,7 @@ bölünmemiş dört alanı kapsar. Her plan, ilgili ajanların okuyup kendi baş
 | [quest-functions.md](quest-functions.md) | Quest betiklerinin çağırdığı ama sunucuda yazılmamış fonksiyonlar | Files Geliştirici (+ Tool Geliştirici) |
 | [apply-random.md](apply-random.md) | Rastgele temel efsun (`APPLY_RANDOM`): Yılan silah / zırh / eldivenleri, Yohara eldiven / takı / tılsım / kalkan / kemerleri; eksik efsun tipleri (2026-12-21) | Files Geliştirici + DB Admin + Tool Geliştirici + Client Geliştirici |
 | [weapon-elements.md](weapon-elements.md) | Silaha element basma (2026-12-27) | Files Geliştirici + DB Admin + Tool Geliştirici + Client Geliştirici |
+| [dungeons.md](dungeons.md) | Zindanlar ve ayrı harita örnekleri: tasarım onaylandı (2026-12-30) | Files Geliştirici + Client Geliştirici |
 | [remaining-systems.md](remaining-systems.md) | Zindanlar, binek, evcil hayvan, ejderha taşı, kuşak, PvP, savaş haritaları, etkinlikler ve diğer taşınmamış sistemler | Files Geliştirici + Client Geliştirici |
 
 ## Başlamadan önce: neredeyiz?

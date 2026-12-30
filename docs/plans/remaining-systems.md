@@ -75,6 +75,8 @@ Her sistem aynı kalıpla dilimlenir ("Özellik portlama" becerisi):
 
 ## Ayrı harita örnekleri (zindanlar için ön çalışma)
 
+**Tasarım onaylandı (2026-12-30): [dungeons.md](dungeons.md).**
+
 Zindanlar, aynı haritanın oyuncu grubuna özel kopyalarını (instance) ister. Bugün `world.rs` ve `population.rs` harita
 başına tek bir dünya tutar (`map_index`). Zindan diliminden önce bir tasarım kartı gerekir: örnek kimliği (orijinal
 `map_index` × 10000 + numara kuralı), örneğin yaratılması / yok edilmesi, örneğe özel canavar yerleşimi

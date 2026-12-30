@@ -1,0 +1,49 @@
+// Giriş ekranı, modern tema. ELLE YAZILMIŞ.
+// Zorunlu: `account`, `password`, `login-button`, `notice`, `channels` (şablon `channel`), `saved-accounts` (şablonlar
+// `saved-account`, `free-place`). İsteğe bağlı: `cancel-button` (yalnız bağlanırken görünür), `exit-button`, `server-name`.
+window#login {
+    image#background
+    panel#shade
+    image#logo
+    button#exit-button.chip { text "@LOGIN_EXIT" }
+    panel#login-row {
+        panel#accounts-panel.window.side {
+            text.window-title "Kayıtlı Hesaplar"
+            panel.divider { image.line-left  image.gem  image.line-right }
+            list#saved-accounts {
+                panel.saved-account.place {
+                    button.use-account { text.key  text.name }
+                    button.delete-account.close-button { tooltip "Kayıtlı hesabı sil" }
+                }
+                panel.free-place.place {
+                    text.key  text.name "Boş"
+                    button.save-account.raise-button { tooltip "Yazılan hesabı buraya kaydet" }
+                }
+            }
+        }
+        panel#login-panel.window {
+            image.corner.corner-top-left  image.corner.corner-top-right  image.corner.corner-bottom-left  image.corner.corner-bottom-right
+            text#server-name
+            panel.divider { image.line-left  image.gem  image.line-right }
+            text.section-title "@LOGIN_ID"
+            input#account
+            text.section-title "@LOGIN_PASSWORD"
+            input#password
+            text#notice
+            button#login-button.chip.primary { text "@LOGIN_CONNECT" }
+            button#cancel-button.chip { text "Vazgeç" }
+        }
+        panel#channels-panel.window.side {
+            text.window-title "Kanal"
+            panel.divider { image.line-left  image.gem  image.line-right }
+            list#channels {
+                button.channel {
+                    panel.light
+                    text.name
+                    text.delay
+                    text.state
+                }
+            }
+        }
+    }
+}

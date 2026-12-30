@@ -113,8 +113,8 @@ Görünüm özellikleri (`paint.rs`; bir parçada çizim sırası da budur):
 | `frame-edges` | 4 resim ya da `none` (üst, sağ, alt, sol) | köşelerin arasında kenar boyunca döşenir |
 | `frame-fill` | resim ya da renk | köşe ve kenarların bıraktığı alana döşenir (renkse doldurulur) |
 | `image` | resim yolu | dikdörtgene gerilir |
-| `image-fit` | `stretch` (varsayılan), `tile`, `tile-up` | `tile`: resim kendi boyunda, sol üst köşeden döşenir; `tile-up`: sol alt köşeden yukarı doğru (alttan dolan gösterge) |
-| `content` | bir ad (`mini-map`, `area-map`) | parçanın içini oyun çizer (zeminin ve resmin üstüne, parçanın çerçevesine kesilerek); bkz. "Mini harita (U8g)". Stil en / boy vermezse (ya da `auto` derse) parça, mantığın bildirdiği içerik boyunu alır (`ScreenView::set_content_size`); bkz. "Büyük harita (U8g-3)" |
+| `image-fit` | `stretch` (varsayılan), `cover`, `tile`, `tile-up` | `tile`: resim kendi boyunda, sol üst köşeden döşenir; `tile-up`: sol alt köşeden yukarı doğru (alttan dolan gösterge); `cover`: resim oranını koruyarak parçayı bütünüyle kaplar, taşan kenarları eşit kesilir (tam ekran arka plan) |
+| `content` | bir ad (`mini-map`, `area-map`, `character-preview`) | parçanın içini oyun çizer (zeminin ve resmin üstüne, parçanın çerçevesine kesilerek); bkz. "Mini harita (U8g)". Stil en / boy vermezse (ya da `auto` derse) parça, mantığın bildirdiği içerik boyunu alır (`ScreenView::set_content_size`); bkz. "Büyük harita (U8g-3)" |
 | `frame` | 4 sayı (sol üst sağ alt, resmin pikseliyle) | `image` tek resimden dokuz parçalı çerçevedir; kenarlar arayüz ölçeğiyle büyür |
 | `color` | renk | resimle çarpılır |
 | `opacity` | 0..1 | parçanın kendi çizdiklerini soldurur |
@@ -600,6 +600,12 @@ bırakılınca istek gitmez (sunucu zaten bir şey yapmıyor).
 **Düzeltilen hata:** eşya tablosunda bir satır bir vnum aralığını (taşın bütün seviyeleri) temsil edebilir; ipucu
 seviyeyi satırın vnum'undan okuduğu için hep "+0" yazardı. Artık eşyanın kendi vnum'undan okunur.
 
+**Düzeltilen hata (2026-12-30, kullanıcı bildirdi):** takılı taşlar envanterin "Buffi" sekmesinde de görünüyordu. Özgün
+numaralamada buffi'nin giyim yerleri (`WEAR_BUFFI_*`, 33..39) destelerin hücrelerinin (1112..1123, giyim yeri 32..43)
+üstüne düşer. Envanter penceresi bu hücreleri artık göstermez, yeni diye vurgulamaz ve `buffi-*` yuvalarıyla yapılan
+hiçbir şeyi (sağ tık, sürükleme, üstüne bırakma) isteğe çevirmez: taş oradan sorusuz sökülebiliyordu. Taş yalnız taş
+penceresinden, sorarak çıkar. Sunucuya yardımcı (buffi) gelirse eşyalarına başka hücreler gerekir.
+
 Kod: saf `game/dragon_soul.rs`, `game/dragon_soul_refinement.rs`; ekranlar `screens/dragon_soul_screen.rs`,
 `dragon_soul_refine_screen.rs`, `dragon_soul_question.rs`, `alchemy_items.rs`; paketler `core/src/session.rs`
 (`send_dragon_soul_refine`), `core/src/events.rs` (`DragonSoulRefineAnswer`).
@@ -697,7 +703,7 @@ Yeni bir ekran eklenince her temaya dosyaları yazılmalıdır (tema x sözleşm
 
 **Ayar dosyası** (`app/src/client_settings.rs`: `ClientSettings`, `SettingsFile`). `anahtar = değer` satırları, `#`
 yorum; anahtarlar `theme`, `interface-scale`, `left-mouse-button`, `right-mouse-button` (`move-and-attack`,
-`automatic-attack`, `camera`) ve `frame-rate-limit` (saniyede en çok kaç kare; satır yoksa ya da `0` ise sınır yok). Yer: `HYUNASF_SETTINGS_FILE`, yoksa
+`automatic-attack`, `camera`) ve `frame-rate-limit` (saniyede en çok kaç kare; satır yoksa ya da `0` ise sınır yok), `channel` (giriş ekranında seçilen kanalın numarası). Yer: `HYUNASF_SETTINGS_FILE`, yoksa
 `$XDG_CONFIG_HOME/hyunasf/client.conf` (`~/.config/hyunasf/client.conf`). Tema (`F6`) ya da ölçek (`Ctrl +` / `-` /
 `0`) her değiştiğinde yazılır (yanına yazılıp üzerine taşınır). Okuma hoşgörülüdür: bilinmeyen anahtar ve okunamayan
 değer atlanır. Öncelik: komut satırı (`--theme`, `--interface-scale`) > ayar dosyası > varsayılan (`classic`, ekranın
@@ -1231,6 +1237,74 @@ Sandığın içinde ne olduğunu gösterir ve yığından birden çok sandık a�
   tutamak ayrı parçalardır: tıklanan yer (22 piksel) görünen oluktan yüksektir. Sayfa düğmeleri tek sayfada yer tutmaz, sürgü uzar.
 * **Başsız doğrulama:** çıktı satırı `sandık: ...`; adım `press:control;right-click:x,y;release:control`. Önizlemede sürgü: `slide=amount-slider:0.5`.
 
+## Giriş ekranı (U19, 2026-12-30)
+
+Hesap ve şifre, kanal seçimi, kayıtlı hesaplar. Kaynak `intrologin.py` ve `uiscript/loginwindow.py`. Oyunun arayüzünden ayrı bir `InterfaceHost`'ta yaşar: biri görünürken öbürü ne çizilir ne girdi alır.
+
+| Parça | Yer |
+|---|---|
+| Ekran | `app/src/game/screens/login_screen.rs` (`login`) |
+| Kanallar, hesaplar, silme sorusu, tuşlar | `app/src/game/menu_interface.rs` (`MenuInterface`) |
+| Sunucu / kanal listesi | `app/src/game/server_list.rs`, liste `src/client/app/servers.conf` |
+| Kanal yoklaması | `app/src/game/channel_status.rs` (`ChannelProbe`) |
+| Kayıtlı hesaplar ve dosyası | `app/src/saved_accounts.rs`, `app/src/file_replacement.rs` |
+
+* **Kanallar:** `servers.conf` ikiliye gömülüdür; ayar dosyasının yanına konan `servers.conf` onun yerine geçer (biçim dosyanın başında). Hatalı dosya ekranda söylenir ve gömülü liste kullanılır.
+  Seçilen kanal ayar dosyasında (`channel`) kalır. `--host`, `--auth-port`, `--channel-port` listeyi ezer; listede olmayan kapı "Port N" adıyla eklenir.
+* **Açık / kapalı:** 15 saniyede bir her kanala bağlanılır ve el sıkışmanın ilk paketi beklenir (3 saniye). Yalnız kapıya bakmak yetmez: Docker, çekirdek daha açılmadan bağlantıyı kabul eder. Özgün
+  client'ın ayrı durum sorgusunu (`STATE_CHECKER`) sunucu işlemiyor; doluluk bu yüzden gösterilmez. Kapalı kanala giriş engellenmez.
+* **Kayıtlı hesaplar:** özgündeki gibi altı yer. Boş yerin düğmesi yazılı hesabı kaydeder, satıra tıklamak ya da `F1`-`F4` onunla girer, silme önce sorar. Dosya ayar dosyasının yanındaki
+  `accounts.conf`; `HYUNASF_SETTINGS_FILE` / `--settings` onun yerini de değiştirir. **Şifreler düz metindir** (özgün client da kayıt defterinde öyle tutar); dosyayı yalnız sahibi okuyabilir (0600).
+  Okunamayan dosyanın üzerine yazılmaz: o açılışta kaydedilenler yalnız bellekte kalır ve ekran bunu söyler.
+* **Bağlanırken** yalnız vazgeçme (`Esc` ya da düğme) ve çıkış çalışır. Oturum koparsa ya da giriş reddedilirse ekran nedenini yazar ve kanallar yeniden yoklanır.
+* **Özgünden farklar:** dil bayrakları yok; kayıtlı hesap kanal tutmaz, o an seçili kanala girer; yukarı / aşağı ok kanal değiştirir; vazgeçme düğmesi ve kanalın yanıt süresi eklendi.
+* **Tema:** `classic` elle yazıldı, yerleşim ve resimler özgün (arka plan ve logo dışında, aşağıda); resme gömülü yazılar İngilizcedir ("SELECT ACCOUNT" kanalların üstünde de yazar), boş yerin tik işareti özgünün kendi "ekle" resmidir. `modern` elle
+  yazıldı; logo ayın altında ayrı bir parçadır (`logo`), `server-name` panonun başlığı olarak kalır. `classic` ve `modern` 940 pikselden dar pencerede yan panelleri keser.
+  `neo` (Arayüz Tasarımcısı): tek ahşap pano, solda kayıtlı hesaplar, ortada giriş, sağda kanallar; 880 piksel geniştir. `obsidian` (Arayüz Tasarımcısı): solda giriş camı, sağda üst üste kanallar ve kayıtlı
+  hesaplar, ikişer sütun (`list` üstünde `display: grid; columns: 2`); 770 piksel geniştir. İkisi de altı kanala yer bırakır, `server-name` koymaz: adı logo söyler.
+* **Logo (karar, kullanıcı, 2026-12-30: Nidavelir adı ve logosu kalkıyor, sunucunun adı Hyuna):** `themes/{neo,obsidian,modern}/assets/logo.png`, turuncu HYUNA yazısı, arkasında dövme demir plaka; yıldırım yazıda değil plakanın kenarındadır (karar, kullanıcı, 2026-12-30). 760x360, 380x180 çizilir (2x'te keskin). Yazı ve plaka
+  yerel ComfyUI'de Flux.1 Schnell ile üretildi (iki varyasyondan kullanıcının seçtiği), arka planı silindi, kenar yıldırımı çizilerek eklendi. `classic` aynı dosyayı `modern`den okur, kendi kopyası yoktur
+  (araçların klasik tema testi `themes/classic` altında alt klasör beklemez). `classic`in özgün giriş resmi eski logoyu gömülü taşıdığından yerine özgün client'ın karakter seçme ekranının resmi kondu
+  (`select_interface/select_bg.png`: aynı manzara, logosuz ve savaşçısız); özgünden bilinçli farktır (kullanıcı kararı). `servers.conf` içindeki ad `Hyuna`dır; yalnız `modern` gösterir (`server-name`).
+* **Giriş görselleri:** `themes/{neo,obsidian,modern}/assets/login-background.jpg`, 1920x1080, yerel ComfyUI'de Flux.1 Schnell ile üretildi (`obsidian` ve `modern` 1344x768 üretilip büyütüldü): `neo` demirhane salonu, `obsidian` obsidyen mağara ve ışık halkası (logo halkanın
+  üstüne oturur), `modern` gece kalesi. PNG değil JPEG'dirler: tema resmi okuyucusu ikisini de alır, JPEG depoda çok daha az yer tutar. Bellekte her biri 8 MB'dir, yalnız seçili temanınki yüklenir.
+* **Başsız doğrulama:** `--login`, `--password`, `--slot` verilmeden `--screenshot` giriş ekranını çizer; çıktı satırları `menü: ...` (o an duran ekranın özeti; şifre yazılmaz) ve `ekran: ...`.
+
+## Karakter seçme ve yükleme ekranları (U20, 2026-12-30)
+
+Kaynak `introselect.py` + `root/uiscript/selectcharacterwindow.py` ve `introloading.py` + `uiscript/loadingwindow.py`. İkisi de giriş ekranıyla aynı `InterfaceHost`'ta (`MenuInterface`) yaşar; üçünden biri görünür (`MenuStage`).
+
+| Parça | Yer |
+|---|---|
+| Karakter seçme ekranı | `app/src/game/screens/character_select_screen.rs` (`character-select`) |
+| Yükleme ekranı | `app/src/game/screens/loading_screen.rs` (`loading`) |
+| Ekranlar arası geçiş, tuşlar | `app/src/game/menu_interface.rs` |
+| Karakterin durduğu sahne | `app/src/game/character_stage.rs`, `GameScene::stage_pieces`; kendi resmine çizim `Renderer::render_picture` (`PictureTarget`) |
+| Haritayı arka planda yükleme | `MapWorld::prepare_focus` / `prepared_share`, `GameScene::prepare_world` / `enter_world` |
+| Haritanın adı | `app/src/game/map_names.rs` (özgün `MINIMAP_ZONE_NAME_DICT`, 26 harita; adı olmayan haritada yazı boş kalır) |
+
+* **Yerler:** özgündeki gibi dört (sunucu beşincisini de tutabilir, gösterilmez). İlk dolu yer seçili gelir. Boş yer de seçilebilir; karakter oluşturma ekranı henüz olmadığını söyler. Karaktersiz hesap artık
+  geri çevrilmez, dört boş yer görür.
+* **Karakter:** oyun, `content: character-preview` isteyen parçaya karakteri zırhı, saçı, silahı ve kuşağıyla çizer; zemini saydamdır, arkasında temanın resmi görünür. Parçanın boyundan 2,5 metre görünür. Kostüm,
+  gizlediği parçanın önüne geçer. Kostüm silahı yoksa seçim ekranının kendi bekleyişini, varsa o silahın bekleyişini oynar. Binek ve evcil hayvan özgünde de gizlidir. Silah parıltısı çizilmez.
+* **Başla:** karakter "seçildi" hareketini oynar, 1 saniye sonra yükleme ekranı gelir (özgündeki süre). `--slot` beklemeden girer.
+* **Silme:** silme kodu (hesabın sosyal kimliğinin son 7 karakteri) aynı ekranda sorulur, yıldızla görünür ve gönderilince ekrandan silinir. Karakteri listeden yalnız sunucunun yanıtı kaldırır. Sunucu yanlış kod ile
+  uygun olmayan seviyeye aynı yanıtı verir, ekran ikisini birlikte söyler.
+* **Yükleme:** çubuk gerçektir: karakterin çevresindeki harita bloklarından yüklenenlerin payı. Bloklar arka planda yüklenir, ekran donmaz; o sırada gelen sunucu olayları karakter dünyaya girene kadar bekler.
+  Işınlanmada da bu ekran gelir. `Esc` giriş ekranına döner. Her yüklemede `background` parçası sıradaki `picture-1..4` sınıfını alır (özgünde dört resimden rastgele biri).
+* **Özgünden farklar:** mesajlar ayrı pencerede değil ekranda yazar; ok tuşları dört yeri de dolaşır; `1`-`4` (özgünde 1-3); oynama süresi dakika yerine "2 saat 5 dakika"; özgünün her yerdeki küçük silme
+  düğmesi yok (alttaki düğme seçili karakteri siler); ad değiştirme yok (sunucuda yok).
+* **Tema:** `modern` ve `classic` elle yazıldı. `classic` seçme ekranı özgün yerleşim ve resimlerdir (resme gömülü yazılar İngilizce). `classic` yükleme ekranı bilinçli farktır: özgün dört resim Metin2 logosu ve telif
+  satırı, boş gösterge resmi Nidavelir adı taşır; yerlerine giriş ekranındaki manzara, Hyuna logosu ve dolu göstergenin karartılmışı kondu.
+  `neo` (Arayüz Tasarımcısı): solda karakter panosu, sağda bilgi levhası; yükleme ekranında ortada kor dolgulu gösterge. `obsidian` (Arayüz Tasarımcısı): dört yer altta yan yana, bilgi camı sağ üstte; yükleme
+  ekranında harita adı solda, yüzde sağda, gösterge ekran boyunca. İkisinde de `details` panonun kendisidir (boş yerde boş çerçeve kalmaz), silme sorusu devre dışı kalan başlama düğmesinin üstüne açılır,
+  bildirim üstte ortadadır ve zemini yalnız `told` ile gelir. Lycan'ın portresi olmadığından karakter penceresindeki yüzü (`icon/face/wolfman_m.tga`) kullanılır.
+* **Görseller:** `themes/{neo,obsidian,modern}/assets/select-background.jpg` ve `loading-1..4.jpg`, 1920x1080, yerel ComfyUI'de Flux.1 Schnell ile üretildi, renkleri giriş görsellerine yaklaştırıldı. `neo` ve
+  `obsidian`da karakter resimdeki kürsüye basar: `character-preview`in alt payı bu yüzden yüzdedir (`12.5%`, `24%`); resim ya da pay değişirse öbürü de ayarlanmalıdır.
+* **Bilinen eksik (sunucu):** seçme ekranındaki kostüm, karakter oluşturulurken seçilendir; oyunda giyilen kostüm listeye yansımaz. Özgün sunucu giyilen kostümü karaktere yazar (`char_item.cpp` 2378-2394,
+  `SetPlayerCostumeArmor` / `Hair` / `Weapon`), Rust sunucu yazmıyor. Files Geliştirici'ye devredildi; client'ta değişiklik gerekmez.
+* **Başsız doğrulama:** giriş ekranı gibi, `--input` içinde hesap yazılıp `key:enter;wait:3` ile seçme ekranına gelinir; `menü:` satırı yerleri, seçimi ve bildirimi yazar. `--login` ile koşu bu ekranda durmaz.
+
 ## Fare düğmeleri (U8k, 2026-12-22)
 
 Ekran `mouse-buttons`, mantık `game/screens/mouse_buttons_screen.rs`; tuşların ne yaptığı `docs/client/game.md` "Fare
@@ -1739,6 +1813,21 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
       **Tema:** `neo` ve `obsidian` yazıldı (2026-12-30, Arayüz Tasarımcısı): önizleme 1x, 1,5x, 2x, 0 uyarı; oyunda başsız (50011): içerik ve ipucu iki temada, sürgü iki temada,
       3 sandıktan 2'sini açma `neo`da. **Doğrulanmadı (bu iki tema):** gerçek pencerede sürükleme; çok sayfalı sandık yalnız önizlemede.
       `classic` araçla üretildi (2026-12-30, Tool Developer): önizleme 1x ve 2x, tek ve çok sayfa, 0 uyarı; **doğrulanmadı:** oyunda ve gerçek pencerede.
+- [x] **U19 Giriş ekranı** (2026-12-30, Client Geliştirici): ayrıntı "Giriş ekranı (U19)"; kite `image-fit: cover` geldi. Doğrulama: birim testleri (altı kural bozuldu, testler yakaladı), clippy sıfır uyarı;
+      canlıda test hesabıyla, başsız: yanlış hesap, boş alanlar, kaydetme, `F1` ve tıklamayla giriş, oyuna giriş, vazgeçme, karakter listesinden `Esc` ile dönüş, silme sorusunun iki yanıtı, kanal seçiminin
+      kalması, tema değişimi; `classic` ve `modern` 1x ve 2x. **Doğrulanmadı:** gerçek pencerede fare ve klavye; ikinci kanala giriş (kapalıydı); oturum koparken görünen neden.
+      **Tema:** dört temada da var. `neo`, `obsidian` ve üç giriş görseli 2026-12-30 (Arayüz Tasarımcısı). Doğrulama: `cargo test -p hyunasf-app --lib` 667 test yeşil; önizleme ve oyunun kendisi başsız, canlı kanal
+      durumuyla: 1280x720, 1600x1080, 2x (2560x1440), `obsidian` 800x600; altı kanal, iki satırlık bildirim, bağlanırken, uyarı yok. **Doğrulanmadı:** gerçek pencerede fare; silme sorusunun bu iki temada giriş ekranı
+      üstündeki görünüşü.
+      **`modern` kalanları** (2026-12-30, Client Geliştirici): iki listeye de altı satır sığıyor (altıncı kanal kesiliyordu), logo ayrı parça olarak eklendi (`image#logo`). Doğrulama: 667 test yeşil; önizleme altı
+      kanal ve altı hesapla 1024x600, 1280x720 ve 2x, uyarı yok; oyunun kendisi başsız, canlı kanal durumuyla. **Doğrulanmadı:** gerçek pencerede fare.
+- [x] **U20 Karakter seçme ve yükleme ekranları** (2026-12-30, Client Geliştirici): ayrıntı "Karakter seçme ve yükleme ekranları (U20)". Doğrulama: clippy sıfır uyarı; workspace testleri 3031 yeşil, 70 atlandı, 1 kırmızı (tema sözleşmesi, `neo` / `obsidian` dosyaları gelince yeşile döner); kurallar bozuldu, testler yakaladı;
+      canlıda test hesabıyla, başsız (`modern`, `classic`): üç karakterli liste, seçim, boş yer, silme sorusunun açılması ve tema değişince kalması, `Esc` ile giriş ekranına dönüş, Başla → yükleme → oyun; başka haritaya ışınlanma (yükleme ekranı hedefin adıyla; aynı haritada açılmaz); önizleme
+      1x ve 1,5x. **Doğrulanmadı:** gerçek pencerede fare ve klavye; canlıda karakter silme (yıkıcı, yalnız sahte sunucuyla test edildi); karaktersiz hesap.
+      **Tema:** dört temada da var. `neo`, `obsidian` ve üç temanın görselleri 2026-12-30 (Arayüz Tasarımcısı). Doğrulama: `cargo test -p hyunasf-app --lib` 689 test yeşil; önizleme 1280x720, 1024x600, 800x600 ve 2x
+      (silme sorusu, boş yer, on iki harflik adlar, dört yükleme görseli), 0 uyarı; oyunun kendisi başsız, 1600x1080: üç temada seçme ve yükleme, `neo`da silme sorusunun açılması. **Doğrulanmadı (bu iki tema):**
+      gerçek pencerede fare; canlıda silme. `obsidian`da yalnız "W" gibi en geniş harflerden oluşan on iki harflik ad kartının kenarına değer.
+      **Açık:** karakter oluşturma ve krallık seçme ekranları.
 
 Paralel (tool-developer-nu0s):
 
@@ -1772,9 +1861,25 @@ orijinalde de hiç gösterilmez, dördüncü düğmenin işi yoktur); `equipment
 tablosunun ek parçası); kostüm `costume-body` `costume-hair` `costume-mount`
 `costume-sash` `costume-weapon`; parıltı `shining-weapon-1..3` `shining-armor-1..2`; buffi `buffi-body` `buffi-head`
 `buffi-weapon` `buffi-sash` `buffi-ring-1..3`. Bütün eşya slotları sözleşmededir (eksik olan tema reddedilir).
+`buffi-*` yuvaları hep boştur (2026-12-30): hücreleri takılı ejderha taşlarınındır (bkz. "Ejderha taşı ve arındırma").
 
 `sort-button` ipucu klasikte "Otomatik düzenle"dir (ad tablosunun `tooltip_texts` alanı): betikteki `ORGANIZE_ITEMS_BUTTON`
 anahtarı Türkçe metin dosyasında İngilizcedir (2026-12-27).
+
+Giriş ekranı (`login`, kaynak `loginwindow`, 2026-12-30), zorunlu: `account` ve `password` (metin kutuları), `login-button`, `notice` (yazı; sorun anlatırken `problem` sınıfı),
+`channels` (liste), `saved-accounts` (liste). `channels` satır şablonu `button.channel`: yazılar `.name` `.state` `.delay`; satır sınıfları `open` `closed` (ikisi de yoksa daha bilinmiyor) ve
+`chosen`. `saved-accounts` hep altı satırdır, şablonları `saved-account` (yazılar `.name` `.key`, düğmeler `.use-account` `.delete-account`) ve `free-place` (`.key`, düğme `.save-account`); `.key` ilk dört satırda
+`F1`-`F4`, sonrasında boş. Temanın bırakabilecekleri: `cancel-button` (yalnız bağlanırken görünür), `exit-button`, `server-name`. Silme sorusu `question` ekranıdır.
+
+Karakter seçme ekranı (`character-select`, kaynak `selectcharacterwindow`, 2026-12-30), zorunlu: `characters` (liste), `name`, `level`, `notice` (yazılar; `notice` söyleyecek sözü varken `told`, sorun anlatırken ayrıca
+`problem` sınıfı alır), `start-button`, `delete-button`, `delete-panel` (yalnız silme sorulurken görünür), içinde `delete-code` (metin kutusu), `delete-accept`, `delete-cancel`. `characters` hep dört satırdır, şablonları
+düğmedir: `button.character` (yazılar `.name` `.level` `.key`; satır sınıfı `race-0`..`race-8`: 0 / 4 savaşçı erkek / kadın, 5 / 1 ninja, 2 / 6 sura, 7 / 3 şaman, 8 lycan; portre bu sınıftan seçilir) ve `button.free-slot`
+(`.key`); seçili satırda `chosen`. Temanın bırakabilecekleri: `character-preview` (`content: character-preview`; karakteri oyun çizer, parçanın yüksekliği 2,5 metredir, geniş tutulmalı ki kanat ve silah kesilmesin,
+`pointer: none`), `details` (boş yerde gizlenir), yazılar `job` `guild` `play-time` `empire` (`empire-1..3` sınıfı) `delete-question`, dört değerin yazısı `vitality` `intelligence` `strength` `dexterity` ve göstergesi
+`...-gauge` (`fill-axis`; 90'da dolar), `exit-button` (giriş ekranına döner).
+
+Yükleme ekranı (`loading`, kaynak `loadingwindow`, 2026-12-30), zorunlu: `progress` (`fill-axis`). Temanın bırakabilecekleri: `background` (`picture-1`..`picture-4` sınıflarından birini alır), yazılar `percent`
+`character-name` `map-name` (boş olabilir) `status`.
 
 Fısıltı penceresi (`whisper`, kaynak `whisperdialog`, 2026-12-28), zorunlu: `whisper-window` (en ve boy yazılmaz ya da `auto`: mantık
 verir), `partner-name` (yazı), `address-input` (metin kutusu), `whisper-lines` (liste; satır şablonu `line`, `text-wrap: wrap`; satır rengini

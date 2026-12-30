@@ -14,8 +14,8 @@ Uygulama menüsü: **HyunaSF Client (Rust)** (`~/.local/share/applications/hyuna
 `build/release/hyunasf-app` ikilisini çalıştırır (kaynak değişince `cargo build --release -p hyunasf-app` gerekir),
 çıktısı `/tmp/hyunasf-rust-client.log` dosyasına gider.
 
-Sunucu varsayılanı yerel geliştirme yığınıdır (`127.0.0.1`, auth 30001, kanal 30003); `--host`, `--auth-port`,
-`--channel-port` ile değişir. Aynı hesap başka bir yerde (ör. Wine client) oyundaysa sunucu `ALREADY` ile reddeder.
+Sunucu ve kanallar `src/client/app/servers.conf` listesinden gelir (yerel geliştirme yığını); ayar dosyasının yanına konan
+`servers.conf` onun yerine geçer, `--host`, `--auth-port`, `--channel-port` ikisini de ezer (`docs/client/ui.md` "Giriş ekranı"). Aynı hesap başka bir yerde (ör. Wine client) oyundaysa sunucu `ALREADY` ile reddeder.
 
 Pencere açmadan otomatik deneme (tek kare PNG yazar; `--walk`, `--say`, `--zoom`, `--attack`, `--pickup` isteğe bağlı):
 
@@ -60,8 +60,9 @@ yerdeki bir eşyanın ekrandaki yerine tıklamanın onu bulup bulmadığını ya
 | Tekerlek | yakınlaş / uzaklaş |
 | `Enter` | sohbet penceresini açar; `Enter` satırı gönderir (pencere açık kalır), boş satırda `Enter` ya da `Esc` kapatır; `←` `→` `Home` `End` yazının içinde gezdirir, `Delete` / geri sil siler (ayrıntı `docs/client/ui.md` "Sohbet") |
 | `↑` / `↓` (sohbet satırı açıkken) | `↑` her basışta bir önceki gönderilen satırı getirir, `↓` ileri gelir; en yeniden sonra yazılmakta olan satıra döner. Geçmiş ışınlanınca, karakter değişince ve oyun kapanınca sıfırlanır (kullanıcı kararı, 2026-12-18) |
-| Giriş ekranı | `Tab` alan değiştirir, `Enter` giriş yapar |
-| Karakter listesi | yukarı / aşağı seçer, `Enter` oyuna girer |
+| Giriş ekranı | `Tab` alan değiştirir, `Enter` şifreye geçer ya da giriş yapar, `F1`-`F4` kayıtlı hesapla girer, `↑` / `↓` kanal seçer, `Esc` bağlanmaktan vazgeçer |
+| Karakter seçme ekranı | ok tuşları ve `1`-`4` yer seçer, `Enter` oyuna girer, `Esc` silme sorusunu kapatır, yoksa giriş ekranına döner |
+| Yükleme ekranı | `Esc` giriş ekranına döner |
 
 ## Katmanlar
 
@@ -605,8 +606,7 @@ ve uçan efektler aynı yolu kullanır (`LoadedEffect::draw`: önce parçacıkla
 
 ## Eksikler (bu aşamada)
 
-- Arayüz düz metin: giriş/karakter ekranı ve HUD. Gerçek pencereler R7'de.
-- Karakter oluşturma / silme ekranı yok; karaktersiz hesap girişte geri çevrilir.
+- Karakter oluşturma ve krallık seçme ekranı yok; seçme ekranı (U20) boş yerde bunu söyler.
 - Ekipman: zırh (gövde modeli + doku değişimleri), saç, silah ve kuşak çiziliyor, duruş ve koşu silahın hareket kümesinden gelir (`actor_catalog::player_look` → `hyunasf_assets::formats::character::appearance`). Dönüşüm, parıltı/yükseltme efektleri yok.
 - Beceriler kullanılıyor (karakter penceresinin beceri sayfasında ikona sağ tık; ayrıntı `docs/client/ui.md`
   "Beceriyi kullanma (U8c-1)"); becerilerin uçan nesneleri ("Uçan nesneler") ve efektleri ("Beceri efektleri") çiziliyor. Kazma ve balıkçılık hareketlerinin

@@ -287,6 +287,22 @@ fn a_picture_can_be_tiled_from_the_bottom_upwards() {
 }
 
 #[test]
+fn a_covering_picture_keeps_its_proportions_and_is_cut_off_at_the_part() {
+    // The part is 100 x 50 and the picture 128 x 32: as high as the part it is 200 wide, 50 too much on either side.
+    let sample = Sample::new("window#frame { image#wide }", "#wide { image: \"row\"; image-fit: cover; }", AREA);
+    let commands = paint_commands(&sample.input(1.0), &FixedSizes);
+    let [command] = &commands[..] else { panic!("one step: {commands:?}") };
+    assert_eq!((command.rectangle, command.clip), (LayoutRectangle { left: -40.0, top: 20.0, width: 200.0, height: 50.0 }, Some(AREA)));
+    assert_eq!(command.content, picture("row", false));
+    // A picture that is too high loses its upper and lower end; inside a list it is cut off at both.
+    let tall = Sample::new("window#frame { image#tall }", "#tall { image: \"column\"; image-fit: cover; }", AREA);
+    let list = LayoutRectangle { left: 0.0, top: 0.0, width: 60.0, height: 40.0 };
+    let clips = [None, Some(list)];
+    let commands = paint_commands(&PaintInput { clips: &clips, ..tall.input(1.0) }, &FixedSizes);
+    assert_eq!((commands[0].rectangle, commands[0].clip), (LayoutRectangle { left: 10.0, top: -155.0, width: 100.0, height: 400.0 }, Some(LayoutRectangle { left: 10.0, top: 20.0, width: 50.0, height: 20.0 })));
+}
+
+#[test]
 fn a_part_can_hold_what_the_program_draws() {
     let sample = Sample::new("window#frame { panel#map }", "#map { background: #000000; radius: 25; content: mini-map; }", AREA);
     let contents: Vec<PaintContent> = paint_commands(&sample.input(2.0), &FixedSizes).into_iter().map(|command| command.content).collect();

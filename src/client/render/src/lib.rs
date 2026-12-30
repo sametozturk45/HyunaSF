@@ -47,7 +47,7 @@ pub use grass::{GRASS_SIGHT_DISTANCE, GpuGrassInstances, GrassDraw, GrassView};
 pub use interface_pass::InterfaceImage;
 pub use mesh::{GpuMesh, MeshVertex};
 pub use particle::{CameraAxes, EffectCorner, EffectTriangles, ParticleBlend, ParticleBlendFactor, ParticleColorOperation, ParticleDraw, ParticleFacing, ParticleQuad};
-pub use renderer::{FrameOutcome, MeshMaterial, Renderer};
+pub use renderer::{FrameOutcome, MeshMaterial, PictureTarget, Renderer};
 pub use resource_factory::WorldResourceFactory;
 pub use shadow::ShadowView;
 pub use draw_list::{SkinnedMeshDraw, SurfaceShine};

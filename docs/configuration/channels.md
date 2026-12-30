@@ -54,6 +54,9 @@ Her normal kanal aynı harita setini (core1-3) çalıştırır: her kanal dünya
 
 ## Client tarafı (sunucu/kanal bölme)
 
+**Rust client:** `src/client/app/servers.conf` dosyasına `channel = <numara> <core1 portu> <ad>` satırı eklenir ve client yeniden derlenir; derlemeden denemek
+için aynı biçimde bir `servers.conf`, client ayar dosyasının yanına (`~/.config/hyunasf/`) konur. Aşağısı özgün (Wine) client içindir.
+
 Client kanal listesini kendi `serverinfo.py`'sinden alır (client paketinin içinde, `*.nid` arşivlerinde); her kanal
 için `ip` ve `tcp_port` girer. Kanal girişi **core1'in portudur**; haritalar arası geçişte diğer çekirdeklerin
 konumunu client'a game sunucusu verir (db'nin `DG_MAP_LOCATIONS` duyurusundan). Yeni bir kanalı oyuncuya

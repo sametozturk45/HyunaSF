@@ -61,8 +61,7 @@ pub fn register(lua: &Lua, context: &Rc<RefCell<QuestContext>>) {
         "party.get_member_pids",
         lua.native_values("party.get_member_pids", move |_, _| {
             let members = with_player(&members_context, |access| {
-                let (x, y, _) = access.character.position();
-                let map_index = access.regions.map_index_at(x, y);
+                let map_index = access.character.map_index();
                 let parties = access.parties.as_ref()?;
                 Some(parties.lock().expect("parties poisoned").members_on_map(access.character.player_id(), map_index))
             })?;

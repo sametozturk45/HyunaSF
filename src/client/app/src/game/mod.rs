@@ -32,6 +32,11 @@
 //! * [`mouse_controls`] (pure): what the mouse buttons do in the world: walk and attack, attack until it falls, turn the camera.
 //! * [`emotions`] (pure): the emotions a character can show, the command that asks for one and the server's answer.
 //! * [`quick_slots`] (pure): what the slots of the quick slot bar point at, and the bar's pages.
+//! * [`server_list`] (pure): the server the login screen logs in to and its channels.
+//! * [`channel_status`]: whether the channels are open, asked on a thread of its own.
+//! * [`character_stage`]: the character shown in the character selection.
+//! * [`map_names`] (pure): what the player calls a map.
+//! * [`menu_interface`]: the themed interface before the game (login, character selection, loading) and what it is about.
 //! * [`screens`]: the logic of the themed screens (inventory...); their look is in the theme files.
 //! * [`game_client`]: the screens (login, character selection, game) and the input that drives them.
 
@@ -42,6 +47,8 @@ pub mod actor_sight;
 pub mod archery;
 pub mod area_map;
 pub mod atlas;
+pub mod channel_status;
+pub mod character_stage;
 pub mod character_status;
 pub mod chat_history;
 pub mod chat_window;
@@ -62,6 +69,8 @@ pub mod ground_item_pose;
 pub mod item_bonus_texts;
 pub mod item_on_item;
 pub mod item_tooltip;
+pub mod map_names;
+pub mod menu_interface;
 pub mod mini_map;
 pub mod monster_elements;
 pub mod mouse_controls;
@@ -77,6 +86,7 @@ pub mod quest_log;
 pub mod quick_slots;
 pub mod screens;
 pub mod sent_flight;
+pub mod server_list;
 pub mod shop;
 pub mod shortcuts;
 pub mod skill_book;

@@ -2,9 +2,9 @@
 //! network thread, the scene and the player's input, and knows nothing about windows: the window shell (and the
 //! windowless screenshot run) feed it input and ask it to update and draw.
 //!
-//! The login and character screens are plain text for now. In the game the themed interface (`interface_host`,
-//! `screens`) lies over the world: the mouse and the Escape key are offered to it first, and the world acts only
-//! on what it leaves.
+//! Before the game there is the themed login screen (`menu_interface`); the character list is plain text for now. In the
+//! game the themed interface (`interface_host`, `screens`) lies over the world: the mouse and the Escape key are offered
+//! to it first, and the world acts only on what it leaves.
 
 use std::collections::HashSet;
 use std::num::NonZeroU32;
@@ -16,7 +16,6 @@ use hyunasf_client::chest::{ChestContents, ChestRequest};
 use hyunasf_client::events::{DragonSoulRefineAnswer, ItemPlace, QuickSlotContent, ServerEvent};
 use hyunasf_client::party::{PartyNotice, PartyRequest};
 use hyunasf_client::quest_script::QuestScript;
-use hyunasf_client::session::SelectPhaseInfo;
 use hyunasf_client::shop::ShopNotice;
 use hyunasf_client::storage::{StorageKind, StorageNotice};
 use hyunasf_client::trade::{Currency, TradeNotice, TradeRequest};
@@ -35,12 +34,16 @@ use super::frame_rate_counter::FrameRateCounter;
 use super::game_options::GameOptions;
 use super::game_scene::{GameScene, PlayerIntent};
 use super::mouse_controls::{MouseControls, MouseOrder, WorldButton};
-use super::network::{Credentials, NetworkCommand, NetworkEvent, NetworkLink, ServerAddress};
+use super::character_stage::StagedCharacter;
+use super::menu_interface::{MenuInterface, MenuRequest};
+use super::screens::loading_screen::LoadingProgress;
+use super::network::{Credentials, NetworkCommand, NetworkEvent, NetworkLink};
 use super::party::{INVITER_TOO_FAR_TEXT, LEADERSHIP_SKILL_VNUM, PartyChoice, PartyCommand, REQUEST_DENIED_KEY, is_inviter_near, wish_answer_line, wish_to_join_line};
 use super::player_movement::MovementIntent;
 use super::quest_dialogue::{DialogueAnswer, DialogueReply};
 use super::quick_slots::QUICK_SLOTS_PER_PAGE;
 use super::screens::ThemedScreen;
+use super::server_list::ServerList;
 use super::shop::{TradeMode, has_walked_away, refusal_text_key, sale_price_lines};
 use super::storage::{StorageCommand, closing_line};
 use super::trade::{LayingRefusal, OFFERED_ITEM_TEXT, OfferedItem, PARTNER_IS_BUSY_TEXT, PARTNER_TOO_FAR_TEXT, Trade, currency_name, is_within_reach, too_little_text};
@@ -92,10 +95,6 @@ const HUD_FONT_SIZE: f32 = 12.0;
 const TITLE_COLOR: [f32; 4] = [1.0, 0.85, 0.45, 1.0];
 const HINT_COLOR: [f32; 4] = [0.65, 0.7, 0.78, 1.0];
 const ERROR_COLOR: [f32; 4] = [1.0, 0.5, 0.45, 1.0];
-const SELECTED_COLOR: [f32; 4] = [0.55, 1.0, 0.6, 1.0];
-/// Longest account name and password the login packets carry (`LOGIN_MAX_LEN`, `PASSWD_MAX_LEN`).
-const MAXIMUM_LOGIN_LENGTH: usize = 30;
-const MAXIMUM_PASSWORD_LENGTH: usize = 16;
 /// What the chat says to a player who shouts again too soon.
 const SHOUT_REFUSAL_KEY: &str = "CHAT_SHOUT_LIMIT";
 /// Camera turn per pixel of mouse movement and zoom steps per wheel notch.
@@ -172,67 +171,22 @@ const ITEM_SALE_REFUSAL_KEY: &str = "SHOP_CANNOT_SELL_ITEM";
 /// How long a line about the interface (the new theme, the new scale, a theme's mistake) stays on the screen.
 const INTERFACE_NOTICE_SECONDS: f64 = 5.0;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum LoginField {
-    Login,
-    Password,
-}
-
-/// The two fields of the login screen.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LoginForm {
-    login: String,
-    password: String,
-    focus: LoginField,
-    /// Why the last attempt failed.
-    message: Option<String>,
-}
-
-impl LoginForm {
-    fn new(message: Option<String>) -> Self {
-        Self { login: String::new(), password: String::new(), focus: LoginField::Login, message }
-    }
-
-    fn focused_field(&mut self) -> (&mut String, usize) {
-        match self.focus {
-            LoginField::Login => (&mut self.login, MAXIMUM_LOGIN_LENGTH),
-            LoginField::Password => (&mut self.password, MAXIMUM_PASSWORD_LENGTH),
-        }
-    }
-
-    fn switch_field(&mut self) {
-        self.focus = if self.focus == LoginField::Login { LoginField::Password } else { LoginField::Login };
-    }
-}
-
-/// Appends the printable characters of `typed` to `field`, up to `maximum_length` characters.
-fn append_typed(field: &mut String, typed: &str, maximum_length: usize) {
-    for character in typed.chars().filter(|character| !character.is_control()) {
-        if field.chars().count() < maximum_length {
-            field.push(character);
-        }
-    }
-}
-
 /// The place of the character's own items that lies at `address` of one of the windows that show them.
 fn owned_place_at(item_windows: &ItemWindows<'_>, dragon_soul: Option<&DragonSoulScreen>, host: &InterfaceHost, address: CellAddress) -> Option<ItemPlace> {
     item_windows.cell_at(host, address).map(|cell| ItemPlace { window: INVENTORY as u8, cell }).or_else(|| dragon_soul?.place_at(host, address))
 }
 
 /// Where the client is between starting and playing.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Screen {
-    Login(LoginForm),
-    /// Waiting for the servers to accept the account.
+    /// The themed login screen; it and the others before the game belong to [`MenuInterface`].
+    Login,
+    /// Waiting for the servers to accept the account; the login screen is still there.
     Connecting,
-    CharacterSelection {
-        select: SelectPhaseInfo,
-        selected: usize,
-    },
-    /// The chosen character is being loaded.
-    Loading {
-        character_name: String,
-    },
+    /// The player chooses one of the account's characters.
+    CharacterSelection,
+    /// The surroundings of the chosen character are being loaded.
+    Loading,
     Playing,
 }
 
@@ -259,7 +213,9 @@ struct SheetWindows {
 
 pub struct GameClient {
     scene: GameScene,
-    address: ServerAddress,
+    /// The login screen, with the server and the saved accounts.
+    menu: MenuInterface,
+    is_exit_requested: bool,
     link: Option<NetworkLink>,
     screen: Screen,
     /// Skip the character list and play this slot (command line).
@@ -384,8 +340,17 @@ impl GameClient {
         let theme_name = options.starting_theme_name(&settings, &theme_library.as_ref().map(ThemeLibrary::theme_names).unwrap_or_default());
         let theme_directory = theme_library.as_ref().map(|library| library.theme_directory(&theme_name)).unwrap_or_default();
         let interface_texts = scene.interface_texts().map_err(|error| scene.problems.push(format!("{error:#}"))).unwrap_or_default();
+        // The player is told of a mistake in an own server list; the built-in one still lets them into the game.
+        let (mut servers, servers_problem) = options.server_list().map_or_else(|error| (ServerList::built_in(), Some(format!("{error:#}"))), |servers| (servers, None));
+        let asked_channel = servers.apply(&options.address);
+        let chosen_channel = asked_channel.or_else(|| servers.index_of(settings.channel_number?)).unwrap_or_default();
+        let mut menu = MenuInterface::open(theme_directory.clone(), interface_texts.clone(), servers, chosen_channel, options.accounts_file());
+        if let Some(problem) = servers_problem {
+            menu.tell(problem, true);
+        }
         let mut interface = InterfaceHost::new(theme_directory, interface_texts);
         if options.watch_theme {
+            menu.host.watch_theme_files();
             interface.watch_theme_files();
         }
         // First, so that it lies behind every window.
@@ -420,9 +385,10 @@ impl GameClient {
         let whispers = WhisperWindows::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let mut client = Self {
             scene,
-            address: options.address.clone(),
+            menu,
+            is_exit_requested: false,
             link: None,
-            screen: Screen::Login(LoginForm::new(None)),
+            screen: Screen::Login,
             automatic_slot: options.slot,
             held_keys: HashSet::new(),
             pointer_position: None,
@@ -487,6 +453,16 @@ impl GameClient {
 
     pub fn screen(&self) -> &Screen {
         &self.screen
+    }
+
+    /// Whether the player asked for the program to end.
+    pub fn is_exit_requested(&self) -> bool {
+        self.is_exit_requested
+    }
+
+    /// What the screen before the game shows, in one line for runs without a window.
+    pub fn menu_summary(&self) -> String {
+        self.menu.summary()
     }
 
     pub fn scene(&self) -> &GameScene {
@@ -616,7 +592,14 @@ impl GameClient {
     /// lacks a part a screen needs is refused and the theme in use stays.
     pub fn set_theme(&mut self, theme_name: &str) -> Result<()> {
         let library = self.theme_library.as_ref().context("tema klasörü bulunamadığı için tema değiştirilemiyor")?;
-        self.interface.set_theme_directory(library.theme_directory(theme_name))?;
+        let (theme_directory, previous_directory) = (library.theme_directory(theme_name), self.menu.host.theme_directory().to_owned());
+        self.menu.host.set_theme_directory(theme_directory.clone())?;
+        if let Err(error) = self.interface.set_theme_directory(theme_directory) {
+            // All or nothing: the login screen goes back to the theme that stays.
+            self.menu.host.set_theme_directory(previous_directory)?;
+            self.menu.theme_was_read();
+            return Err(error);
+        }
         self.theme_name = theme_name.to_owned();
         self.theme_was_read();
         self.remember_settings();
@@ -628,11 +611,11 @@ impl GameClient {
         self.frame_rate_limit
     }
 
-    /// Writes the theme, the scale, the mouse buttons' actions and the frame rate limit in use to the settings file, for the next run to start with. Failing to
+    /// Writes the theme, the scale, the mouse buttons' actions, the frame rate limit and the channel in use to the settings file, for the next run to start with. Failing to
     /// is no reason to disturb the game: the terminal is told.
     fn remember_settings(&self) {
         let Some(settings_file) = &self.settings_file else { return };
-        let settings = ClientSettings { theme_name: Some(self.theme_name.clone()), interface_scale: self.interface_scale, mouse_actions: self.mouse_controls.actions, frame_rate_limit: self.frame_rate_limit };
+        let settings = ClientSettings { theme_name: Some(self.theme_name.clone()), interface_scale: self.interface_scale, mouse_actions: self.mouse_controls.actions, frame_rate_limit: self.frame_rate_limit, channel_number: self.menu.chosen_channel_number().filter(|number| *number != 0) };
         if let Err(error) = settings_file.save(&settings) {
             eprintln!("uyarı: {error:#}");
         }
@@ -641,6 +624,7 @@ impl GameClient {
     /// After the theme's files were read: the screens write what they show into their new parts. A screen that
     /// could not be opened so far (its files had a mistake) gets another chance.
     fn theme_was_read(&mut self) {
+        self.menu.theme_was_read();
         if self.inventory.is_none() {
             self.inventory = InventoryScreen::open(&mut self.interface).ok();
         }
@@ -771,6 +755,9 @@ impl GameClient {
     /// Tells the player something about the interface for a few seconds (and whoever reads the terminal).
     fn notify_about_interface(&mut self, notice: String) {
         eprintln!("arayüz: {notice}");
+        if self.screen != Screen::Playing {
+            self.menu.tell(notice.clone(), false);
+        }
         self.interface_notice = Some((notice, self.scene.now() + INTERFACE_NOTICE_SECONDS));
     }
 
@@ -794,7 +781,9 @@ impl GameClient {
             return;
         }
         self.seconds_since_theme_files_check = 0.0;
-        match self.interface.reload_changed_theme() {
+        // Both look at the same files, so both or neither have something new.
+        let menu_outcome = self.menu.host.reload_changed_theme();
+        match self.interface.reload_changed_theme().map(|outcome| outcome.and(menu_outcome.unwrap_or(Ok(())))) {
             None => {}
             Some(Ok(())) => {
                 self.theme_was_read();
@@ -824,9 +813,9 @@ impl GameClient {
         self.notify_about_interface(format!("arayüz ölçeği ekranınki ({})", self.monitor_scale_factor));
     }
 
-    /// What the interface could not draw, one sentence each.
+    /// What the interface on the screen could not draw, one sentence each.
     pub fn interface_problems(&self) -> &[String] {
-        &self.interface.problems
+        if self.screen == Screen::Playing { &self.interface.problems } else { &self.menu.host.problems }
     }
 
     /// Hands what the user did on the interface to the screens' logic.
@@ -1690,6 +1679,17 @@ impl GameClient {
         self.interface.set_embedded_content(MAP_CONTENT_NAME, pieces);
     }
 
+    /// Draws the chosen character into the part of the character selection that asks for it.
+    fn draw_character_preview(&mut self, context: &GpuContext, surface: InterfaceSurface) {
+        if self.screen != Screen::CharacterSelection {
+            return;
+        }
+        // How large the theme made the part is known only after a layout.
+        self.scene.lay_out_interface(context, &mut self.menu.host, surface);
+        let pieces = self.menu.preview_size(surface).map_or_else(Vec::new, |part_size| self.scene.stage_pieces(context, part_size, surface.scale));
+        self.menu.show_preview(pieces);
+    }
+
     /// Draws the area map into the part that asks for it and names what the pointer rests on there. The window
     /// is as large as the map's picture, so the picture's size is told before the layout; a map without a
     /// picture puts the window away.
@@ -2071,13 +2071,35 @@ impl GameClient {
     }
 
     fn start_login(&mut self, credentials: Credentials) {
-        match NetworkLink::connect(self.address.clone(), credentials) {
+        let connected = self.menu.chosen_address().context("seçili kanal yok").and_then(|address| NetworkLink::connect(address, credentials));
+        match connected {
             Ok(link) => {
                 self.link = Some(link);
                 self.screen = Screen::Connecting;
+                self.menu.login_began();
             }
-            Err(error) => self.screen = Screen::Login(LoginForm::new(Some(format!("{error:#}")))),
+            Err(error) => self.menu.login_ended(Some(format!("{error:#}"))),
         }
+    }
+
+    /// Does what the player asked for on a screen before the game.
+    fn act_on_menu(&mut self, request: MenuRequest) {
+        match request {
+            MenuRequest::LogIn(credentials) if self.screen == Screen::Login => self.start_login(credentials),
+            MenuRequest::LogIn(_) => {}
+            MenuRequest::CancelLogin => self.end_session(None),
+            MenuRequest::RememberChannel => self.remember_settings(),
+            MenuRequest::Play { slot, name } if self.screen == Screen::CharacterSelection => self.select_character(slot, name),
+            MenuRequest::Play { .. } => {}
+            MenuRequest::DeleteCharacter { slot, code } => self.send(NetworkCommand::DeleteCharacter { slot, code }),
+            MenuRequest::LeaveAccount => self.end_session(None),
+            MenuRequest::Exit => self.is_exit_requested = true,
+        }
+    }
+
+    /// The interface that is on the screen now: the one before the game, or the one over the world.
+    fn shown_interface(&mut self) -> &mut InterfaceHost {
+        if self.screen == Screen::Playing { &mut self.interface } else { &mut self.menu.host }
     }
 
     fn send(&self, command: NetworkCommand) {
@@ -2088,11 +2110,31 @@ impl GameClient {
 
     fn select_character(&mut self, slot: u8, name: String) {
         self.send(NetworkCommand::SelectCharacter { slot });
-        self.screen = Screen::Loading { character_name: name };
+        self.begin_loading(name);
     }
 
-    /// Back to the login screen with the reason shown; the connection is dropped.
-    fn end_session(&mut self, reason: String) {
+    /// The loading screen, until the character stands in the world.
+    fn begin_loading(&mut self, character_name: String) {
+        self.scene.leave_world();
+        self.menu.loading_began(character_name);
+        self.screen = Screen::Loading;
+    }
+
+    /// Goes on with the character's way into the world: in once its surroundings are loaded.
+    fn follow_entrance(&mut self, context: &GpuContext) {
+        let Some(share) = self.scene.entrance_progress() else { return };
+        self.menu.set_loading_progress(LoadingProgress::Loading(share));
+        if share >= 1.0 {
+            self.scene.enter_world(context);
+            // Another character (back through the character list) does not inherit the lines of the last one.
+            self.leave_chat();
+            self.begin_whispering();
+            self.screen = Screen::Playing;
+        }
+    }
+
+    /// Back to the login screen, with the reason shown when the player did not ask for it; the connection is dropped.
+    fn end_session(&mut self, reason: Option<String>) {
         self.link = None;
         self.leave_refinement();
         self.shop_is_over();
@@ -2105,7 +2147,9 @@ impl GameClient {
             whispers.forget_everything(&mut self.interface);
         }
         self.stop_mouse_orders();
-        self.screen = Screen::Login(LoginForm::new(Some(reason)));
+        self.scene.leave_world();
+        self.screen = Screen::Login;
+        self.menu.login_ended(reason);
     }
 
     /// The character leaves the place it was in: nothing the mouse was doing there goes on.
@@ -2139,17 +2183,15 @@ impl GameClient {
         match event {
             NetworkEvent::CharacterList(select) => match self.automatic_slot.and_then(|slot| select.characters.iter().find(|character| character.slot == slot)) {
                 Some(character) => self.select_character(character.slot, character.name.clone()),
-                None if select.characters.is_empty() => self.end_session("bu hesapta karakter yok (karakter oluşturma ekranı henüz yapılmadı)".to_string()),
-                None => self.screen = Screen::CharacterSelection { select, selected: 0 },
-            },
-            NetworkEvent::CharacterSelected(character) => match self.scene.enter_world(context, character) {
-                Ok(()) => {
-                    // Another character (back through the character list) does not inherit the lines of the last one.
-                    self.leave_chat();
-                    self.begin_whispering();
-                    self.screen = Screen::Playing;
+                None => {
+                    self.menu.show_characters(select);
+                    self.screen = Screen::CharacterSelection;
                 }
-                Err(error) => self.end_session(format!("{error:#}")),
+            },
+            NetworkEvent::CharacterDeletion { slot, is_deleted } => self.menu.deletion_answered(slot, is_deleted),
+            NetworkEvent::CharacterSelected(character) => match self.scene.prepare_world(context, character) {
+                Ok(map_name) => self.menu.loading_map_known(&map_name),
+                Err(error) => self.end_session(Some(format!("{error:#}"))),
             },
             NetworkEvent::Server(ServerEvent::QuestTalked(script)) => self.show_quest_talk(&script),
             NetworkEvent::Server(ServerEvent::DragonSoulRefined(answer)) => self.dragon_soul_was_refined(answer),
@@ -2190,9 +2232,9 @@ impl GameClient {
                 let character_name = self.scene.state.player().map_or_else(String::new, |player| player.name.clone());
                 self.leave_chat();
                 self.stop_mouse_orders();
-                self.screen = Screen::Loading { character_name };
+                self.begin_loading(character_name);
             }
-            NetworkEvent::Ended { reason } => self.end_session(reason),
+            NetworkEvent::Ended { reason } => self.end_session(Some(reason)),
         }
     }
 
@@ -2204,10 +2246,23 @@ impl GameClient {
 
     /// Takes in what arrived from the network and advances the world by `elapsed_seconds`.
     pub fn update(&mut self, context: &GpuContext, elapsed_seconds: f32) {
-        while let Some(event) = self.link.as_ref().and_then(NetworkLink::poll) {
+        // What the server says about the world waits until the character stands in it.
+        while !self.scene.is_entering()
+            && let Some(event) = self.link.as_ref().and_then(NetworkLink::poll)
+        {
             self.handle_network_event(context, event);
         }
+        self.follow_entrance(context);
+        let is_caret_shown = (self.scene.now() / CARET_BLINK_SECONDS) as i64 % 2 == 0;
         if self.screen != Screen::Playing {
+            self.follow_theme_files(elapsed_seconds);
+            self.menu.host.desktop.set_caret_shown(is_caret_shown);
+            for request in self.menu.update(self.scene.now()) {
+                self.act_on_menu(request);
+            }
+            let previewed = self.menu.previewed_character().map(|(character, is_setting_out)| StagedCharacter::of(character, is_setting_out));
+            self.scene.set_staged_character(context, previewed);
+            self.scene.advance_stage(elapsed_seconds);
             return;
         }
         self.follow_theme_files(elapsed_seconds);
@@ -2229,7 +2284,7 @@ impl GameClient {
         if let Some(whispers) = &mut self.whispers {
             whispers.update(&mut self.interface, self.scene.now());
         }
-        self.interface.desktop.set_caret_shown((self.scene.now() / CARET_BLINK_SECONDS) as i64 % 2 == 0);
+        self.interface.desktop.set_caret_shown(is_caret_shown);
         let is_inventory_shown = self.is_inventory_shown();
         if let Some(money) = &mut self.money {
             // The money panel keeps the inventory company, however that was opened or closed.
@@ -2338,7 +2393,11 @@ impl GameClient {
         }
         // An input of the interface that has the keyboard takes the keys that edit a text; the Escape key
         // closes its window as it closes any other, and no other key reaches the game meanwhile.
-        if self.screen == Screen::Playing && self.interface.desktop.holds_keyboard() && key != KeyCode::Escape {
+        let is_playing = self.screen == Screen::Playing;
+        if key != KeyCode::Escape
+            && self.shown_interface().desktop.holds_keyboard()
+        {
+            let interface = self.shown_interface();
             let edit_key = match key {
                 KeyCode::Backspace => Some(TextEditKey::Backspace),
                 KeyCode::Delete => Some(TextEditKey::Delete),
@@ -2349,40 +2408,33 @@ impl GameClient {
                 _ => None,
             };
             if let Some(edit_key) = edit_key {
-                self.interface.desktop.edit_key_pressed(edit_key);
+                interface.desktop.edit_key_pressed(edit_key);
+                return;
             } else if key == KeyCode::Tab {
-                self.interface.desktop.focus_next_input();
+                interface.desktop.focus_next_input();
+                return;
             } else if matches!(key, KeyCode::Enter | KeyCode::NumpadEnter) {
-                self.interface.desktop.enter_pressed();
+                interface.desktop.enter_pressed();
+                return;
             }
-            return;
+            // The screens before the game have keys of its own that no text is typed with.
+            if is_playing {
+                return;
+            }
         }
         let is_control_held = CONTROL_KEYS.iter().any(|control_key| self.held_keys.contains(control_key));
         let is_split_key_held = SPLIT_KEYS.iter().any(|split_key| self.held_keys.contains(split_key));
-        match &mut self.screen {
-            Screen::Login(form) => match key {
-                KeyCode::Tab | KeyCode::ArrowDown | KeyCode::ArrowUp => form.switch_field(),
-                KeyCode::Backspace => {
-                    form.focused_field().0.pop();
-                }
-                KeyCode::Enter | KeyCode::NumpadEnter => {
-                    if form.login.is_empty() || form.password.is_empty() {
-                        form.switch_field();
-                    } else {
-                        let credentials = Credentials { login: form.login.clone(), password: form.password.clone() };
-                        self.start_login(credentials);
+        match self.screen {
+            Screen::Login | Screen::Connecting | Screen::CharacterSelection | Screen::Loading => match key {
+                NEXT_THEME_KEY => self.switch_to_next_theme(),
+                key if is_control_held && INTERFACE_SCALE_UP_KEYS.contains(&key) => self.step_interface_scale(1.0),
+                key if is_control_held && INTERFACE_SCALE_DOWN_KEYS.contains(&key) => self.step_interface_scale(-1.0),
+                key if is_control_held && INTERFACE_SCALE_RESET_KEYS.contains(&key) => self.reset_interface_scale(),
+                key => {
+                    if let Some(request) = self.menu.key_pressed(key) {
+                        self.act_on_menu(request);
                     }
                 }
-                _ => {}
-            },
-            Screen::CharacterSelection { select, selected } => match key {
-                KeyCode::ArrowDown => *selected = (*selected + 1) % select.characters.len(),
-                KeyCode::ArrowUp => *selected = (*selected + select.characters.len() - 1) % select.characters.len(),
-                KeyCode::Enter | KeyCode::NumpadEnter => {
-                    let character = select.characters[*selected].clone();
-                    self.select_character(character.slot, character.name);
-                }
-                _ => {}
             },
             Screen::Playing => match key {
                 // The Enter key presses the button of the quest window before it opens the chat line.
@@ -2420,22 +2472,12 @@ impl GameClient {
                 KeyCode::KeyT if self.scene.is_player_dead() => self.say(RESTART_TOWN_COMMAND.to_string()),
                 _ => {}
             },
-            Screen::Connecting | Screen::Loading { .. } => {}
         }
     }
 
     /// Characters the keyboard produced (after layout, dead keys and so on).
     pub fn text_typed(&mut self, typed: &str) {
-        match &mut self.screen {
-            Screen::Login(form) => {
-                let (field, maximum_length) = form.focused_field();
-                append_typed(field, typed, maximum_length);
-            }
-            Screen::Playing => {
-                self.interface.desktop.text_typed(typed);
-            }
-            _ => {}
-        }
+        self.shown_interface().desktop.text_typed(typed);
     }
 
     /// The window lost the keyboard: no key counts as held any more.
@@ -2467,9 +2509,7 @@ impl GameClient {
             return;
         }
         self.pointer_position = position;
-        if self.screen == Screen::Playing {
-            self.interface.desktop.pointer_moved(position.map(|position| position.to_array()));
-        }
+        self.shown_interface().desktop.pointer_moved(position.map(|position| position.to_array()));
     }
 
     /// Offers a mouse button to the interface. Returns whether the interface kept it: the world must not act on
@@ -2480,7 +2520,7 @@ impl GameClient {
             MouseButton::Right => PointerButton::Secondary,
             _ => return false,
         };
-        self.screen == Screen::Playing && self.interface.desktop.pointer_button_changed(button, pressed)
+        self.shown_interface().desktop.pointer_button_changed(button, pressed)
     }
 
     pub fn mouse_button_changed(&mut self, button: MouseButton, pressed: bool) {
@@ -2510,7 +2550,8 @@ impl GameClient {
     /// The mouse wheel turned by `notches` (positive: away from the player, which zooms in).
     pub fn scrolled(&mut self, notches: f32) {
         // Over a window the wheel is the window's (a list scrolls with it), not the camera's.
-        if self.screen == Screen::Playing && (self.interface.desktop.scrolled(notches) || self.interface.desktop.holds_pointer()) {
+        let desktop = &mut self.shown_interface().desktop;
+        if desktop.scrolled(notches) || desktop.holds_pointer() {
             return;
         }
         self.scene.zoom_camera(notches * CAMERA_ZOOM_STEPS_PER_NOTCH);
@@ -2521,28 +2562,13 @@ impl GameClient {
         let title = |text: &str| (text.to_string(), TITLE_FONT_SIZE, TITLE_COLOR);
         let line = |text: String, color: [f32; 4]| (text, TEXT_FONT_SIZE, color);
         let gap = || (String::new(), TEXT_FONT_SIZE, TextDraw::WHITE);
-        match &self.screen {
-            Screen::Login(form) => {
-                let field = |label: &str, value: String, focused: bool| line(format!("{} {label}: {value}{}", if focused { ">" } else { " " }, if focused { "_" } else { "" }), if focused { SELECTED_COLOR } else { TextDraw::WHITE });
-                let mut lines = vec![title("HyunaSF"), gap(), field("Hesap", form.login.clone(), form.focus == LoginField::Login), field("Şifre", "*".repeat(form.password.chars().count()), form.focus == LoginField::Password), gap(), line(format!("Sunucu: {}:{}", self.address.host, self.address.auth_port), HINT_COLOR), line("Tab: alan değiştir · Enter: giriş · pencereyi kapat: çıkış".to_string(), HINT_COLOR)];
-                if let Some(message) = &form.message {
-                    lines.extend([gap(), line(message.clone(), ERROR_COLOR)]);
-                }
-                lines
-            }
-            Screen::Connecting => vec![title("HyunaSF"), gap(), line("Sunucuya bağlanılıyor…".to_string(), TextDraw::WHITE)],
-            Screen::CharacterSelection { select, selected } => {
-                let mut lines = vec![title("Karakter seç"), gap()];
-                lines.extend(select.characters.iter().enumerate().map(|(index, character)| {
-                    let chosen = index == *selected;
-                    line(format!("{} {} · seviye {}", if chosen { ">" } else { " " }, character.name, character.level), if chosen { SELECTED_COLOR } else { TextDraw::WHITE })
-                }));
-                lines.extend([gap(), line("Yukarı / Aşağı: seç · Enter: oyuna gir".to_string(), HINT_COLOR)]);
-                lines
-            }
-            Screen::Loading { character_name } => vec![title("HyunaSF"), gap(), line(format!("{character_name} yükleniyor…"), TextDraw::WHITE)],
-            Screen::Playing => Vec::new(),
+        // A themed screen says everything itself; without it there is only the reason why.
+        if self.screen == Screen::Playing || self.menu.has_screen() {
+            return Vec::new();
         }
+        let mut lines = vec![title("HyunaSF"), gap(), line("Ekran temadan okunamadı (F6: sıradaki tema · Esc: giriş ekranı)".to_string(), ERROR_COLOR)];
+        lines.extend(self.menu.host.problems.iter().map(|problem| line(problem.clone(), ERROR_COLOR)));
+        lines
     }
 
     /// The text over the world while playing: the status in the top left corner.
@@ -2612,9 +2638,11 @@ impl GameClient {
         if self.screen == Screen::Playing {
             self.draw_mini_map(context, surface);
             self.draw_area_map(context, surface);
+        } else {
+            self.draw_character_preview(context, surface);
         }
-        let interface = (self.screen == Screen::Playing).then_some((&mut self.interface, surface));
-        self.scene.render(context, scale_factor, texts, interface)
+        let interface = if self.screen == Screen::Playing { &mut self.interface } else { &mut self.menu.host };
+        self.scene.render(context, scale_factor, texts, Some((interface, surface)))
     }
 }
 

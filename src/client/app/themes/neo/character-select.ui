@@ -1,0 +1,57 @@
+// Karakter seçme ekranı, neo tema: solda karakter panosu, ortada karakter, sağda seçili karakterin levhası.
+// Zorunlu: `characters` (şablonlar `character`, `free-slot`), `name`, `level`, `notice`, `start-button`, `delete-button`,
+// `delete-panel`, `delete-code`, `delete-accept`, `delete-cancel`. İsteğe bağlı: `character-preview` (karakteri oyun
+// çizer), `details`, `job`, `guild`, `play-time`, `empire`, dört değerin yazısı ve göstergesi, `exit-button`, `delete-question`.
+// `details` levhanın kendisidir: boş yer seçiliyken sağda boş bir çerçeve kalmaz.
+window#character-select {
+    image#background
+    panel#shade
+    panel#character-preview
+    text#notice
+    button#exit-button.chip { text "Giriş ekranı" }
+    panel#characters-panel.window {
+        panel.heading { panel.heading-line  text.window-title "Karakterler"  panel.heading-line }
+        list#characters {
+            button.character.place {
+                panel.portrait-well { image.portrait }
+                panel.place-texts {
+                    text.name
+                    panel.level-row { text.level-caption "@SELECT_LEVEL"  text.level }
+                }
+                text.key
+            }
+            button.free-slot.place {
+                panel.portrait-well { text.plus "+" }
+                panel.place-texts { text.name "Boş yer" }
+                text.key
+            }
+        }
+    }
+    panel#side {
+        panel#details.window {
+            text#name
+            text#job
+            panel.heading-line.wide
+            panel.fact { text.fact-name "@SELECT_LEVEL"  text#level }
+            panel.fact { text.fact-name "Krallık"  text#empire }
+            panel.fact { text.fact-name "Lonca"  text#guild }
+            panel.fact { text.fact-name "@SELECT_PLAYTIME"  text#play-time }
+            panel.heading-line.wide
+            panel.statistic { text.fact-name "@SELECT_HP"  panel.track { panel#vitality-gauge.fill }  text#vitality.value }
+            panel.statistic { text.fact-name "@SELECT_SP"  panel.track { panel#intelligence-gauge.fill }  text#intelligence.value }
+            panel.statistic { text.fact-name "@SELECT_ATT_GRADE"  panel.track { panel#strength-gauge.fill }  text#strength.value }
+            panel.statistic { text.fact-name "@SELECT_DEX_GRADE"  panel.track { panel#dexterity-gauge.fill }  text#dexterity.value }
+            button#delete-button.chip { text "Karakteri sil" }
+        }
+    }
+    button#start-button { text "@SELECT_SELECT" }
+    panel#delete-panel.window {
+        text#delete-question
+        text.field-label "Silme kodu"
+        input#delete-code
+        panel.button-row {
+            button#delete-accept.chip { text "@SELECT_DELETE" }
+            button#delete-cancel.chip { text "Vazgeç" }
+        }
+    }
+}

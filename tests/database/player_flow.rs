@@ -92,6 +92,7 @@ async fn saved_changes_are_served_from_the_cache_and_flushed_to_sql() {
     character.gold = 5;
     character.x = 9;
     character.skills[124].level = 4;
+    (character.costume_armor, character.costume_hair, character.costume_weapon) = (41_003, 45_003, 40_101);
     core.send_packet(game_to_db::PLAYER_SAVE, 0, &character).await;
     let new_item = inventory_item(911_501, fixture.player_id, INVENTORY);
     core.send_packet(game_to_db::ITEM_SAVE, 0, &new_item).await;
@@ -99,6 +100,8 @@ async fn saved_changes_are_served_from_the_cache_and_flushed_to_sql() {
     log_out(&mut core, fixture).await;
     let account = log_in(&mut core, fixture, 9112).await;
     assert_eq!(account.players[0].x, 9, "the character list shows the cached state");
+    let costumes = |account: &hyunasf_protocol::generated::tables::AccountTable| (account.players[0].costume_armor, account.players[0].costume_hair, account.players[0].costume_weapon);
+    assert_eq!(costumes(&account), (41_003, 45_003, 40_101), "and the costumes put on last");
 
     request_load(&mut core, fixture, 2).await;
     let cached = receive_loaded_character(&mut core, 2).await;
@@ -124,6 +127,7 @@ async fn saved_changes_are_served_from_the_cache_and_flushed_to_sql() {
     // A fresh server state (empty cache) now reads the flushed values from SQL.
     let loaded_again = state_player_from_sql(&server, fixture).await;
     assert_eq!((loaded_again.gold, loaded_again.x, loaded_again.skills[124].level), (5, 9, 4));
+    assert_eq!((loaded_again.costume_armor, loaded_again.costume_hair, loaded_again.costume_weapon), (41_003, 45_003, 40_101));
 }
 
 async fn state_player_from_sql(server: &TestServer, fixture: Fixture) -> PlayerTable {

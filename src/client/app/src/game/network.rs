@@ -30,17 +30,28 @@ pub struct ServerAddress {
     pub channel_port: u16,
 }
 
-impl Default for ServerAddress {
-    /// The local development servers (`src/docker-compose.yml`): the auth core and the first core of channel 1.
-    fn default() -> Self {
-        Self { host: "127.0.0.1".to_string(), auth_port: 30001, channel_port: 30003 }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Credentials {
     pub login: String,
     pub password: String,
+}
+
+impl std::fmt::Debug for Credentials {
+    /// Leaves the password out: what is printed ends up in logs.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("Credentials").field("login", &self.login).finish_non_exhaustive()
+    }
+}
+
+/// The code that allows a character of the account to be deleted.
+#[derive(Clone, PartialEq, Eq)]
+pub struct DeletionCode(pub String);
+
+impl std::fmt::Debug for DeletionCode {
+    /// Leaves the code out, like the password of [`Credentials`].
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.debug_struct("DeletionCode").finish_non_exhaustive()
+    }
 }
 
 /// What the game asks of the network thread.
@@ -48,6 +59,8 @@ pub struct Credentials {
 pub enum NetworkCommand {
     /// Select phase: play the character in this slot.
     SelectCharacter { slot: u8 },
+    /// Select phase: delete the character in this slot for good.
+    DeleteCharacter { slot: u8, code: DeletionCode },
     /// Game phase: where the played character is.
     ReportMovement(MovementReport),
     /// Game phase: say something, or give a `/command`, in the chat of this kind (`CHAT_TYPE_*`).
@@ -142,6 +155,8 @@ impl NetworkCommand {
 pub enum NetworkEvent {
     /// The account was accepted and these are its characters.
     CharacterList(SelectPhaseInfo),
+    /// The answer to [`NetworkCommand::DeleteCharacter`]: whether the slot is empty now.
+    CharacterDeletion { slot: u8, is_deleted: bool },
     /// The selected character is loaded and about to enter the game.
     CharacterSelected(PlayedCharacter),
     /// A packet of the loading or game phase.
@@ -261,6 +276,10 @@ async fn play_on_core(host: &str, port: u16, login: &str, login_key: u32, played
             loop {
                 match commands.recv().await {
                     Some(NetworkCommand::SelectCharacter { slot }) => break slot,
+                    Some(NetworkCommand::DeleteCharacter { slot, code: DeletionCode(code) }) => {
+                        let is_deleted = channel.delete_character(slot, &code).await?;
+                        emit(NetworkEvent::CharacterDeletion { slot, is_deleted })?;
+                    }
                     Some(_) => {}
                     None => return Ok(CoreOutcome::Closed),
                 }
@@ -341,7 +360,7 @@ async fn send_command(channel: &mut ServerConnection<TcpStream>, command: Networ
         NetworkCommand::HandQuestText { text } => channel.send_quest_input(&text).await?,
         NetworkCommand::AskAboutQuest { index } => channel.send_script_button(QUEST_INFO_BUTTON_BIT | u32::from(index)).await?,
         // Only meaningful in the select phase.
-        NetworkCommand::SelectCharacter { .. } => {}
+        NetworkCommand::SelectCharacter { .. } | NetworkCommand::DeleteCharacter { .. } => {}
     }
     Ok(())
 }

@@ -1614,7 +1614,7 @@ içeriği bu dosyadan gelen eşyalar (yılbaşı, sevgililer günü ve beyaz gü
 Kod: `treasure_chests.rs` (saf), `connection.rs` `open_chests`, `population.rs` `release_from_chest`, `world_population.rs` (dosyanın okunması), `event_log.rs` `chests_opened`.
 Testler: `tests/unit/game/treasure_chests.rs` (gerçek dosya dahil), `tests/unit/game/population.rs`, `tests/unit/game/event_log.rs`, `tests/inventory/chests.rs`.
 
-## F4.38b — sandıkları toplu açma ve içeriğe bakma (2026-12-29, commit'lenmedi)
+## F4.38b — sandıkları toplu açma ve içeriğe bakma (2026-12-29, commit'lendi)
 
 Karar (kullanıcı, 29-12): yapılsın, client penceresiyle birlikte. Sunucu tarafı burada; pencere Client Geliştirici'ye devredildi.
 
@@ -1635,3 +1635,63 @@ Karar (kullanıcı, 29-12): yapılsın, client penceresiyle birlikte. Sunucu tar
 
 Kod: `treasure_chests.rs` (`open_many`, `contents_packet`), `connection.rs` (`on_chest_open`, `on_chest_contents`), `inventory.rs` (`keep_last_saves`), `event_log.rs`.
 Testler: `tests/unit/game/treasure_chests.rs`, `tests/unit/game/event_log.rs`, `tests/inventory/chests.rs`.
+
+## F4.39a — haritaların özel kopyaları (2026-12-30, commit'lenmedi)
+
+Zindanların altyapısı; tasarım ve kararlar `docs/plans/dungeons.md`. Bir haritanın aynı anda birçok kopyası (örneği) olabilir; her kopyanın oyuncusu, canavarı ve yerdeki eşyası ayrıdır.
+
+* **Numara:** `harita × 10000 + sıra` (0-9999, dönerek; kullanımdaki atlanır). Koordinatlar asıl haritanınkidir, client numarayı görmez; paketlerde değişiklik yoktur. Yalnız haritayı barındıran çekirdek kopya açar.
+* **Karakter haritasını taşır:** numara artık koordinattan hesaplanmaz, `PlayerCharacter::map_index()` söyler. Paylaşılan haritada adımla değişir; kopyadan yalnız ışınlanarak çıkılır. Mesafe ölçen
+  kurallar (vuruş, beceri, ok, demirci, dükkân, takas, yerden alma) haritaya da bakar: kopyalarda koordinatlar üst üste biner.
+* **Ayrılınca:** kopyadayken yapılan her kayıt **dışarıdaki** yeri yazar (girmeden önce durulan yer; `exit_*`). Oyundan çıkan ya da bağlantısı kopan oyuncu orada uyanır (orijinal `m_posWarp`).
+* **Boş kopya** 300 sn bekler, sonra canavarları ve eşyalarıyla silinir (orijinal `DecMember`). Yüklenmekte olan oyuncu süreyi baştan başlatır; kopya o arada silindiyse aynı yerde ama asıl haritada çıkar.
+* **GM komutları:** `/private <harita no>` (en yüksek yetki) kopya açar ve haritanın doğuş yerine götürür; kopya canavarsızdır (`/mob` ile çağrılır). `/warp <ad>` oyuncunun kopyasına götürür, `/goto` kopyada kalır.
+  Parti liderinin çağırması da üyeyi liderin kopyasına alır. "Köyde diril" kopyadan çıkarır, haritanın doğuş yerine götürür (orijinaldeki gibi).
+
+**Orijinalden bilinçli farklar:** kopya yalnız içeri gönderilen oyuncuyu kabul eder (orijinal numara var mı diye bakardı; numaralar çekirdekle birlikte baştan başladığından eski kaydı olan biri yabancıların
+zindanında uyanabilirdi). Çıkış yeri her girişte kaydedilir (orijinalde çağıran unutursa, örneğin `/warp`, çıkış yeri kopyanın kendisi olurdu). `/private` ile açılan kopya da boşalınca silinir (orijinalde hiç silinmezdi).
+
+**Bu dilimde yok:** canavarların doğması, süre, boss, giriş koşulları (F4.39b); başka çekirdeğin haritası (F4.39c); geri dönme (F4.39d). Kopyadaki oyuncunun logdaki ve yönetimdeki harita numarası kopyanınkidir.
+
+Kod: `map_instances.rs` (saf), `map_regions.rs` (`base_map`, `is_instance`, `map_after_step`, `map_of_stored_place`), `player_character.rs` (`save_table`, `warp_to`), `connection.rs` (`map_of_arrival`, `warp_to`,
+`open_private_map`), `world_population.rs` `beat`, `population.rs` ve `ground_items.rs` `clear_map`, `commands.rs` `OpenPrivateMap`.
+Testler: `tests/unit/game/{map_instances,map_regions,player_character,population,ground_items,commands}.rs`, `tests/in-game/private_maps.rs`, `tests/in-game/shop.rs`.
+
+## F4.39b — zindana giriş, patron, süre ve çıkış (2026-12-30, commit'lenmedi)
+
+`dungeon_info.json` içindeki zindanlar açılıyor (orijinal `dungeon_info.cpp`, `dungeon.cpp`). Zindan, patronunun numarasıyla anılır; ilki Nemere (6191). Kararlar `docs/plans/dungeons.md`.
+
+* **İstek:** `/dungeon_info create <patron> <0 | 1>` (zindan penceresinin göndereceği satır; herkese açık). 5 saniyede bir (`[LS;4097;n]`), önce "Başvuru gönderildi" (`[LS;4095]`). Eksik satır ve bilinmeyen patron sessizce geçilir.
+* **Giriş koşulları, bu sırayla:** 250.000 altın (4099), bekleme süresi (4083), takas / dükkân / depo / yükseltme penceresi kapalı (4085), **alt** seviye (4087), biletler (4091). Üst seviye sınırı yoktur; metindeki ikinci sayı oyunun en yüksek seviyesidir.
+* **Bedel, zindan açıldıktan sonra alınır:** altın, biletler, sonraki girişin zamanı (`dungeon.<patron>_cooldown`; GM'ye yazılmaz). Binekle girilemeyen harita ve barındıran çekirdeğin bulunamaması bedelden önce denetlenir.
+* **Canavarlar** `data/server/game/dungeon/dungeoninfo/` dosyalarından bir kez doğar ve (tek noktada duranlar dışında) saldırgandır; dosyadaki süre etkisizdir.
+* **Bitiş:** patron ölünce en kısa süre ve tamamlama sayısı yazılır (`_fastest`, `_completed`), 15 sn sonra herkes çıkar. Süre dolunca canavarlar silinir, 10 sn sonra çıkılır (orijinal metin 5 dese de). İçeride kalan 5 saniyede bir yeniden çıkarılır.
+* **Çıkış yeri** zindanın `base_x / base_y` noktasıdır; içerideyken oyundan çıkan da orada uyanır.
+* **Rekor:** patrona vurulan en yüksek tek hasar `_damage` bayrağında durur; zindan dışında da sayılır.
+* **Deneme** (`... 1`) yalnız GM'ye açıktır: koşul, bedel, tecrübe, düşen eşya, görev ilerlemesi ve kayıt yoktur; 5 sn sonra çıkılır. Başkasına "There is no such command." yazılır.
+
+**Bu dilimde yok:** haritası başka çekirdekte olan zindan ("This dungeon cannot be opened from here."; bedel alınmaz) ve parti zindanı Archakael (F4.39c); geri dönme, `tp_base`, `dungeon_update` gösterimi, GM `clear` / `reload` (F4.39d);
+takas, yükseltme ve depodan sonraki 10 saniyelik ışınlanma yasağı (`g_nPortalLimitTime`; sunucuda hiçbir yerde yok). Başarı ve battle pass taşınmadı.
+
+JSON okuyucusu (`json_text.rs`) elle yazıldı: `src/` tarafında `serde_json` yoktur ve yeni bağımlılık kullanıcı kararıdır.
+
+Kod: `dungeon_catalog.rs`, `dungeon_runs.rs`, `json_text.rs` (saf), `connection/dungeons.rs`, `world_population.rs` (`load_dungeons`, `run_dungeons`), `population.rs` (`spawn_rules_on`, `withhold_rewards_on`, `take_fallen`), `commands.rs` `DungeonInfo`.
+Testler: `tests/unit/game/{dungeon_catalog,dungeon_runs,json_text,population,commands}.rs`, `tests/in-game/dungeons.rs` (gerçek veri dosyasının yedi zindanı da denetlenir).
+
+## F4.40 — giyilen kostüm karakter listesinde (2026-12-30, commit'lenmedi)
+
+Karakter seçme ekranı (U20) kostümü `player` tablosunun `costume_armor`, `costume_hair`, `costume_weapon` kolonlarından çizer. Bunlar karakter yaratılırken seçilen numarada kalıyordu.
+
+* **Kural:** gövde, saç ya da silah kostümü takılıysa ilgili alan o eşyanın numarası olur (saçta da eşya numarası, saç numarası değil). Reddedilen kostüm alanı değiştirmez.
+* **Çıkarınca alan değişmez** (orijinaldeki gibi): listede son giyilen kostüm kalır. **Karar kullanıcıda;** öneri: çıkarınca 0. Yeri `equipment::ListedCostumes::after_wearing`.
+* **Orijinalden fark:** orijinal numarayı yalnız çift tıkta (`char_item.cpp`, `SetPlayerCostumeArmor` ...) ve giyme reddedilse de yazardı. Burada alan gerçekten takılı olana bakar; sürükleyerek giyilen ve bu düzeltmeden
+  önce giyilmiş kostüm de (ilk girişte) yazılır.
+* db servisi değişmedi: alanları zaten kaydediyor ve listeye önbellekten koyuyordu.
+* `/phase_select` listeyi yeniden göndermez (orijinaldeki gibi); aynı bağlantıda seçme ekranına dönen client eski listeyi gösterir. Yeni girişte liste günceldir.
+
+**Aynı eksik binek ve evcil hayvanda da var (yapılmadı):** `mount_vnum` ve `pet_vnum` yaratılıştaki değerde kalır. Orijinal ikisine de **eşya** numarasını yazar: binek kostümü giyilince ve `PET_PAY` eşyası kullanılınca
+(`SetPlayerMountVnum`, `SetPlayerPetVnum`). Client bunları henüz çizmiyor.
+
+**`/resetalldata`** alanları olduğu gibi bırakır: eşyalar silinse de listede son giyilen kostüm görünür.
+
+Kod: `equipment.rs` (`ListedCostumes`), `player_character.rs` (`refresh_gear`). Testler: `tests/unit/game/{equipment,player_character}.rs`, `tests/player/persistence.rs`, `tests/database/player_flow.rs`.

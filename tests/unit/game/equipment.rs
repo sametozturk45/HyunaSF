@@ -78,6 +78,19 @@ fn costumes_cover_what_is_worn_under_them() {
 }
 
 #[test]
+fn the_character_list_shows_the_costumes_put_on_last() {
+    let chosen = ListedCostumes { body: 49_007, hair: 49_008, weapon: 40_192 };
+    let (outfit, hair, skin) = (costume(COSTUME_BODY, 41_003, 0), costume(COSTUME_HAIR, 45_003, 141), costume(COSTUME_WEAPON, 40_102, 1));
+    let dressed = chosen.after_wearing(&WornLook { costume_body: Some(&outfit), costume_hair: Some(&hair), costume_weapon: Some(&skin), ..WornLook::default() });
+    assert_eq!(dressed, ListedCostumes { body: 41_003, hair: 45_003, weapon: 40_102 }, "item numbers, for the hair too");
+    assert_eq!(chosen.after_wearing(&WornLook { costume_hair: Some(&hair), ..WornLook::default() }), ListedCostumes { hair: 45_003, ..chosen }, "each costume on its own");
+    // Kept from the original: taking a costume off does not take it out of the list.
+    assert_eq!(dressed.after_wearing(&WornLook::default()), dressed);
+    // Something that is no costume of the cell's kind changes nothing.
+    assert_eq!(chosen.after_wearing(&WornLook { costume_body: Some(&hair), ..WornLook::default() }), chosen);
+}
+
+#[test]
 fn a_weapon_costume_shows_over_a_weapon_of_its_kind_only() {
     let dagger = ItemTable { vnum: 1_000, sub_type: 1, ..dagger() };
     let sword = ItemTable { vnum: 10, sub_type: 0, ..dagger.clone() };

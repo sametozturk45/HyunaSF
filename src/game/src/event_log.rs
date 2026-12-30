@@ -26,6 +26,8 @@ pub const LEFT_ON_GROUND: &str = "LEFT_ON_GROUND";
 pub const RESET_ALL_DATA: &str = "RESET_ALL_DATA";
 /// `detail` of an item whose time or charge ran out.
 pub const RUN_OUT: &str = "RUN_OUT";
+/// `detail` of what the entrance of a dungeon cost.
+pub const DUNGEON_ENTRANCE: &str = "DUNGEON";
 /// `detail` of gold that was picked up or thrown away.
 pub const GOLD_FROM_GROUND: &str = "PICKUP";
 pub const GOLD_TO_GROUND: &str = "DROP";

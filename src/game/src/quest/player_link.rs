@@ -89,9 +89,9 @@ impl PlayerAccess<'_> {
 
     /// Where the character `vid` (a non-player or another player) stands, and on which map.
     pub fn character_position(&self, vid: u32) -> Option<(i32, i32, i32)> {
-        let non_player = self.population.as_ref().and_then(|population| population.lock().expect("population poisoned").position_of(vid));
-        if let Some((x, y)) = non_player {
-            return Some((x, y, self.regions.map_index_at(x, y)));
+        let non_player = self.population.as_ref().and_then(|population| population.lock().expect("population poisoned").place_of(vid));
+        if let Some(place) = non_player {
+            return Some((place.x, place.y, place.map_index));
         }
         let player = self.world.as_ref()?.place_of_player(vid)?;
         Some((player.x, player.y, player.map_index))

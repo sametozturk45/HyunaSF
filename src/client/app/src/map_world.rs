@@ -80,6 +80,8 @@ pub struct MapWorld {
     block_loader: Option<BlockLoader>,
     /// Blocks the loader could not bring; they are not asked for again.
     unavailable_blocks: HashSet<BlockCoordinates>,
+    /// How many blocks [`Self::prepare_focus`] asked for.
+    prepared_block_count: usize,
     /// What the effects of the visible blocks are doing.
     effects: MapEffects,
     grass: MapGrass,
@@ -126,6 +128,7 @@ impl MapWorld {
             visible_blocks: Vec::new(),
             block_loader: None,
             unavailable_blocks: HashSet::new(),
+            prepared_block_count: 0,
             effects: MapEffects::default(),
             grass,
             focus: MapPosition::new(0.0, 0.0),
@@ -199,6 +202,32 @@ impl MapWorld {
             self.last_block_load_duration = started.elapsed();
         }
         self.visible_blocks = visible_blocks;
+    }
+
+    /// Starts loading the ring around `position` in the background, for a map that is not shown yet; [`Self::prepared_share`]
+    /// says how far that is. Without a background loader nothing is loaded ahead and [`Self::focus_on`] does it all.
+    pub fn prepare_focus(&mut self, context: &GpuContext, renderer: &Renderer, resources: &Arc<ResourceManager>, position: MapPosition) {
+        self.focus = position;
+        let wanted = blocks_around(self.block_at(position), self.block_radius, self.map.block_count());
+        self.prepared_block_count = if self.request_blocks(context, renderer, resources, wanted.iter().copied()) { wanted.len() } else { 0 };
+    }
+
+    /// Takes in the blocks that arrived since the last call. Returns the share (0 to 1) of what [`Self::prepare_focus`]
+    /// asked for that is there; at 1 [`Self::focus_on`] finds everything in the cache.
+    pub fn prepared_share(&mut self) -> f32 {
+        for (coordinates, block) in self.block_loader.as_mut().map(BlockLoader::take_finished).unwrap_or_default() {
+            match block {
+                Some(block) => self.visible_blocks.push(block),
+                None => {
+                    self.unavailable_blocks.insert(coordinates);
+                }
+            }
+        }
+        let is_loader_gone = self.block_loader.as_ref().is_none_or(BlockLoader::is_broken);
+        if self.prepared_block_count == 0 || is_loader_gone {
+            return 1.0;
+        }
+        ((self.visible_blocks.len() + self.unavailable_blocks.len()) as f32 / self.prepared_block_count as f32).min(1.0)
     }
 
     /// Keeps the visible blocks the ring around `position` while it moves, without stopping the frame: blocks that

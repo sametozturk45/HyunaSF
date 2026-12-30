@@ -128,9 +128,9 @@ fn a_player_is_found_by_name_but_not_the_asker() {
     let world = world();
     let (_hyuna, _inbox) = world.join(1, "Hyuna", 1, 100, 200, Vec::new());
     let (_nova, _other) = world.join(2, "Nova", 1, 300, 400, Vec::new());
-    assert_eq!(world.position_of("nova", 1), Some((300, 400)), "names ignore the case");
-    assert_eq!(world.position_of("Hyuna", 1), None, "the asker is left out");
-    assert_eq!(world.position_of("Nobody", 1), None);
+    assert_eq!(world.place_of_named("nova", 1), Some(MapPlace { map_index: 1, x: 300, y: 400 }), "names ignore the case");
+    assert_eq!(world.place_of_named("Hyuna", 1), None, "the asker is left out");
+    assert_eq!(world.place_of_named("Nobody", 1), None);
     assert_eq!(world.character_named("nova", 1), None, "nobody told the world which character it is yet");
     world.attach_player_id(1, 900);
     world.attach_player_id(2, 901);

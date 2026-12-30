@@ -10,6 +10,11 @@
 //! an item comes back as an [`InventoryRequest`]; the screen itself changes nothing: the server answers with the
 //! items' new places.
 //!
+//! The buffi page stays empty: the original numbers the buffi's wear places over the slots of the worn dragon stones
+//! (`WEAR_BUFFI_*` is 33 to 39, the stones' decks are 32 to 43), there is no buffi on the server, and what lies in
+//! those cells are stones. They belong to the window of the dragon stones ([`super::dragon_soul_screen`]), which asks
+//! before one is taken off; this window neither shows them nor takes anything done with them.
+//!
 //! An item that is new to the character stands out (the slot part's `item-mark`) until the pointer has been on
 //! it; so does one that is switched on.
 //!
@@ -20,12 +25,14 @@
 use std::collections::HashSet;
 
 use anyhow::Result;
-use hyunasf_protocol::generated::constants::{INVENTORY_NORMAL_MAX_NUM, INVENTORY_PAGE_SIZE, WEAR_ARROW, WEAR_BELT, WEAR_BODY, WEAR_BUFFI_BODY, WEAR_BUFFI_HEAD, WEAR_BUFFI_RING_0, WEAR_BUFFI_RING_1, WEAR_BUFFI_RING_2, WEAR_BUFFI_SASH, WEAR_BUFFI_WEAPON, WEAR_COSTUME_ACCE, WEAR_COSTUME_BODY, WEAR_COSTUME_HAIR, WEAR_COSTUME_MOUNT, WEAR_COSTUME_WEAPON, WEAR_EAR, WEAR_FOOTS, WEAR_GLOVE, WEAR_HEAD, WEAR_NECK, WEAR_PENDANT, WEAR_SHIELD, WEAR_SHINING_ARMOR_1, WEAR_SHINING_ARMOR_2, WEAR_SHINING_WEAPON_1, WEAR_SHINING_WEAPON_2, WEAR_SHINING_WEAPON_3, WEAR_UNIQUE1, WEAR_UNIQUE2, WEAR_WEAPON, WEAR_WRIST};
+use hyunasf_client::events::ItemPlace;
+use hyunasf_protocol::generated::constants::{INVENTORY, INVENTORY_NORMAL_MAX_NUM, INVENTORY_PAGE_SIZE, WEAR_ARROW, WEAR_BELT, WEAR_BODY, WEAR_BUFFI_BODY, WEAR_BUFFI_HEAD, WEAR_BUFFI_RING_0, WEAR_BUFFI_RING_1, WEAR_BUFFI_RING_2, WEAR_BUFFI_SASH, WEAR_BUFFI_WEAPON, WEAR_COSTUME_ACCE, WEAR_COSTUME_BODY, WEAR_COSTUME_HAIR, WEAR_COSTUME_MOUNT, WEAR_COSTUME_WEAPON, WEAR_EAR, WEAR_FOOTS, WEAR_GLOVE, WEAR_HEAD, WEAR_NECK, WEAR_PENDANT, WEAR_SHIELD, WEAR_SHINING_ARMOR_1, WEAR_SHINING_ARMOR_2, WEAR_SHINING_WEAPON_1, WEAR_SHINING_WEAPON_2, WEAR_SHINING_WEAPON_3, WEAR_UNIQUE1, WEAR_UNIQUE2, WEAR_WEAPON, WEAR_WRIST};
 use hyunasf_ui::{CellAddress, InterfaceEvent, ScreenHandle, ScreenRole};
 
 use super::ThemedScreen;
 pub use super::item_cells::{InventoryAction, InventoryItem, InventoryRequest};
 use super::item_cells::{ItemPart, ItemWindow, ItemWindows, ShownItems, is_worn_cell, mark_chosen};
+use crate::game::dragon_soul::is_worn_stone_place;
 use crate::interface_host::InterfaceHost;
 use crate::interface_theme::ScreenContract;
 
@@ -59,7 +66,8 @@ pub const SORT_COMMAND: &str = "/sort_extra_inventory 0 0";
 const BAG_PAGE_CELL_COUNT: u16 = INVENTORY_PAGE_SIZE as u16;
 const BAG_CELL_COUNT: u16 = INVENTORY_NORMAL_MAX_NUM as u16;
 /// The slot of every worn item the window shows: which wear place (`WEAR_*`) it is and the id of its part. The
-/// parts are spread over the equipment pages; a hidden page's slots are simply not seen.
+/// parts are spread over the equipment pages; a hidden page's slots are simply not seen. A theme has to have all of
+/// them, but the buffi's hold nothing: their cells are those of worn dragon stones ([`InventoryScreen::shows_cell`]).
 const WORN_SLOTS: [(u32, &str); 31] = [
     (WEAR_BODY, "body"),
     (WEAR_HEAD, "head"),
@@ -130,9 +138,10 @@ impl InventoryScreen {
         host.desktop.set_shown(self.handle, !self.is_shown(host));
     }
 
-    /// Whether `cell` of the inventory window is one this window shows: a cell of the bag or a worn item's.
+    /// Whether `cell` of the inventory window is one this window shows: a cell of the bag or a worn item's. A worn
+    /// dragon stone is not this window's, though its cell is also the wear place of something of the buffi.
     fn shows_cell(cell: u16) -> bool {
-        cell < BAG_CELL_COUNT || is_worn_cell(cell)
+        cell < BAG_CELL_COUNT || (is_worn_cell(cell) && !is_worn_stone_place(ItemPlace { window: INVENTORY as u8, cell }))
     }
 
     /// Shows the ones of `items` that lie in this window's cells, and no others.
@@ -219,10 +228,11 @@ impl ItemWindow for InventoryScreen {
         self.handle
     }
 
-    /// The bag, open at its page, and the slot of every worn item.
+    /// The bag, open at its page, and the slot of every worn item. The slots over the cells of worn dragon stones are
+    /// left out, so that nothing can be put down on them either.
     fn item_parts(&self) -> Vec<ItemPart> {
         let bag = ItemPart { id: BAG_ID, first_cell: 0, cell_count: BAG_CELL_COUNT, first_shown_cell: self.bag_page as u16 * BAG_PAGE_CELL_COUNT };
-        std::iter::once(bag).chain(WORN_SLOTS.into_iter().map(ItemPart::worn)).collect()
+        std::iter::once(bag).chain(WORN_SLOTS.into_iter().map(ItemPart::worn).filter(|part| Self::shows_cell(part.first_cell))).collect()
     }
 
     fn shown_items(&self) -> &ShownItems {

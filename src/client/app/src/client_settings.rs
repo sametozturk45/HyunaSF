@@ -1,5 +1,5 @@
 //! What the player chose and the client remembers between runs: the interface theme, the interface scale,
-//! what the mouse buttons do and how many frames a second are drawn at most.
+//! what the mouse buttons do, how many frames a second are drawn at most and which channel was played last.
 //!
 //! The settings live in a small text file of `key = value` lines (`#` starts a comment), by default
 //! `$XDG_CONFIG_HOME/hyunasf/client.conf` (`~/.config/hyunasf/client.conf`). Reading is forgiving: a key this
@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 
+use crate::file_replacement::{FileReaders, replace_file};
 use crate::game::mouse_controls::{MouseAction, MouseActions, WorldButton};
 
 /// Environment variable that names the settings file.
@@ -26,6 +27,7 @@ const INTERFACE_SCALE_KEY: &str = "interface-scale";
 const LEFT_MOUSE_BUTTON_KEY: &str = "left-mouse-button";
 const RIGHT_MOUSE_BUTTON_KEY: &str = "right-mouse-button";
 const FRAME_RATE_LIMIT_KEY: &str = "frame-rate-limit";
+const CHANNEL_KEY: &str = "channel";
 const COMMENT_MARK: char = '#';
 const KEY_VALUE_SEPARATOR: char = '=';
 
@@ -40,6 +42,8 @@ pub struct ClientSettings {
     pub mouse_actions: MouseActions,
     /// Frames drawn per second at most; `None` draws as many as the machine manages.
     pub frame_rate_limit: Option<NonZeroU32>,
+    /// The number of the channel chosen on the login screen.
+    pub channel_number: Option<u8>,
 }
 
 impl ClientSettings {
@@ -53,6 +57,7 @@ impl ClientSettings {
                 THEME_NAME_KEY if !value.is_empty() => settings.theme_name = Some(value.to_owned()),
                 INTERFACE_SCALE_KEY => settings.interface_scale = value.parse::<f32>().ok().filter(|scale| scale.is_finite() && *scale > 0.0).or(settings.interface_scale),
                 FRAME_RATE_LIMIT_KEY => settings.frame_rate_limit = value.parse().ok().or(settings.frame_rate_limit),
+                CHANNEL_KEY => settings.channel_number = value.parse().ok().or(settings.channel_number),
                 LEFT_MOUSE_BUTTON_KEY | RIGHT_MOUSE_BUTTON_KEY => {
                     if let Some(action) = MouseAction::from_name(value) {
                         settings.mouse_actions.choose(if key == LEFT_MOUSE_BUTTON_KEY { WorldButton::Left } else { WorldButton::Right }, action);
@@ -75,6 +80,9 @@ impl ClientSettings {
         }
         if let Some(frame_rate_limit) = self.frame_rate_limit {
             text.push_str(&format!("{FRAME_RATE_LIMIT_KEY} {KEY_VALUE_SEPARATOR} {frame_rate_limit}\n"));
+        }
+        if let Some(channel_number) = self.channel_number {
+            text.push_str(&format!("{CHANNEL_KEY} {KEY_VALUE_SEPARATOR} {channel_number}\n"));
         }
         if self.mouse_actions != MouseActions::default() {
             for (key, action) in [(LEFT_MOUSE_BUTTON_KEY, self.mouse_actions.left), (RIGHT_MOUSE_BUTTON_KEY, self.mouse_actions.right)] {
@@ -122,18 +130,14 @@ impl SettingsFile {
         }
     }
 
-    /// Writes `settings` in place of what the file held, making its folder when needed. The new contents are
-    /// written next to the file and moved over it, so that a crash half way never leaves a cut off file.
+    /// Writes `settings` in place of what the file held, making its folder when needed.
     pub fn save(&self, settings: &ClientSettings) -> Result<()> {
-        let failed = || format!("ayar dosyası yazılamadı: {}", self.path.display());
-        if let Some(directory) = self.path.parent() {
-            std::fs::create_dir_all(directory).with_context(failed)?;
-        }
-        let mut temporary_name = self.path.file_name().unwrap_or_default().to_owned();
-        temporary_name.push(".new");
-        let temporary_path = self.path.with_file_name(temporary_name);
-        std::fs::write(&temporary_path, settings.to_text()).with_context(failed)?;
-        std::fs::rename(&temporary_path, &self.path).with_context(failed)
+        replace_file(&self.path, &settings.to_text(), FileReaders::Everybody).with_context(|| format!("ayar dosyası yazılamadı: {}", self.path.display()))
+    }
+
+    /// The file `name` in the settings file's folder: what else the client keeps for the player.
+    pub fn beside(&self, name: &str) -> PathBuf {
+        self.path.with_file_name(name)
     }
 }
 

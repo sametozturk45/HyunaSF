@@ -31,7 +31,7 @@ const WAIT_TURN_BLEND_SECONDS: f32 = 0.5;
 const VARIANT_ROLL_COUNT: usize = 100;
 
 /// What the animator needs to know about its actor this frame.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ActorSignals {
     pub is_moving: bool,
     /// It walks instead of running when it moves.

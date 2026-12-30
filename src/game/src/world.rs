@@ -18,6 +18,8 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use crate::block_mode::BlockMode;
 use crate::combat::DefenderProfile;
 use crate::job::CharacterJob;
+use crate::map_instances::WarpPlace;
+use crate::map_regions::MapPlace;
 use crate::mob_ai::{self, WalkPath};
 use crate::party::{Candidate, PlayerName};
 use crate::trade::TradeCandidate;
@@ -54,7 +56,11 @@ pub enum PlayerEvent {
     /// The player is in a party now, or not any more, or its role gives it something else.
     PartyChanged,
     /// The leader of the party calls the player to this place.
-    PartySummons { x: i32, y: i32 },
+    PartySummons { place: WarpPlace },
+    /// The boss of the dungeon the player is in fell after so many seconds.
+    DungeonCleared { boss_vnum: u32, seconds: i32 },
+    /// The visit of the dungeon is over: whoever is still in this private map goes out.
+    LeaveInstance { instance: i32 },
     /// A member of the party this player leads killed a monster: the quests of the leader hear of it.
     PartyKill { monster_vnum: u32 },
 }
@@ -562,9 +568,9 @@ impl World {
     }
 
     /// Where the player of this name is (original `FindPC`), leaving out the asking character itself.
-    pub fn position_of(&self, name: &str, except_vid: u32) -> Option<(i32, i32)> {
+    pub fn place_of_named(&self, name: &str, except_vid: u32) -> Option<MapPlace> {
         let space = self.lock();
-        space.player_cells.values().flatten().filter(|vid| **vid != except_vid).filter_map(|vid| space.entries.get(vid)).find(|entry| entry.name.eq_ignore_ascii_case(name)).map(|entry| (entry.x, entry.y))
+        space.player_cells.values().flatten().filter(|vid| **vid != except_vid).filter_map(|vid| space.entries.get(vid)).find(|entry| entry.name.eq_ignore_ascii_case(name)).map(|entry| MapPlace { map_index: entry.map_index, x: entry.x, y: entry.y })
     }
 
     /// The character of the database behind the player of this name, and the name as it is written; leaves out the asking

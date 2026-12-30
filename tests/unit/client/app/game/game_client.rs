@@ -3,30 +3,6 @@
 use super::*;
 
 #[test]
-fn typed_text_skips_control_characters_and_respects_the_limit() {
-    let mut field = String::from("ab");
-    append_typed(&mut field, "c\r\td\u{8}", 5);
-    assert_eq!(field, "abcd");
-    append_typed(&mut field, "efgh", 5);
-    assert_eq!(field, "abcde");
-    // The limit counts characters, not bytes.
-    let mut turkish = String::new();
-    append_typed(&mut turkish, "şğıöü", 3);
-    assert_eq!(turkish, "şğı");
-}
-
-#[test]
-fn the_login_form_edits_the_focused_field() {
-    let mut form = LoginForm::new(None);
-    append_typed(form.focused_field().0, "hero", MAXIMUM_LOGIN_LENGTH);
-    form.switch_field();
-    append_typed(form.focused_field().0, "secret", MAXIMUM_PASSWORD_LENGTH);
-    assert_eq!((form.login.as_str(), form.password.as_str()), ("hero", "secret"));
-    form.switch_field();
-    assert_eq!(form.focus, LoginField::Login);
-}
-
-#[test]
 fn the_special_inventory_opens_with_k_and_no_other_key_of_the_game_is_k() {
     // The user's choice (2026-12-18): `K`, where the old client had `J`.
     assert_eq!(SPECIAL_INVENTORY_KEY, KeyCode::KeyK);

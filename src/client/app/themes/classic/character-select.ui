@@ -1,0 +1,36 @@
+// Karakter seçme ekranı, klasik tema. ELLE YAZILMIŞ: yerleşim ve resimler özgün client'ın
+// root/uiscript/selectcharacterwindow.py betiğinden.
+// Zorunlu: `characters` (şablonlar `character`, `free-slot`), `name`, `level`, `notice`, `start-button`, `delete-button`,
+// `delete-panel`, `delete-code`, `delete-accept`, `delete-cancel`. İsteğe bağlı: `character-preview` (karakteri oyun
+// çizer), `guild`, `play-time`, `empire`, dört değerin yazısı ve göstergesi, `exit-button`, `delete-question`.
+window#character-select {
+    image#background
+    panel#character-preview
+    button#exit-button
+    image#select-board {
+        list#characters {
+            button.character { image.portrait }
+            button.free-slot
+        }
+        image#name-box { text#name }
+        image#guild-box { text#guild }
+        image#play-time-box { text#play-time }
+        image#level-box { text#level }
+        image#empire-box { text#empire }
+        panel#vitality-row.statistic { text.caption "@SELECT_HP"  image.track  image#vitality-gauge.fill  image.value-box { text#vitality } }
+        panel#intelligence-row.statistic { text.caption "@SELECT_SP"  image.track  image#intelligence-gauge.fill  image.value-box { text#intelligence } }
+        panel#strength-row.statistic { text.caption "@SELECT_ATT_GRADE"  image.track  image#strength-gauge.fill  image.value-box { text#strength } }
+        panel#dexterity-row.statistic { text.caption "@SELECT_DEX_GRADE"  image.track  image#dexterity-gauge.fill  image.value-box { text#dexterity } }
+        button#start-button
+        button#delete-button
+        text#notice
+        panel#delete-panel.thin-board {
+            text#delete-title "@INPUT_PRIVATE_CODE_DIALOG_TITLE"
+            text#delete-question
+            text#delete-hint "Silme kodu"
+            input#delete-code
+            button#delete-accept { text "@SELECT_DELETE" }
+            button#delete-cancel { text "Vazgeç" }
+        }
+    }
+}

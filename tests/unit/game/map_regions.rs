@@ -35,3 +35,32 @@ fn the_shipped_maps_load() {
     let a1 = regions.region(1).expect("map 1 (metin2_map_a1)");
     assert_eq!(regions.map_index_at(a1.start_x + 100, a1.start_y + 100), 1);
 }
+
+/// The map 351 at the corner of the world, with a neighbour.
+fn two_maps() -> MapRegions {
+    let map = |index, start_x| MapRegion { index, name: "x".into(), start_x, start_y: 0, end_x: start_x + 1_000, end_y: 1_000, spawn: (start_x, 0) };
+    MapRegions::new(vec![map(351, 0), map(1, 1_000)])
+}
+
+#[test]
+fn a_private_map_is_known_by_its_number_and_covers_the_area_of_its_map() {
+    assert_eq!((is_instance(9_999), is_instance(10_000)), (false, true));
+    assert_eq!((base_map(351), base_map(3_519_999), base_map(10_000)), (351, 351, 1));
+    assert_eq!(two_maps().region(3_510_007).map(|region| region.index), Some(351));
+    assert_eq!((empire_of_map(10_004), empire_of_map(410_000), empire_of_map(3_510_000)), (1, 3, 0));
+}
+
+#[test]
+fn nobody_walks_out_of_a_private_map() {
+    let regions = two_maps();
+    assert_eq!((regions.map_after_step(351, 1_500, 0), regions.map_after_step(1, 9_000, 0)), (1, 0), "shared maps follow the place");
+    assert_eq!((regions.map_after_step(3_510_000, 1_500, 0), regions.map_after_step(3_510_000, 9_000, 0)), (3_510_000, 3_510_000));
+}
+
+#[test]
+fn a_stored_place_is_in_the_private_map_only_when_it_lies_on_that_map() {
+    let regions = two_maps();
+    assert_eq!(regions.map_of_stored_place(3_510_002, 500, 500), 3_510_002);
+    assert_eq!(regions.map_of_stored_place(3_510_002, 1_500, 500), 1, "the place is on another map");
+    assert_eq!(regions.map_of_stored_place(41, 500, 500), 351, "for shared maps the place decides");
+}

@@ -1,0 +1,63 @@
+/* Karakter seçme ekranı, modern tema. ELLE YAZILMIŞ. Karakter ortada, iki pano yanlarda. */
+#character-select { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #0b0908; }
+#background { position: absolute; left: 0; top: 0; width: 100%; height: 100%; image: "theme:modern/assets/select-background.jpg"; image-fit: cover; }
+#shade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #0b090828 #0b090898; pointer: none; }
+/* Karakteri oyun buraya çizer: yukarıdan aşağıya 2,5 metre görünür. Ekran kadar geniştir ki kanat ve silah kesilmesin. */
+#character-preview { position: absolute; left: 0; top: 0; bottom: 84; width: 100%; height: auto; content: character-preview; pointer: none; }
+#exit-button { position: absolute; right: 18; top: 18; }
+#start-button { position: absolute; left: 50%; bottom: 34; width: 220; height: 44; margin: 0 0 0 -110; }
+#start-button text { font-size: 17; }
+
+/* Panolar pencere gibi görünür ama taşınmaz. */
+#characters-panel, #details-panel { drag: none; top: 50%; }
+#characters-panel { left: 40; width: 268; margin: -212 0 0 0; }
+#characters-panel .window-title { align-self: center; }
+
+/* Dört yer: 4 x (78 + 6). */
+#characters { height: 336; }
+.place { width: 100%; height: 78; margin: 0 0 6 0; padding: 0 12 0 6; gap: 11; direction: row; align: center; background: $well; border-color: #2a221d; }
+.place:hover { border-color: $bronze; }
+.place:pressed { background: #0f0c0b; }
+.place.chosen { background: #8e1519b0 #4a0b0eb0; border-color: #b0493c; }
+.portrait-well { width: 54; height: 66; justify: center; align: center; pointer: none; }
+.portrait { width: 51; height: 66; pointer: none; }
+.race-0 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/0.png"; }
+.race-1 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/1.png"; }
+.race-2 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/2.png"; }
+.race-3 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/3.png"; }
+.race-4 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/4.png"; }
+.race-5 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/5.png"; }
+.race-6 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/6.png"; }
+.race-7 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/7.png"; }
+.plus { font-size: 26; text-color: #6b6156; }
+.place-texts { grow: 1; basis: 0; direction: column; gap: 5; pointer: none; }
+.place .name { font-size: 15; }
+.free-slot .name { text-color: #6b6156; }
+.chosen .name { text-color: $bone-bright; }
+.level-row { direction: row; gap: 5; pointer: none; }
+.level-caption { font-size: 11; text-color: $muted; }
+.place .level { font-size: 11; text-color: $bronze-bright; }
+.place .key { font-size: 10; text-color: $bronze; }
+
+#details-panel { right: 40; width: 300; min-height: 424; margin: -212 0 0 0; padding: 18 22 18 22; gap: 10; }
+#details { direction: column; gap: 9; }
+#name { align-self: center; font-size: 21; text-color: $bone-bright; }
+#job { align-self: center; font-size: 12; text-color: $bronze-bright; }
+.fact, .statistic { direction: row; align: center; height: 18; gap: 10; }
+.fact { justify: between; }
+.fact-name { text-color: $muted; }
+.statistic .fact-name { width: 32; }
+.track { grow: 1; basis: 0; height: 10; padding: 2; background: #050303e0; border-color: #6e5638; }
+.fill { width: 100%; height: 100%; fill-axis: horizontal; }
+#vitality-gauge { background: #d8382c #7c0f14; }
+#intelligence-gauge { background: #7f8fe0 #35408c; }
+#strength-gauge { background: #e09a4a #8a4d17; }
+#dexterity-gauge { background: #8fce6e #3f7030; }
+.value { width: 24; text-align: end; text-color: $bone-bright; }
+#notice { width: 100%; height: 34; text-align: center; text-wrap: wrap; line-height: 16; text-color: $muted; }
+#notice.problem { text-color: #ef7362; }
+#delete-panel { direction: column; gap: 8; padding: 12; background: $well; border-color: #7a2a22; }
+#delete-question { width: 100%; text-wrap: wrap; line-height: 16; text-color: $bone-bright; }
+#delete-code { height: 32; font-size: 14; }
+#delete-button { align-self: center; min-width: 130; }
+.spacer { grow: 1; basis: 0; height: auto; }

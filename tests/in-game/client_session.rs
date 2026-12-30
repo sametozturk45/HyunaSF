@@ -58,3 +58,13 @@ async fn a_wrong_login_key_is_refused_at_the_channel() {
     let error = tokio::time::timeout(STEP_TIMEOUT, connection.login_with_key("hero", 999)).await.unwrap().unwrap_err();
     assert!(matches!(error, ClientError::LoginRefused(status) if status == "NOID"));
 }
+
+#[tokio::test]
+async fn a_character_is_deleted_only_with_the_code_of_the_account() {
+    let (_unused, _task, _requests, context) = connect_full(ServiceRole::GameChannelCore, None).await;
+    let mut connection = attach_core_client(&context);
+    connection.handshake().await.unwrap();
+    tokio::time::timeout(STEP_TIMEOUT, connection.login_with_key("hero", 111)).await.unwrap().unwrap();
+    assert!(!tokio::time::timeout(STEP_TIMEOUT, connection.delete_character(0, "0000000")).await.unwrap().unwrap());
+    assert!(tokio::time::timeout(STEP_TIMEOUT, connection.delete_character(0, "1234567")).await.unwrap().unwrap());
+}

@@ -125,3 +125,29 @@ async fn no_safebox_opens_beside_an_open_shop() {
     connection.send(&chat_request(chat::CHAT_TYPE_TALKING, "/safebox_open")).await.unwrap();
     assert_eq!(wait_for_line(&mut connection).await, "[LS;773]");
 }
+
+/// Types a command that warps and comes back into the game where it leads.
+async fn warp_with(mut connection: ServerConnection<tokio::io::DuplexStream>, context: &Arc<ServiceContext>, line: &str) -> ServerConnection<tokio::io::DuplexStream> {
+    connection.send(&chat_request(chat::CHAT_TYPE_TALKING, line)).await.unwrap();
+    wait_for_event(&mut connection, |event| matches!(event, ServerEvent::Warped { .. }).then_some(())).await;
+    drop(connection);
+    enter_game_as_core(context).await.0
+}
+
+#[tokio::test]
+async fn a_shopkeeper_of_the_shared_map_serves_nobody_in_a_private_copy() {
+    let (connection, hero, shopkeeper, context) = hero_at_a_shop().await;
+    let connection = warp_with(connection, &context, "/private 1").await;
+    // To the very place where the shopkeeper stands in the shared map.
+    let mut connection = warp_with(connection, &context, &format!("/goto {} {}", hero.x / 100, hero.y / 100)).await;
+    connection.send_click(shopkeeper).await.unwrap();
+    connection.send(&chat_request(chat::CHAT_TYPE_TALKING, &format!("/mob {SHOPKEEPER}"))).await.unwrap();
+    let own_shopkeeper = wait_for_event(&mut connection, |event| match event {
+        ServerEvent::CharacterAdded(added) if added.race_num == SHOPKEEPER => Some(added.vid),
+        _ => None,
+    })
+    .await;
+    connection.send_click(own_shopkeeper).await.unwrap();
+    // The first shop that opens is the one of the copy.
+    assert!(matches!(wait_for_shop(&mut connection).await, ShopNotice::Opened { shopkeeper_vid, .. } if shopkeeper_vid == own_shopkeeper));
+}

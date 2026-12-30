@@ -1,0 +1,17 @@
+/* Yükleme ekranı (obsidian). Dört resim yerel üretimdir: uçurum kapısı, kristal mağara, köprü ve kale, yüzen halkalar. */
+#loading { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #06080d; }
+#background { position: absolute; left: 0; top: 0; width: 100%; height: 100%; image: "theme:obsidian/assets/loading-1.jpg"; image-fit: cover; }
+#background.picture-2 { image: "theme:obsidian/assets/loading-2.jpg"; }
+#background.picture-3 { image: "theme:obsidian/assets/loading-3.jpg"; }
+#background.picture-4 { image: "theme:obsidian/assets/loading-4.jpg"; }
+#shade { position: absolute; left: 0; bottom: 0; width: 100%; height: 45%; background: #06080d00 #06080df0; pointer: none; }
+#logo { position: absolute; left: 34; top: 22; width: 211; height: 100; image: "theme:obsidian/assets/logo.png"; pointer: none; }
+#bottom { position: absolute; left: 48; right: 48; bottom: 34; width: auto; direction: column; gap: 10; pointer: none; }
+#above { direction: row; justify: between; align: end; }
+#place { direction: column; gap: 6; }
+#character-name { font-size: 13; text-color: $gold; }
+#map-name { font-size: 30; text-color: $text-bright; }
+#percent { font-size: 22; text-color: $gold-bright; }
+#track { width: 100%; height: 12; padding: 3; image: "theme:obsidian/assets/gauge-track.png"; frame: 5 4 5 4; }
+#progress { width: 100%; height: 100%; radius: 1; background: #f7dfa0 #b08a45; fill-axis: horizontal; }
+#status { text-color: $muted; }

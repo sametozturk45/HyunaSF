@@ -1,0 +1,70 @@
+/* Giriş ekranı, klasik tema. ELLE YAZILMIŞ (bkz. login.ui). Ölçüler uiscript/loginwindow.py'dan: tahta 942 x 404, ortadan
+   100 piksel aşağıda; satırlar 44 pikselde bir. Tahtanın ve düğmelerin üstündeki yazılar resmin içindedir (İngilizce). */
+$tan: #cdac95;
+$gold: #ede1b9;
+
+#login { left: 0; top: 0; width: 100%; height: 100%; background: #14100d; }
+/* Özgünden bilinçli fark (kullanıcı kararı, 2026-12-30: Nidavelir adı ve logosu kalkıyor): özgün giriş resmi
+   (login_interface/bg_login_interfac.png) eski logoyu gömülü taşır. Yerine özgün client'ın karakter seçme ekranının resmi
+   durur: aynı manzara, logosuz ve savaşçısız. Özgünde ekrana gerilir; burada oranı korunur, taşan yanlar kesilir. */
+#background { left: 0; top: 0; width: 100%; height: 100%; image: "d:/ymir work/ui/login/select_interface/select_bg.png"; image-fit: cover; }
+/* Hyuna logosu (aynı karar): tahtanın hemen üstünde; özgünde ayrı bir parça değildir. Resim modern temanınkidir, kopyası tutulmaz. */
+#logo { left: 50%; top: 50%; margin: -290 0 0 -190; width: 380; height: 180; image: "theme:modern/assets/logo.png"; pointer: none; }
+
+#exit-button { right: 11; top: 15; image: "d:/ymir work/ui/login/login_interface/button_exit_normal.png"; }
+#exit-button:hover { image: "d:/ymir work/ui/login/login_interface/button_exit_over.png"; }
+#exit-button:pressed { image: "d:/ymir work/ui/login/login_interface/button_exit_down.png"; }
+
+#login-board { left: 50%; top: 50%; margin: -102 0 0 -471; width: 942; height: 404; image: "d:/ymir work/ui/login/login_interface/login_bg.png"; }
+#login-board text { font-size: 13; text-color: $tan; pointer: none; }
+
+/* Kayıtlı hesaplar (solda). */
+#saved-accounts { left: 19; top: 96; width: 239; height: 264; }
+.saved-account, .free-place { position: flow; width: 239; height: 44; }
+.free-place { opacity: 0.8; }
+.use-account, .free-place { image: "d:/ymir work/ui/login/login_interface/button_account_save_normal.png"; }
+.free-place { height: 41; margin: 0 0 3 0; }
+.use-account { left: 0; top: 0; width: 239; height: 41; }
+.use-account:hover { image: "d:/ymir work/ui/login/login_interface/button_account_save_over.png"; }
+.use-account:pressed { image: "d:/ymir work/ui/login/login_interface/button_account_save_down.png"; }
+#saved-accounts .name { left: 47; top: 12; }
+#saved-accounts .free-place .name { text-color: #8a7466; }
+#saved-accounts .key { left: 178; top: 14; font-size: 10; text-color: #8a7466; }
+.save-account, .delete-account { left: 198; top: 0; width: 41; height: 41; }
+.save-account { image: "d:/ymir work/ui/login/login_interface/button_account_add_normal.png"; }
+.save-account:hover { image: "d:/ymir work/ui/login/login_interface/button_account_add_over.png"; }
+.save-account:pressed { image: "d:/ymir work/ui/login/login_interface/button_account_add_down.png"; }
+.delete-account { image: "d:/ymir work/ui/login/login_interface/button_account_delete_normal.png"; }
+.delete-account:hover { image: "d:/ymir work/ui/login/login_interface/button_account_delete_over.png"; }
+.delete-account:pressed { image: "d:/ymir work/ui/login/login_interface/button_account_delete_down.png"; }
+
+/* Hesap ve şifre (ortada; orta tahta 283. pikselde başlar, 376 geniştir). */
+#account-label { left: 310; top: 80; }
+#password-label { left: 310; top: 164; }
+#account-box { left: 310; top: 99; image: "d:/ymir work/ui/login/login_interface/login_account.png"; }
+#password-box { left: 310; top: 183; image: "d:/ymir work/ui/login/login_interface/login_password.png"; }
+#account, #password { left: 44; top: 6; width: 268; height: 37; padding: 0 6; text-align: start center; font-size: 14; text-color: $gold; caret-color: $gold; }
+#login-button { left: 342; top: 260; image: "d:/ymir work/ui/login/login_interface/button_login_normal.png"; }
+#login-button:hover { image: "d:/ymir work/ui/login/login_interface/button_login_over.png"; }
+#login-button:pressed { image: "d:/ymir work/ui/login/login_interface/button_login_down.png"; }
+#login-button:disabled { opacity: 0.45; }
+#login-board #notice { left: 303; top: 322; width: 336; text-align: center; text-wrap: wrap; line-height: 17; text-color: $gold; }
+#login-board #notice.problem { text-color: #ff8a70; }
+#cancel-button { left: 421; top: 364; width: 100; height: 26; background: #3a2b22 #1c1410; border-color: #8c6f4c; }
+#cancel-button:hover { border-color: $gold; }
+#cancel-button:pressed { background: #1c1410; }
+#cancel-button text { left: 0; top: 5; width: 100%; text-align: center; }
+
+/* Kanallar (sağda). */
+#channels { left: 684; top: 96; width: 239; height: 264; }
+.channel { position: flow; width: 239; height: 41; margin: 0 0 3 0; image: "d:/ymir work/ui/login/login_interface/button_ch_select_normal.png"; }
+.channel:hover { image: "d:/ymir work/ui/login/login_interface/button_ch_select_over.png"; }
+.channel:pressed, .channel.chosen { image: "d:/ymir work/ui/login/login_interface/button_ch_select_down.png"; }
+.light { left: 5; top: 5; width: 29; height: 29; image: "d:/ymir work/ui/login/login_interface/offline.png"; pointer: none; }
+.channel.open .light { image: "d:/ymir work/ui/login/login_interface/online.png"; }
+#channels .name { left: 47; top: 5; }
+#channels .chosen .name { text-color: $gold; }
+#channels .state { left: 47; top: 22; font-size: 10; text-color: #8a7466; }
+#channels .open .state { text-color: #8fc06a; }
+#channels .closed .state { text-color: #d0705a; }
+#channels .delay { left: 130; top: 22; width: 55; text-align: end; font-size: 10; text-color: #8a7466; }

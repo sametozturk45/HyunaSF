@@ -1,0 +1,45 @@
+// Giriş ekranı, neo tema: tek ahşap pano, içinde üç bölme (kayıtlı hesaplar, giriş, kanallar).
+// Zorunlu: `account`, `password`, `login-button`, `notice`, `channels` (şablon `channel`), `saved-accounts` (şablonlar
+// `saved-account`, `free-place`). İsteğe bağlı: `cancel-button` (yalnız bağlanırken görünür), `exit-button`. `server-name` yok: adı logo söyler.
+window#login {
+    image#background
+    panel#shade
+    image#logo
+    button#exit-button.chip { text "@LOGIN_EXIT" }
+    panel#login-board.window {
+        panel#accounts-panel.side {
+            panel.heading { panel.heading-line  text.window-title "Kayıtlı Hesaplar"  panel.heading-line }
+            list#saved-accounts {
+                panel.saved-account.place {
+                    button.use-account { text.key  text.name }
+                    button.delete-account.close-button { tooltip "Kayıtlı hesabı sil" }
+                }
+                panel.free-place.place {
+                    text.key  text.name "Boş"
+                    button.save-account { text "+"  tooltip "Yazılan hesabı buraya kaydet" }
+                }
+            }
+        }
+        panel#login-panel {
+            panel.heading { panel.heading-line  text.window-title "Giriş"  panel.heading-line }
+            text.field-label "@LOGIN_ID"
+            input#account
+            text.field-label "@LOGIN_PASSWORD"
+            input#password
+            text#notice
+            button#login-button { text "@LOGIN_CONNECT" }
+            button#cancel-button.chip { text "Vazgeç" }
+        }
+        panel#channels-panel.side {
+            panel.heading { panel.heading-line  text.window-title "Kanal"  panel.heading-line }
+            list#channels {
+                button.channel {
+                    panel.light
+                    text.name
+                    text.delay
+                    text.state
+                }
+            }
+        }
+    }
+}

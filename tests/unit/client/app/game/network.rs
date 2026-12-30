@@ -17,9 +17,9 @@ fn a_warp_names_its_host_or_keeps_the_current_one() {
 }
 
 #[test]
-fn the_default_address_is_the_local_development_server() {
-    let address = ServerAddress::default();
-    assert_eq!((address.host.as_str(), address.auth_port, address.channel_port), ("127.0.0.1", 30001, 30003));
+fn printed_credentials_keep_their_password() {
+    let printed = format!("{:?}", Credentials { login: "hero".into(), password: "secret".into() });
+    assert!(printed.contains("hero") && !printed.contains("secret"), "{printed}");
 }
 
 #[test]

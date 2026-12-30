@@ -23,7 +23,7 @@ fn answer_in_world(script: &str, parties: &Parties, world: &std::sync::Arc<crate
     let (tasks, mut receiver) = tokio::sync::mpsc::unbounded_channel::<PlayerTask>();
     let (parties, world) = (std::sync::Arc::clone(parties), std::sync::Arc::clone(world));
     let connection = std::thread::spawn(move || {
-        let table = hyunasf_protocol::generated::tables::PlayerTable { id: 7, x: 1000, y: 1000, ..Default::default() };
+        let table = hyunasf_protocol::generated::tables::PlayerTable { id: 7, x: 1000, y: 1000, map_index: 1, ..Default::default() };
         let mut character = crate::player_character::PlayerCharacter::new(70, table, 1);
         let region = crate::map_regions::MapRegion { index: 1, name: "a1".into(), start_x: 0, start_y: 0, end_x: 5000, end_y: 5000, spawn: (0, 0) };
         let regions = std::sync::Arc::new(crate::map_regions::MapRegions::new(vec![region]));

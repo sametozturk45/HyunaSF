@@ -232,6 +232,9 @@ pub struct ActorMotions {
     pub skills: Vec<AttackClip>,
     /// Players: the motions of their emotions, those shown alone and their parts of those for two.
     pub emotions: Vec<EmotionClip>,
+    /// Players: how they stand in the character selection, and what they do when they are chosen for the game.
+    pub selection_wait: Option<MotionClip>,
+    pub selection_start: Option<MotionClip>,
 }
 
 impl ActorMotions {
@@ -265,8 +268,8 @@ impl ActorMotions {
     /// Takes the registered and loadable files of standing, moving, being hit and dying, and the first such file of every other needed motion, in `mode` (the motion set of the held
     /// weapon), falling back to [`base_modes`] for motions the mode does not have; `read_motion` loads a `.msa`
     /// path. `combo_steps` are the motion numbers of the combo to fight with; without them (monsters) every
-    /// loadable variant of the normal attack is taken. With `with_skills` (players) every skill motion and every
-    /// motion of an emotion is taken too.
+    /// loadable variant of the normal attack is taken. With `with_skills` (players) every skill motion, every
+    /// motion of an emotion and those of the character selection are taken too.
     fn from_registrations(registrations: &[MotionRegistration], mode: MotionMode, combo_steps: &[MotionName], with_skills: bool, mut read_motion: impl FnMut(&str) -> Option<MotionData>) -> Self {
         let mut first_loadable = |name: MotionName| std::iter::once(mode).chain(base_modes(mode).iter().copied()).find_map(|mode| registrations.iter().filter(|registration| registration.mode == mode && registration.name == name).find_map(|registration| read_motion(&registration.motion_file))).map(|motion| MotionClip::from_motion_data(&motion));
         let mut skill_names: Vec<MotionName> = registrations.iter().map(|registration| registration.name).filter(|name| with_skills && (motion_name::SKILL..=motion_name::SKILL_END).contains(name)).collect();
@@ -277,6 +280,7 @@ impl ActorMotions {
         emotion_names.sort_unstable();
         emotion_names.dedup();
         let emotions = emotion_names.into_iter().filter_map(|motion_name| first_loadable(motion_name).map(|clip| EmotionClip { motion_name, clip })).collect();
+        let (selection_wait, selection_start) = if with_skills { (first_loadable(motion_name::INTRO_WAIT), first_loadable(motion_name::INTRO_SELECTED)) } else { (None, None) };
         let attacks = if combo_steps.is_empty() {
             let variants = registrations.iter().filter(|registration| registration.mode == mode && registration.name == motion_name::NORMAL_ATTACK);
             variants.filter_map(|registration| read_motion(&registration.motion_file)).map(|motion| AttackClip { motion_name: motion_name::NORMAL_ATTACK, clip: MotionClip::from_motion_data(&motion) }).collect()
@@ -290,7 +294,7 @@ impl ActorMotions {
         };
         let (wait, walk, run) = (variants_of(motion_name::WAIT), variants_of(motion_name::WALK), variants_of(motion_name::RUN));
         let (damage, dead) = (variants_of(motion_name::DAMAGE), variants_of(motion_name::DEAD));
-        Self { wait, walk, run, damage, dead, attacks, skills, emotions }
+        Self { wait, walk, run, damage, dead, attacks, skills, emotions, selection_wait, selection_start }
     }
 }
 

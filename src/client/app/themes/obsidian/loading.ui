@@ -1,0 +1,16 @@
+// Yükleme ekranı, obsidian tema: solda haritanın adı, sağda yüzde, altlarında ekran boyunca uzanan ince ışık.
+// Zorunlu: `progress` (dolan parça). İsteğe bağlı: `background` (her seferinde `picture-1` ... `picture-4` sınıflarından
+// birini alır), `percent`, `character-name`, `map-name`, `status`.
+window#loading {
+    image#background
+    panel#shade
+    image#logo
+    panel#bottom {
+        panel#above {
+            panel#place { text#character-name  text#map-name }
+            text#percent
+        }
+        panel#track { panel#progress }
+        text#status
+    }
+}

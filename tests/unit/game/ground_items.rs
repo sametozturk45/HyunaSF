@@ -82,3 +82,14 @@ fn what_nobody_took_is_returned_and_only_a_players_item_is_recorded() {
     let item = events[0].item.unwrap();
     assert_eq!((item.id, item.vnum, item.count, events[0].subject.map_index, events[0].subject.character_id), (Some(5), 19, 1, 1, 0));
 }
+
+#[test]
+fn a_private_map_is_cleared_of_what_lies_in_it() {
+    let world = Arc::new(World::default());
+    let mut ground = GroundItems::default();
+    ground.drop_item(&world, 60, GroundDrop::new(1, (700, 800), 19, 1, None, false), 0);
+    ground.drop_item(&world, 61, GroundDrop::new(10_000, (700, 800), 19, 1, None, false), 0);
+    assert_eq!(ground.check_pickup(61, 7, 1, (700, 800)), Err(PickupRefusal::TooFar), "the same place of the shared map");
+    assert_eq!(ground.clear_map(&world, 10_000).iter().map(|item| item.vid).collect::<Vec<_>>(), [61]);
+    assert_eq!(ground.vids(), [60]);
+}

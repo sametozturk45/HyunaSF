@@ -6,7 +6,7 @@
 //! many kills) and `etc_drop_item.txt` (the chance of the item a monster's table names as its drop item).
 //! Everything here is pure: the random generator is passed in.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use hyunasf_protocol::generated::tables::MobTable;
 
@@ -15,9 +15,11 @@ use crate::text_blocks::blocks;
 
 /// A roll succeeds when the item's chance (scaled by the level difference) is at least a random number up to this
 /// (original `iRandRange`).
-const DROP_RANDOM_RANGE: u32 = 4_000_000;
+pub const DROP_RANDOM_RANGE: u32 = 4_000_000;
 /// The same for `limit` groups (original: a fixed `1000000`).
-const LEVEL_GROUP_RANDOM_RANGE: u32 = 1_000_000;
+pub const LEVEL_GROUP_RANDOM_RANGE: u32 = 1_000_000;
+/// What a kill group divides by its number of kills to get the chance (against [`DROP_RANDOM_RANGE`]) that it drops at all.
+const KILL_GROUP_CHANCE: u32 = 40_000;
 /// Chances in the files are percents; the server works with ten thousandths of a percent.
 const CHANCE_SCALE: f32 = 10_000.0;
 /// Level difference factors for boss monsters (original `aiPercentByDeltaLevForBoss_euckr`), by
@@ -50,6 +52,33 @@ struct LevelGroup {
 struct KillGroup {
     kills_per_drop: u32,
     entries: Vec<DropEntry>,
+}
+
+impl KillGroup {
+    /// The chance, against [`DROP_RANDOM_RANGE`], that a kill brings one of the items.
+    fn trigger_chance(&self) -> u32 {
+        KILL_GROUP_CHANCE / self.kills_per_drop.max(1)
+    }
+}
+
+/// How the entries of a drop group are rolled, for whoever wants to show the chances (the tools do).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DropRule {
+    /// Every entry on its own against [`DROP_RANDOM_RANGE`], its chance scaled by the level difference.
+    EachEntry,
+    /// Every entry on its own against [`LEVEL_GROUP_RANDOM_RANGE`], whatever the level difference, for killers of at least
+    /// this level.
+    MinimumKillerLevel(u32),
+    /// The group drops when `trigger_chance`, scaled by the level difference, wins against [`DROP_RANDOM_RANGE`]; then one
+    /// entry is picked, and the chances of the entries are their shares.
+    OneEntry { kills_per_drop: u32, trigger_chance: u32 },
+}
+
+/// The entries of a monster that are rolled by the same rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DropGroup<'a> {
+    pub rule: DropRule,
+    pub entries: &'a [DropEntry],
 }
 
 /// A pile of gold or an item that falls to the ground when a monster dies.
@@ -128,6 +157,26 @@ impl DropTables {
         self.group_drops.is_empty() && self.level_drops.is_empty() && self.kill_drops.is_empty() && self.etc_drops.is_empty()
     }
 
+    /// The monsters that have a drop group, in the order of their vnums.
+    pub fn monsters_with_groups(&self) -> BTreeSet<u32> {
+        self.group_drops.keys().chain(self.level_drops.keys()).chain(self.kill_drops.keys()).copied().collect()
+    }
+
+    /// The drop groups of a monster in the order [`Self::roll_items`] rolls them. The drop item of the monster's own table is
+    /// not among them: see [`Self::table_item_chance`].
+    pub fn groups_of(&self, mob_vnum: u32) -> Vec<DropGroup<'_>> {
+        let each = self.group_drops.get(&mob_vnum).map(|entries| DropGroup { rule: DropRule::EachEntry, entries });
+        let one = self.kill_drops.get(&mob_vnum).map(|group| DropGroup { rule: DropRule::OneEntry { kills_per_drop: group.kills_per_drop, trigger_chance: group.trigger_chance() }, entries: &group.entries });
+        let level = self.level_drops.get(&mob_vnum).map(|group| DropGroup { rule: DropRule::MinimumKillerLevel(group.minimum_killer_level), entries: &group.entries });
+        [each, one, level].into_iter().flatten().filter(|group| !group.entries.is_empty()).collect()
+    }
+
+    /// The chance of an item that a monster's table names as its drop item (`etc_drop_item.txt`), rolled like
+    /// [`DropRule::EachEntry`]; `None` when the file does not list the item, which then never drops this way.
+    pub fn table_item_chance(&self, item_vnum: u32) -> Option<u32> {
+        self.etc_drops.get(&item_vnum).copied().filter(|_| item_vnum != 0)
+    }
+
     /// The items a killed monster leaves (original `CreateDropItem`), for a killer of `killer_level`.
     pub fn roll_items(&self, monster: &MobTable, killer_level: u8, random: &mut fastrand::Rng) -> Vec<Drop> {
         let mut drops = Vec::new();
@@ -147,7 +196,7 @@ impl DropTables {
         }
         // A kill group drops one of its items every `kills_per_drop` kills on average.
         let kill_group = self.kill_drops.get(&monster.vnum).filter(|group| !group.entries.is_empty());
-        let kill_roll = kill_group.filter(|group| succeeds(40_000 / group.kills_per_drop.max(1), random));
+        let kill_roll = kill_group.filter(|group| succeeds(group.trigger_chance(), random));
         if let Some(group) = kill_roll {
             let total: u32 = group.entries.iter().map(|entry| entry.chance).sum::<u32>().max(1);
             let mut pick = random.u32(0..total);
@@ -169,8 +218,7 @@ impl DropTables {
             }
         }
         // The drop item of the monster's own table, if the etc file knows its chance.
-        let etc_chance = self.etc_drops.get(&monster.drop_item_vnum).filter(|_| monster.drop_item_vnum != 0);
-        if etc_chance.is_some_and(|chance| succeeds(*chance, random)) {
+        if self.table_item_chance(monster.drop_item_vnum).is_some_and(|chance| succeeds(chance, random)) {
             drops.push(Drop { vnum: monster.drop_item_vnum, count: 1 });
         }
         drops

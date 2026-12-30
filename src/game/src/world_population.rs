@@ -1,6 +1,7 @@
 //! Brings the world to life: once the db service delivered the mob tables, every map of this core is filled
 //! with its monsters and NPCs, and a tick loop keeps the wandering ones moving.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -14,13 +15,18 @@ use tracing::{info, warn};
 
 use crate::connection::now_ms;
 use crate::motion_data::MotionCatalog;
+use crate::chat::{self, CHAT_TYPE_NOTICE};
 use crate::drop_tables::DropTables;
+use crate::dungeon_catalog::{DUNGEON_FILE_NAME, DungeonCatalog, dungeon_spawns};
+use crate::dungeon_runs::DungeonStep;
+use crate::map_regions::MapRegions;
 use crate::treasure_chests::{TREASURE_CHESTS_FILE_NAME, TreasureChests};
 use crate::population::SpawnCatalog;
 use crate::spawn_planner::plan_spawns;
 use crate::event_log;
 use crate::service_context::ServiceContext;
 use crate::spawn_rules::{MobGroups, SpawnRule, parse_spawn_file};
+use crate::world::{PlayerEvent, PlayerSnapshot};
 
 /// The spawn files of a map folder, in the order the original loaded them.
 const SPAWN_FILES: [&str; 4] = ["regen.txt", "npc.txt", "boss.txt", "stone.txt"];
@@ -92,6 +98,30 @@ async fn load_map_rules(map_dir: &Path, map_name: &str, map_base: (i32, i32)) ->
     rules
 }
 
+/// Reads the dungeons and their monsters.
+pub async fn load_dungeons(group_dir: &Path, data_dir: &Path, regions: &MapRegions) -> DungeonCatalog {
+    let (mut catalog, problems) = DungeonCatalog::parse(&read_text(&group_dir.join(DUNGEON_FILE_NAME)).await);
+    for problem in problems {
+        warn!(problem, "a dungeon is left out");
+    }
+    let spawn_files: Vec<(u32, i32, String)> = catalog.dungeons().map(|dungeon| (dungeon.boss_vnum, dungeon.entrance.map_index, dungeon.spawn_file.clone())).collect();
+    for (boss_vnum, map_index, file) in spawn_files {
+        let Some(region) = regions.region(map_index) else {
+            warn!(boss_vnum, map_index, "the map of the dungeon has no region, it stays empty");
+            continue;
+        };
+        let (rules, skipped) = parse_spawn_file(&read_text(&data_dir.join(&file)).await, (region.start_x, region.start_y));
+        for line in skipped {
+            warn!(file, line, "cannot read the spawn line of a dungeon, it is skipped");
+        }
+        if !rules.iter().any(|rule| rule.vnum == boss_vnum) {
+            warn!(boss_vnum, file, "the monsters of the dungeon do not have its boss: it only ends with its time");
+        }
+        catalog.set_spawns(boss_vnum, dungeon_spawns(rules));
+    }
+    catalog
+}
+
 /// Spawns everything and then ticks forever; meant to run as a task next to the listeners.
 pub async fn run_population(context: Arc<ServiceContext>, map_dir: std::path::PathBuf, group_dir: std::path::PathBuf, data_dir: std::path::PathBuf, allowed_maps: Vec<i32>) {
     let tables = context.tables.wait_for_tables().await;
@@ -114,8 +144,8 @@ pub async fn run_population(context: Arc<ServiceContext>, map_dir: std::path::Pa
     }
     // Real running speeds and attack times from the motion data (a blocking read at boot).
     let mobs = tables.mobs.clone();
-    let data_dir = data_dir.clone();
-    let (motions, without_run_motion) = tokio::task::spawn_blocking(move || MotionCatalog::load(&data_dir, &mobs)).await.unwrap_or_default();
+    let motion_dir = data_dir.clone();
+    let (motions, without_run_motion) = tokio::task::spawn_blocking(move || MotionCatalog::load(&motion_dir, &mobs)).await.unwrap_or_default();
     info!(motions = motions.len(), without_run_motion, "motion data loaded");
     context.population.lock().expect("population poisoned").set_catalog(SpawnCatalog { groups: groups.clone(), tables: Arc::clone(&tables), motions });
     let drops = load_drop_tables(&group_dir, &tables).await;
@@ -124,19 +154,63 @@ pub async fn run_population(context: Arc<ServiceContext>, map_dir: std::path::Pa
     let chests = load_treasure_chests(&group_dir, &tables).await;
     info!(chests = chests.len(), "treasure chests loaded");
     let _ = context.treasure_chests.set(chests);
+    let dungeons = load_dungeons(&group_dir, &data_dir, &context.regions).await;
+    info!(dungeons = dungeons.dungeons().count(), "dungeons loaded");
+    let _ = context.dungeons.set(dungeons);
     info!(total = context.population.lock().expect("population poisoned").len(), "the world is populated");
 
     let mut ticker = tokio::time::interval(WORLD_TICK);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         ticker.tick().await;
-        let players = context.world.player_snapshots();
-        context.population.lock().expect("population poisoned").tick(&context.world, now_ms(), || context.next_vid(), &players);
-        let vanished = context.ground_items.lock().expect("ground items poisoned").tick(&context.world, now_ms());
-        let now = event_log::unix_milliseconds();
-        let records: Vec<LogRecord> = vanished.iter().filter_map(|item| event_log::vanished_from_ground(item, now)).map(|event| LogRecord::Event { event }).collect();
-        if !records.is_empty() {
-            context.db.send_frame(DbFrame { header: GAME_TO_DB_LOG, handle: 0, payload: Bytes::from(records.to_message_bytes()) });
+        beat(&context, now_ms());
+    }
+}
+
+/// Ends the visits whose boss fell or whose time is up. What the players have to do goes to their connections.
+fn run_dungeons(context: &ServiceContext, now_ms: u32, players: &[PlayerSnapshot]) {
+    let fallen = context.population.lock().expect("population poisoned").take_fallen();
+    let steps: Vec<DungeonStep> = {
+        let mut runs = context.dungeon_runs.lock().expect("dungeon runs poisoned");
+        let mut steps: Vec<DungeonStep> = fallen.iter().flat_map(|monster| runs.monster_fell(monster.map_index, monster.vnum, now_ms)).collect();
+        steps.extend(runs.tick(now_ms));
+        steps
+    };
+    for step in steps {
+        let inside = |instance: i32| players.iter().filter(move |player| player.map_index == instance).map(|player| player.vid);
+        match step {
+            DungeonStep::Announce { instance, notice } => {
+                info!(instance, notice, "dungeon");
+                inside(instance).for_each(|vid| context.world.send_to(vid, chat::chat_packet(CHAT_TYPE_NOTICE, 0, 0, notice)));
+            }
+            DungeonStep::RecordCompletion { instance, boss_vnum, seconds } => inside(instance).for_each(|vid| context.world.notify(vid, PlayerEvent::DungeonCleared { boss_vnum, seconds })),
+            DungeonStep::RemoveMonsters { instance } => {
+                context.population.lock().expect("population poisoned").clear_map(&context.world, instance);
+            }
+            DungeonStep::SendEverybodyOut { instance } => inside(instance).for_each(|vid| context.world.notify(vid, PlayerEvent::LeaveInstance { instance })),
         }
+    }
+}
+
+/// One beat of the world: monsters act, dungeons end, what lies on the ground too long vanishes and private maps nobody is in any more
+/// are cleared away.
+pub fn beat(context: &ServiceContext, now_ms: u32) {
+    let players = context.world.player_snapshots();
+    context.population.lock().expect("population poisoned").tick(&context.world, now_ms, || context.next_vid(), &players);
+    run_dungeons(context, now_ms, &players);
+    let mut vanished = context.ground_items.lock().expect("ground items poisoned").tick(&context.world, now_ms);
+    let occupied: HashSet<i32> = players.iter().map(|player| player.map_index).collect();
+    let closed = context.map_instances.lock().expect("map instances poisoned").tick(now_ms, &occupied);
+    for instance in closed {
+        let monsters = context.population.lock().expect("population poisoned").forget_map(&context.world, instance);
+        context.dungeon_runs.lock().expect("dungeon runs poisoned").forget(instance);
+        let items = context.ground_items.lock().expect("ground items poisoned").clear_map(&context.world, instance);
+        info!(instance, monsters, items = items.len(), "an empty private map was cleared away");
+        vanished.extend(items);
+    }
+    let now = event_log::unix_milliseconds();
+    let records: Vec<LogRecord> = vanished.iter().filter_map(|item| event_log::vanished_from_ground(item, now)).map(|event| LogRecord::Event { event }).collect();
+    if !records.is_empty() {
+        context.db.send_frame(DbFrame { header: GAME_TO_DB_LOG, handle: 0, payload: Bytes::from(records.to_message_bytes()) });
     }
 }

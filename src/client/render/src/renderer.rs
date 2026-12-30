@@ -5,7 +5,7 @@
 //! meshes, trees, skinned meshes, water, grass, fading bodies, particles, and the interface overlay (texts, then pictures and windows) on top.
 
 use crate::draw_list::{AlphaMode, DrawList, FrameView};
-use crate::gpu_context::{FrameAcquisition, GpuContext};
+use crate::gpu_context::{FrameAcquisition, GpuContext, SurfaceSize};
 use crate::grass::GrassPass;
 use crate::mesh_pass::{MeshPass, MeshStage};
 use crate::particle::ParticlePass;
@@ -36,6 +36,24 @@ pub enum FrameOutcome {
     Presented,
     /// The target had nothing to draw into (minimized, resized this instant); nothing was drawn.
     Skipped,
+}
+
+/// A picture the renderer draws and the interface shows.
+pub struct PictureTarget {
+    texture: GpuTexture,
+    depth_view: wgpu::TextureView,
+    image: InterfaceImage,
+    size: SurfaceSize,
+}
+
+impl PictureTarget {
+    pub fn image(&self) -> &InterfaceImage {
+        &self.image
+    }
+
+    pub fn size(&self) -> SurfaceSize {
+        self.size
+    }
 }
 
 pub struct Renderer {
@@ -128,9 +146,28 @@ impl Renderer {
         }
     }
 
+    /// Makes a picture of `size` that [`Self::render_picture`] draws into.
+    pub fn create_picture_target(&self, context: &GpuContext, size: SurfaceSize) -> PictureTarget {
+        let (texture, depth_view) = context.create_picture_textures(size);
+        PictureTarget { image: self.create_interface_image(context, &texture), texture, depth_view, size }
+    }
+
+    /// Draws a scene of its own into `target`, for the interface to show. Where nothing is drawn the picture keeps the
+    /// view's clear color; an alpha of zero lets what lies behind the picture show through.
+    pub fn render_picture(&mut self, context: &GpuContext, target: &PictureTarget, view: &FrameView, draw_list: &DrawList<'_>) {
+        self.draw_into(context, &target.texture.view, &target.depth_view, view, draw_list);
+    }
+
     /// Draws one frame into the context's target (and shows it, when the target is a window).
     pub fn render(&mut self, context: &mut GpuContext, view: &FrameView, draw_list: &DrawList<'_>) -> FrameOutcome {
         let FrameAcquisition::Ready(frame) = context.acquire_frame() else { return FrameOutcome::Skipped };
+        self.draw_into(context, frame.color_view(), context.depth_view(), view, draw_list);
+        context.finish_frame(frame);
+        FrameOutcome::Presented
+    }
+
+    /// Prepares every pass and draws them all into the given views, which are of the context's color and depth format.
+    fn draw_into(&mut self, context: &GpuContext, color_view: &wgpu::TextureView, depth_view: &wgpu::TextureView, view: &FrameView, draw_list: &DrawList<'_>) {
         self.shared.prepare(context, view);
         self.terrain_pass.prepare(context, &self.shared, &draw_list.terrain_patches);
         self.mesh_pass.prepare(context, &self.shared, &draw_list.meshes);
@@ -164,13 +201,13 @@ impl Renderer {
             let mut render_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("frame pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: frame.color_view(),
+                    view: color_view,
                     depth_slice: None,
                     resolve_target: None,
                     ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color { r: red, g: green, b: blue, a: alpha }), store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: context.depth_view(),
+                    view: depth_view,
                     depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Discard }),
                     stencil_ops: None,
                 }),
@@ -198,7 +235,5 @@ impl Renderer {
             self.interface_pass.draw(&mut render_pass);
         }
         context.queue.submit([encoder.finish()]);
-        context.finish_frame(frame);
-        FrameOutcome::Presented
     }
 }

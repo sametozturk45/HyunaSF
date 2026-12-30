@@ -22,7 +22,8 @@ use crate::inventory::ItemChange;
 use crate::inventory_sorting;
 
 use crate::item_ids::ItemIdAllocator;
-use crate::map_regions::MapRegions;
+use crate::map_instances::WarpPlace;
+use crate::map_regions::{MapPlace, MapRegions};
 use crate::mounts;
 use crate::player_character::PlayerCharacter;
 use crate::safebox::{StorageKind, StorageRequest};
@@ -62,7 +63,9 @@ pub struct CommandOutcome {
     pub packets_around: Vec<Vec<u8>>,
     pub saves: Vec<PlayerItem>,
     /// The character is to be teleported to this world position (original `WarpSet`).
-    pub warp: Option<(i32, i32)>,
+    pub warp: Option<WarpPlace>,
+    /// A private copy of this map is to be opened, and the character sent to its town (original `do_private`).
+    pub private_map: Option<i32>,
     /// Characters (by name; `None` for the commanding one) that are to be reset to a new character.
     pub reset_all_data: Option<Option<String>>,
     /// The character stood up from the dead: its look (half invisible for a while) is to be sent around.
@@ -79,6 +82,8 @@ pub struct CommandOutcome {
     pub item_change: Option<ItemChange>,
     /// Monsters that are to appear around the character.
     pub summon: Option<MonsterSummon>,
+    /// What the player wants of the dungeons.
+    pub dungeon: Option<DungeonCommand>,
     /// The other character the command was aimed at (for the log database).
     pub target: Option<EventCounterpart>,
 }
@@ -91,6 +96,13 @@ pub enum PartyCommand {
     Request { target_vid: u32 },
     Accept { guest_vid: u32 },
     Deny { guest_vid: u32 },
+}
+
+/// The commands of the dungeon window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DungeonCommand {
+    /// Opens the dungeon of this boss and goes in; a test costs nothing and brings nothing.
+    Enter { boss_vnum: u32, is_test: bool },
 }
 
 /// Monsters a game master called: the population creates them around the character.
@@ -130,6 +142,8 @@ impl CommandRegistry {
         commands.insert("gold", Box::new(AddGold));
         commands.insert("level", Box::new(SetLevel));
         commands.insert("goto", Box::new(GoToPosition));
+        commands.insert("private", Box::new(OpenPrivateMap));
+        commands.insert("dungeon_info", Box::new(DungeonInfo));
         commands.insert("skillup", Box::new(SkillUp));
         commands.insert("setjob", Box::new(SetSkillGroup));
         commands.insert("setskillpoint", Box::new(SetSkillPoint));
@@ -268,7 +282,7 @@ impl GameCommand for SetLevel {
 }
 
 /// `/goto <x> <y>`: teleports to a place of the map the character is on, in meters from the map's corner
-/// (original `do_goto`).
+/// (original `do_goto`). In a private copy of a map the character stays in it.
 struct GoToPosition;
 
 impl GameCommand for GoToPosition {
@@ -288,7 +302,7 @@ impl GameCommand for GoToPosition {
         let Some(map) = context.regions.region_containing(here_x, here_y) else { return CommandOutcome::message("You are on no known map.") };
         // Meters count from the corner of the map; the world counts in centimeters.
         let (target_x, target_y) = (map.start_x.saturating_add(x.saturating_mul(100)), map.start_y.saturating_add(y.saturating_mul(100)));
-        CommandOutcome { messages: vec![format!("You goto ( {}, {} )", target_x / 100, target_y / 100)], warp: Some((target_x, target_y)), ..CommandOutcome::default() }
+        CommandOutcome { messages: vec![format!("You goto ( {}, {} )", target_x / 100, target_y / 100)], warp: Some(MapPlace { map_index: context.character.map_index(), x: target_x, y: target_y }.into()), ..CommandOutcome::default() }
     }
 }
 
@@ -297,7 +311,49 @@ fn target_named(context: &CommandContext, name: &str) -> Option<EventCounterpart
     context.world.character_named(name, context.character.vid()).map(|(character_id, name)| EventCounterpart { character_id, name })
 }
 
-/// `/warp <name>`: teleports to the place of a player who is in the game (original `do_warp`).
+/// `/private <map index>`: opens a private copy of the map, empty of monsters, and teleports there (original
+/// `do_private`).
+struct OpenPrivateMap;
+
+impl GameCommand for OpenPrivateMap {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::IMPLEMENTOR
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: private <map index>"
+    }
+
+    fn run(&self, _context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let Some(map_index) = arguments.first().and_then(|map_index| map_index.parse::<i32>().ok()) else { return CommandOutcome::message(self.usage()) };
+        CommandOutcome { private_map: Some(map_index), ..CommandOutcome::default() }
+    }
+}
+
+/// `/dungeon_info create <boss> <0 or 1>`: what the dungeon window sends (original `CDungeonInfo::Command`). A line that
+/// makes no sense is passed over without a word, like in the original.
+struct DungeonInfo;
+
+impl GameCommand for DungeonInfo {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        "Usage: dungeon_info create <boss vnum> <1 for a test>"
+    }
+
+    fn run(&self, _context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        let dungeon = match arguments {
+            ["create", boss, test, ..] => boss.parse().ok().zip(test.parse::<u8>().ok()).map(|(boss_vnum, test)| DungeonCommand::Enter { boss_vnum, is_test: test != 0 }),
+            _ => None,
+        };
+        CommandOutcome { dungeon, ..CommandOutcome::default() }
+    }
+}
+
+/// `/warp <name>`: teleports to the place of a player who is in the game, into its private copy of a map too (original
+/// `do_warp`).
 struct WarpToPlayer;
 
 impl GameCommand for WarpToPlayer {
@@ -311,8 +367,8 @@ impl GameCommand for WarpToPlayer {
 
     fn run(&self, context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
         let Some(name) = arguments.first() else { return CommandOutcome::message(self.usage()) };
-        match context.world.position_of(name, context.character.vid()) {
-            Some(position) => CommandOutcome { warp: Some(position), target: target_named(context, name), ..CommandOutcome::default() },
+        match context.world.place_of_named(name, context.character.vid()) {
+            Some(place) => CommandOutcome { warp: Some(place.into()), target: target_named(context, name), ..CommandOutcome::default() },
             None => CommandOutcome::message(format!("There is no one by the name of {name}.")),
         }
     }
@@ -518,7 +574,7 @@ impl GameCommand for Restart {
         let mut warp = None;
         if self.at_town {
             let (x, y, _) = character.position();
-            warp = context.regions.region_containing(x, y).map(|region| region.spawn);
+            warp = context.regions.region_containing(x, y).map(|region| WarpPlace::shared(region.spawn.0, region.spawn.1));
         } else {
             // The character is shown again where it fell. Its own removal makes the client forget everything in
             // sight, so the world sends the neighbourhood again (`refresh_view`).

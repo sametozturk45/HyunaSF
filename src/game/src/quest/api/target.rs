@@ -38,10 +38,7 @@ pub fn register(lua: &Lua, context: &Rc<RefCell<QuestContext>>) {
                     tracing::warn!("QUEST target.vid: invalid argument");
                     return Ok(Vec::new());
                 };
-                let map_index = with_player(&target_context, |access| {
-                    let (x, y, _) = access.character.position();
-                    access.regions.map_index_at(x, y)
-                })?;
+                let map_index = with_player(&target_context, |access| access.character.map_index())?;
                 let mut context = target_context.borrow_mut();
                 let quest_name = context.current_quest.clone();
                 context.target_requests.push(TargetRequest::Create {
@@ -70,8 +67,7 @@ pub fn register(lua: &Lua, context: &Rc<RefCell<QuestContext>>) {
             let wanted_map = number_argument(&arguments, 3) as i32;
             let (local_x, local_y) = (*local_x as i32, *local_y as i32);
             let place = with_player(&position_context, move |access| {
-                let (x, y, _) = access.character.position();
-                let map_index = access.regions.map_index_at(x, y);
+                let map_index = access.character.map_index();
                 // A target only exists on the map the player is on (original `CreateTarget`).
                 let base = access.regions.region(map_index).filter(|_| map_index == wanted_map)?;
                 Some((base.start_x + local_x * 100, base.start_y + local_y * 100, map_index))
@@ -123,8 +119,7 @@ pub fn register(lua: &Lua, context: &Rc<RefCell<QuestContext>>) {
         lua.native_values("find_npc_by_vnum", move |_, arguments| {
             let vnum = number_argument(&arguments, 0) as u32;
             let vid = with_player(&find_context, move |access| {
-                let (x, y, _) = access.character.position();
-                let map_index = access.regions.map_index_at(x, y);
+                let map_index = access.character.map_index();
                 access.population.as_ref().and_then(|population| population.lock().expect("population poisoned").find_by_vnum(vnum, map_index))
             })?;
             Ok(vec![Value::Number(f64::from(vid.unwrap_or(0)))])
@@ -144,8 +139,7 @@ pub fn register(lua: &Lua, context: &Rc<RefCell<QuestContext>>) {
             };
             let (minimum_level, maximum_level, job_conditions) = (*minimum as i32, *maximum as i32, *conditions as u32);
             let vid = with_player(&player_context, move |access| {
-                let (x, y, _) = access.character.position();
-                let search = PlayerSearch { except_vid: access.character.vid(), map_index: access.regions.map_index_at(x, y), minimum_level, maximum_level, job_conditions };
+                let search = PlayerSearch { except_vid: access.character.vid(), map_index: access.character.map_index(), minimum_level, maximum_level, job_conditions };
                 access.world.as_ref().and_then(|world| world.find_player(&search, &mut fastrand::Rng::new()))
             })?;
             Ok(vec![Value::Number(f64::from(vid.unwrap_or(0)))])

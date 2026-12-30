@@ -8,11 +8,14 @@ use crate::auth_sessions::AuthSessions;
 use crate::boot_tables::BootTableStore;
 use crate::commands::CommandRegistry;
 use crate::drop_tables::DropTables;
+use crate::dungeon_catalog::DungeonCatalog;
+use crate::dungeon_runs::DungeonRuns;
 use crate::treasure_chests::TreasureChests;
 use crate::ground_items::GroundItems;
 use crate::item_ids::ItemIdAllocator;
 use crate::item_use::ItemUseRegistry;
 use crate::db_client::DbClient;
+use crate::map_instances::MapInstances;
 use crate::map_locations::MapLocations;
 use crate::map_regions::MapRegions;
 use crate::party::PartyRegistry;
@@ -33,6 +36,12 @@ pub struct ServiceContext {
     pub sessions: Arc<AuthSessions>,
     pub regions: Arc<MapRegions>,
     pub locations: Arc<MapLocations>,
+    /// The private copies of the maps of this core. Never locked together with another registry.
+    pub map_instances: Arc<Mutex<MapInstances>>,
+    /// The dungeons that are open on this core. Never locked together with another registry.
+    pub dungeon_runs: Arc<Mutex<DungeonRuns>>,
+    /// The dungeons there are; set together with the drops.
+    pub dungeons: Arc<OnceLock<DungeonCatalog>>,
     /// The tables of the db service (items, banned words, ...), once they arrived.
     pub tables: Arc<BootTableStore>,
     /// The chat commands players and game masters can use.

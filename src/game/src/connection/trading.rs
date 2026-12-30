@@ -95,7 +95,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         }
         let Some(candidate) = self.context.world.trade_candidate(asked_vid) else { return Ok(()) };
         let (x, y, _) = character.position();
-        let map_index = self.context.regions.map_index_at(x, y);
+        let map_index = character.map_index();
         let started = trade::check_start(i64::from(character.gold()), self.has_exclusive_window(), map_index, (x, y), &candidate).and_then(|()| {
             let mut trades = self.context.trades.lock().expect("trades poisoned");
             if candidate.block_mode.blocks(BlockMode::EXCHANGE) && !trades.is_trading(asked_vid) {
@@ -252,7 +252,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let Some(character) = &self.character else { return };
         let Some(partner_vid) = self.context.trades.lock().expect("trades poisoned").partner_of(character.vid()) else { return };
         let (x, y, _) = character.position();
-        let is_near = self.context.world.trade_candidate(partner_vid).is_some_and(|partner| !trade::is_out_of_reach(self.context.regions.map_index_at(x, y), (x, y), &partner));
+        let is_near = self.context.world.trade_candidate(partner_vid).is_some_and(|partner| !trade::is_out_of_reach(character.map_index(), (x, y), &partner));
         if !is_near {
             self.end_trade();
         }

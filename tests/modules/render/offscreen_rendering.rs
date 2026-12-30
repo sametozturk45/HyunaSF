@@ -530,3 +530,24 @@ fn grass_stands_where_its_tufts_are_as_far_as_it_is_seen_and_is_cut_out_by_its_p
     // Seen by a character too far away there is none.
     assert_pixel_near(&picture(Vec3::new(GRASS_SIGHT_DISTANCE + 1.0, 0.0, 0.0)), 32, 32, CLEAR_PIXEL);
 }
+
+/// A picture of its own (the character of the character selection) lies over what the interface drew before it.
+#[test]
+fn a_picture_drawn_first_shows_what_lies_behind_it_where_nothing_was_drawn() {
+    let Some(mut context) = offscreen_context() else { return };
+    let mut renderer = Renderer::new(&context);
+    let red = GpuTexture::solid_color(&context.device, &context.queue, "red", [255, 0, 0, 255]);
+    let material = renderer.create_material(&context, &red, AlphaMode::Opaque);
+    let square = facing_square(&context, 2.0);
+    let target = renderer.create_picture_target(&context, TARGET_SIZE);
+    let mut scene = DrawList::new();
+    scene.draw_mesh(MeshDraw::whole(&square, &material, Mat4::IDENTITY));
+    renderer.render_picture(&context, &target, &FrameView { clear_color: [0.0; 4], ..front_view() }, &scene);
+
+    let mut draw_list = DrawList::new();
+    let picture = InterfacePicture { image: target.image(), source: None, frame_insets: None, frame_border_scale: 1.0, nearest: false };
+    draw_list.draw_interface(InterfaceDrawContent::Quad(InterfaceQuad { picture: Some(picture), ..InterfaceQuad::colored(PixelRectangle { left: 0.0, top: 0.0, right: 64.0, bottom: 64.0 }, [1.0; 4]) }), None);
+    let image = render(&mut context, &mut renderer, &draw_list);
+    assert_pixel_near(&image, 32, 32, [255, 0, 0, 255]);
+    assert_pixel_near(&image, 2, 2, CLEAR_PIXEL);
+}

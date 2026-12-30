@@ -1,0 +1,58 @@
+/* Giriş ekranı (neo). Arka plan yerel üretimdir (demirhane salonu); logo temanın kendi resmidir. */
+#login { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #100c09; }
+#background { position: absolute; left: 0; top: 0; width: 100%; height: 100%; image: "theme:neo/assets/login-background.jpg"; image-fit: cover; }
+/* Aşağı doğru koyulaşır: panonun gölgesi zemine otursun. */
+#shade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #100c0900 #100c0990; pointer: none; }
+#logo { position: absolute; left: 50%; top: 50%; margin: -340 0 0 -190; width: 380; height: 180; image: "theme:neo/assets/logo.png"; pointer: none; }
+#exit-button { position: absolute; right: 18; top: 18; }
+
+/* Pano pencere gibi görünür ama taşınmaz. */
+#login-board { left: 50%; top: 50%; margin: -146 0 0 -440; width: 880; padding: 18; gap: 18; direction: row; align: stretch; drag: none; }
+.side { width: 248; direction: column; gap: 12; padding: 6 0 0 0; }
+.heading { direction: row; align: center; gap: 10; height: 22; }
+#login-panel { grow: 1; basis: 0; direction: column; gap: 8; padding: 6 24 18 24; background: #120e0b; radius: 4; border-color: $stroke; }
+#login-panel .heading { height: 28; }
+#login-panel .window-title { font-size: 17; text-color: #f5e6c4; }
+.field-label { font-size: 11; text-color: $gold; }
+#account, #password { width: 100%; height: 34; padding: 0 11; background: $surface-inset; radius: 3; border-color: $stroke; font-size: 14; text-align: start center; text-color: #ffffff; caret-color: $mint; }
+#account:hover, #password:hover { border-color: #a27a45; }
+#account:focus, #password:focus { background: #1d1611; border-color: $mint; }
+#notice { width: 100%; height: 34; margin: 4 0; text-align: center; text-wrap: wrap; line-height: 16; text-color: $muted; }
+#notice.problem { text-color: #f0907c; }
+#login-button { width: 100%; height: 38; justify: center; align: center; background: #7a3128 #541f1b; radius: 4; border-color: #d2a258; }
+#login-button text { font-size: 14; text-color: #f5e6c4; }
+#login-button:hover { background: #94402f #6b2921; border-color: #f0c884; }
+#login-button:hover text { text-color: #ffffff; }
+#login-button:pressed { background: $mint; border-color: $mint; }
+#login-button:pressed text { text-color: #201811; }
+#login-button:disabled { opacity: 0.45; }
+#login-button:disabled text { text-color: $muted; }
+#cancel-button { width: 100%; }
+
+#saved-accounts, #channels { height: 240; }
+.place { width: 100%; height: 36; margin: 0 0 4 0; padding: 0 9 0 0; direction: row; align: center; background: $surface-inset; radius: 3; border-color: #44362a; }
+.use-account { grow: 1; basis: 0; height: 36; direction: row; align: center; radius: 3; }
+.use-account:hover { background: #e2b97824; }
+.use-account:pressed { background: #632a25; }
+.use-account:hover .name, .use-account:pressed .name { text-color: #ffffff; }
+.place .key { width: 34; text-align: center; font-size: 10; text-color: $gold; }
+.place .name { grow: 1; basis: 0; }
+.free-place .name { text-color: #85765f; }
+.save-account { width: 20; height: 20; justify: center; align: center; background: $surface-raised; radius: 3; border-color: $stroke; }
+.save-account text { font-size: 13; text-color: $mint; }
+.save-account:hover { background: #49352a; border-color: $mint; }
+.save-account:pressed { background: $mint; }
+.save-account:pressed text { text-color: #201811; }
+
+.channel { width: 100%; height: 36; margin: 0 0 4 0; padding: 0 11; gap: 9; direction: row; align: center; background: $surface-inset; radius: 3; border-color: #44362a; }
+.channel:hover { background: $surface-raised; border-color: #a27a45; }
+.channel:pressed { background: #4c3028; }
+.channel.chosen { background: #632a25; border-color: #d2a258; }
+.channel.closed .name { text-color: $muted; }
+.channel.chosen .name { text-color: #f5e6c4; }
+.light { width: 8; height: 8; radius: 4; background: #7a6c58; pointer: none; }
+.channel.open .light { background: #a9cf74; shadow: #a9cf7490 8; }
+.channel.closed .light { background: #d3573f; }
+#channels .name { grow: 1; basis: 0; font-size: 13; }
+#channels .delay, #channels .state { font-size: 10; text-color: $muted; }
+.channel.chosen .delay, .channel.chosen .state { text-color: #dcc6a4; }

@@ -130,6 +130,12 @@ impl GroundItems {
         Some(item)
     }
 
+    /// Takes everything off the ground of the map (original `DestroyPrivateMap`); returns what lay there.
+    pub fn clear_map(&mut self, world: &World, map_index: i32) -> Vec<GroundItem> {
+        let vids: Vec<u32> = self.items.values().filter(|item| item.map_index == map_index).map(|item| item.vid).collect();
+        vids.into_iter().filter_map(|vid| self.remove(world, vid)).collect()
+    }
+
     /// Ownership ends and old items vanish; returns those.
     pub fn tick(&mut self, world: &World, now_ms: u32) -> Vec<GroundItem> {
         let expired: Vec<u32> = self.items.values().filter(|item| time_reached(now_ms, item.destroy_at_ms)).map(|item| item.vid).collect();

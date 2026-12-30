@@ -397,7 +397,7 @@ impl QuestRuntime {
             let map_index = target.map_index;
             let observed = target.link.run(move |access| {
                 let (x, y, _) = access.character.position();
-                if access.regions.map_index_at(x, y) != map_index {
+                if access.character.map_index() != map_index {
                     return None;
                 }
                 let place = match kind {

@@ -28,6 +28,7 @@ use crate::quest::player_quests::PlayerQuests;
 use crate::inventory_sorting::{self, SortedItem};
 use crate::inventory::{self, Inventory, ItemChange, Slot, WINDOW_DRAGON_SOUL, WINDOW_EQUIPMENT, WINDOW_INVENTORY};
 use crate::job::CharacterJob;
+use crate::map_regions::{MapPlace, is_instance};
 use crate::mounts;
 use crate::party::{EXPERIENCE_ITEM_VNUMS, Leadership, RoleBonuses, SKILL_LEADERSHIP};
 use crate::natural_recovery::{self, Activity, Recoverer};
@@ -63,7 +64,7 @@ const PK_PROTECT_LEVEL: u8 = 30;
 /// Experience that would be needed beyond the last level (original `GetNextExp`).
 const NEXT_EXPERIENCE_BEYOND_TABLE: u32 = 2_500_000_000;
 /// The highest level a character reaches (original `gPlayerMaxLevel`).
-const PLAYER_MAX_LEVEL: u8 = 99;
+pub const PLAYER_MAX_LEVEL: u8 = 99;
 /// Characters get stat points for the steps of a level only up to this level (original
 /// `g_iStatusPointGetLevelLimit`).
 const STAT_POINT_LEVEL_LIMIT: u8 = 90;
@@ -139,6 +140,8 @@ pub struct PlayerCharacter {
     sorted_at: Option<Instant>,
     /// What the role in its party gives the character; `None` without a party.
     party: Option<RoleBonuses>,
+    /// The character is on its way through a warp: what is stored is where it goes, not where it would wake up otherwise.
+    is_warping: bool,
 }
 
 /// Numbers of the worn gear the points of the character window depend on.
@@ -155,7 +158,7 @@ struct GearStats {
 
 impl PlayerCharacter {
     pub fn new(vid: u32, table: PlayerTable, empire: u8) -> Self {
-        let mut character = Self { vid, table, empire, play_time_checkpoint: Instant::now(), inventory: Inventory::default(), gm_level: GmLevel::PLAYER, vitals: Arc::new(Vitals::new(0, 1)), hit_point_recovery: 0, spell_point_recovery: 0, affects: AffectList::default(), quests: PlayerQuests::default(), skill_usage: SkillUsage::default(), active_pet_item: None, gear: GearStats::default(), stone_clocks: Default::default(), sorted_at: None, party: None };
+        let mut character = Self { vid, table, empire, play_time_checkpoint: Instant::now(), inventory: Inventory::default(), gm_level: GmLevel::PLAYER, vitals: Arc::new(Vitals::new(0, 1)), hit_point_recovery: 0, spell_point_recovery: 0, affects: AffectList::default(), quests: PlayerQuests::default(), skill_usage: SkillUsage::default(), active_pet_item: None, gear: GearStats::default(), stone_clocks: Default::default(), sorted_at: None, party: None, is_warping: false };
         // A character saved with no hit points (or never played) starts with full health.
         let maximum = character.max_hit_points();
         let stored = i64::from(character.table.hp);
@@ -285,6 +288,20 @@ impl PlayerCharacter {
         (self.table.x, self.table.y, self.table.z)
     }
 
+    /// The map the character is on; in a private copy of a map ([`crate::map_instances`]) the number of the copy.
+    pub fn map_index(&self) -> i32 {
+        self.table.map_index
+    }
+
+    pub fn set_map_index(&mut self, map_index: i32) {
+        self.table.map_index = map_index;
+    }
+
+    /// Where the character stands, with its map.
+    pub fn map_place(&self) -> MapPlace {
+        MapPlace { map_index: self.table.map_index, x: self.table.x, y: self.table.y }
+    }
+
     /// Which way the character looks: directions are stored in steps of five degrees.
     pub fn facing_degrees(&self) -> u16 {
         u16::from(self.table.dir) * 5
@@ -297,16 +314,22 @@ impl PlayerCharacter {
 
     /// The table to store (original `CreatePlayerProto`): everything loaded, with what changed since: the place,
     /// the play time and the address the player connects from.
-    pub fn save_table(&mut self, map_index: i32, client_address: &str) -> PlayerTable {
+    ///
+    /// In a private copy of a map the place from before is stored: whoever leaves the game there wakes up outside
+    /// (original: `m_posWarp` keeps the exit while the character is inside).
+    pub fn save_table(&mut self, client_address: &str) -> PlayerTable {
         // Only whole minutes are stored; the remainder keeps counting towards the next save.
         let whole_minutes = self.play_time_checkpoint.elapsed().as_secs() / 60;
         self.play_time_checkpoint += Duration::from_secs(whole_minutes * 60);
         self.table.playtime = self.table.playtime.saturating_add(whole_minutes as i32);
-        self.table.map_index = map_index;
         self.table.ip = FixedCString::from_text(client_address);
         // A dead character is stored with one hit point so it does not come back dead from the next login.
         self.table.hp = self.vitals.snapshot().hit_points.max(1) as i32;
-        self.table.clone()
+        let mut stored = self.table.clone();
+        if is_instance(stored.map_index) && !self.is_warping && stored.exit_map_index != 0 {
+            (stored.x, stored.y, stored.z, stored.map_index) = (stored.exit_x, stored.exit_y, 0, stored.exit_map_index);
+        }
+        stored
     }
 
     /// Original `UseItem` (double click) for what this service can use so far: wearing and taking off equipment.
@@ -1245,7 +1268,7 @@ impl PlayerCharacter {
         changed
     }
 
-    /// The look and the sums of what is worn, without touching the health.
+    /// The look, the costumes of the character list and the sums of what is worn, without touching the health.
     fn refresh_gear(&mut self, tables: Option<&BootTables>) -> bool {
         let worn = |wear: u8| self.inventory.get((WINDOW_EQUIPMENT, u16::from(wear))).and_then(|item| tables?.item(item.vnum));
         let look = equipment::WornLook {
@@ -1259,6 +1282,8 @@ impl PlayerCharacter {
         let parts = equipment::visible_parts(&look, u32::from(self.table.part_base), self.table.parts[2]);
         let changed = parts != self.table.parts;
         self.table.parts = parts;
+        let listed = equipment::ListedCostumes { body: self.table.costume_armor, hair: self.table.costume_hair, weapon: self.table.costume_weapon }.after_wearing(&look);
+        (self.table.costume_armor, self.table.costume_hair, self.table.costume_weapon) = (listed.body, listed.hair, listed.weapon);
         self.gear = self.worn_gear(tables);
         changed
     }
@@ -1311,9 +1336,24 @@ impl PlayerCharacter {
         GearStats { armor, weapon_minimum: weapon.map_or(0, |proto| proto.values[3]), weapon_maximum: weapon.map_or(0, |proto| proto.values[4]), applies }
     }
 
-    /// The character is taken to a new place (original `WarpSet`); the next save stores it there.
-    pub fn warp_to(&mut self, x: i32, y: i32, z: i32) {
-        (self.table.x, self.table.y, self.table.z) = (x, y, z);
+    /// The character is taken to a new place (original `WarpSet`); the next save stores it there. From a shared map into a
+    /// private copy it remembers where it was (original `SaveExitLocation`, which the callers had to think of).
+    pub fn warp_to(&mut self, place: MapPlace) {
+        if is_instance(place.map_index) && !is_instance(self.table.map_index) {
+            (self.table.exit_x, self.table.exit_y, self.table.exit_map_index) = (self.table.x, self.table.y, self.table.map_index);
+        }
+        (self.table.x, self.table.y, self.table.map_index) = (place.x, place.y, place.map_index);
+        self.is_warping = true;
+    }
+
+    /// Where the character comes out of the private map it is in.
+    pub fn exit_place(&self) -> MapPlace {
+        MapPlace { map_index: self.table.exit_map_index, x: self.table.exit_x, y: self.table.exit_y }
+    }
+
+    /// The private map has an exit of its own (original `SetWarpLocation`).
+    pub fn set_exit_place(&mut self, place: MapPlace) {
+        (self.table.exit_x, self.table.exit_y, self.table.exit_map_index) = (place.x, place.y, place.map_index);
     }
 
     /// The level, the stats and the weapon as an attacker, before any bonus.

@@ -1,6 +1,6 @@
 # İlerleme ve kararlar
 
-Son güncelleme: 2026-12-29 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
+Son güncelleme: 2026-12-30 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
 
 ## Faz durumu
 
@@ -1258,7 +1258,7 @@ araştırılmadı (deneme girdisi de olabilir, Client Geliştirici'nin alanı). 
 **Kullanıcıdan bekleyenler:** ~~sandığın kalanı, depo parolası~~ (karar verildi, 2026-12-29; aşağıdaki paragraf).
 **Sıradaki:** F4.38b (onaylanırsa), sonra zindanlar (önce ayrı harita örnekleri tasarımı, `docs/plans/remaining-systems.md`), lonca.
 
-**2026-12-29 (F4.38b sandıkları toplu açma ve içeriğe bakma, F4.37c depo parolası hash'i, Files Geliştirici, commit'lenmedi):** kararlar (kullanıcı, 29-12): toplu açma ve içerik penceresi
+**2026-12-29 (F4.38b sandıkları toplu açma ve içeriğe bakma, F4.37c depo parolası hash'i, Files Geliştirici, commit'lendi):** kararlar (kullanıcı, 29-12): toplu açma ve içerik penceresi
 yapılsın; anahtarlı kutular ve özel gün eşyaları (F4.38c) sonra; depo parolası hash'lensin. Sunucu artık CG 172 `OPEN_CHEST` ve CG / GC 222 `CHEST_DROP_INFO` paketlerini işliyor; `safebox.password`
 PBKDF2-HMAC-SHA-256 hash'i tutuyor (yeni bağımlılık yok). Kurallar ve orijinalden farklar: `docs/game/phase4-game-service.md` F4.38b, `docs/database/phase3-s5-helpers.md` S5b.
 **Göç:** `tools/docker/mariadb/init/50_safebox_password.sql`; çalışan veritabanına uygulandı, db servisi açılışta okunur 1 parolayı hash'ledi. Başka bir kurulumda yeni db servisinden önce elle çalıştırılmalı.
@@ -1267,7 +1267,7 @@ hesabıyla (ağdan, penceresiz): iki sandığın içeriği geldi, 2 sandık bird
 harf büyüklüğü reddedildi, eski hâline döndürüldü. **Doğrulanmadı:** client'ın penceresi (henüz yok), özgün client, canavar çıkaran ve yüzlerce sandığın canlıda toplu açılması.
 **Sıradaki:** ~~client'ta sandık penceresi~~ (yapıldı, aşağıda); sunucuda zindanlar (önce ayrı harita örnekleri tasarımı, `docs/plans/remaining-systems.md`), sonra lonca.
 
-**2026-12-30 (U18 sandık penceresi, Client Geliştirici, commit'lenmedi):** Rust client'ta sandığa Ctrl + sağ tık içeriğini gösteriyor, sürgüyle seçilen adet birden açılıyor; düz sağ tık eskisi gibi bir
+**2026-12-30 (U18 sandık penceresi, Client Geliştirici, commit'lendi):** Rust client'ta sandığa Ctrl + sağ tık içeriğini gösteriyor, sürgüyle seçilen adet birden açılıyor; düz sağ tık eskisi gibi bir
 sandık açar. Kite sürgü (`slider`) geldi. Ayrıntı ve özgünden farklar `docs/client/ui.md` "Sandık penceresi (U18)". Doğrulama: clippy sıfır uyarı; workspace testleri 2930 geçti, 70 atlandı (gerçek MariaDB
 testleri koşulmadı: db koduna dokunulmadı), **1 kırmızı** (`every_theme_of_the_repository_keeps_every_screen_contract`: `classic`, `neo`, `obsidian` içinde `chest.ui` yok; Tool Developer'a ve
 Arayüz Tasarımcısı'na devredildi, o zamana kadar `modern`den ödünç alınır); on bir kural bozuldu, hepsi yakalandı. Canlıda test hesabıyla, başsız: iki sandığın içeriği ve ipucu, 4 sandıktan 2'sini açma,
@@ -1275,18 +1275,91 @@ tek açma, içeriği tanımsız sandık, tema değişimi. **Doğrulanmadı:** ge
 kuruldu; yığına dokunulmadı. **Kullanıcıdan bekleyenler:** pencereyi açan hareket (şimdi Ctrl + sağ tık, varsayım); istiflenmeyen sandıklarda (50187, 50188) sürgü hep 1'de kalır, çünkü yalnız o
 hücredeki yığını sayar; sunucu ise bütün yığınları sayıyor: üst sınır çantadaki toplam olsun mu (öneri: evet).
 
-**2026-12-30 (U18 sandık penceresi, `neo` ve `obsidian` temaları, Arayüz Tasarımcısı, commit'lenmedi):** iki temaya `chest.ui` + `chest.css` yazıldı; pencere artık `modern`den ödünç alınmıyor. Pencere
+**2026-12-30 (U18 sandık penceresi, `neo` ve `obsidian` temaları, Arayüz Tasarımcısı, commit'lendi):** iki temaya `chest.ui` + `chest.css` yazıldı; pencere artık `modern`den ödünç alınmıyor. Pencere
 çantaların solunda açılır, 1280 x 720'de envanter ve özel envanterle üst üste binmez. Ayrıntı `docs/client/ui.md` "Sandık penceresi (U18)". Doğrulama: önizleme 1x / 1,5x / 2x, 0 uyarı; oyunda başsız,
 test hesabıyla: içerik, ipucu ve sürgü iki temada, 2 sandık birden açma `neo`da; sözleşme testi yeşil. **Doğrulanmadı:** gerçek pencerede fareyle sürükleme; çok sayfalı sandık oyunda. ~~Kırmızı test~~
 (düzeltildi, Client Geliştirici, 2026-12-30): `every_theme_shows_the_chest_and_keeps_it_over_a_change_of_theme` `classic`te kırmızıydı, çünkü testin sahte ölçücüsü her resmi 32 x 32 sayıyordu ve `classic`in
 sürgüsü boyunu resimden aldığı için tutamağa yol kalmıyordu. Ölçücü artık sürgünün iki resmine paketteki boylarını veriyor (yol 175 x 12, tutamak 53 x 12); test dört temada yeşil, beklenen değerler aynı. İkili ve yığın yeniden kurulmadı (tema dosyaları derlenmez).
 
-**2026-12-30 (U18 klasik tema, Tool Developer, commit'lenmedi):** `chest` ekranı klasik tema için üretildi (`tools/client-ui/classic-theme-names.json`: `chestdropwindow` girdisi) ve
+**2026-12-30 (U18 klasik tema, Tool Developer, commit'lendi):** `chest` ekranı klasik tema için üretildi (`tools/client-ui/classic-theme-names.json`: `chestdropwindow` girdisi) ve
 `src/client/app/themes/classic/` altına kopyalandı. Üretici sürgüyü artık "biçimin karşılayamadığı tür" saymıyor (kitte var; rapordaki sayı 95 -> 81); bu yüzden `common.css`te bir yorum
 satırı değişti, öbür üretilmiş ekranlar aynı. Ayrıntı `docs/client/ui.md` "Sandık penceresi (U18)". Doğrulama: clippy sıfır uyarı; bütün workspace'te 2930 geçti, 70 atlandı, 1 kırmızı
 (yukarıdaki sahte ölçücü; düzeltildikten sonra app, ui ve araç testleri yeniden koşuldu: 1309 geçti, kırmızı yok); depodaki klasik temayı üretici çıktısıyla karşılaştıran teste `chest`
 denetimi eklendi; `interface_viewer` 1x ve 2x, tek ve çok sayfa, sürgü başta / ortada / sonda, 0 uyarı, çizimlere bakıldı. Release `hyunasf-tools` ve `hyunasf-toolkit` yenilendi.
 **Doğrulanmadı:** klasik temayla sandık oyunda ve gerçek pencerede; ortada açılan pencerenin 1280 x 720'de özel envanterle üst üste binmesi (özgündeki yer korundu).
+
+**2026-12-30 (zindanların tasarımı ve düşürme tablolarına okuma erişimi, Files Geliştirici, commit'lendi):** ayrı harita örneklerinin tasarımı yazıldı: `docs/plans/dungeons.md`
+(orijinalin incelemesi, altı maddelik tasarım, dilimler F4.39a-f). Bu paragrafın işinde zindan kodu yazılmadı. Taşınacak içerik `dungeon_info.json`'daki yedi zindandır; client'ta ve protokolde değişiklik
+gerektirmez (pencere hariç). Ayrıca araçların isteği yapıldı: `DropTables::groups_of`, `monsters_with_groups`, `table_item_chance` (davranış aynı; `docs/progress/tools-requests.md`). Doğrulama: clippy sıfır uyarı;
+workspace testleri 2933 yeşil, 70 atlandı (gerçek MariaDB testleri koşulmadı: db koduna dokunulmadı); dört kural bozuldu, hepsi yakalandı. Yığın ve release client yeniden kurulmadı (oyunda değişen bir şey yok).
+**Bulgular (karar kullanıcının):** `SufferingSouls` zindanının betiği orijinalde de bitirilemez (üç hata, plan belgesinde); yedi zindanın seviye üst sınırı 99, sunucununki 120.
+**Kararlar (kullanıcı, 12-30):** tasarım onaylandı, ilk zindan Nemere; `SufferingSouls` sonraya; dört fark yapılacak; zindanlarda üst seviye sınırı yok, yalnız alt sınır. **Sıradaki:** ~~F4.39a~~ (aşağıda).
+
+**2026-12-30 (F4.39a haritaların özel kopyaları, Files Geliştirici, commit'lendi):** bir haritanın ayrı kopyaları açılabiliyor; oyuncu, canavar, yerdeki eşya ve sohbet kopyalar arasında ayrı. GM komutu
+`/private <harita no>`; boşalan kopya 5 dakikada siliniyor; içeride oyundan çıkan, girmeden önceki yerinde uyanıyor. Karakter artık haritasını kendisi taşıyor. Ayrıntı ve orijinalden üç fark:
+`docs/game/phase4-game-service.md` F4.39a. Doğrulama: clippy sıfır uyarı, workspace testleri yeşil (70 atlandı: gerçek MariaDB testleri; db koduna dokunulmadı), sekiz kural bozuldu, hepsi yakalandı.
+Yığın yeniden kuruldu; canlıda test hesabıyla `/private 1`: kopya açıldı, NPC'siz köye girildi, çıkıp girince eski yerde uyandı, boş kopya 300 saniye sonra silindi. Release client değişmedi.
+**Doğrulanmadı:** iki gerçek client'ın aynı anda kopyalarda oynaması (testte var), özgün (Wine) client, `/private` 351 (çekirdek 2'nin haritası; köyden açılamaz, F4.39c).
+**Sıradaki:** ~~F4.39b~~ (aşağıda).
+
+**2026-12-30 (F4.39b zindana giriş, patron, süre ve çıkış, Files Geliştirici, commit'lendi):** `/dungeon_info create 6191 0` Nemere'yi açıyor: koşullar (yalnız alt seviye sınırı), zindan açıldıktan sonra alınan bedel,
+patron, süre, çıkış, bekleme süresi ve kayıtlar; deneme girişi yalnız GM'ye açık. Ayrıntı `docs/game/phase4-game-service.md` F4.39b. Doğrulama: clippy sıfır uyarı; workspace testleri 2985 geçti, 0 kırmızı, 70 atlandı
+(gerçek MariaDB testleri; db koduna dokunulmadı); on bir kural bozuldu, dokuzu hemen, ikisi eklenen testlerle yakalandı. Yığın yeniden kuruldu; canlıda test hesabıyla: seviye reddi, giriş, 250.000 altının alınması, patronla
+dövüş, hasar kaydının veritabanına yazılması, içeride çıkınca zindanın çıkış yerinde uyanma, boş zindanın 5 dakikada silinmesi. Release client değişmedi. **Doğrulanmadı:** patronun canlıda öldürülmesi, sürenin canlıda dolması, biletli zindanlar (üçü de testte var), öbür
+zindanların canlıda açılması, özgün (Wine) client.
+**Bulgular (karar kullanıcının):** (1) Rust client karakter listesindeki çekirdek adresini kullanmıyor, girişte hep core1'e bağlanıyor: başka çekirdeğin haritasında kalan karakter boş haritada uyanıyor (Nemere'nin çıkışı
+da böyle bir yer olabilir). Orijinal sunucu böyle karakteri kabul etmez ve bağlantıyı kapatırdı; bizimki kabul ediyor. (2) Zindanda "şehirde diril" orijinaldeki gibi oyuncuyu asıl Nemere haritasına götürür; orası boştur.
+**Sıradaki:** F4.39c (başka çekirdekten giriş, parti zindanı).
+
+**2026-12-30 (takılı ejderha taşları "Buffi" sekmesinde görünüyordu, Client Geliştirici, commit'lendi):** kullanıcı bildirdi. Envanter penceresi 1112..1123 hücrelerini artık göstermiyor ve
+`buffi-*` yuvalarından ya da onlara yapılan hiçbir şeyi isteğe çevirmiyor (taş oradan sorusuz sökülebiliyordu); sekme boş duruyor, tema sözleşmesi aynı. Neden ve ayrıntı: `docs/client/ui.md` "Ejderha taşı ve
+arındırma". Doğrulama: clippy sıfır uyarı; workspace testleri 2987 geçti, 0 kırmızı, 70 atlandı (gerçek MariaDB testleri; db koduna dokunulmadı); yeni testler dört temada gerçek imleç olaylarıyla, beş kural
+bozuldu, hepsi yakalandı. Canlıda test hesabıyla, başsız, `modern`: 1113'e takılan yakut taş penceresinde göründü, Buffi sekmesi boştu, oradaki sağ tık ve sürükleme taşı yerinden oynatmadı, taş penceresi sökmeden
+önce sordu. **Doğrulanmadı:** gerçek pencerede fare; altı taşın birden canlıda görünmesi (testte var; kullanıcının karakteri açılmadı). Release client yeniden kuruldu; yığına dokunulmadı.
+
+**2026-12-30 (U19 giriş ekranı, Client Geliştirici, commit'lendi):** Rust client'ın giriş ekranı artık temalı: hesap / şifre, açık ya da kapalı olduğu görünen kanallar, altı kayıtlı hesap (`F1`-`F4`), vazgeçme, çıkış;
+karakter listesinde `Esc` giriş ekranına döner. Ayrıntı: `docs/client/ui.md` "Giriş ekranı (U19)". Doğrulama: clippy sıfır uyarı; workspace testleri 3007 geçti, 70 atlandı, **1 kırmızı:** her tema x her ekran sözleşme
+testi, çünkü `neo` ve `obsidian` temalarının `login` dosyaları yok (Arayüz Tasarımcısı'na devredildi; oyunda ekranı `modern`den ödünç alırlar). Canlıda test hesabıyla, başsız: akışın tamamı `ui.md` "Görevler" U19'da.
+**Doğrulanmadı:** gerçek pencerede fare ve klavye; ikinci kanala giriş (kapalıydı). Release client yeniden kuruldu; yığına dokunulmadı.
+**Sıradaki (öneri):** ~~U20 karakter seçme / silme~~ (aynı gün, aşağıda), karakter oluşturma ve krallık seçme ekranları. **Kullanıcıdan bekleyenler:** kayıtlı şifreler düz metin dosyada (0600) kalsın mı, sistemin anahtarlığına mı geçsin
+(yeni bağımlılık ister).
+
+**2026-12-30 (U19 tema: `neo` ve `obsidian` giriş ekranı, giriş görselleri, Arayüz Tasarımcısı, commit'lendi):** iki tasarım temasının `login` dosyaları yazıldı, `neo`, `obsidian` ve `modern` için yerel ComfyUI ile
+giriş arka planı üretildi; `modern/login.css` içinde yalnız arka planın yolu ve karartması değişti. Ayrıntı: `docs/client/ui.md` "Giriş ekranı (U19)". Doğrulama: `cargo test -p hyunasf-app --lib` 667 test yeşil (yukarıdaki
+1 kırmızı kapandı); başsız, canlı kanal durumuyla 1280x720, 1600x1080 ve 2x. **Doğrulanmadı:** gerçek pencerede fare; clippy ve workspace testleri yeniden koşulmadı (Rust koduna dokunulmadı). Release client yeniden
+kuruldu. **Bulgular:** `modern`de altıncı kanal kesiliyor ve yeni arka planda logo yok (Client Geliştirici). **Kullanıcıdan bekleyenler:** üç görselin ve iki yerleşimin onayı.
+
+**2026-12-30 (Hyuna logosu, Arayüz Tasarımcısı, commit'lendi):** karar (kullanıcı, 12-30): Nidavelir logosu kalkıyor, tamamen Hyuna'ya dönülüyor. Elektrikli HYUNA logosu çizildi, `neo`, `obsidian` ve `modern` giriş ekranına
+kondu (`modern/login.css` içinde yalnız logo satırı değişti). Doğrulama: `cargo test -p hyunasf-app --lib`; başsız 1280x720 üç tema, `obsidian` 2x ve 800x600. **Doğrulanmadı:** gerçek pencere. **Kalan (Client Geliştirici):**
+yok; ikisi de aynı gün kapandı: `servers.conf` adı `Hyuna`, `classic` logosuz arka plan + Hyuna logosu (ayrıntı `docs/client/ui.md` "Giriş ekranı (U19)" "Logo"). Doğrulama: clippy sıfır uyarı; workspace testleri 3008 yeşil,
+70 atlandı (biri yarıda kırmızıydı, düzeltilip araç ve client testleri yeniden koşuldu); `classic` başsız 1280x720, 800x600 ve 2x. **Doğrulanmadı:** gerçek pencere. Release client yeniden kuruldu; yığına dokunulmadı.
+**Bulgular (karar kullanıcının):** eski ad paketlerde iki yerde daha duruyor: `locale/tr/locale_quest.txt` 26705 ve 26802 ("... Nidavelir boyunca ortaya çıktı"; sunucunun `locale` verisinde bu numaralar aranınca çıkmadı) ve 9543 numaralı
+NPC'nin (`nidavelir2_npc_001`, "Oven") dokusundaki "N" amblemi. Resimlerin hepsine bakılmadı.
+**Yenilendi (kullanıcı isteği, aynı gün):** logo turuncu, yıldırım yazıdan arkadaki plakaya geçti, harfler baştan çizildi. Aynı dosya adı ve boy; `neo`, `obsidian`, `modern` güncel, `classic` aynı dosyayı `modern`den okur. 667 test yeşil; başsız bakıldı, gerçek pencerede denenmedi.
+`classic` yeni logoyla ayrıca denetlendi (Client Geliştirici): 1280x720, 800x600 ve 2x önizlemede logo ortada, tahtaya ve çıkış düğmesine değmiyor; `#logo` konumu değişmedi.
+**Son hâli (karar, kullanıcı, 12-30):** yerel modelin ürettiği dövme plakalı logo seçildi; `neo`, `obsidian`, `modern` dosyaları yenilendi, `classic` `modern`inkini kullanır. Dört temada başsız bakıldı, gerçek pencerede denenmedi; öncekilerin hiçbiri kullanılmıyor.
+
+**2026-12-30 (U19 `modern` kalanları, Client Geliştirici, commit'lendi):** yukarıdaki iki bulgu kapandı: `modern` giriş ekranında altı kanal ve altı kayıtlı hesap kesilmeden, aynı hizada görünür; oyunun logosu ayın
+altında ayrı parçadır. Yalnız `themes/modern/login.{ui,css}` değişti. Doğrulama: `cargo test -p hyunasf-app --lib` 667 test yeşil; önizleme üç boyda, oyun başsız ve canlı kanal durumuyla. **Doğrulanmadı:** gerçek
+pencerede fare; clippy ve workspace testleri koşulmadı (Rust koduna dokunulmadı). Temalar diskten okunur, release client'ı yeniden kurmak gerekmedi.
+
+**2026-12-30 (U20 karakter seçme ve yükleme ekranları, Client Geliştirici, commit'lendi):** düz metin karakter listesinin yerine temalı ekran geldi: dört yer, seçili karakterin 3B hâli, bilgileri, silme; oyuna girerken ve
+ışınlanırken yükleme ekranı, çubuğu gerçekten yüklenen haritayı gösteriyor ve pencere donmuyor. Ayrıntı: `docs/client/ui.md` "Karakter seçme ve yükleme ekranları (U20)". Doğrulama: clippy sıfır uyarı; workspace testleri 3031 yeşil, 70 atlandı, 1 kırmızı (tema sözleşmesi, `neo` / `obsidian` dosyaları gelince yeşile döner); kurallar bozuldu, testler yakaladı; canlıda test
+hesabıyla, başsız. **1 kırmızı test bekleniyor:** her tema x her ekran sözleşme testi, çünkü `neo` ve `obsidian` dosyaları yok (Arayüz Tasarımcısı'na devredildi; oyunda `modern`den ödünç alınır). **Doğrulanmadı:** gerçek
+pencerede fare ve klavye; canlıda karakter silme; karaktersiz hesap. Release client yeniden kuruldu; yığına dokunulmadı.
+**Bulgu:** oyunda giyilen kostüm karakter listesine yansımıyor (sunucu eksiği, Files Geliştirici'ye devredildi). **Sıradaki (öneri):** U21 karakter oluşturma ve krallık seçme ekranları (sunucu tarafı hazır).
+
+**2026-12-30 (F4.40 giyilen kostüm karakter listesinde, Files Geliştirici, commit'lendi):** giyilen gövde, saç ve silah kostümü artık kayda ve bir sonraki girişte karakter listesine geçiyor; ayrıntı:
+`docs/game/phase4-game-service.md` F4.40. Yukarıdaki U20 bulgusunu kapatır. Doğrulama: clippy sıfır uyarı; workspace testleri 3033 yeşil, 70 atlandı, 1 kırmızı (beklenen tema sözleşmesi); `test-db.sh` 80 yeşil; kural bozuldu, testler yakaladı;
+canlıda test hesabıyla, başsız: oyuna girip çıkınca seçme ekranı giyili kostümü gösterdi. **Doğrulanmadı:** canlıda kostümü elle giyip çıkmak (kostüm zaten takılıydı); özgün Wine client. Yığın yeniden kuruldu (channel-1).
+**Bulgu:** `mount_vnum` ve `pet_vnum` da aynı şekilde yaratılıştaki değerde kalıyor (yapılmadı). **Kullanıcıdan bekleyenler:** kostüm çıkarılınca listedeki alan 0 olsun mu (öneri: evet; şimdi özgündeki gibi kalıyor).
+
+**2026-12-30 (U20 tema: `neo` ve `obsidian` karakter seçme ve yükleme ekranı, üç temanın görselleri, Arayüz Tasarımcısı, commit'lendi):** iki tasarım temasının `character-select` ve `loading` dosyaları yazıldı;
+`neo`, `obsidian` ve `modern` için yerel ComfyUI ile birer seçme arka planı ve dörder yükleme görseli üretildi; `modern`de yalnız resim yolları, karartma ve `picture-2..4` kuralları değişti. Ayrıntı: `docs/client/ui.md`
+"Karakter seçme ve yükleme ekranları (U20)". Doğrulama: `cargo test -p hyunasf-app --lib` 689 test yeşil (yukarıdaki 1 kırmızı kapandı); önizleme dört boyda, oyun başsız ve canlı. **Doğrulanmadı:** gerçek pencerede
+fare; canlıda silme; clippy ve workspace testleri koşulmadı (Rust koduna dokunulmadı). Temalar diskten okunur, release client yeniden kurulmadı. **Bulgu:** ComfyUI varsayılan ayarla Flux yüklerken makinenin belleğini
+tüketti (18:06'da çekirdek ComfyUI'yi ve bir tarayıcı sürecini kapattı). Çalışan yol: bellek sınırı (`systemd-run --user -p MemoryMax=16G -p MemorySwapMax=3G`), `start-rocm.sh --fp8_e4m3fn-text-enc
+--disable-pinned-memory --fast-disk` ve `VAEDecodeTiled`; resim başına yaklaşık 18 saniye. **Kullanıcıdan bekleyenler:** on beş görselin ve iki yerleşimin onayı.
 
 **Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~, ~~F4.21a binek kostümleri~~ (2026-12-22; ardından öneri F4.21b at) (2026-12-21; canlıya geçti, 2026-12-22; sırada `item_award` atışı kararı; ~~AR7~~ F4.28, 2026-12-27), ~~Q6 köy başlangıç görevleri~~ (Q6a 2026-12-20, Q6b 2026-12-22), F4.12b kalanları (~~durum etkileri~~ F4.23a, 2026-12-23; ~~ok becerileri ve ok hasarı~~ F4.23b, 2026-12-23; ~~buff kaydı ve SP düşümü~~ F4.26, 2026-12-24), araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
 kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2

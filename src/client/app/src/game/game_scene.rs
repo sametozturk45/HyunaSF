@@ -42,6 +42,7 @@ use super::actor_sight::ActorSight;
 use super::atlas::{ATLAS_FILE, AtlasEntry, MapAtlas};
 use super::condition_effects::effects_of_conditions;
 use super::dragon_soul::{AlchemyRole, alchemy_role};
+use super::character_stage::{CharacterStage, StageActor, StageMotions, StagePicture, StagedCharacter, stage_camera, staged_parts};
 use super::character_status::{BattleValues, WeaponPower, skill_formula_values};
 use super::emotions::{ALLOW_EMOTION_COMMAND, CHOOSE_PARTNER_TEXT_KEY, EMOTIONS, Emotion, emotion_of};
 use super::archery::{ArcherSituation, RefusalTeller, ShotRefusal};
@@ -77,10 +78,11 @@ use super::screens::task_bar_screen::{QuickSlotSheet, ShownQuickSlot};
 use super::chest::{ChestLook, cell_over_all_pages};
 use super::screens::chest_screen::ShownChest;
 use super::world_state::{Actor, ActorKind, AttackMotion, affect_bit, DAMAGE_NUMBER_SECONDS, FlightTarget, GroundItem, NORMAL_ATTACK_SPEED, OwnedItem, WorldState, direction_of_facing, facing_of_direction, translated_npc_name};
-use crate::animated_model::{AnimatedModel, AttachmentScale, ScaleCenter};
+use crate::animated_model::{AnimationPlayback, AnimatedModel, AttachmentScale, ScaleCenter};
 use crate::effect_loading::EffectLibrary;
 use crate::font_discovery::{DiscoveredFont, discover_interface_font};
 use crate::interface_host::InterfaceHost;
+use crate::interface_pictures::LoadedInterfacePicture;
 use crate::interface_view::EmbeddedPiece;
 use crate::map_coordinates::{BLOCK_SIDE_LENGTH, MapPosition};
 use crate::map_world::MapWorld;
@@ -390,7 +392,7 @@ impl MountVisual {
 }
 
 /// One actor on screen: its body and the motion it is playing.
-struct ActorVisual {
+pub(super) struct ActorVisual {
     body: ActorBody,
     /// The motions the actor has; their clips are loaded when they are first played.
     motions: ActorMotions,
@@ -605,6 +607,16 @@ impl ActorVisual {
         }
     }
 
+    /// Takes the pose of a motion the actor does not choose itself (the character selection), `elapsed_seconds` after
+    /// the last one. Such an actor is there at once.
+    pub(super) fn take_pose_of(&mut self, playback: &AnimationPlayback, elapsed_seconds: f32) {
+        self.fade = ActorFade::Solid;
+        if let ActorBody::Animated(model) = &mut self.body {
+            model.advance_own_motions(elapsed_seconds);
+            model.apply_playback(playback);
+        }
+    }
+
     fn draw<'visual>(&'visual self, draw_list: &mut DrawList<'visual>, model_matrix: Mat4) {
         draw_list.draw_fading(self.fade.opacity() * self.concealment.opacity(), model_matrix.w_axis.truncate(), |draw_list| {
             if let Some(mount) = &self.mount {
@@ -629,6 +641,14 @@ struct PlayedMap {
     area_marks: Vec<AreaMark>,
 }
 
+/// A map being loaded for a character that is about to enter it.
+struct WorldEntrance {
+    character: PlayedCharacter,
+    position: Vec2,
+    entry: AtlasEntry,
+    world: MapWorld,
+}
+
 pub struct GameScene {
     renderer: Renderer,
     resources: Arc<ResourceManager>,
@@ -643,6 +663,10 @@ pub struct GameScene {
     /// What the numbered texts of the server's chat lines (`[LS;429]`) say in the client's language.
     server_texts: ServerTexts,
     map: Option<PlayedMap>,
+    /// The map being loaded behind the loading screen.
+    entrance: Option<WorldEntrance>,
+    /// The character shown in the character selection.
+    stage: CharacterStage,
     projection: PerspectiveProjection,
     camera: OrbitCameraController,
     pub state: WorldState,
@@ -770,6 +794,8 @@ impl GameScene {
             skill_catalog,
             server_texts,
             map: None,
+            entrance: None,
+            stage: CharacterStage::default(),
             projection,
             camera,
             state: WorldState::default(),
@@ -849,11 +875,39 @@ impl GameScene {
         self.movement.as_ref().is_some_and(PlayerMovement::is_moving)
     }
 
-    /// Starts playing `character`: loads the map it stands on and puts the camera behind it.
-    pub fn enter_world(&mut self, context: &GpuContext, character: PlayedCharacter) -> Result<()> {
+    /// Starts loading the map `character` stands on; the frames go on meanwhile. [`Self::entrance_progress`] says how
+    /// far that is and [`Self::enter_world`] goes in. Returns the map's name.
+    pub fn prepare_world(&mut self, context: &GpuContext, character: PlayedCharacter) -> Result<String> {
+        self.leave_world();
         let position = Vec2::new(character.x as f32, character.y as f32);
         let entry = self.atlas.locate(position).cloned().ok_or_else(|| anyhow!("({}, {}) konumu hiçbir haritada değil", character.x, character.y))?;
         let mut world = MapWorld::open(context, &self.renderer, &self.resources, &entry.name, None)?;
+        world.prepare_focus(context, &self.renderer, &self.resources, entry.to_map_position(position));
+        let map_name = entry.name.clone();
+        self.entrance = Some(WorldEntrance { character, position, entry, world });
+        Ok(map_name)
+    }
+
+    /// Whether a character is about to enter a map that is still loading.
+    pub fn is_entering(&self) -> bool {
+        self.entrance.is_some()
+    }
+
+    /// How much (0 to 1) of the ground around the character that is about to enter is there; `None` when nobody is.
+    pub fn entrance_progress(&mut self) -> Option<f32> {
+        self.entrance.as_mut().map(|entrance| entrance.world.prepared_share())
+    }
+
+    /// The played character is somewhere else, or nobody is played any more: its map is not shown on.
+    pub fn leave_world(&mut self) {
+        self.map = None;
+        self.entrance = None;
+    }
+
+    /// Starts playing the character [`Self::prepare_world`] was asked for: what is still missing around it is loaded at
+    /// once, and the camera goes behind it. Does nothing when nobody is about to enter.
+    pub fn enter_world(&mut self, context: &GpuContext) {
+        let Some(WorldEntrance { character, position, entry, mut world }) = self.entrance.take() else { return };
         world.focus_on(context, &self.renderer, &self.resources, entry.to_map_position(position));
         for problem in world.problems() {
             self.note_problem(problem.clone());
@@ -886,7 +940,61 @@ impl GameScene {
         // Behind a character facing 0 degrees (game world +y, drawn toward -Y) is the +Y side.
         self.camera.yaw_radians = std::f32::consts::PI;
         self.follow_player();
-        Ok(())
+    }
+
+    /// Whom the stage of the character selection shows from now on; `None` empties it, and lets go of its picture.
+    pub fn set_staged_character(&mut self, context: &GpuContext, character: Option<StagedCharacter>) {
+        if self.stage.asked_for == character {
+            return;
+        }
+        let is_same_look = matches!((&self.stage.asked_for, &character), (Some(asked_for), Some(character)) if asked_for.looks_like(character));
+        self.stage.asked_for = character.clone();
+        match character {
+            None => self.stage = CharacterStage::default(),
+            Some(character) if is_same_look => {
+                if let Some(actor) = &mut self.stage.actor {
+                    actor.set_setting_out(character.is_setting_out);
+                }
+            }
+            Some(character) => {
+                let parts = staged_parts(&character.clothes, |vnum| self.actor_catalog.item(vnum));
+                // Only the look is taken from it: the stage says itself what is played.
+                let visual = self.load_actor_visual(context, character.race, parts, 0, &ActorSignals::default());
+                self.stage.actor = visual.map(|visual| {
+                    let motions = visual.motions.clone();
+                    let mut clip_of = |motion: Option<&MotionClip>| motion.and_then(|motion| self.resources.animation_clip(&motion.animation_path).map_err(|error| self.note_problem(format!("{error:#}"))).ok());
+                    // Whoever holds a weapon stands with it as in the world (`MakeCharacter`).
+                    let own_wait = motions.selection_wait.as_ref().filter(|_| character.clothes.costume_weapon == 0);
+                    let motions = StageMotions { waiting: clip_of(own_wait.or(motions.wait.first())), setting_out: clip_of(motions.selection_start.as_ref()) };
+                    StageActor::new(character, visual, motions)
+                });
+            }
+        }
+    }
+
+    /// Plays the character on the stage `elapsed_seconds` further.
+    pub fn advance_stage(&mut self, elapsed_seconds: f32) {
+        if let Some(actor) = &mut self.stage.actor {
+            actor.advance(elapsed_seconds);
+        }
+    }
+
+    /// Draws the character on the stage and hands the picture out for a part of `part_size` (its own units) at `scale`.
+    /// Empty while nobody is on it.
+    pub fn stage_pieces(&mut self, context: &GpuContext, part_size: [f32; 2], scale: f32) -> Vec<EmbeddedPiece> {
+        let Some(actor) = &self.stage.actor else { return Vec::new() };
+        let size = CharacterStage::picture_size(part_size, scale);
+        if self.stage.picture.as_ref().is_none_or(|picture| picture.target.size() != size) {
+            let target = self.renderer.create_picture_target(context, size);
+            self.stage.picture = Some(StagePicture { shown: Arc::new(LoadedInterfacePicture::new(target.image().clone(), None)), target });
+        }
+        let Some(picture) = &self.stage.picture else { return Vec::new() };
+        let mut draw_list = DrawList::new();
+        actor.visual.draw(&mut draw_list, Mat4::IDENTITY);
+        // What is not the character stays see-through: the theme's picture lies behind it.
+        let view = FrameView::new(stage_camera(size.width as f32 / size.height as f32), DirectionalLight::default(), [0.0; 4]);
+        self.renderer.render_picture(context, &picture.target, &view, &draw_list);
+        vec![EmbeddedPiece { picture: Some(picture.shown.clone()), rectangle: PixelRectangle { left: 0.0, top: 0.0, right: part_size[0], bottom: part_size[1] }, color: [1.0; 4], rotation_radians: 0.0 }]
     }
 
     /// Takes one packet of the loading or game phase into the world state.

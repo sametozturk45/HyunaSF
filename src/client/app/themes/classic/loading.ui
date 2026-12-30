@@ -1,0 +1,13 @@
+// Yükleme ekranı, klasik tema. ELLE YAZILMIŞ: gösterge özgün client'ın uiscript/loadingwindow.py betiğinden; arka plan
+// bilinçli farktır (bkz. loading.css).
+// Zorunlu: `progress` (dolan parça). İsteğe bağlı: `background`, `percent`, `character-name`, `map-name`, `status`.
+window#loading {
+    image#background
+    image#logo
+    panel#gauge-board {
+        text#map-name
+        image#gauge-empty
+        image#progress
+        text#percent
+    }
+}

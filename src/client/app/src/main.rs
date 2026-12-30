@@ -6,7 +6,8 @@
 //! cargo run --release -p hyunasf-app -- --login <hesap> --password <şifre> --slot 0 --screenshot /tmp/game.png
 //! ```
 //!
-//! The last form opens no window: it plays for a few seconds and writes one picture (automated checks).
+//! The last form opens no window: it plays for a few seconds and writes one picture (automated checks). With `--screenshot`
+//! but no account the picture is of the login screen.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -218,6 +219,10 @@ impl ApplicationHandler for GameApplication {
         let Some(session) = self.session.as_ref() else {
             return;
         };
+        if session.client.is_exit_requested() {
+            event_loop.exit();
+            return;
+        }
         match session.frame_pacer.wait_until(Instant::now()) {
             Some(next_frame_at) => event_loop.set_control_flow(ControlFlow::WaitUntil(next_frame_at)),
             None => {
@@ -253,7 +258,7 @@ fn run_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
 
     let started = Instant::now();
     while *client.screen() != Screen::Playing {
-        if let Screen::Login(_) = client.screen() {
+        if *client.screen() == Screen::Login {
             // Back at the login screen: the attempt failed; draw it so the picture shows why.
             write_frame(&mut client, &mut context, &run.path)?;
             bail!("oyuna girilemedi (neden, yazılan görüntüde: {})", run.path.display());
@@ -284,7 +289,7 @@ fn run_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
     let entered = Instant::now();
     let (mut item_to_use, mut item_to_drop, mut drop_answer, mut input_steps) = (run.use_item_cell, run.drop_item_cell, run.drop_answer, run.input_steps.clone());
     let mut skill_to_use = run.use_skill_vnum;
-    while entered.elapsed().as_secs_f32() < run.seconds && !matches!(client.screen(), Screen::Login(_)) {
+    while entered.elapsed().as_secs_f32() < run.seconds && *client.screen() != Screen::Login {
         // Half way through: the items have arrived by then, and the answer has time to arrive too.
         if entered.elapsed().as_secs_f32() >= run.seconds * 0.5
             && let Some(cell) = item_to_use.take()
@@ -310,16 +315,8 @@ fn run_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
         }
         // The user's own hands, one step at a time: every step sees the screens as the step before left them.
         if entered.elapsed().as_secs_f32() >= run.seconds * 0.5 && !input_steps.is_empty() {
-            for step in input_steps.drain(..) {
-                write_frame(&mut client, &mut context, &run.path)?;
-                step.apply(&mut client, &context);
-                let frames_to_wait = (step.wait_seconds() / HEADLESS_FRAME.as_secs_f32()).ceil() as u32;
-                for _ in 0..HEADLESS_FRAMES_PER_INPUT_STEP + frames_to_wait {
-                    std::thread::sleep(HEADLESS_FRAME);
-                    client.update(&context, HEADLESS_FRAME.as_secs_f32());
-                }
-            }
-            println!("girdi: {} adım uygulandı", run.input_steps.len());
+            apply_input_steps(&mut client, &mut context, run)?;
+            input_steps.clear();
         }
         std::thread::sleep(HEADLESS_FRAME);
         client.update(&context, HEADLESS_FRAME.as_secs_f32());
@@ -419,6 +416,58 @@ fn run_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
     Ok(())
 }
 
+/// Does the steps of `--input` one after the other: every step sees the screens as the step before left them.
+fn apply_input_steps(client: &mut GameClient, context: &mut GpuContext, run: &ScreenshotRun) -> Result<()> {
+    for step in &run.input_steps {
+        write_frame(client, context, &run.path)?;
+        step.apply(client, context);
+        let frames_to_wait = (step.wait_seconds() / HEADLESS_FRAME.as_secs_f32()).ceil() as u32;
+        for _ in 0..HEADLESS_FRAMES_PER_INPUT_STEP + frames_to_wait {
+            std::thread::sleep(HEADLESS_FRAME);
+            client.update(context, HEADLESS_FRAME.as_secs_f32());
+        }
+    }
+    println!("girdi: {} adım uygulandı", run.input_steps.len());
+    Ok(())
+}
+
+/// Shows the login screen without a window for the run's time, with the steps of `--input` done half way through, and
+/// writes one frame to the run's path. The steps may well log in: the picture then shows what came after.
+fn run_login_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
+    let mut context = pollster::block_on(GpuContext::new_offscreen(SurfaceSize::new(options.size.0, options.size.1)))?;
+    let mut client = GameClient::open(&context, options)?;
+    let wait_half = |client: &mut GameClient, context: &GpuContext| {
+        let started = Instant::now();
+        while started.elapsed().as_secs_f32() < run.seconds * 0.5 {
+            std::thread::sleep(HEADLESS_FRAME);
+            client.update(context, HEADLESS_FRAME.as_secs_f32());
+        }
+    };
+    wait_half(&mut client, &context);
+    apply_input_steps(&mut client, &mut context, run)?;
+    wait_half(&mut client, &context);
+    if run.switch_theme {
+        write_frame(&mut client, &mut context, &run.path)?;
+        client.switch_to_next_theme();
+        client.update(&context, HEADLESS_FRAME.as_secs_f32());
+    }
+    write_frame(&mut client, &mut context, &run.path)?;
+    println!("{} yazıldı · tema {}", run.path.display(), client.theme_name());
+    println!("menü: {}", client.menu_summary());
+    let place = match client.screen() {
+        Screen::Login => "giriş ekranı".to_owned(),
+        Screen::Connecting => "bağlanıyor".to_owned(),
+        Screen::CharacterSelection => "karakter seçimi".to_owned(),
+        Screen::Loading => "karakter yükleniyor".to_owned(),
+        Screen::Playing => "oyun".to_owned(),
+    };
+    println!("ekran: {place}{}", if client.is_exit_requested() { " · çıkış istendi" } else { "" });
+    for problem in client.scene().problems.iter().chain(client.interface_problems()) {
+        println!("uyarı: {problem}");
+    }
+    Ok(())
+}
+
 fn write_frame(client: &mut GameClient, context: &mut GpuContext, path: &Path) -> Result<()> {
     if client.render(context, 1.0)? != FrameOutcome::Presented {
         bail!("kare çizilemedi");
@@ -429,6 +478,7 @@ fn write_frame(client: &mut GameClient, context: &mut GpuContext, path: &Path) -
 fn main() -> Result<()> {
     let options = GameOptions::parse(std::env::args().skip(1)).context(USAGE)?;
     match &options.screenshot {
+        Some(run) if options.credentials.is_none() => run_login_screenshot(&options, run),
         Some(run) => run_screenshot(&options, run),
         None => run_window(options),
     }

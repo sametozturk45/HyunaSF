@@ -8,6 +8,8 @@ use hyunasf_protocol::generated::tables::SkillTable;
 
 use super::*;
 use crate::commands::PartyCommand;
+use crate::map_instances::WarpPlace;
+use crate::map_regions::MapPlace;
 use crate::party::{Candidate, ExperienceMode, NO_PARTY_LINE, PartyOutcome};
 use crate::party_link;
 
@@ -95,18 +97,18 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         if let Some(member_vid) = summoned {
             // The original picked a free place 250 units around the leader. The server does not know yet which places are
             // free, only that the leader stands on one.
-            self.context.world.notify(member_vid, PlayerEvent::PartySummons { x: own.x, y: own.y });
+            self.context.world.notify(member_vid, PlayerEvent::PartySummons { place: MapPlace { map_index: own.map_index, x: own.x, y: own.y }.into() });
         }
         Ok(())
     }
 
     /// The leader calls. The original moved the character within the core; here it goes the way of every warp.
-    pub(super) async fn on_party_summons(&mut self, x: i32, y: i32) -> Result<(), StreamError> {
+    pub(super) async fn on_party_summons(&mut self, place: WarpPlace) -> Result<(), StreamError> {
         // Coming back through a warp would bring the dead to life for nothing.
         if self.character.as_ref().is_none_or(|character| character.vitals.is_dead()) {
             return Ok(());
         }
-        self.warp_to(x, y).await
+        self.warp_to(place).await
     }
 
     /// The character killed a monster: the `party_kill` scripts run for the leader of its party, however far away the leader

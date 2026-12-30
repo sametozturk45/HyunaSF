@@ -86,3 +86,26 @@ fn the_blocks_ahead_are_awaited_only_where_the_character_would_have_no_ground() 
     assert!(walked.world.ground_height(middle_of(3, 4)).is_some());
     assert_eq!(walked.visible().len(), 4);
 }
+
+#[test]
+fn a_map_loads_ahead_in_the_background_and_is_then_entered_without_loading() {
+    let Some(entered) = WalkedMap::enter_at(middle_of(0, 0)) else { return };
+    let WalkedMap { context, renderer, resources, .. } = entered;
+    let loads_before = resources.terrain_block_statistics().loads;
+    let mut world = MapWorld::open(&context, &renderer, &resources, WalkedMap::MAP_NAME, Some(1)).unwrap();
+    world.prepare_focus(&context, &renderer, &resources, middle_of(3, 4));
+    let started = Instant::now();
+    let mut share = world.prepared_share();
+    assert!(share < 1.0, "four blocks are not there at once");
+    while share < 1.0 {
+        assert!(started.elapsed() < Duration::from_secs(60), "{share}");
+        std::thread::sleep(Duration::from_millis(2));
+        let next_share = world.prepared_share();
+        assert!(next_share >= share);
+        share = next_share;
+    }
+    assert_eq!(resources.terrain_block_statistics().loads, loads_before + 4);
+    world.focus_on(&context, &renderer, &resources, middle_of(3, 4));
+    assert_eq!(resources.terrain_block_statistics().loads, loads_before + 4);
+    assert_eq!(world.visible_blocks.first().map(|block| block.coordinates), Some(BlockCoordinates { x: 3, y: 4 }));
+}

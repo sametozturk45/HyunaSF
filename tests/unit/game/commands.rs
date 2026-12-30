@@ -35,7 +35,11 @@ fn goto_counts_meters_from_the_corner_of_the_current_map() {
     let mut hyuna = PlayerCharacter::new(1, PlayerTable { x: 450_000, y: 950_000, ..PlayerTable::default() }, 1);
     let mut context = CommandContext { character: &mut hyuna, tables: Some(&tables), item_ids: &ids, world: &world, regions: &regions, emotions: &EmotionStage::default(), random: &mut fastrand::Rng::with_seed(1) };
     let outcome = CommandRegistry::standard().execute("goto 10 20", GmLevel::LOW_WIZARD, &mut context).unwrap();
-    assert_eq!(outcome.warp, Some((409_600 + 1_000, 896_000 + 2_000)));
+    assert_eq!(outcome.warp, Some(WarpPlace::shared(409_600 + 1_000, 896_000 + 2_000)));
+    // In a private copy of the map it goes to a place of that copy.
+    context.character.set_map_index(10_003);
+    let outcome = CommandRegistry::standard().execute("goto 10 20", GmLevel::LOW_WIZARD, &mut context).unwrap();
+    assert_eq!(outcome.warp, Some(WarpPlace { x: 409_600 + 1_000, y: 896_000 + 2_000, instance: Some(10_003) }));
     let usage = CommandRegistry::standard().execute("goto 10", GmLevel::LOW_WIZARD, &mut context).unwrap();
     assert!(usage.warp.is_none() && usage.messages[0].starts_with("Usage"));
 }
@@ -46,6 +50,30 @@ fn goto_needs_a_known_map_and_warp_needs_somebody_who_is_in_the_game() {
     assert_eq!(run("goto 1 1", GmLevel::LOW_WIZARD, &mut hyuna).unwrap().messages, ["You are on no known map."]);
     assert_eq!(run("warp Nobody", GmLevel::LOW_WIZARD, &mut hyuna).unwrap().messages, ["There is no one by the name of Nobody."]);
     assert!(run("warp Nova", GmLevel::PLAYER, &mut hyuna).is_none(), "players cannot warp");
+}
+
+#[test]
+fn a_private_map_is_opened_by_its_number_and_only_by_the_highest_game_masters() {
+    let mut hyuna = character();
+    assert_eq!(run("private 351", GmLevel::IMPLEMENTOR, &mut hyuna).unwrap().private_map, Some(351));
+    let usage = run("private", GmLevel::IMPLEMENTOR, &mut hyuna).unwrap();
+    assert_eq!((usage.private_map, usage.messages[0].as_str()), (None, "Usage: private <map index>"));
+    assert!(run("private 351", GmLevel::GOD, &mut hyuna).is_none());
+}
+
+#[test]
+fn the_dungeon_window_asks_for_a_dungeon_and_nonsense_is_passed_over() {
+    let mut hyuna = character();
+    let mut asked = |line: &str| {
+        let outcome = run(line, GmLevel::PLAYER, &mut hyuna).unwrap();
+        assert_eq!(outcome.messages, Vec::<String>::new());
+        outcome.dungeon
+    };
+    assert_eq!(asked("dungeon_info create 6191 0"), Some(DungeonCommand::Enter { boss_vnum: 6191, is_test: false }));
+    assert_eq!(asked("dungeon_info create 6191 1"), Some(DungeonCommand::Enter { boss_vnum: 6191, is_test: true }));
+    for line in ["dungeon_info", "dungeon_info create 6191", "dungeon_info create Nemere 0", "dungeon_info create 6191 yes", "dungeon_info open 6191 0"] {
+        assert_eq!(asked(line), None, "{line}");
+    }
 }
 
 #[test]

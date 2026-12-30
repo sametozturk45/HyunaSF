@@ -174,3 +174,11 @@ Port **amaçlanan kuralı** uygular (hiçbir peer'in çalışma/yedek aralığı
 - Nesne marketten alınan ejderha taşının efsunu, alma reddedilse de her denemede yeniden atılır. Rust'ta yalnız gerçekten alınınca atılır.
 - Depo parolası veritabanında düz metindir (`safebox.password`). Rust'ta tuzlu hash saklanır (F4.37c, `docs/database/phase3-s5-helpers.md` S5b).
 - Özgün client 85 ve 128 paketleri için boy tablosuna 59 bayt yazar ama paketi tam boy (`TPacketGCItemSet2`) okur; doğru boy sunucununkidir.
+- Özel harita kopyasının numarası çekirdek yeniden başlayınca baştan sayılır ve girişte yalnız "bu numara var mı" diye bakılır: kaydı eski bir kopyada kalan oyuncu yabancıların zindanında uyanabilir. Rust'ta kopya yalnız gönderilen oyuncuyu kabul eder (F4.39a).
+- `DungeonCreate` altını ve biletleri zindan açılmadan önce alır; açılamazsa geri vermez. Rust'ta önce açılır (F4.39b).
+- `/dungeon_info create <patron> 1` (bedava deneme) herkese açıktır; client'taki düğmesi kapalıdır. Rust'ta yalnız GM (F4.39b).
+
+## Karakter listesindeki kostüm bulguları (F4.40, 2026-12-30)
+
+- Listedeki kostüm numarası yalnız çift tıkta yazılır ve `EquipItem` sonucuna bakılmaz: giyilemeyen kostüm de listeye geçer, sürüklenerek giyilen geçmez. Rust'ta alan takılı olana bakar.
+- Kostüm çıkarılınca numara silinmez: liste artık giyilmeyen kostümü gösterir. Rust'ta şimdilik korundu; karar kullanıcının.

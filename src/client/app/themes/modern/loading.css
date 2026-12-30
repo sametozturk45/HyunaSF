@@ -1,0 +1,16 @@
+/* Yükleme ekranı, modern tema. ELLE YAZILMIŞ. */
+#loading { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #0b0908; }
+#background { position: absolute; left: 0; top: 0; width: 100%; height: 100%; image: "theme:modern/assets/loading-1.jpg"; image-fit: cover; }
+#background.picture-2 { image: "theme:modern/assets/loading-2.jpg"; }
+#background.picture-3 { image: "theme:modern/assets/loading-3.jpg"; }
+#background.picture-4 { image: "theme:modern/assets/loading-4.jpg"; }
+#shade { position: absolute; left: 0; bottom: 0; width: 100%; height: 45%; background: #0b090800 #0b0908f0; pointer: none; }
+#logo { position: absolute; left: 34; top: 22; width: 211; height: 100; image: "theme:modern/assets/logo.png"; pointer: none; }
+#bottom { position: absolute; left: 50%; bottom: 46; width: 620; margin: 0 0 0 -310; direction: column; gap: 8; pointer: none; }
+#map-name { align-self: center; font-size: 27; text-color: $bone-bright; }
+#character-name { align-self: center; font-size: 14; text-color: $bronze-bright; }
+#track { width: 100%; height: 14; margin: 8 0 0 0; padding: 3; background: #050303e0; border-color: #6e5638; }
+#progress { width: 100%; height: 100%; background: #e2503c #7c0f14; fill-axis: horizontal; }
+#below { direction: row; justify: between; }
+#status { text-color: $muted; }
+#percent { text-color: $bone; }

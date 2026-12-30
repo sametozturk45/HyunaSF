@@ -1,7 +1,8 @@
 //! Where the maps lie in the world (original `SECTREE_MANAGER::GetMapIndex` and `LoadMapRegion`).
 //!
 //! The world is one big coordinate plane; every map covers a rectangle of it. A character is stored with world
-//! coordinates, so the map index (and with it the core hosting the character) follows from where it stands.
+//! coordinates, so the map index (and with it the core hosting the character) follows from where it stands. Only a
+//! private copy of a map ([`crate::map_instances`]) has a number of its own that the place does not tell.
 
 use std::path::Path;
 
@@ -27,9 +28,31 @@ pub struct MapRegion {
     pub spawn: (i32, i32),
 }
 
+/// How many private copies one map can have; their numbers start at the map index times this (original
+/// `CreatePrivateMap`).
+pub const INSTANCES_PER_MAP: i32 = 10_000;
+
+/// Whether the number is that of a private copy of a map.
+pub fn is_instance(map_index: i32) -> bool {
+    map_index >= INSTANCES_PER_MAP
+}
+
+/// The map itself, or the map this is a private copy of.
+pub fn base_map(map_index: i32) -> i32 {
+    if is_instance(map_index) { map_index / INSTANCES_PER_MAP } else { map_index }
+}
+
+/// Where something stands: private copies of a map share its coordinates, so the map belongs to the place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MapPlace {
+    pub map_index: i32,
+    pub x: i32,
+    pub y: i32,
+}
+
 /// The empire whose land the map is, 0 for neutral ground (original `GetEmpireFromMapIndex`).
 pub fn empire_of_map(map_index: i32) -> u8 {
-    match map_index {
+    match base_map(map_index) {
         1..=20 | 184 | 185 | 190 => 1,
         21..=40 | 186 | 187 | 191 => 2,
         41..=60 | 188 | 189 | 192 => 3,
@@ -89,8 +112,22 @@ impl MapRegions {
         self.regions.iter().find(|region| x >= region.start_x && y >= region.start_y && x < region.end_x && y < region.end_y)
     }
 
+    /// The area of a map; a private copy covers the area of its map.
     pub fn region(&self, map_index: i32) -> Option<&MapRegion> {
-        self.regions.iter().find(|region| region.index == map_index)
+        self.regions.iter().find(|region| region.index == base_map(map_index))
+    }
+
+    /// The map a character is on after a step to this position. Nobody walks out of a private copy: it is left by a warp
+    /// only, whatever place the client reports.
+    pub fn map_after_step(&self, current_map: i32, x: i32, y: i32) -> i32 {
+        if is_instance(current_map) { current_map } else { self.map_index_at(x, y) }
+    }
+
+    /// The map of a stored place: the private copy it was stored in when the position lies on that map, otherwise the map
+    /// that contains the position.
+    pub fn map_of_stored_place(&self, stored_map: i32, x: i32, y: i32) -> i32 {
+        let map_index = self.map_index_at(x, y);
+        if is_instance(stored_map) && base_map(stored_map) == map_index { stored_map } else { map_index }
     }
 
     pub fn len(&self) -> usize {

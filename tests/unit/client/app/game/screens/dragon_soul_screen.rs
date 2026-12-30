@@ -157,3 +157,24 @@ fn what_is_done_with_a_stone_is_asked_told_or_moved() {
     assert_eq!(moved(from_inventory, slot("stone-2")), Some(DragonSoulRequest::UseItemOnItem { from: tool, to: worn }));
     assert_eq!(moved(from_inventory, bag(free)), None);
 }
+
+#[test]
+fn all_six_stones_of_a_deck_are_shown_in_every_theme() {
+    let library = ThemeLibrary::discover().unwrap();
+    // A stone of every kind, worn in the first deck; the second deck has one.
+    let vnum_of_kind = |kind: usize| 110_000 + 10_000 * kind as u32;
+    let mut worn: Vec<AlchemyItem> = (0..KIND_COUNT).map(|kind| stone(worn_stone_place(0, kind), vnum_of_kind(kind), true)).collect();
+    assert_eq!(worn.iter().map(|stone| stone.place.cell).collect::<Vec<_>>(), (1112..=1117).collect::<Vec<_>>());
+    worn.push(stone(worn_stone_place(1, 0), 111_000, true));
+    let items = AlchemyItems::new(worn);
+    for theme_name in library.theme_names() {
+        let mut host = InterfaceHost::new(library.theme_directory(&theme_name), InterfaceTexts::default());
+        let mut screen = DragonSoulScreen::open(&mut host).unwrap();
+        screen.show(&mut host);
+        screen.set_items(&mut host, &items);
+        let icons = |host: &mut InterfaceHost, screen: &DragonSoulScreen| WORN_STONE_IDS.map(|id| shown(host, screen, id, 0).map(|item| item.icon));
+        assert_eq!(icons(&mut host, &screen), std::array::from_fn(|kind| Some(format!("icon/{}.tga", vnum_of_kind(kind)))), "{theme_name}");
+        click(&mut host, &mut screen, "deck-2", &items);
+        assert_eq!(icons(&mut host, &screen), [Some("icon/111000.tga".to_owned()), None, None, None, None, None], "{theme_name}");
+    }
+}

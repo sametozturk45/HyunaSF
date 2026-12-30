@@ -8,6 +8,7 @@
 //! 4. the server sends `GC_KEY_AGREEMENT_COMPLETED` in clear text, activates the cipher and moves to the next
 //!    phase (`AUTH` on the auth core, `LOGIN` on a channel core) with an encrypted `GC_PHASE`.
 
+mod dungeons;
 mod orders;
 mod party;
 mod reporting;
@@ -56,6 +57,9 @@ use crate::event_log::{self, EventDraft, Holdings};
 use crate::gm::GmLevel;
 use crate::inventory::{self, Inventory, ItemChange};
 use crate::companions::{CompanionKind, SummonedCompanion};
+use crate::map_instances::WarpPlace;
+use crate::map_locations::CoreAddress;
+use crate::map_regions::{MapPlace, base_map, is_instance};
 use crate::mob_ai::WalkPath;
 use crate::natural_recovery::{ActivityClock, RECOVERY_INTERVAL};
 use crate::population::{self, CompanionOwner, KillReport};
@@ -86,6 +90,8 @@ const QUEST_NEXT_ANSWER: u8 = 250;
 /// Set in the index of a script button when the click was on a quest of the quest list, which asks what the quest is about.
 const QUEST_INFO_BUTTON_BIT: u32 = 0x8000_0000;
 const ATTACK_REACH_UNITS: i32 = 800;
+/// The answer to a command that does not exist, or that the player may not use.
+const NO_SUCH_COMMAND_LINE: &str = "There is no such command.";
 /// How often a character in the game is stored (original `save_idle_event`: five minutes).
 pub const SAVE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5 * 60);
 /// The client decrypts at `recv()` time and switches its cipher on only after it has *processed* the
@@ -189,6 +195,8 @@ pub struct ClientConnection<S> {
     affects_handed_over: bool,
     /// Client time of the last step (the pace of a walk comes from the time between steps).
     last_move_time: Option<u32>,
+    /// When the dungeon window may ask again.
+    dungeon_request_after: Option<tokio::time::Instant>,
     /// Counts the whispers of the last seconds.
     whisper_guard: FloodGuard,
     /// When the character last attacked and moved: how fast its spell points come back depends on it.
@@ -250,6 +258,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             quest_link: None,
             quest_tasks: None,
             last_move_time: None,
+            dungeon_request_after: None,
             whisper_guard: FloodGuard::default(),
             activity: ActivityClock::default(),
             pet: None,
@@ -690,7 +699,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let Some(chest) = character.inventory.get(slot).cloned() else { return Ok(()) };
         let opened = open(character, chests, &self.context.item_ids, &tables, &mut self.random);
         let (x, y, _) = character.position();
-        let map_index = self.context.regions.map_index_at(x, y);
+        let map_index = character.map_index();
         for vnum in opened.monsters() {
             let has_appeared = self.context.population.lock().expect("population poisoned").release_from_chest(&self.context.world, map_index, (x, y), vnum, &tables.mobs, now_ms(), || self.context.next_vid());
             if !has_appeared {
@@ -732,7 +741,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// Lets the animal of `table` appear beside the character.
     fn summon_companion(&self, character: &PlayerCharacter, kind: CompanionKind, table: &MobTable) -> SummonedCompanion {
         let (x, y, _) = character.position();
-        let owner = CompanionOwner { vid: character.vid(), name: character.name(), empire: character.empire(), map_index: self.context.regions.map_index_at(x, y), x, y, facing_degrees: character.facing_degrees() };
+        let owner = CompanionOwner { vid: character.vid(), name: character.name(), empire: character.empire(), map_index: character.map_index(), x, y, facing_degrees: character.facing_degrees() };
         let vid = self.context.population.lock().expect("population poisoned").summon_companion(&self.context.world, &owner, kind, table, now_ms(), self.context.next_vid());
         SummonedCompanion::new(Arc::clone(&self.context), vid)
     }
@@ -838,9 +847,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     async fn on_item_given_to_blacksmith(&mut self, npc_vid: u32, cell: u16, answer: BlacksmithAnswer) -> Result<(), StreamError> {
         let (Some(character), Some(tables)) = (&self.character, self.context.tables.current()) else { return Ok(()) };
         // Nothing is handed over from afar (original `TOO_LONG_DISTANCE_EXCHANGE_BUG_FIX`).
-        let npc_position = self.context.population.lock().expect("population poisoned").position_of(npc_vid);
-        let (x, y, _) = character.position();
-        if npc_position.is_none_or(|(npc_x, npc_y)| crate::emotions::approximate_distance(npc_x - x, npc_y - y) > refine::HANDING_DISTANCE_UNITS) {
+        let npc_place = self.context.population.lock().expect("population poisoned").place_of(npc_vid);
+        let here = character.map_place();
+        if npc_place.is_none_or(|npc| npc.map_index != here.map_index || crate::emotions::approximate_distance(npc.x - here.x, npc.y - here.y) > refine::HANDING_DISTANCE_UNITS) {
             return Ok(());
         }
         match answer {
@@ -1044,7 +1053,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         if let Some(character) = &self.character {
             // New items without room fall at the character's feet, its own for a while (original `AutoGiveItem`).
             let (x, y, _) = character.position();
-            let map_index = self.context.regions.map_index_at(x, y);
+            let map_index = character.map_index();
             let tables = self.context.tables.current();
             self.record(change.to_ground.iter().map(|item| EventDraft::new(GameEventKind::ItemDrop).item(event_log::event_item(item)).detail(event_log::NO_ROOM)));
             for item in &change.to_ground {
@@ -1176,6 +1185,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             warn!(name = %table.name.to_text_lossy(), x = table.x, y = table.y, "the saved position is on no map, moving to the empire start");
             (table.x, table.y) = (x, y);
         }
+        table.map_index = self.map_of_arrival(self.context.regions.map_of_stored_place(table.map_index, table.x, table.y), table.id);
         let mut character = PlayerCharacter::new(self.context.next_vid(), table, account.empire);
         // The game masters table decides what this character may do (original `SetGMLevel`).
         if let Some(tables) = self.context.tables.current() {
@@ -1197,18 +1207,33 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         Ok(())
     }
 
+    /// The map a character that comes into the game is on: the private copy it was sent to while that exists and lets it
+    /// in, otherwise the map the copy was made of (original `GetValidLocation`).
+    fn map_of_arrival(&self, map_index: i32, player_id: u32) -> i32 {
+        if is_instance(map_index) && !self.context.map_instances.lock().expect("map instances poisoned").arrive(map_index, player_id, now_ms()) {
+            info!(map_index, player_id, "the private map is gone or not for this player, it stays outside");
+            return base_map(map_index);
+        }
+        map_index
+    }
+
     /// Original `CInputLogin::Entergame`: the client finished loading; the character appears in the world.
     async fn on_enter_game(&mut self) -> Result<(), StreamError> {
         let Some(character) = &mut self.character else { return self.close().await };
         // A member of a party is seen as one from the first moment.
         character.set_party(self.context.parties.lock().expect("parties poisoned").bonuses_of(character.player_id()));
+        // The private copy of the map may be gone since the client began to load.
+        let (map_index, player_id) = (character.map_index(), character.player_id());
+        let map_index = self.map_of_arrival(map_index, player_id);
+        let Some(character) = &mut self.character else { return self.close().await };
+        character.set_map_index(map_index);
         let (name, add, info, update) = (character.name(), character.character_add_packet(), character.additional_info_packet(), character.update_packet());
         self.set_phase(ConnectionPhase::Game).await?;
         info!(%name, "entered the game");
         // The character joins the world: the players in sight appear on this client and it on theirs.
         if let Some(character) = &self.character {
             let (x, y, _) = character.position();
-            let map_index = self.context.regions.map_index_at(x, y);
+            let map_index = character.map_index();
             let (member, inbox) = self.context.world.join(character.vid(), &character.name(), map_index, x, y, character.appearance_packets());
             (self.world_member, self.world_inbox) = (Some(member), Some(inbox));
             // Emotions for two ask for the sex of the partner.
@@ -1263,6 +1288,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         self.report_entered();
         self.enter_party_view();
         self.settle_walking_mount();
+        self.enter_dungeon_view().await?;
         self.resume_pet().await?;
         self.resume_stored_affects().await
     }
@@ -1377,6 +1403,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let Some(character) = &mut self.character else { return Ok(()) };
         let (old_x, old_y, _) = character.position();
         character.move_to(movement.x, movement.y, movement.rot);
+        character.set_map_index(self.context.regions.map_after_step(character.map_index(), movement.x, movement.y));
         // The others get the step with the time it takes (original: only a walk has a duration).
         let duration = if movement.func == MOVE_FUNCTION_WALK {
             let distance = (((movement.x - old_x) as f32).powi(2) + ((movement.y - old_y) as f32).powi(2)).sqrt();
@@ -1411,7 +1438,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                 time: movement.time,
                 duration,
             };
-            let map_index = self.context.regions.map_index_at(movement.x, movement.y);
+            let map_index = character.map_index();
             if movement.func == MOVE_FUNCTION_WALK {
                 let walk = WalkPath { from: (old_x, old_y), started_ms: now_ms(), duration_ms: duration };
                 member.walked(map_index, movement.x, movement.y, &step.to_wire_bytes(), character.appearance_packets(), walk);
@@ -1466,7 +1493,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                     }
                 }
                 ConnectionRequest::OpenShop { vid, npc_vnum, shop_vnum } => self.start_shop(vid, npc_vnum, shop_vnum).await?,
-                ConnectionRequest::Warp { x, y } => self.warp_to(x, y).await?,
+                ConnectionRequest::Warp { x, y } => self.warp_to(WarpPlace::shared(x, y)).await?,
                 ConnectionRequest::GiveExperience { amount } => self.apply_experience(amount).await?,
                 // Original `DragonSoul_RefineWindow_Open`.
                 ConnectionRequest::OpenDragonSoulRefine => {
@@ -1496,12 +1523,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         if self.is_trading() || self.has_exclusive_window() {
             return self.send_info(trade::NO_SHOP_DURING_TRADE_LINE).await;
         }
-        let (keeper_position, keeper_empire) = {
+        let (keeper_place, keeper_empire) = {
             let population = self.context.population.lock().expect("population poisoned");
-            (population.position_of(keeper_vid), population.empire_of(keeper_vid))
+            (population.place_of(keeper_vid), population.empire_of(keeper_vid))
         };
-        let (x, y, _) = character.position();
-        if keeper_position.is_some_and(|keeper| crate::mob_ai::distance((x, y), keeper) >= shop::SHOP_START_DISTANCE_UNITS as f32) {
+        let here = character.map_place();
+        if keeper_place.is_some_and(|keeper| keeper.map_index != here.map_index || crate::mob_ai::distance((here.x, here.y), (keeper.x, keeper.y)) >= shop::SHOP_START_DISTANCE_UNITS as f32) {
             debug!("the shopkeeper is too far");
             return Ok(());
         }
@@ -1558,9 +1585,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         }
         let (Some(open), Some(character), Some(tables)) = (&self.open_shop, &mut self.character, self.context.tables.current()) else { return Ok(()) };
         // Walking away from the shopkeeper ends the deal.
-        let keeper_position = self.context.population.lock().expect("population poisoned").position_of(open.keeper_vid);
-        let (x, y, _) = character.position();
-        if keeper_position.is_some_and(|keeper| crate::mob_ai::distance((x, y), keeper) > shop::SHOP_TRADE_DISTANCE_UNITS as f32) {
+        let keeper_place = self.context.population.lock().expect("population poisoned").place_of(open.keeper_vid);
+        let here = character.map_place();
+        if keeper_place.is_some_and(|keeper| keeper.map_index != here.map_index || crate::mob_ai::distance((here.x, here.y), (keeper.x, keeper.y)) > shop::SHOP_TRADE_DISTANCE_UNITS as f32) {
             return self.send_info("[LS;877]").await;
         }
         if position >= shop::SHOP_ITEM_SLOT_COUNT {
@@ -1678,7 +1705,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
 
         let report = {
             let mut population = self.context.population.lock().expect("population poisoned");
-            let Some((victim_x, victim_y)) = population.attackable_position(request.vid) else {
+            let Some((victim_x, victim_y)) = population.attackable_position(request.vid, character.map_index()) else {
                 debug!(victim = request.vid, "the victim is not an attackable monster");
                 return Ok(());
             };
@@ -1722,6 +1749,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         self.after_own_attack().await?;
         self.take_hit_gains(gains).await?;
         self.stream.send(&report.target_packet).await?;
+        self.record_dungeon_damage(&report);
         if let Some(kill) = report.kill {
             population::credit_kill(&self.context.world, &self.context.parties, &kill);
         }
@@ -1836,9 +1864,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     async fn on_fly_targeting(&mut self, packet: &ClientPacket, add: bool) -> Result<(), StreamError> {
         let Ok(request) = ClientFlyTargeting::decode(&mut &packet.bytes[..]) else { return self.close().await };
         let Some(character) = &self.character else { return Ok(()) };
-        let target_position = self.context.population.lock().expect("population poisoned").position_of(request.target_vid);
-        let (target_vid, x, y) = match target_position {
-            Some((x, y)) => (request.target_vid, x, y),
+        let target_place = self.context.population.lock().expect("population poisoned").place_of(request.target_vid).filter(|target| target.map_index == character.map_index());
+        let (target_vid, x, y) = match target_place {
+            Some(target) => (request.target_vid, target.x, target.y),
             // A shot at the ground (or at something that is not tracked): only the place is sent.
             None => (0, request.x, request.y),
         };
@@ -1899,7 +1927,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
 
         let (payment, report) = {
             let mut population = self.context.population.lock().expect("population poisoned");
-            let Some(victim_position) = population.attackable_position(target_vid) else { return Ok(()) };
+            let Some(victim_position) = population.attackable_position(target_vid, character.map_index()) else { return Ok(()) };
             let distance = crate::mob_ai::distance((archer_x, archer_y), victim_position) as i32;
             if !archer.reaches(distance) {
                 debug!(target = target_vid, distance, "the target is out of the bow's reach");
@@ -1964,7 +1992,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
 
         let reports = {
             let mut population = self.context.population.lock().expect("population poisoned");
-            let Some(victim_position) = population.attackable_position(target_vid) else { return Ok(()) };
+            let Some(victim_position) = population.attackable_position(target_vid, character.map_index()) else { return Ok(()) };
             let reach = i64::from(skill.target_range);
             let distance = crate::mob_ai::distance((attacker_position.0, attacker_position.1), victim_position);
             if reach != 0 && distance >= reach as f32 + 50.0 {
@@ -1991,7 +2019,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                     break;
                 }
                 let Some(defender) = population.defender_profile(victim_vid) else { continue };
-                let distance_units = population.position_of(victim_vid).map_or(0, |place| crate::mob_ai::distance((attacker_position.0, attacker_position.1), place) as i32);
+                let distance_units = population.place_of(victim_vid).map_or(0, |place| crate::mob_ai::distance((attacker_position.0, attacker_position.1), (place.x, place.y)) as i32);
                 let victim = SkillVictim { defender, is_main_target: victim_vid == main_target, distance_units };
                 let hit = skill_casting::attack_skill_hit(skill, &caster, fighter.as_ref(), &victim, &mut self.random);
                 if hit.is_forceful {
@@ -2006,6 +2034,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         // After the hits: the ones out of the camouflage are harder.
         self.after_own_attack().await?;
         for (victim_vid, report) in reports {
+            self.record_dungeon_damage(&report);
             if victim_vid == target_vid {
                 self.stream.send(&report.target_packet).await?;
             }
@@ -2103,11 +2132,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             }
             PlayerEvent::TradeSettles { trade_id, operation, reply } => self.on_trade_settles(trade_id, operation, &reply).await,
             PlayerEvent::PartyChanged => self.on_party_changed().await,
-            PlayerEvent::PartySummons { x, y } => self.on_party_summons(x, y).await,
+            PlayerEvent::PartySummons { place } => self.on_party_summons(place).await,
             PlayerEvent::PartyKill { monster_vnum } => {
                 self.quest_command(|link| QuestCommand::PartyKill { link, monster_vnum });
                 Ok(())
             }
+            PlayerEvent::DungeonCleared { boss_vnum, seconds } => {
+                self.on_dungeon_cleared(boss_vnum, seconds);
+                Ok(())
+            }
+            PlayerEvent::LeaveInstance { instance } => self.leave_instance(instance).await,
             PlayerEvent::Management { order, reply } => self.on_management_order(*order, &reply).await,
         }
     }
@@ -2159,7 +2193,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let tables = self.context.tables.current();
         let Some(character) = &mut self.character else { return Ok(()) };
         let (x, y, _) = character.position();
-        let map_index = self.context.regions.map_index_at(x, y);
+        let map_index = character.map_index();
         let now = now_ms();
         if gold > 0 {
             let Some(points) = character.take_gold_to_drop(gold) else { return Ok(()) };
@@ -2209,7 +2243,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             return Ok(());
         }
         let (x, y, _) = character.position();
-        let map_index = self.context.regions.map_index_at(x, y);
+        let map_index = character.map_index();
         let wanted = self.context.ground_items.lock().expect("ground items poisoned").check_pickup(request.vid, character.player_id(), map_index, (x, y)).cloned();
         let item = match wanted {
             Ok(item) => item,
@@ -2300,8 +2334,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     fn save_character(&mut self) {
         let Some(character) = &mut self.character else { return };
         let (x, y, _) = character.position();
-        let map_index = self.context.regions.map_index_at(x, y);
-        let table = character.save_table(map_index, &self.peer_ip);
+        let table = character.save_table(&self.peer_ip);
         debug!(name = %table.name.to_text_lossy(), x, y, "saving the character");
         self.db.send(game_to_db::PLAYER_SAVE, Bytes::from(table.to_wire_bytes()));
         self.store_affects();
@@ -2326,7 +2359,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         let mut context = CommandContext { character, tables: tables.as_deref(), item_ids: &self.context.item_ids, world: &self.context.world, regions: &self.context.regions, emotions: &self.context.emotions, random: &mut self.random };
         let Some(mut outcome) = self.context.commands.execute(command, level, &mut context) else {
             info!(%command, "unknown command or not enough power");
-            return self.send_info("There is no such command.").await;
+            return self.send_info(NO_SUCH_COMMAND_LINE).await;
         };
         if self.context.commands.is_for_game_masters(command) {
             self.record([event_log::game_master_command(command, &self.change_since(Some(&before)), outcome.target.take())]);
@@ -2369,7 +2402,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         }
         if let (Some(summon), Some(character), Some(tables)) = (outcome.summon, &self.character, &tables) {
             let (x, y, _) = character.position();
-            let map_index = self.context.regions.map_index_at(x, y);
+            let map_index = character.map_index();
             let appeared = self.context.population.lock().expect("population poisoned").summon_around(&self.context.world, map_index, (x, y), summon.vnum, summon.count, &tables.mobs, now_ms(), || self.context.next_vid());
             info!(name = %character.name(), vnum = summon.vnum, appeared, "monsters summoned");
         }
@@ -2378,10 +2411,25 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             Some(Some(name)) => return self.reset_all_data_of(&name).await,
             None => {}
         }
+        if let Some(command) = outcome.dungeon {
+            return self.run_dungeon_command(command).await;
+        }
+        if let Some(map_index) = outcome.private_map {
+            return self.open_private_map(map_index).await;
+        }
         match outcome.warp {
-            Some((x, y)) => self.warp_to(x, y).await,
+            Some(place) => self.warp_to(place).await,
             None => Ok(()),
         }
+    }
+
+    /// `/private`: opens a private copy of the map and takes the character to its town (original `do_private`).
+    async fn open_private_map(&mut self, map_index: i32) -> Result<(), StreamError> {
+        let town = self.context.regions.region(map_index).map(|region| region.spawn);
+        let opened = town.and_then(|town| Some((town, self.context.map_instances.lock().expect("map instances poisoned").open(map_index, now_ms())?)));
+        let Some(((x, y), instance)) = opened else { return self.send_info(&format!("Can't find map by index {map_index}")).await };
+        info!(instance, "a private map was opened");
+        self.warp_to(WarpPlace { x, y, instance: Some(instance) }).await
     }
 
     /// `/resetalldata <name>`: the own character is reset at once, another player gets the order through the world.
@@ -2421,7 +2469,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             quests.send(QuestCommand::Disconnect { player_id: link.player_id() });
         }
         self.send_info("All data was reset: the character is new again.").await?;
-        self.warp_to(x, y).await
+        self.warp_to(WarpPlace::shared(x, y)).await
     }
 
     /// The character stood up: everybody sees it half invisible (the affect), and when the protection is over it
@@ -2448,26 +2496,43 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         self.stream.send(&update).await
     }
 
+    /// The core that hosts the map, or why the character cannot be sent there.
+    fn core_to_warp_to(&self, map_index: i32) -> Result<CoreAddress, &'static str> {
+        let Some(core) = self.context.locations.find(self.context.channel, map_index) else {
+            warn!(map_index, "no core hosts the place of the warp");
+            return Err("Cannot find the map location.");
+        };
+        if self.character.as_ref().is_some_and(PlayerCharacter::is_riding) && crate::mounts::is_map_closed_to_mounts(map_index) {
+            return Err(crate::mounts::LOCALE_MAP_CLOSED_TO_MOUNTS);
+        }
+        Ok(core)
+    }
+
     /// Original `CHARACTER::WarpSet`: the character is stored at the new place, leaves the world, and the client is
     /// told to connect to the core that hosts the place (this core, most of the time); it logs in again there with
     /// its login key and the character loads at the stored place.
-    async fn warp_to(&mut self, x: i32, y: i32) -> Result<(), StreamError> {
+    /// A place in a private copy of a map lets the character into the copy.
+    async fn warp_to(&mut self, place: WarpPlace) -> Result<(), StreamError> {
+        let WarpPlace { x, y, instance } = place;
         let map_index = self.context.regions.map_index_at(x, y);
-        let Some(core) = self.context.locations.find(self.context.channel, map_index) else {
-            warn!(x, y, map_index, "no core hosts the place of the warp");
-            return self.send_info("Cannot find the map location.").await;
+        let core = match self.core_to_warp_to(map_index) {
+            Ok(core) => core,
+            Err(line) => return self.send_info(line).await,
         };
         let Some(character) = &mut self.character else { return Ok(()) };
-        if character.is_riding() && crate::mounts::is_map_closed_to_mounts(map_index) {
-            return self.send_info(crate::mounts::LOCALE_MAP_CLOSED_TO_MOUNTS).await;
+        let player_id = character.player_id();
+        if let Some(instance) = instance
+            && (base_map(instance) != map_index || !self.context.map_instances.lock().expect("map instances poisoned").admit(instance, player_id))
+        {
+            warn!(x, y, map_index, instance, "the warp leads into a private map that is not there");
+            return self.send_info("Cannot find the map location.").await;
         }
         self.end_trade();
         self.forget_windows();
         self.leave_party_view();
         let Some(character) = &mut self.character else { return Ok(()) };
-        let (_, _, z) = character.position();
-        character.warp_to(x, y, z);
-        info!(name = %character.name(), x, y, map_index, "warping");
+        character.warp_to(MapPlace { map_index: instance.unwrap_or(map_index), x, y });
+        info!(name = %character.name(), x, y, map_index = character.map_index(), "warping");
         self.save_character();
         // The client may be back in the game before this connection has ended: what it stored then would be old.
         self.store_running_affects();

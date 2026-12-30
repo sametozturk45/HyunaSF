@@ -12,7 +12,7 @@
 //! | `frame-edges` | 4 picture paths or `none` (top, right, bottom, left) | repeated along the edges, between the corners |
 //! | `frame-fill` | picture path or color | repeated (a color: filled) over what the corners and edges leave free |
 //! | `image` | picture path | the picture, stretched over the part's rectangle (above background and frame) |
-//! | `image-fit` | `stretch` (default), `tile`, `tile-up` | `tile` repeats the picture at its own size instead of stretching it, from the part's top left corner; `tile-up` does so from its bottom left corner upwards (a gauge that fills from below keeps the lower end of its picture) |
+//! | `image-fit` | `stretch` (default), `cover`, `tile`, `tile-up` | `cover` fills the part with the picture in its own proportions, centered; what does not fit is cut off (a background for every window size); `tile` repeats the picture at its own size instead of stretching it, from the part's top left corner; `tile-up` does so from its bottom left corner upwards (a gauge that fills from below keeps the lower end of its picture) |
 //! | `frame` | 4 numbers (left top right bottom, in the picture's pixels) | `image` is a frame of nine parts: its borders keep their size, its middle stretches |
 //! | `content` | a name (`mini-map`) | the program draws the named live picture inside the part, over its background and picture and cut to its outline (`radius` rounds it; half the side makes a circle). The part's place and size stay the theme's. What names exist is the program's business |
 //! | `fill-axis` | `horizontal` (default), `vertical` | along which side a part shrinks that the logic says is not full (a gauge; [`crate::view::ScreenView::set_filled_share`]) |
@@ -152,6 +152,24 @@ fn has_area(rectangle: LayoutRectangle) -> bool {
     rectangle.width > 0.0 && rectangle.height > 0.0
 }
 
+/// The smallest rectangle in the proportions of a picture of `picture_size` that covers `area`, on the same middle; `area`
+/// itself for a picture without a size.
+fn covering_rectangle(area: LayoutRectangle, [picture_width, picture_height]: [f32; 2]) -> LayoutRectangle {
+    if picture_width <= 0.0 || picture_height <= 0.0 {
+        return area;
+    }
+    let factor = (area.width / picture_width).max(area.height / picture_height);
+    let (width, height) = (picture_width * factor, picture_height * factor);
+    LayoutRectangle { left: area.left + (area.width - width) * 0.5, top: area.top + (area.height - height) * 0.5, width, height }
+}
+
+/// What both rectangles cover; without area when they do not meet.
+fn common_area(first: LayoutRectangle, second: LayoutRectangle) -> LayoutRectangle {
+    let (left, top) = (first.left.max(second.left), first.top.max(second.top));
+    let (right, bottom) = ((first.left + first.width).min(second.left + second.width), (first.top + first.height).min(second.top + second.height));
+    LayoutRectangle { left, top, width: (right - left).max(0.0), height: (bottom - top).max(0.0) }
+}
+
 /// How far along the free room a text starts: 0 at the start, 1 at the end.
 fn alignment_share(value: Option<&Value>) -> f32 {
     match value.and_then(Value::as_keyword) {
@@ -215,11 +233,14 @@ impl Painter<'_, '_> {
                     [Value::Number(left), Value::Number(top), Value::Number(right), Value::Number(bottom)] => Some([*left, *top, *right, *bottom]),
                     _ => None,
                 };
-                let content = match style.keyword("image-fit") {
-                    Some("tile-up") => PaintContent::PictureTiledUpward { path: path.to_owned(), tint },
-                    fit => PaintContent::Picture { path: path.to_owned(), tint, frame_insets, tiled: fit == Some("tile") },
-                };
-                self.push(element, rectangle, content);
+                match style.keyword("image-fit") {
+                    Some("tile-up") => self.push(element, rectangle, PaintContent::PictureTiledUpward { path: path.to_owned(), tint }),
+                    Some("cover") => {
+                        let content = PaintContent::Picture { path: path.to_owned(), tint, frame_insets: None, tiled: false };
+                        self.commands.push(PaintCommand { element, rectangle: covering_rectangle(rectangle, self.picture_size(path)), content, clip: Some(rectangle) });
+                    }
+                    fit => self.push(element, rectangle, PaintContent::Picture { path: path.to_owned(), tint, frame_insets, tiled: fit == Some("tile") }),
+                }
             }
             if let Some(name) = style.keyword("content") {
                 self.push(element, rectangle, PaintContent::Embedded { name: name.to_owned(), corner_radius });
@@ -485,7 +506,10 @@ pub fn paint_commands(input: &PaintInput<'_>, content_measurer: &dyn ContentMeas
         let first_command = painter.commands.len();
         painter.paint_element(index, rectangle, stars.as_deref().or(text));
         for command in &mut painter.commands[first_command..] {
-            command.clip = clip;
+            command.clip = match (command.clip, clip) {
+                (Some(own), Some(list)) => Some(common_area(own, list)),
+                (own, list) => own.or(list),
+            };
         }
     }
     painter.commands

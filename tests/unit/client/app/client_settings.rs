@@ -47,7 +47,7 @@ fn a_frame_rate_limit_is_a_whole_number_above_zero() {
 
 #[test]
 fn written_settings_read_back_the_same() {
-    let choices = [ClientSettings::default(), ClientSettings { theme_name: Some("modern".into()), interface_scale: None, ..ClientSettings::default() }, ClientSettings { theme_name: None, interface_scale: Some(0.75), ..ClientSettings::default() }, ClientSettings { theme_name: Some("classic".into()), interface_scale: Some(2.0), ..ClientSettings::default() }, ClientSettings { frame_rate_limit: NonZeroU32::new(240), ..ClientSettings::default() }];
+    let choices = [ClientSettings::default(), ClientSettings { theme_name: Some("modern".into()), interface_scale: None, ..ClientSettings::default() }, ClientSettings { theme_name: None, interface_scale: Some(0.75), ..ClientSettings::default() }, ClientSettings { theme_name: Some("classic".into()), interface_scale: Some(2.0), ..ClientSettings::default() }, ClientSettings { frame_rate_limit: NonZeroU32::new(240), ..ClientSettings::default() }, ClientSettings { channel_number: Some(2), ..ClientSettings::default() }];
     for settings in choices {
         assert_eq!(ClientSettings::parse(&settings.to_text()), settings);
     }

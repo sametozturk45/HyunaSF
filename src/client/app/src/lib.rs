@@ -20,6 +20,7 @@
 //! * [`tree_loading`]: SpeedTree files grown into meshes, shared by every place the tree stands.
 //! * [`game`]: the game itself (login, world state, the played character, the game scene).
 //! * [`client_settings`]: the player's choices remembered between runs (theme, interface scale).
+//! * [`saved_accounts`]: the accounts the player saved on the login screen; [`file_replacement`] writes both files.
 //! * [`pack_location`], [`font_discovery`], [`command_line`]: finding the game data and the interface font; shared
 //!   command line pieces.
 
@@ -28,6 +29,7 @@ pub mod background_loader;
 pub mod client_settings;
 pub mod command_line;
 pub mod effect_loading;
+pub mod file_replacement;
 pub mod font_discovery;
 pub mod frame_pacer;
 pub mod game;
@@ -51,6 +53,7 @@ pub mod pack_location;
 pub mod property_catalog;
 pub mod resource_cache;
 pub mod resource_manager;
+pub mod saved_accounts;
 pub mod screenshot;
 pub mod skinned_model;
 pub mod sky_box;

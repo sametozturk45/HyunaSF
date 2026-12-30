@@ -111,7 +111,7 @@ fn a_killing_hit_reports_the_kill_and_the_corpse_vanishes_and_the_wolf_returns()
     let report = arena.hit(wolf, 500, 1_000).unwrap();
     assert_eq!(report.kill.as_ref().map(|kill| kill.vnum), Some(101));
     assert_eq!(headers(&mut arena.inbox), [game_to_client::DAMAGE_INFO, game_to_client::DEAD]);
-    assert_eq!(arena.population.attackable_position(wolf), None, "a dead wolf cannot be hit again");
+    assert_eq!(arena.population.attackable_position(wolf, 1), None, "a dead wolf cannot be hit again");
     assert!(arena.hit(wolf, 1, 1_001).is_none());
     arena.tick(1_500);
     assert_eq!(arena.world.non_player_count(), 1, "the corpse still lies there");
@@ -430,7 +430,7 @@ fn what_a_player_throws_back_hurts_and_can_kill_the_monster() {
     headers(&mut arena.inbox);
     arena.tick(1_000);
     assert!(headers(&mut arena.inbox).contains(&game_to_client::DEAD), "ten times its own blow is more than it has");
-    assert_eq!(arena.population.attackable_position(arena.mobs[0]), None);
+    assert_eq!(arena.population.attackable_position(arena.mobs[0], 1), None);
     assert!(!arena.hero.vitals.is_dead());
 }
 
@@ -485,7 +485,7 @@ fn bleeding_and_fire_kill_and_the_attacker_gets_the_credit() {
         arena.hit(wolf, 940, 900);
         arena.hit_with(wolf, &catching(ailment), 1_000).unwrap();
         arena.tick(1_100);
-        assert_eq!(arena.population.attackable_position(wolf), None, "{ailment:?} killed it");
+        assert_eq!(arena.population.attackable_position(wolf, 1), None, "{ailment:?} killed it");
         assert!(headers(&mut arena.inbox).contains(&game_to_client::DEAD));
         assert!(matches!(told.try_recv(), Ok(PlayerEvent::KillCredit { .. })));
     }
@@ -543,7 +543,7 @@ fn a_pet_appears_beside_its_owner_and_nobody_can_hit_it() {
     let pet = arena.call_pet();
     let (x, y) = arena.pet_position(pet, 0);
     assert!((x - arena.hero.x).abs() <= APPEAR_SPREAD_UNITS && (y - arena.hero.y).abs() <= APPEAR_SPREAD_UNITS);
-    assert_eq!(arena.population.attackable_position(pet), None);
+    assert_eq!(arena.population.attackable_position(pet, 1), None);
 }
 
 #[test]
@@ -843,4 +843,58 @@ fn a_mount_waits_beside_its_fallen_owner() {
     arena.hero.vitals.take_damage(100_000);
     arena.tick(600);
     assert!(events.try_recv().is_err(), "nobody is told to send it away");
+}
+
+#[test]
+fn a_private_map_is_cleared_without_touching_the_map_it_was_made_of() {
+    let tables = HashMap::from([(101, wolf())]);
+    let mut arena = Arena::new(tables.clone(), &[spawn_at(101, 1_000, 1_000, false, 0, None)]);
+    let shared = arena.mobs[0];
+    // The same place in a private copy: one wolf alone and one group that comes back.
+    let copy = [spawn_at(101, 1_000, 1_000, false, 10, None), spawn_at(101, 1_100, 1_000, false, 10, Some(0))];
+    let mut next = 900;
+    let private = arena.population.spawn_map(&arena.world, 10_000, &copy, &tables, 0, || {
+        next += 1;
+        next
+    });
+    assert!(headers(&mut arena.inbox).iter().filter(|header| **header == game_to_client::CHARACTER_ADD).count() == 1, "the hero sees the wolf of its own map only");
+    assert_eq!((arena.population.attackable_position(private[0], 10_000), arena.population.attackable_position(private[0], 1)), (Some((1_000, 1_000)), None));
+    assert_eq!(arena.population.attackables_around(private[0], 5_000), private);
+
+    // The group is dead and would come back.
+    arena.population.hit(&arena.world, private[1], 77, &HitOutcome::plain(1_000), 0, || 0);
+    arena.tick(20_000);
+    assert!(arena.population.place_of(private[1]).is_none(), "the corpse is gone");
+    assert_eq!(arena.population.clear_map(&arena.world, 10_000), 1);
+    assert!(arena.population.pending_groups.is_empty());
+    assert!(arena.population.place_of(private[0]).is_none() && arena.population.place_of(shared).is_some());
+}
+
+#[test]
+fn deaths_in_private_maps_are_reported_once_and_bring_nothing_where_rewards_are_withheld() {
+    let tables = HashMap::from([(101, wolf())]);
+    let mut arena = Arena::new(tables.clone(), &[spawn_at(101, 1_000, 1_000, false, 0, None)]);
+    let mut next = 900;
+    let mut spawn = |arena: &mut Arena, map_index| {
+        arena.population.spawn_map(&arena.world, map_index, &[spawn_at(101, 1_000, 1_000, false, 0, None)], &tables, 0, || {
+            next += 1;
+            next
+        })[0]
+    };
+    let (shared, private, test) = (arena.mobs[0], spawn(&mut arena, 10_000), spawn(&mut arena, 10_001));
+    arena.population.withhold_rewards_on(10_001);
+    let mut damage_after_fall = |vid| {
+        let report = arena.population.hit(&arena.world, vid, 77, &HitOutcome::plain(1_000), 0, || 0).unwrap();
+        assert_eq!(report.victim_vnum, 101);
+        report.kill.unwrap().damage_by_player
+    };
+    assert_eq!((damage_after_fall(shared), damage_after_fall(private), damage_after_fall(test)), (vec![(77, 1_000)], vec![(77, 1_000)], vec![]));
+    let fallen = [10_000, 10_001].map(|map_index| FallenMonster { map_index, vnum: 101 });
+    assert_eq!((arena.population.take_fallen(), arena.population.take_fallen()), (fallen.to_vec(), vec![]));
+
+    // The number is given out again some day: then a kill counts.
+    arena.population.forget_map(&arena.world, 10_001);
+    let again = spawn(&mut arena, 10_001);
+    let report = arena.population.hit(&arena.world, again, 77, &HitOutcome::plain(1_000), 0, || 0).unwrap();
+    assert_eq!(report.kill.unwrap().damage_by_player, [(77, 1_000)]);
 }

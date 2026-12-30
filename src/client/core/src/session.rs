@@ -2,10 +2,11 @@
 //!
 //! Each function drives one connection that already finished the handshake ([`crate::handshake`]).
 
-use hyunasf_protocol::generated::client_to_game::{Attack as ClientAttack, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, UseSkill as ClientUseSkill, Chat as ClientChat, DragonSoulRefine, Empire as ClientEmpire, EnterGame, ItemDestroy, ItemDrop2, ItemMove, ItemPickup, ItemUse, ItemUseToItem, Login2, Login3, Move as ClientMove, OnClick, PlayerCreate, PlayerSelect, QuestInputString, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, SellRenewal, Shop as ClientShop, Target as ClientTarget, Whisper as ClientWhisper};
+use hyunasf_protocol::generated::client_to_game::{Attack as ClientAttack, FlyTargeting as ClientFlyTargeting, Shoot as ClientShoot, UseSkill as ClientUseSkill, Chat as ClientChat, DragonSoulRefine, Empire as ClientEmpire, EnterGame, ItemDestroy, ItemDrop2, ItemMove, ItemPickup, ItemUse, ItemUseToItem, Login2, Login3, Move as ClientMove, OnClick, PlayerCreate, PlayerDelete, PlayerSelect, QuestInputString, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, SellRenewal, Shop as ClientShop, Target as ClientTarget, Whisper as ClientWhisper};
 use hyunasf_protocol::generated::headers::game_to_client as server_header;
 use hyunasf_protocol::generated::constants::{DRAGON_SOUL_REFINE_GRID_SIZE, DS_SUB_HEADER_CLOSE, DS_SUB_HEADER_DO_REFINE_GRADE, DS_SUB_HEADER_DO_REFINE_STEP, DS_SUB_HEADER_DO_REFINE_STRENGTH, INVENTORY, PHASE_AUTH, PHASE_GAME, PHASE_LOADING, PHASE_LOGIN, SHOP_SUBHEADER_CG_BUY, SHOP_SUBHEADER_CG_END};
 use hyunasf_protocol::generated::headers::client_to_game as header;
+use hyunasf_protocol::generated::tables::SimplePlayer;
 use hyunasf_protocol::wire::{FixedCString, WireCodec};
 use tokio::io::{AsyncRead, AsyncWrite};
 
@@ -88,12 +89,53 @@ pub const QUEST_NEXT_ANSWER: u8 = 254;
 pub const QUEST_INFO_BUTTON_BIT: u32 = 0x8000_0000;
 
 /// A character slot of the select phase.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CharacterSummary {
     pub slot: u8,
     pub player_id: u32,
     pub name: String,
     pub level: u8,
+    /// The race number, as in [`PlayedCharacter::race`].
+    pub race: u32,
+    pub play_minutes: u32,
+    /// Empty for a character without a guild.
+    pub guild_name: String,
+    pub vitality: u8,
+    pub intelligence: u8,
+    pub strength: u8,
+    pub dexterity: u8,
+    pub clothes: CharacterClothes,
+}
+
+/// What a character of the list wears, as the server tells it there. A costume (an item number, 0 for none) hides the
+/// plain part of the same place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CharacterClothes {
+    pub body: u32,
+    pub hair: u32,
+    pub sash: u32,
+    pub costume_body: u32,
+    pub costume_hair: u32,
+    pub costume_weapon: u32,
+}
+
+impl CharacterSummary {
+    fn from_slot(slot: usize, player: &SimplePlayer, guild_name: String) -> Self {
+        Self {
+            slot: slot as u8,
+            player_id: player.id,
+            name: player.name.to_text_lossy(),
+            level: player.level,
+            race: u32::from(player.job),
+            play_minutes: player.play_minutes,
+            guild_name,
+            vitality: player.ht,
+            intelligence: player.iq,
+            strength: player.st,
+            dexterity: player.dx,
+            clothes: CharacterClothes { body: player.main_part, hair: player.hair_part, sash: player.acce_part, costume_body: player.costume_armor, costume_hair: player.costume_hair, costume_weapon: player.costume_weapon },
+        }
+    }
 }
 
 /// What the server tells a client after a login by key.
@@ -166,7 +208,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ServerConnection<S> {
                 _ => None,
             })
             .await?;
-        let characters = list.players.iter().enumerate().filter(|(_, player)| player.id != 0).map(|(slot, player)| CharacterSummary { slot: slot as u8, player_id: player.id, name: player.name.to_text_lossy(), level: player.level }).collect();
+        let characters = list.players.iter().zip(&list.guild_name).enumerate().filter(|(_, (player, _))| player.id != 0).map(|(slot, (player, guild_name))| CharacterSummary::from_slot(slot, player, guild_name.to_text_lossy())).collect();
         Ok(SelectPhaseInfo { empire, characters })
     }
 
@@ -197,6 +239,19 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ServerConnection<S> {
         self.wait_for("create", |event| match event {
             ServerEvent::Other { header, .. } if header == server_header::CHARACTER_CREATE_SUCCESS => Some(true),
             ServerEvent::Other { header, .. } if header == server_header::CHARACTER_CREATE_FAILURE => Some(false),
+            _ => None,
+        })
+        .await
+    }
+
+    /// Select phase: deletes the character in `slot` for good. `private_code` is the account's code for this (the last
+    /// characters of its social id). Returns whether the server did it; it refuses a wrong code and a level outside
+    /// its limits alike, without saying which it was.
+    pub async fn delete_character(&mut self, slot: u8, private_code: &str) -> ClientResult<bool> {
+        self.send(&PlayerDelete { header: header::CHARACTER_DELETE, index: slot, private_code: FixedCString::from_text(private_code) }.to_wire_bytes()).await?;
+        self.wait_for("delete", |event| match event {
+            ServerEvent::Other { header, .. } if header == server_header::CHARACTER_DELETE_SUCCESS => Some(true),
+            ServerEvent::Other { header, .. } if header == server_header::CHARACTER_DELETE_WRONG_SOCIAL_ID => Some(false),
             _ => None,
         })
         .await

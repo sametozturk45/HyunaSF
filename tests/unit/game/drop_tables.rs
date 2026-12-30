@@ -86,3 +86,29 @@ fn gold_comes_in_one_to_three_piles_and_ten_now_and_then() {
     let piles = (0..200).map(|_| roll_gold(&boss, 30, &mut random)).find(|piles| !piles.is_empty()).expect("a boss drops gold half of the time");
     assert!(piles.len() >= 25, "{} piles", piles.len());
 }
+
+#[test]
+fn the_groups_of_a_monster_can_be_read_with_the_rule_each_is_rolled_by() {
+    let kill_groups = "Group k\n{\nMob 102\nType kill\nkill_drop 50\n1 30071 1 3\n2 30072 2 7\n}\nGroup k2\n{\nMob 102\nType kill\nkill_drop 9\n1 30073 1 1\n}\nGroup o\n{\nMob 7\nType kill\nkill_drop 10\n1 30073 1 1\n}\n";
+    let (tables, _) = DropTables::parse(&format!("{MOB_DROPS}{kill_groups}"), "70104\t2.0\n", &resolve);
+    let groups = tables.groups_of(102);
+    // The rules in the order of the rolls; the second kill group of a monster does not count.
+    assert_eq!(groups.iter().map(|group| group.rule).collect::<Vec<_>>(), [DropRule::EachEntry, DropRule::OneEntry { kills_per_drop: 50, trigger_chance: 800 }, DropRule::MinimumKillerLevel(40)]);
+    assert_eq!(groups[1].entries, [DropEntry { vnum: 30071, count: 1, chance: 3 }, DropEntry { vnum: 30072, count: 2, chance: 7 }]);
+    assert!(tables.groups_of(8).is_empty());
+    assert_eq!(tables.monsters_with_groups(), [7, 102].into());
+    assert_eq!((tables.table_item_chance(70104), tables.table_item_chance(30001)), (Some(20_000), None));
+}
+
+#[test]
+fn a_kill_group_falls_as_often_as_its_trigger_chance_says() {
+    let (tables, _) = DropTables::parse("Group k\n{\nMob 102\nType kill\nkill_drop 1\n1 30071 1 1\n}\n", "", &resolve);
+    let [DropGroup { rule: DropRule::OneEntry { trigger_chance, .. }, .. }] = tables.groups_of(102)[..] else { panic!("one kill group") };
+    let mut wolf = mob(102, 0, 100);
+    wolf.level = 10;
+    let mut random = fastrand::Rng::with_seed(5);
+    let kills = 100_000;
+    let fallen = (0..kills).filter(|_| !tables.roll_items(&wolf, 10, &mut random).is_empty()).count() as f64;
+    let expected = f64::from(trigger_chance) / f64::from(DROP_RANDOM_RANGE) * f64::from(kills);
+    assert!((expected * 0.85..=expected * 1.2).contains(&fallen), "{fallen} of {expected}");
+}

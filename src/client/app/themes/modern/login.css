@@ -1,0 +1,42 @@
+/* Giriş ekranı, modern tema. ELLE YAZILMIŞ. Arka plan yerel üretimdir (gece kalesi). */
+#login { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #0b0908; }
+#background { position: absolute; left: 0; top: 0; width: 100%; height: 100%; image: "theme:modern/assets/login-background.jpg"; image-fit: cover; }
+#shade { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #0b090800 #0b0908d8; pointer: none; }
+/* Hyuna logosu: gökteki ayın altında, panoların hemen üstünde. */
+#logo { position: absolute; left: 50%; top: 50%; margin: -262 0 0 -190; width: 380; height: 180; image: "theme:modern/assets/logo.png"; pointer: none; }
+#exit-button { position: absolute; right: 18; top: 18; }
+
+/* Üç pano yan yana, ortanın altında. */
+#login-row { position: absolute; left: 50%; top: 50%; margin: -70 0 0 -450; width: 900; direction: row; justify: center; align: start; gap: 14; }
+/* Panolar pencere gibi görünür ama taşınmaz. */
+#login-row .window { position: flow; drag: none; }
+#login-row .window-title { align-self: center; }
+#login-row .side { width: 260; margin: 22 0 0 0; }
+#login-row #login-panel { width: 350; gap: 9; padding: 16 26 20 26; }
+#server-name { align-self: center; font-size: 20; text-color: $bone-bright; }
+#account, #password { height: 34; font-size: 14; }
+#notice { width: 298; height: 34; text-align: center; text-wrap: wrap; line-height: 16; text-color: $muted; }
+#notice.problem { text-color: #ef7362; }
+#login-button { height: 38; }
+#login-button text { font-size: 14; }
+
+/* İki listede de altı satır: 6 x (36 + 4). */
+#saved-accounts { height: 240; }
+#channels { height: 240; }
+.place { width: 100%; height: 36; margin: 0 0 4 0; direction: row; align: center; background: $well; border-color: #2a221d; padding: 0 6 0 0; }
+.use-account { grow: 1; basis: 0; height: 36; direction: row; align: center; }
+.use-account:hover { background: #a5855826; }
+.use-account:pressed { background: #8e151955; }
+.use-account:hover .name { text-color: $bone-bright; }
+.free-place .name { grow: 1; basis: 0; text-color: #6b6156; }
+#saved-accounts .key { width: 32; text-align: center; font-size: 10; text-color: $bronze-bright; }
+
+.channel { width: 100%; height: 36; margin: 0 0 4 0; padding: 0 10; gap: 9; direction: row; align: center; background: $well; border-color: #2a221d; }
+.channel:hover { border-color: $bronze; }
+.channel.chosen { background: #8e1519b0 #4a0b0eb0; border-color: #b0493c; }
+.channel.chosen .name { text-color: $bone-bright; }
+.light { width: 8; height: 8; radius: 4; background: #6b6156; pointer: none; }
+.channel.open .light { background: #8fce6e; shadow: #8fce6e90 8; }
+.channel.closed .light { background: $ember; }
+#channels .name { grow: 1; basis: 0; font-size: 13; }
+#channels .delay, #channels .state { font-size: 10; text-color: $muted; }

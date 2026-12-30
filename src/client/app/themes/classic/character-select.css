@@ -1,0 +1,83 @@
+/* Karakter seçme ekranı, klasik tema. ELLE YAZILMIŞ (bkz. character-select.ui). Ölçüler root/uiscript/
+   selectcharacterwindow.py'dan: tahta 517 x 519, solda ekranın 60/800'ünde, ortadan 55 piksel aşağıda; karakter yerleri
+   tahtanın sağında. Tahtanın ve düğmelerin üstündeki yazılar resmin içindedir (İngilizce). */
+$tan: #cdac95;
+$gold: #ede1b9;
+
+#character-select { left: 0; top: 0; width: 100%; height: 100%; background: #14100d; }
+#background { left: 0; top: 0; width: 100%; height: 100%; image: "d:/ymir work/ui/login/select_interface/select_bg.png"; image-fit: cover; }
+/* Özgün client karakteri ekranın tamamına, sağa kaydırarak çizer; burada sağdaki boşluğun parçasıdır. */
+#character-preview { left: 44%; top: 20; width: 56%; bottom: 20; height: auto; content: character-preview; pointer: none; }
+
+#exit-button { right: 11; top: 15; image: "d:/ymir work/ui/login/select_interface/button_exit_normal.png"; }
+#exit-button:hover { image: "d:/ymir work/ui/login/select_interface/button_exit_over.png"; }
+#exit-button:pressed { image: "d:/ymir work/ui/login/select_interface/button_exit_down.png"; }
+
+#select-board { left: 7.5%; top: 50%; margin: -204 0 0 0; width: 517; height: 519; image: "d:/ymir work/ui/login/select_interface/main_select_bg.png"; }
+#select-board text { font-size: 13; text-color: $tan; pointer: none; }
+
+/* Yerler: 120 pikselde bir. */
+#characters { left: 404; top: 16; width: 113; height: 480; }
+.character, .free-slot { position: flow; width: 113; height: 113; margin: 0 0 7 0; image: "d:/ymir work/ui/login/select_interface/button_char_line_normal.png"; }
+.character:hover, .free-slot:hover { image: "d:/ymir work/ui/login/select_interface/button_char_line_over.png"; }
+.character:pressed, .character.chosen, .free-slot:pressed, .free-slot.chosen { image: "d:/ymir work/ui/login/select_interface/button_char_line_down.png"; }
+.portrait { left: 22; top: 1; width: 76; height: 98; pointer: none; }
+.race-0 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/0.png"; }
+.race-1 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/1.png"; }
+.race-2 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/2.png"; }
+.race-3 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/3.png"; }
+.race-4 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/4.png"; }
+.race-5 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/5.png"; }
+.race-6 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/6.png"; }
+.race-7 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/7.png"; }
+
+/* Bilgi kutuları; simgeleri resmin içinde. */
+#name-box { left: 28; top: 84; image: "d:/ymir work/ui/login/select_interface/user.png"; }
+#guild-box { left: 28; top: 141; image: "d:/ymir work/ui/login/select_interface/guild.png"; }
+#play-time-box { left: 28; top: 198; image: "d:/ymir work/ui/login/select_interface/playtime.png"; }
+#level-box { left: 28; top: 257; image: "d:/ymir work/ui/login/select_interface/level.png"; }
+#empire-box { left: 192; top: 257; image: "d:/ymir work/ui/login/select_interface/kingdom.png"; }
+#name-box text, #guild-box text, #play-time-box text { left: 40; top: 16; width: 270; text-align: center; }
+#level-box text, #empire-box text { left: 38; top: 16; width: 112; text-align: center; }
+#select-board #name { text-color: $gold; }
+
+/* Değerler: 24 pikselde bir. */
+.statistic { left: 0; width: 376; height: 24; pointer: none; }
+#vitality-row { top: 323; }
+#intelligence-row { top: 347; }
+#strength-row { top: 371; }
+#dexterity-row { top: 395; }
+.statistic .caption { left: 22; top: 5; }
+.track, .fill { left: 58; top: 10; width: 262; height: 9; }
+.track { image: "d:/ymir work/ui/login/select_interface/gauge/bg_gauge.png"; }
+.fill { image-fit: tile; fill-axis: horizontal; }
+#vitality-gauge { image: "d:/ymir work/ui/login/select_interface/gauge/hp_gauge.png"; }
+#intelligence-gauge { image: "d:/ymir work/ui/login/select_interface/gauge/int_gauge.png"; }
+#strength-gauge { image: "d:/ymir work/ui/login/select_interface/gauge/str_gauge.png"; }
+#dexterity-gauge { image: "d:/ymir work/ui/login/select_interface/gauge/dex_gauge.png"; }
+.value-box { left: 330; top: 4; width: 20; height: 20; image: "d:/ymir work/ui/login/select_interface/stats.png"; }
+#select-board .value-box text { left: 0; top: 3; width: 20; text-align: center; font-size: 11; }
+
+#start-button { left: 30; top: 430; image: "d:/ymir work/ui/login/select_interface/button_start_normal.png"; }
+#start-button:hover { image: "d:/ymir work/ui/login/select_interface/button_start_over.png"; }
+#start-button:pressed { image: "d:/ymir work/ui/login/select_interface/button_start_down.png"; }
+#delete-button { left: 193; top: 430; image: "d:/ymir work/ui/login/select_interface/button_delete_normal.png"; }
+#delete-button:hover { image: "d:/ymir work/ui/login/select_interface/button_delete_over.png"; }
+#delete-button:pressed { image: "d:/ymir work/ui/login/select_interface/button_delete_down.png"; }
+#start-button:disabled, #delete-button:disabled { opacity: 0.45; }
+/* Özgünde ayrı bir pencerede söylenir; burada tahtanın üstünde. */
+#select-board #notice { left: 0; top: -44; width: 376; height: 38; padding: 2 8; text-align: center; text-wrap: wrap; line-height: 17; text-color: $gold; }
+#select-board #notice.told { background: #140f0cc0; }
+#select-board #notice.problem { text-color: #ff8a70; }
+
+#delete-panel { left: 38; top: 196; width: 300; height: 170; background: #140f0cf4; }
+#select-board #delete-title { left: 0; top: 14; width: 300; text-align: center; text-color: $gold; }
+#select-board #delete-question { left: 14; top: 40; width: 272; text-align: center; text-wrap: wrap; line-height: 16; }
+#select-board #delete-hint { left: 28; top: 87; }
+#delete-code { left: 110; top: 82; width: 160; height: 26; padding: 0 6; background: #000000; border-color: #8c6f4c; text-align: start center; font-size: 14; text-color: $gold; caret-color: $gold; }
+#delete-accept, #delete-cancel { top: 126; width: 100; height: 26; background: #3a2b22 #1c1410; border-color: #8c6f4c; }
+#delete-accept { left: 42; }
+#delete-cancel { left: 158; }
+#delete-accept:hover, #delete-cancel:hover { border-color: $gold; }
+#delete-accept:pressed, #delete-cancel:pressed { background: #1c1410; }
+#delete-accept text, #delete-cancel text { left: 0; top: 5; width: 100%; text-align: center; }

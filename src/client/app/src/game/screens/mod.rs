@@ -7,6 +7,7 @@ pub mod area_map_screen;
 pub mod character_emotion_page;
 pub mod character_quest_page;
 pub mod character_screen;
+pub mod character_select_screen;
 pub mod character_skill_page;
 pub mod chat_screen;
 pub mod chest_screen;
@@ -20,6 +21,8 @@ pub mod item_cells;
 pub mod item_drop_question;
 pub mod item_split_question;
 pub mod item_use_question;
+pub mod loading_screen;
+pub mod login_screen;
 pub mod mini_map_screen;
 pub mod money_screen;
 pub mod mouse_buttons_screen;
@@ -55,7 +58,7 @@ pub trait ThemedScreen {
 /// holds every theme of the repository to them.
 pub fn screen_contracts() -> Vec<ScreenContract> {
     let dialogs = dialog_screen::DIALOG_KINDS.into_iter().map(dialog_screen::DialogScreen::contract);
-    [inventory_screen::InventoryScreen::contract(), special_inventory_screen::SpecialInventoryScreen::contract(), money_screen::MoneyScreen::contract(), count_dialog::CountDialog::contract(), character_screen::CharacterScreen::contract(), task_bar_screen::TaskBarScreen::contract(), target_screen::TargetScreen::contract(), mini_map_screen::MiniMapScreen::contract(), area_map_screen::AreaMapScreen::contract(), quest_dialog_screen::QuestDialogScreen::contract(), chat_screen::ChatScreen::contract(), mouse_buttons_screen::MouseButtonsScreen::contract(), dragon_soul_screen::DragonSoulScreen::contract(), dragon_soul_refine_screen::DragonSoulRefineScreen::contract(), wiki_screen::WikiScreen::contract(), shop_screen::ShopScreen::contract(), chest_screen::ChestScreen::contract(), trade_screen::TradeScreen::contract(), whisper_screen::WhisperScreen::contract(), whisper_letters_screen::WhisperLettersScreen::contract(), party_screen::PartyScreen::contract(), storage_screen::StorageScreen::contract(), storage_password_dialog::StoragePasswordDialog::contract(), storage_password_dialog::StoragePasswordChangeDialog::contract()].into_iter().chain(dialogs).collect()
+    [login_screen::LoginScreen::contract(), character_select_screen::CharacterSelectScreen::contract(), loading_screen::LoadingScreen::contract(), inventory_screen::InventoryScreen::contract(), special_inventory_screen::SpecialInventoryScreen::contract(), money_screen::MoneyScreen::contract(), count_dialog::CountDialog::contract(), character_screen::CharacterScreen::contract(), task_bar_screen::TaskBarScreen::contract(), target_screen::TargetScreen::contract(), mini_map_screen::MiniMapScreen::contract(), area_map_screen::AreaMapScreen::contract(), quest_dialog_screen::QuestDialogScreen::contract(), chat_screen::ChatScreen::contract(), mouse_buttons_screen::MouseButtonsScreen::contract(), dragon_soul_screen::DragonSoulScreen::contract(), dragon_soul_refine_screen::DragonSoulRefineScreen::contract(), wiki_screen::WikiScreen::contract(), shop_screen::ShopScreen::contract(), chest_screen::ChestScreen::contract(), trade_screen::TradeScreen::contract(), whisper_screen::WhisperScreen::contract(), whisper_letters_screen::WhisperLettersScreen::contract(), party_screen::PartyScreen::contract(), storage_screen::StorageScreen::contract(), storage_password_dialog::StoragePasswordDialog::contract(), storage_password_dialog::StoragePasswordChangeDialog::contract()].into_iter().chain(dialogs).collect()
 }
 
 #[cfg(test)]

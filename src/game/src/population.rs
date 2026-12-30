@@ -1,7 +1,7 @@
 //! Everything that lives in the world without a client: owns the monsters and NPCs, gives them beats, applies the
 //! hits of players, lets monsters strike players and keeps groups and metin stones working.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use hyunasf_protocol::battle_codes::{FLY_HP_SMALL, FLY_SP_SMALL};
@@ -12,13 +12,14 @@ use crate::ailments::Throb;
 use crate::boot_tables::BootTables;
 use crate::companions::{APPEAR_SPREAD_UNITS, CompanionKind, FOLLOW_INTERVAL_MS, FollowStep, first_stroll_pause_ms, is_left_behind, mount_approach_distance, pet_follow_step};
 use crate::combat::{self, DefenderProfile, HitGain, HitOutcome};
+use crate::map_regions::{MapPlace, is_instance};
 use crate::metin_stone;
 use crate::mob_elements::MobElementTable;
 use crate::mob_ai::approach_point;
 use crate::motion_data::MotionCatalog;
 use crate::non_player::{Life, MOB_KIND_MONSTER, MOB_KIND_STONE, MobAction, NonPlayer, time_reached};
 use crate::party::PartyRegistry;
-use crate::spawn_planner::{PlannedSpawn, place_group_members, plan_rule_instance, random_point_in};
+use crate::spawn_planner::{PlannedSpawn, place_group_members, plan_rule_instance, plan_spawns, random_point_in};
 use crate::spawn_rules::{MobGroups, SpawnArea, SpawnKind, SpawnRule};
 use crate::world::{PlayerEvent, PlayerSnapshot, World};
 
@@ -48,6 +49,7 @@ pub struct KillReport {
 /// What a hit did.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HitReport {
+    pub victim_vnum: u32,
     pub damage: i32,
     /// `GC_TARGET` for the attacker's client: the new health bar of the victim.
     pub target_packet: Vec<u8>,
@@ -83,6 +85,35 @@ pub struct Population {
     selections: HashMap<u32, u32>,
     /// Members of a party share the experience of a kill.
     parties: Arc<Mutex<PartyRegistry>>,
+    deaths: DeathLedger,
+}
+
+/// A monster that fell in a private copy of a map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FallenMonster {
+    pub map_index: i32,
+    pub vnum: u32,
+}
+
+/// What a death means beyond the monster itself.
+#[derive(Default)]
+struct DeathLedger {
+    /// Who fell in private copies of maps since the last look: the dungeons want to know.
+    fallen: Vec<FallenMonster>,
+    /// Private copies in which nobody gets anything for a kill (a dungeon that is only tried out).
+    maps_without_reward: HashSet<i32>,
+}
+
+impl DeathLedger {
+    fn enter(&mut self, kill: &mut KillReport) {
+        if is_instance(kill.map_index) {
+            self.fallen.push(FallenMonster { map_index: kill.map_index, vnum: kill.vnum });
+        }
+        // The experience and the drops go by the damage: without it nobody has earned them.
+        if self.maps_without_reward.contains(&kill.map_index) {
+            kill.damage_by_player.clear();
+        }
+    }
 }
 
 /// Whose companion it is and where that player stands.
@@ -120,7 +151,7 @@ impl Default for Population {
 
 impl Population {
     pub fn new(random: fastrand::Rng) -> Self {
-        Self { mobs: HashMap::new(), random, catalog: None, elements: MobElementTable::default(), last_group_id: 0, pending_groups: Vec::new(), selections: HashMap::new(), parties: Arc::default() }
+        Self { mobs: HashMap::new(), random, catalog: None, elements: MobElementTable::default(), last_group_id: 0, pending_groups: Vec::new(), selections: HashMap::new(), parties: Arc::default(), deaths: DeathLedger::default() }
     }
 
     /// The parties that share the experience of the monsters.
@@ -158,6 +189,43 @@ impl Population {
             self.mobs.insert(mob.vid, mob);
         }
         created
+    }
+
+    /// Puts the monsters of these rules on the map (original `SpawnRegen`). Returns how many appeared and the vnums that
+    /// do not exist.
+    pub fn spawn_rules_on(&mut self, world: &World, map_index: i32, rules: &[SpawnRule], now_ms: u32, next_vid: impl FnMut() -> u32) -> (usize, Vec<u32>) {
+        let Some(catalog) = &self.catalog else { return (0, Vec::new()) };
+        let tables = Arc::clone(&catalog.tables);
+        let (planned, unknown) = plan_spawns(rules, &catalog.groups, &tables.mobs, &mut self.random);
+        (self.spawn_map(world, map_index, &planned, &tables.mobs, now_ms, next_vid).len(), unknown)
+    }
+
+    /// Everything of the map is gone, and nothing comes back (original `DestroyPrivateMap`). Returns how many there were.
+    pub fn clear_map(&mut self, world: &World, map_index: i32) -> usize {
+        self.pending_groups.retain(|pending| pending.map_index != map_index);
+        let vids: Vec<u32> = self.mobs.values().filter(|mob| mob.map_index == map_index).map(|mob| mob.vid).collect();
+        for vid in &vids {
+            self.mobs.remove(vid);
+            world.despawn_non_player(*vid);
+        }
+        vids.len()
+    }
+
+    /// Kills on this map bring neither experience nor drops nor progress in quests (original: `Reward` returns at once when
+    /// the dungeon has `test_dungeon` set).
+    pub fn withhold_rewards_on(&mut self, map_index: i32) {
+        self.deaths.maps_without_reward.insert(map_index);
+    }
+
+    /// The private map no longer exists: everything in it goes, and what was noted about its number too.
+    pub fn forget_map(&mut self, world: &World, map_index: i32) -> usize {
+        self.deaths.maps_without_reward.remove(&map_index);
+        self.clear_map(world, map_index)
+    }
+
+    /// The monsters that fell in private maps since the last call, in their order.
+    pub fn take_fallen(&mut self) -> Vec<FallenMonster> {
+        std::mem::take(&mut self.deaths.fallen)
     }
 
     /// One beat of the world: monsters think (wander, chase, strike), corpses vanish and dead monsters come back.
@@ -301,8 +369,8 @@ impl Population {
     }
 
     /// Where a non-player stands.
-    pub fn position_of(&self, vid: u32) -> Option<(i32, i32)> {
-        self.mobs.get(&vid).map(|mob| (mob.x, mob.y))
+    pub fn place_of(&self, vid: u32) -> Option<MapPlace> {
+        self.mobs.get(&vid).map(|mob| MapPlace { map_index: mob.map_index, x: mob.x, y: mob.y })
     }
 
     /// The empire an NPC belongs to (0 for none), original `GetEmpire`.
@@ -310,10 +378,11 @@ impl Population {
         self.mobs.get(&vid).map(|mob| mob.empire)
     }
 
-    /// Whether a player can attack this: a living monster or metin stone. Returns where it stands.
-    pub fn attackable_position(&self, vid: u32) -> Option<(i32, i32)> {
+    /// Whether a player on the map `map_index` can attack this: a living monster or metin stone on the same map. Returns
+    /// where it stands.
+    pub fn attackable_position(&self, vid: u32, map_index: i32) -> Option<(i32, i32)> {
         let mob = self.mobs.get(&vid)?;
-        (mob.life == Life::Alive && matches!(mob.kind, MOB_KIND_MONSTER | MOB_KIND_STONE)).then_some((mob.x, mob.y))
+        (mob.map_index == map_index && mob.life == Life::Alive && matches!(mob.kind, MOB_KIND_MONSTER | MOB_KIND_STONE)).then_some((mob.x, mob.y))
     }
 
     /// The living monsters and stones within `radius` of the monster `center_vid`, the center first (original
@@ -362,7 +431,11 @@ impl Population {
             (report.target_packet, report.kill)
         } else {
             mob.hit_points -= damage as u32;
-            (mob.target_packet(), mob.fall_when_beaten(world, now_ms))
+            let kill = mob.fall_when_beaten(world, now_ms).map(|mut kill| {
+                self.deaths.enter(&mut kill);
+                kill
+            });
+            (mob.target_packet(), kill)
         };
         for (player_vid, _) in self.selections.iter().filter(|(_, selected)| **selected == vid) {
             world.send_to(*player_vid, health_bar.clone());
@@ -397,8 +470,11 @@ impl Population {
         for packet in combat::hit_packets(vid, hit) {
             world.broadcast_around(vid, packet);
         }
-        let kill = mob.fall_when_beaten(world, now_ms);
-        let report = HitReport { damage, target_packet: mob.target_packet(), kill };
+        let kill = mob.fall_when_beaten(world, now_ms).map(|mut kill| {
+            self.deaths.enter(&mut kill);
+            kill
+        });
+        let report = HitReport { victim_vnum: mob.vnum, damage, target_packet: mob.target_packet(), kill };
 
         // A stone that falls to its next stage calls groups; the others of a group stand together.
         let stage = (report.kill.is_none() && mob.kind == MOB_KIND_STONE).then(|| metin_stone::next_stage(mob.health_percent(), mob.stone_level)).flatten();

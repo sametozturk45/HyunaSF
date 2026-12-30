@@ -27,13 +27,45 @@ fn warrior() -> PlayerCharacter {
 fn saving_stores_the_new_place_and_whole_minutes_of_play_time() {
     let mut character = warrior();
     character.move_to(460_000, 954_000, 9);
+    character.set_map_index(1);
     character.play_time_checkpoint -= Duration::from_secs(150); // two and a half minutes ago
-    let saved = character.save_table(1, "192.0.2.7");
+    let saved = character.save_table("192.0.2.7");
     assert_eq!((saved.x, saved.y, saved.dir, saved.map_index), (460_000, 954_000, 9, 1));
     assert_eq!((saved.playtime, saved.ip.to_text_lossy().as_str()), (2, "192.0.2.7"));
     // The half minute that is left counts towards the next save.
     character.play_time_checkpoint -= Duration::from_secs(40);
-    assert_eq!(character.save_table(1, "192.0.2.7").playtime, 3);
+    assert_eq!(character.save_table("192.0.2.7").playtime, 3);
+}
+
+/// A warrior on the map 1 who was just sent into the private copy 3510000 of the map 351.
+fn warrior_on_the_way_into_a_private_map() -> PlayerCharacter {
+    let mut character = warrior();
+    character.move_to(460_000, 954_000, 0);
+    character.set_map_index(1);
+    character.warp_to(MapPlace { map_index: 3_510_000, x: 700, y: 800 });
+    character
+}
+
+#[test]
+fn a_warp_into_a_private_map_stores_the_way_there_and_the_way_back() {
+    let saved = warrior_on_the_way_into_a_private_map().save_table("");
+    assert_eq!((saved.map_index, saved.x, saved.y), (3_510_000, 700, 800));
+    assert_eq!((saved.exit_map_index, saved.exit_x, saved.exit_y), (1, 460_000, 954_000));
+}
+
+#[test]
+fn whoever_leaves_the_game_in_a_private_map_wakes_up_where_it_came_from() {
+    let stored = warrior_on_the_way_into_a_private_map().save_table("");
+    let mut inside = PlayerCharacter::new(2, stored, 1);
+    inside.move_to(900, 900, 0);
+    let saved = inside.save_table("");
+    assert_eq!((saved.map_index, saved.x, saved.y), (1, 460_000, 954_000));
+    // The character itself is still inside.
+    assert_eq!(inside.map_place(), MapPlace { map_index: 3_510_000, x: 900, y: 900 });
+    // From one place of the private map to another the way back stays the same.
+    inside.warp_to(MapPlace { map_index: 3_510_000, x: 100, y: 100 });
+    let saved = inside.save_table("");
+    assert_eq!((saved.map_index, saved.x, saved.exit_map_index, saved.exit_x), (3_510_000, 100, 1, 460_000));
 }
 
 #[test]
@@ -720,10 +752,13 @@ fn costumes_are_worn_over_the_gear_and_a_weapon_costume_needs_its_kind_of_weapon
     let cell = |cell| ItemPos { window_type: WINDOW_INVENTORY, cell };
     let registry = ItemUseRegistry::standard();
     let bare_body = character.table.parts[0];
+    let listed = |character: &PlayerCharacter| (character.table.costume_armor, character.table.costume_hair, character.table.costume_weapon);
+    character.table.costume_weapon = 40_192;
 
     // With empty hands there is nothing a weapon costume could dress: the player is told, nothing moves.
     let refused = character.use_item(&cell(2), Some(&tables), &registry);
     assert_eq!((refused.info_line, refused.saves.len()), (Some("[LS;1220]"), 0));
+    assert_eq!(listed(&character), (0, 0, 40_192), "a refused costume is not in the character list");
 
     let outfit = character.use_item(&cell(0), Some(&tables), &registry);
     assert_eq!((outfit.saves[0].window, outfit.saves[0].pos), (WINDOW_EQUIPMENT, u16::from(equipment::WEAR_COSTUME_BODY)));
@@ -732,6 +767,7 @@ fn costumes_are_worn_over_the_gear_and_a_weapon_costume_needs_its_kind_of_weapon
     character.use_item(&cell(3), Some(&tables), &registry);
     character.use_item(&cell(2), Some(&tables), &registry);
     assert_eq!(character.table.parts, [41003, 40101, 0, 141, 0], "outfit, sword skin over the sword, the hair number of the hair costume");
+    assert_eq!(listed(&character), (41003, 45003, 40101), "the character list gets the item numbers");
 
     // A dagger takes the sword's place: the skin stays worn but is not shown over another kind of weapon.
     character.use_item(&cell(4), Some(&tables), &registry);
@@ -740,6 +776,7 @@ fn costumes_are_worn_over_the_gear_and_a_weapon_costume_needs_its_kind_of_weapon
     let outfit_cell = inventory::client_cell((WINDOW_EQUIPMENT, u16::from(equipment::WEAR_COSTUME_BODY)));
     character.use_item(&outfit_cell, Some(&tables), &registry);
     assert_eq!(character.table.parts[0], bare_body);
+    assert_eq!(listed(&character).0, 41003, "as in the original, the list keeps the outfit that was taken off");
 }
 
 #[test]
@@ -1520,7 +1557,7 @@ fn stored_effects_run_again_with_the_time_they_had_left() {
     character.apply_skill_effects(4, &[timed(POINT_MAX_HP, 500, 0)]);
     character.vitals.recover(500);
     character.recovery_tick();
-    let (stored, table) = (character.stored_affects(), character.save_table(1, ""));
+    let (stored, table) = (character.stored_affects(), character.save_table(""));
     assert_eq!((stored.len(), stored[0].duration, i64::from(table.hp)), (1, 59, maximum + 500));
 
     let mut again = PlayerCharacter::new(1, table, 1);

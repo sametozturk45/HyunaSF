@@ -1,0 +1,74 @@
+/* Karakter seçme ekranı (obsidian). Arka plan yerel üretimdir (obsidyen mağara, ışık halkalı kürsü). */
+#character-select { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background: #06080d; }
+#background { position: absolute; left: 0; top: 0; width: 100%; height: 100%; image: "theme:obsidian/assets/select-background.jpg"; image-fit: cover; }
+#shade { position: absolute; left: 0; bottom: 0; width: 100%; height: 34%; background: #06080d00 #06080de0; pointer: none; }
+/* Karakteri oyun buraya çizer: yukarıdan aşağıya 2,5 metre görünür. Alt pay yüzdedir ki ayaklar her pencere boyunda resimdeki kürsüye bassın. Ekran kadar geniştir ki kanat ve silah kesilmesin. */
+#character-preview { position: absolute; left: 0; top: 0; bottom: 24%; width: 100%; height: auto; content: character-preview; pointer: none; }
+#exit-button { position: absolute; right: 18; top: 18; }
+
+/* Bildirim karakterin başının üstünde durur; sözü yokken zemini de yoktur. */
+#notice { position: absolute; left: 50%; top: 18; width: 420; height: 44; margin: 0 0 0 -210; padding: 0 16; text-align: center center; text-wrap: wrap; line-height: 16; }
+#notice.told { image: "theme:obsidian/assets/hud-frame.png"; frame: 14 14 14 14; }
+#notice.problem { text-color: #f08285; }
+
+/* Camlar pencere gibi görünür ama taşınmaz. */
+#side { position: absolute; right: 18; top: 62; width: 280; direction: column; gap: 10; pointer: none; }
+#side .window { position: flow; width: 100%; drag: none; }
+#side #details { gap: 9; padding: 16 20 16 20; }
+#name { align-self: center; font-size: 20; text-color: $gold-bright; }
+#job { align-self: center; text-color: $muted; }
+.fact, .statistic { direction: row; align: center; height: 18; gap: 10; }
+.fact { justify: between; }
+.fact-name { text-color: $muted; }
+.empire-1 { text-color: $crimson; }
+.empire-2 { text-color: $gold; }
+.empire-3 { text-color: $azure; }
+.statistic .fact-name { width: 32; }
+.track { grow: 1; basis: 0; height: 12; padding: 2; image: "theme:obsidian/assets/gauge-track.png"; frame: 5 4 5 4; }
+.fill { width: 100%; height: 100%; radius: 1; fill-axis: horizontal; }
+#vitality-gauge { background: #ef7474 #8c2734; }
+#intelligence-gauge { background: #7dbcf5 #2a5a96; }
+#strength-gauge { background: #f0cf85 #8f6b2c; }
+#dexterity-gauge { background: #8ce0ae #2f7a54; }
+.value { width: 24; text-align: end; text-color: $text-bright; }
+#delete-button { align-self: center; min-width: 132; margin: 4 0 0 0; }
+
+/* Silme sorusu, o sırada devre dışı olan başlama düğmesinin üstüne, yerlerin hemen üstünde açılır: alçak pencerede de sığar. */
+#delete-panel { left: 50%; bottom: 110; width: 340; margin: 0 0 0 -170; gap: 8; padding: 14 20 16 20; drag: none; }
+#delete-question { width: 100%; text-wrap: wrap; line-height: 16; text-color: $text-bright; }
+#delete-panel .section-label { font-size: 11; text-color: $gold; }
+#delete-code { width: 100%; height: 36; padding: 0 11; image: "theme:obsidian/assets/input-default.png"; frame: 6 6 6 6; font-size: 14; text-align: start center; text-color: $text-bright; caret-color: $gold-bright; }
+#delete-code:focus { image: "theme:obsidian/assets/input-focus.png"; }
+
+/* Alt sıra: başlama düğmesi, altında dört yer yan yana, 4 x (192 + 8). */
+#bottom { position: absolute; left: 50%; bottom: 18; width: 792; margin: 0 0 0 -396; direction: column; align: center; gap: 12; pointer: none; }
+#start-button { width: 230; height: 44; }
+#start-button text { font-size: 16; }
+#start-button:disabled text { text-color: $muted; }
+#characters { display: grid; columns: 4; gap: 0 8; width: 100%; height: 84; }
+.place { width: 100%; height: 84; padding: 0 4 0 6; gap: 7; direction: row; align: center; image: "theme:obsidian/assets/tab-default.png"; frame: 8 8 8 8; }
+.place:hover { image: "theme:obsidian/assets/tab-hover.png"; }
+.place:pressed, .place.chosen { image: "theme:obsidian/assets/tab-selected.png"; }
+.portrait-well { width: 56; height: 70; justify: center; align: center; image: "theme:obsidian/assets/well-frame.png"; frame: 8 8 8 8; pointer: none; }
+.portrait { width: 50; height: 64; pointer: none; }
+.race-0 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/0.png"; }
+.race-1 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/1.png"; }
+.race-2 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/2.png"; }
+.race-3 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/3.png"; }
+.race-4 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/4.png"; }
+.race-5 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/5.png"; }
+.race-6 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/6.png"; }
+.race-7 .portrait { image: "d:/ymir work/ui/login/select_interface/face_char/7.png"; }
+/* Lycan'ın büyük portresi yoktur; karakter penceresindeki küçük yüzü kendi boyunda durur. */
+.race-8 .portrait { width: 48; height: 48; image: "icon/face/wolfman_m.tga"; }
+.plus { width: 18; height: 18; image: "theme:obsidian/assets/icon-plus-normal.png"; pointer: none; }
+.free-slot:hover .plus { image: "theme:obsidian/assets/icon-plus-hover.png"; }
+.place-texts { grow: 1; basis: 0; direction: column; gap: 6; pointer: none; }
+.place .name { font-size: 13; }
+.free-slot .name { text-color: #6d788b; }
+.place:hover .name, .chosen .name { text-color: $gold-bright; }
+.level-row { direction: row; gap: 5; pointer: none; }
+.level-caption { font-size: 11; text-color: $muted; }
+.place .level { font-size: 11; text-color: $gold; }
+.place .key { position: absolute; right: 9; top: 7; font-size: 10; text-color: $gold-dim; }
+.chosen .key { text-color: $gold-bright; }

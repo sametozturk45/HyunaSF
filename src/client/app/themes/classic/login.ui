@@ -1,0 +1,38 @@
+// Giriş ekranı, klasik tema. ELLE YAZILMIŞ: yerleşim ve resimler özgün client'ın uiscript/loginwindow.py betiğinden;
+// arka plan ve `logo` bilinçli farktır (bkz. login.css).
+// Zorunlu: `account`, `password`, `login-button`, `notice`, `channels` (şablon `channel`), `saved-accounts` (şablonlar
+// `saved-account`, `free-place`). İsteğe bağlı: `cancel-button` (yalnız bağlanırken görünür), `exit-button`, `server-name`.
+window#login {
+    image#background
+    image#logo
+    button#exit-button
+    image#login-board {
+        list#saved-accounts {
+            panel.saved-account {
+                button.use-account { text.name }
+                text.key
+                button.delete-account { tooltip "Kayıtlı hesabı sil" }
+            }
+            panel.free-place {
+                text.name "Boş"
+                text.key
+                button.save-account { tooltip "Yazılan hesabı buraya kaydet" }
+            }
+        }
+        text#account-label "@LOGIN_ID"
+        image#account-box { input#account }
+        text#password-label "@LOGIN_PASSWORD"
+        image#password-box { input#password }
+        button#login-button
+        text#notice
+        button#cancel-button { text "Vazgeç" }
+        list#channels {
+            button.channel {
+                panel.light
+                text.name
+                text.state
+                text.delay
+            }
+        }
+    }
+}

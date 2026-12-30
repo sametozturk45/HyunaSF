@@ -1,0 +1,13 @@
+/* Yükleme ekranı, klasik tema. ELLE YAZILMIŞ (bkz. loading.ui).
+   Özgünden bilinçli fark: özgün yükleme resimleri (locale/common/ui/loading/loading0..3.jpg) Metin2 logosunu ve telif
+   satırını, boş göstergenin resmi (gauge_empty.png) Nidavelir adını gömülü taşır. Yerlerine giriş ekranındaki manzara ve
+   Hyuna logosu, boş gösterge olarak da dolusunun karartılmışı durur (kullanıcı kararı, 2026-12-30: eski ad kalkıyor). */
+#loading { left: 0; top: 0; width: 100%; height: 100%; background: #000000; }
+#background { left: 0; top: 0; width: 100%; height: 100%; image: "d:/ymir work/ui/login/select_interface/select_bg.png"; image-fit: cover; }
+#logo { left: 50%; top: 24%; margin: 0 0 0 -190; width: 380; height: 180; image: "theme:modern/assets/logo.png"; pointer: none; }
+#gauge-board { left: 50%; top: 83.33%; margin: 0 0 0 -200; width: 400; height: 80; }
+#gauge-empty, #progress { left: 40; top: 0; width: 319; height: 91; image: "locale/common/ui/loading/gauge_full.png"; }
+#gauge-empty { color: #404040; }
+#progress { image-fit: tile; fill-axis: horizontal; }
+#map-name { left: 60; top: -20; width: 280; height: 28; padding: 4 0 0 0; background: #140f0cc0; text-align: center; font-size: 17; text-color: #ede1b9; }
+#percent { left: 120; top: 37; width: 200; text-align: center; font-size: 13; text-color: #ffffff; }

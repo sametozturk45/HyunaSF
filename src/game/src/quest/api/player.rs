@@ -12,9 +12,10 @@ use std::sync::Arc;
 
 use hyunasf_protocol::wire::WireCodec;
 
+use crate::equipment;
 use crate::inventory::ItemChange;
 
-use super::super::player_link::PlayerAccess;
+use super::super::player_link::{ConnectionRequest, PlayerAccess};
 use super::{number_argument, text_argument, with_player};
 
 /// Quests whose `pc.set_level` is ignored. The original starter quest lifts every new character to level 5; this
@@ -61,12 +62,32 @@ pub fn register(lua: &Lua, context: &Rc<RefCell<QuestContext>>) {
     define_getter(lua, context, &["pc.getx", "pc.get_x"], |access| Reading::Number(f64::from(access.character.position().0)));
     define_getter(lua, context, &["pc.gety", "pc.get_y"], |access| Reading::Number(f64::from(access.character.position().1)));
     define_getter(lua, context, &["pc.is_dead"], |access| Reading::Flag(access.character.vitals.is_dead()));
+    // 0 is a man, 1 a woman (original `SEX_MALE`, `SEX_FEMALE`).
+    define_getter(lua, context, &["pc.get_sex"], |access| Reading::Number(if equipment::is_male(access.character.job_index()) { 0.0 } else { 1.0 }));
+    // Not ported yet: polymorphing.
+    define_getter(lua, context, &["pc.is_polymorphed"], |_| Reading::Flag(false));
     // Not ported yet: guilds, marriage, mounts (a character has none of them for now).
     define_getter(lua, context, &["pc.hasguild", "pc.has_guild", "pc.isguildmaster", "pc.is_guild_master", "pc.is_married", "pc.is_engaged", "pc.is_mount"], |_| Reading::Flag(false));
     define_getter(lua, context, &["pc.get_guild"], |_| Reading::Number(0.0));
 
     let name_context = Rc::clone(context);
     define(lua, "pc.getname", lua.native_values("pc.getname", move |_, _| Ok(vec![Value::string(with_player(&name_context, |access| access.character.name())?)])));
+
+    // pc.change_sex(): the same class in the other sex. Beyond the original the wardrobe is emptied: its looks are for the
+    // sex the character had (decision of the project owner, 2026-12-31).
+    let sex_context = Rc::clone(context);
+    define(
+        lua,
+        "pc.change_sex",
+        lua.native_values("pc.change_sex", move |_, _| {
+            with_player(&sex_context, |access| {
+                if access.character.change_sex() {
+                    access.requests.push(ConnectionRequest::SexChanged);
+                }
+            })?;
+            Ok(vec![Value::Bool(true)])
+        }),
+    );
 
     // pc.changemoney(amount): gold in or out of the purse.
     for name in ["pc.changemoney", "pc.change_money", "pc.changegold", "pc.change_gold"] {

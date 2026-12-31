@@ -16,7 +16,7 @@
 //! | `key:left` `key:right` `key:home` `key:end` `key:delete` | that key goes down and up (they move the caret of an input, or remove the letter after it) |
 //! | `key:tab` | the next input of the same window gets the keyboard |
 //! | `key:1` ... `key:4` `key:f1` ... `key:f4` | the key of a quick slot goes down and up |
-//! | `key:i` `key:k` `key:o` `key:m` `key:c` | the key of the inventory, the special inventory, the dragon stones, the area map, the character window goes down and up |
+//! | `key:i` `key:k` `key:o` `key:u` `key:m` `key:c` | the key of the inventory, the special inventory, the dragon stones, the wardrobe, the area map, the character window goes down and up |
 //! | `talk:race` | the character goes to talk to the nearest NPC of that race (a click on it) |
 //! | `answer:n` `answer:button` `answer:close` | the open page of a quest's talk is answered: a click on the entry `n` of its choice (counted from 1), on its button, or the window is closed |
 //! | `wait:seconds` | nothing is done for that long (the server's answer to the step before has time to arrive) |
@@ -32,12 +32,13 @@ use super::game_client::GameClient;
 use super::quest_dialogue::DialogueAnswer;
 
 /// The keys a `key:` step can name.
-const NAMED_KEYS: [(&str, KeyCode); 34] = [
+const NAMED_KEYS: [(&str, KeyCode); 35] = [
     ("c", KeyCode::KeyC),
     ("m", KeyCode::KeyM),
     ("i", KeyCode::KeyI),
     ("k", KeyCode::KeyK),
     ("o", KeyCode::KeyO),
+    ("u", KeyCode::KeyU),
     ("enter", KeyCode::Enter),
     ("tab", KeyCode::Tab),
     ("escape", KeyCode::Escape),

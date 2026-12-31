@@ -16,7 +16,7 @@
 //!
 //! Pure logic only: the character says what it rides, the connection and the commands ask here what follows.
 
-use hyunasf_protocol::generated::constants::{COSTUME_MOUNT, ITEM_COSTUME};
+use hyunasf_protocol::generated::constants::{APPLY_MOUNT, COSTUME_MOUNT, ITEM_COSTUME};
 use hyunasf_protocol::generated::tables::{ItemTable, PlayerItem};
 use hyunasf_protocol::wire::WireCodec;
 
@@ -56,6 +56,11 @@ const EXPERIENCE_MOUNT_BONUS_PERCENT: u32 = 30;
 /// Whether the item is something to ride (original `IsNewMountItem`; the table has no item of the old kind).
 pub fn is_mount_item(proto: &ItemTable) -> bool {
     u32::from(proto.kind) == ITEM_COSTUME && u32::from(proto.sub_type) == COSTUME_MOUNT
+}
+
+/// The mob number of the animal the mount item calls (its `APPLY_MOUNT` bonus); `None` when it names none.
+pub fn animal_of(proto: &ItemTable) -> Option<u32> {
+    proto.applies.iter().find(|apply| u32::from(apply.kind) == APPLY_MOUNT).and_then(|apply| u32::try_from(apply.value).ok()).filter(|vnum| *vnum != 0)
 }
 
 /// Whether the body armor `vnum` cannot be put on while riding.
@@ -98,11 +103,12 @@ pub(crate) fn forget_walking_beside(item: &mut PlayerItem, wear_slot: Slot) {
 }
 
 impl PlayerCharacter {
-    /// The mob number of the worn mount that walks beside the character.
+    /// The mob number of the animal that walks beside the character: that of the worn mount, or the one the wardrobe
+    /// shows in its place.
     pub fn walking_mount_vnum(&self, tables: Option<&BootTables>) -> Option<u32> {
         let (item, tables) = (self.inventory.get(MOUNT_SLOT).filter(|item| walks_beside(item))?, tables?);
         let animal: i32 = equipment::worn_item_bonuses(item, tables.item(item.vnum)?, tables).into_iter().filter(|(point, _)| *point == POINT_MOUNT).map(|(_, value)| value).sum();
-        u32::try_from(animal).ok().filter(|vnum| *vnum != 0)
+        u32::try_from(animal).ok().filter(|vnum| *vnum != 0).map(|own| self.mount_look.unwrap_or(own))
     }
 
     /// Gets off the mount, which stays worn and walks beside the character from now on. On foot nothing happens.

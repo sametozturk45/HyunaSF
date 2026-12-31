@@ -32,13 +32,19 @@ use crate::formats::motion::player_motion_table::PlayerRace;
 /// The file of a language folder with the items' descriptions.
 const ITEM_DESCRIPTIONS_FILE_NAME: &str = "itemdesc.txt";
 
-/// `CItemData::EItemType` values the character code tests.
+/// `CItemData::EItemType` values the character code and the game tell items apart by, as the client's `item_proto` holds
+/// them. That table was made without the "buffi" type: from [`PET`](item_type::PET) on, every type is one less than the
+/// server's `ITEM_*` constant.
 pub mod item_type {
     pub const WEAPON: u8 = 1;
     pub const ARMOR: u8 = 2;
     pub const ROD: u8 = 13;
     pub const PICK: u8 = 24;
     pub const COSTUME: u8 = 28;
+    /// The server's `ITEM_PET` is 36.
+    pub const PET: u8 = 35;
+    /// The server's `ITEM_SHINING` is 37.
+    pub const SHINING: u8 = 36;
 }
 
 /// `CItemData::EArmorSubTypes`.

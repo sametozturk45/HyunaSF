@@ -1,0 +1,55 @@
+/* Gardırop, klasik tema. ELLE YAZILMIŞ (bkz. wardrobe.ui). Ekranın solunda açılır, envanterler (sağda) açıkta kalsın. */
+#wardrobe, #board, #title-bar { drag: window; }
+
+#wardrobe { left: 20; top: 50%; margin: -152 0 0 0; width: 560; height: 304; }
+#board { left: 0; top: 0; width: 560; height: 304; }
+#title-bar { left: 8; top: 8; width: 544; }
+#title { left: 272; top: 4; width: 0; text-align: center; }
+
+#category-body { left: 14; top: 38; }
+#category-hair { left: 68; top: 38; }
+#category-weapon { left: 122; top: 38; }
+#category-sash { left: 176; top: 38; }
+#category-mount { left: 230; top: 38; }
+#category-pet { left: 284; top: 38; }
+#looks { left: 14; top: 64; columns: 10; rows: 6; cell-size: 32; image: "d:/ymir work/ui/public/Slot_Base.sub"; image-fit: tile; item-dim: #000000a0; }
+#empty-text { left: 54; top: 138; width: 240; text-align: center; text-wrap: wrap; line-height: 16; }
+
+/* Kırma kipinde imleç kerpetendir; resmi modern temanındır. */
+#break-button { left: 14; top: 268; pointer-image: "theme:modern/assets/pointer-pincers.png"; pointer-hotspot: 9 7; }
+#break-button:selected { image: "d:/ymir work/ui/public/Large_Button_03.sub"; }
+#break-hint { left: 110; top: 272; text-color: #ffc800; }
+#previous-page-button { left: 270; top: 274; image: "d:/ymir work/ui/public/public_page_button/page_first_prev_btn_01.sub"; }
+#previous-page-button:hover { image: "d:/ymir work/ui/public/public_page_button/page_first_prev_btn_02.sub"; }
+#page-number-box { left: 284; top: 269; width: 34; height: 20; }
+#page-number { left: 17; top: 10; width: 0; height: 0; text-align: center center; }
+#next-page-button { left: 322; top: 274; image: "d:/ymir work/ui/public/public_page_button/page_last_next_btn_01.sub"; }
+#next-page-button:hover { image: "d:/ymir work/ui/public/public_page_button/page_last_next_btn_02.sub"; }
+#previous-page-button:disabled, #next-page-button:disabled { opacity: 0.4; }
+
+#outfit-bar { left: 346; top: 38; width: 200; }
+#presets-bar { left: 346; top: 154; width: 200; }
+.bar-title { left: 8; top: 0; height: 100%; text-align: start center; }
+slot { image: "d:/ymir work/ui/public/Slot_Base.sub"; image-fit: tile; }
+#look-weapon { left: 346; top: 60; height: 64; }
+#look-body { left: 379; top: 60; height: 64; }
+#look-hair { left: 412; top: 60; }
+#look-sash { left: 445; top: 60; }
+#look-mount { left: 478; top: 60; }
+#look-pet { left: 511; top: 60; }
+#take-all-off-button { left: 446; top: 100; }
+
+#presets-box { left: 346; top: 175; width: 200; height: 88; }
+#presets { left: 6; top: 6; width: 172; height: 76; }
+.preset { position: flow; width: 172; height: 19; }
+.preset:hover { background: #ffffff20; }
+.preset.shown { background: #c8a04060; }
+.preset .title { left: 6; top: 0; height: 100%; text-align: start center; }
+.preset.shown .title { text-color: #ffc800; }
+.delete { left: 154; top: 2; image: "d:/ymir work/ui/public/close_button_01.sub"; }
+.delete:hover { image: "d:/ymir work/ui/public/close_button_02.sub"; }
+.delete:pressed { image: "d:/ymir work/ui/public/close_button_03.sub"; }
+#preset-scroll-bar { left: 180; top: 6; height: 76; }
+#preset-name-box { left: 346; top: 270; width: 132; height: 19; }
+#preset-name { left: 5; top: 0; width: 124; height: 19; text-align: start center; }
+#save-preset-button { left: 485; top: 269; }

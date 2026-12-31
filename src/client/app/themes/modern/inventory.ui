@@ -6,6 +6,7 @@ window#inventory.window {
     panel#header.header {
         button#special-inventory-button.icon-button { tooltip "Özel Envanter" }
         button#sort-button.icon-button { tooltip "Otomatik düzenle" }
+        button#wardrobe-button.icon-button { tooltip "Gardırop" }
         text#title.window-title "@INVENTORY_TITLE"
         button#wiki-button.icon-button { tooltip "Wiki" }
         button#close.close-button { tooltip "@UI_CLOSE" }

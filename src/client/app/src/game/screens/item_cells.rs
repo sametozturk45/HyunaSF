@@ -93,6 +93,8 @@ pub enum InventoryRequest {
     ToggleMall,
     /// The wiki window is to be shown when it is hidden and hidden when it is shown.
     ToggleWiki,
+    /// The wardrobe is to be shown when it is hidden and hidden when it is shown.
+    ToggleWardrobe,
 }
 
 /// A part of a window that holds items, and the cell of the inventory window its first cell is.

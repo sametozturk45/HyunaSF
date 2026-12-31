@@ -227,7 +227,9 @@ numarası, yayayken 0). Kaynak: `CInstanceBase::SHORSE`, `CActorInstance::__Atta
 paketlerde yok (20289, 20290: `easter_2023_rabbit_3` / `_4`; eşyalar 71271, 71272), binici yaya görünür. Owsap
 arşivinde de bulunamadı (`docs/setup/extern.md`). Dört civciv (20235, 20237, 20241, 20242) önce "eksik" sayılmıştı,
 yanlıştı: ırkın temel modeli yok ama ilk şeklinin modeli var ve özgün client önce onu yükler
-(`CActorInstance::SetShape`); `actor_catalog::model_file_of` artık aynısını yapar.
+(`CActorInstance::SetShape`); `actor_catalog::model_file_of` artık aynısını yapar. Şeklin doku değişimleri de (`SourceSkin` / `TargetSkin`; aynı modelin
+başka rengi) uygulanır (`actor_catalog::skins_of`, 2027-01-01): 622 canavar, NPC, binek ve hayvan numarası rengini buradan alır.
+Hedef dokusu hiçbir pakette olmayan değişim, özgündeki gibi atlanır (yalnız 20364).
 20296'nın koşu betiği bozuk (`formats.md` "Okunamayan dosyalar"): koşu hareketi yok, yaya hızıyla gider.
 
 **Bilinen / taşınmayan:** toz efekti, hayvanın bekleme
@@ -513,12 +515,14 @@ düz ve kameraya dönük; çıktıdaki `efekt:` satırı "1 durum efekti · 1 pa
 başka bir oyuncunun üstünde, sis altında. **Bilinen:** amblem adın yazıldığı yükseklikten başlayıp yükseldiği için
 ad ile üst üste gelebiliyor; mesh ve ışık öğeli efektler çizilmiyor.
 
-### Silah kostümü parıltısı (2026-12-23)
+### Ekipman parıltısı (2026-12-23; kıyafet ve kanat 2026-12-31)
 
-`shining.txt` hangi silah kostümünün hangi efektle parladığını söyler (18 satır, üç kış seti). Efekt, silahı tutan her elin
-kemiğinde durum efektleri gibi sürekli oynar: hançerde iki elde, yayda sol elde. Silah değişince, kıyafet silahı gizleyince ya
-da karakter gidince biter; karakter görüş alanında değilken çizilmez. Kod: `weapon_shine.rs` (tablo), `actor_catalog.rs`
-(`WeaponShine`), `GameScene::advance_lasting_effects`. Başsız koşuda `efekt:` satırı parlayan silah (el) sayısını yazar.
+`shining.txt` hangi kıyafetin, silah kostümünün ve kanadın hangi efektle parladığını söyler (1120 satır). Efekt durum efektleri gibi
+sürekli oynar: silahta onu tutan her elin kemiğinde (hançerde iki elde, yayda sol elde), kıyafette ve kanatta `Bip01`'de. Satırın isteğe
+bağlı üçüncü sütunu başka bir kemik adı verir. Bazı kanat ve silahların modeli yoktur, yalnız efekttir: onlar için "modeli yok" uyarısı
+verilmez, efekt yine elde ya da sırtta oynar. Eşya değişince, kıyafet onu gizleyince ya da karakter gidince biter; karakter görüş alanında
+değilken çizilmez. Kod: `equipment_shine.rs` (tablo), `appearance.rs` (`hand_bones`, `sash_item_vnum`), `actor_catalog.rs`
+(`EquipmentShine`), `GameScene::advance_lasting_effects`. Başsız koşuda `efekt:` satırı parlayan ekipman (silahta el) sayısını yazar.
 
 **Özgünden fark:** kaynağı elimizde olan client bu dosyayı okumaz. Onun parıltısı ayrı bir eşyadır (`ITEM_TYPE_SHINING`; paketlerin
 `adwShining` alanı, `CInstanceBase::AttachShiningEffect`) ve silahın kendisine bağlı değildir; ondan yalnız hangi ele takılacağı
@@ -556,7 +560,7 @@ Saf kural `game/concealment.rs` (`Concealment::of`: varlık + bakan → ne kadar
 
 * Geçiş 1 saniye, doğrusal; belirme / kaybolma opaklığıyla çarpılır. Gizliyken görüşe giren bir an bile görünmez; gizliyken giden solarak
   kendini belli etmez.
-* Bakan yönetici değilse gizlenenin adı, süren durum efektleri ve silah parıltısı çizilmez (kendi ekranında da, özgündeki gibi); fare
+* Bakan yönetici değilse gizlenenin adı, süren durum efektleri ve ekipman parıltısı çizilmez (kendi ekranında da, özgündeki gibi); fare
   başkasını seçemez. Gelinlik saydamlaşmaz.
 * **Özgünden fark:** hiç görünmeyen birinin hareket efektleri de çizilmez. Özgün client, gizlendikten sonra başlayan efekti gösterir;
   orada saldıran ninjanın kamuflajını sunucu zaten bitirir.

@@ -157,6 +157,7 @@ fn unresolvable_weapons_are_reported_not_failed() {
         assert_eq!(no_model.value.as_ref().map(|weapon| (weapon.weapon_type, weapon.models.len())), Some((Some(WeaponType::TwoHanded), 0)));
         assert_eq!(reasons(&no_model.unresolved), [(AppearancePart::Weapon, UnresolvedReason::ItemHasNoModel { vnum: 3_000 })]);
         assert_eq!(weapon_motion_mode(source.items, 3_000, 0, false), MotionMode::TwoHandSword);
+        assert_eq!(no_model.value.unwrap().hand_bones, ["equip_right_hand"], "a glow still finds the hand");
         let missing_file = resolve_weapon(source, 3_010, 0, false);
         assert_eq!(reasons(&missing_file.unresolved), [(AppearancePart::Weapon, UnresolvedReason::ModelNotInPacks { path: "d:/ymir work/item/weapon/gone.gr2".to_owned() })]);
     });
@@ -208,6 +209,7 @@ fn outfits_hide_weapon_and_sash() {
         assert_eq!((dressed.weapon.is_none(), dressed.sash.is_none(), dressed.motion_mode), (true, true, MotionMode::WeddingDress));
         let hidden = UnresolvedReason::HiddenByOutfit { shape: WEDDING_DRESS_SHAPE };
         assert_eq!(reasons(&dressed.unresolved), [(AppearancePart::Weapon, hidden.clone()), (AppearancePart::Sash, hidden)]);
+        assert_eq!(dressed.sash_item_vnum, None);
         // A bouquet stays in the hand.
         let with_bouquet = resolve_appearance(source, parts(WEDDING_DRESS_VNUM, *BOUQUET_VNUMS.start()), false);
         assert_eq!(with_bouquet.weapon.unwrap().models.len(), 1);
@@ -224,7 +226,9 @@ fn a_whole_character_resolves_in_part_order() {
         assert_eq!(appearance.body.unwrap().shape, 7);
         assert_eq!(appearance.hair.unwrap().hair_index, 3);
         assert_eq!(appearance.weapon.unwrap().models.len(), 2);
-        assert_eq!(appearance.sash.unwrap().item_vnum, SASH_VNUM);
+        assert_eq!((appearance.sash.unwrap().item_vnum, appearance.sash_item_vnum), (SASH_VNUM, Some(SASH_VNUM)));
+        let without_model = resolve_appearance(source, CharacterParts::from([0, 0, 0, 0, ARMOR_VNUM]), false);
+        assert_eq!((without_model.sash.is_none(), without_model.sash_item_vnum), (true, Some(ARMOR_VNUM)), "wings may be an effect only");
         assert_eq!(appearance.motion_mode, MotionMode::DualHandSword);
         // Only the armor's missing skin texture is reported; the head part is ignored.
         assert_eq!(appearance.unresolved.len(), 1);

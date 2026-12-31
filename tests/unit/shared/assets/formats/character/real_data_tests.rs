@@ -2,12 +2,12 @@
 //! are not in the repository. The full scan prints a report:
 //! `cargo test --release -p hyunasf-assets every_wearable_item_resolves_to_a_model -- --ignored --nocapture`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use super::appearance::{AppearancePart, AppearanceSource, CharacterParts, PartResolution, UnresolvedReason, WeaponHand, WeaponType, resolve_appearance, resolve_body, resolve_hair, resolve_sash, resolve_weapon};
+use super::equipment_shine::{EQUIPMENT_SHINE_PATH, EquipmentShineTable};
 use super::item_catalog::{ItemCatalog, ItemEntry, armor_sub_type, costume_sub_type, item_type};
 use super::item_scale::PlayerSex;
-use super::weapon_shine::{WEAPON_SHINE_PATH, WeaponShineTable};
 use crate::client_pack::PackCollection;
 use crate::formats::effect::effect_data::EffectData;
 use crate::formats::motion::motion_names::MotionMode;
@@ -214,27 +214,35 @@ fn items_have_names_and_drop_models() {
 }
 
 #[test]
-fn every_glowing_weapon_is_a_weapon_costume_with_a_readable_effect_on_each_race_that_may_wear_it() {
+fn everything_that_glows_is_a_costume_with_a_readable_effect_on_each_race_that_may_wear_it() {
     let Some(packs) = packs() else { return };
-    // The table came with the winter costume sets, whose packs the original client does not have.
-    if !packs.contains(WEAPON_SHINE_PATH) {
+    // The table came with the costume sets, whose packs the original client does not have.
+    if !packs.contains(EQUIPMENT_SHINE_PATH) {
         return;
     }
     let items = ItemCatalog::from_packs(&packs, LANGUAGE).unwrap();
-    let table = WeaponShineTable::parse(&packs.read(WEAPON_SHINE_PATH).unwrap());
-    assert_eq!((table.len(), table.rejected_lines.len()), (18, 0));
-    for (vnum, effect_file) in table.iter() {
+    let table = EquipmentShineTable::parse(&packs.read(EQUIPMENT_SHINE_PATH).unwrap());
+    assert!(table.len() >= 18 && table.rejected_lines.is_empty(), "{} entries, rejected: {:?}", table.len(), table.rejected_lines);
+    let (mut read_effects, mut broken_effects) = (HashSet::new(), Vec::new());
+    for (vnum, shine) in table.iter() {
         let item = items.get(vnum).unwrap_or_else(|| panic!("{vnum} is in the item table"));
-        assert!(item.is_costume(costume_sub_type::WEAPON), "{vnum} is a weapon costume");
-        let effect = EffectData::parse(&packs.read(effect_file).unwrap(), effect_file).unwrap();
-        assert!(effect.unreadable_elements.is_empty() && effect.meshes.iter().all(|mesh| packs.read(&mesh.mesh_file).is_ok()), "{effect_file}");
-        let holders: Vec<PlayerRace> = PlayerRace::ALL.into_iter().filter(|race| wearable_by(item, *race)).collect();
-        assert!(!holders.is_empty(), "{vnum} is worn by somebody");
-        for race in holders {
-            let race_data = race_data(&packs, race);
-            let weapon = resolve_weapon(&AppearanceSource { race, race_data: &race_data, items: &items, assets: &packs }, vnum, 0, false).value.unwrap();
+        assert!([costume_sub_type::BODY, costume_sub_type::WEAPON, costume_sub_type::SASH].into_iter().any(|sub_type| item.is_costume(sub_type)), "{vnum} is an outfit, a weapon costume or a sash");
+        if read_effects.insert(shine.effect_file.as_str()) {
+            let effect = EffectData::parse(&packs.read(&shine.effect_file).unwrap_or_else(|error| panic!("{vnum}: {error:#}")), &shine.effect_file).unwrap();
+            let missing_meshes: Vec<&str> = effect.meshes.iter().map(|mesh| mesh.mesh_file.as_str()).filter(|path| packs.read(path).is_err()).collect();
+            if !effect.unreadable_elements.is_empty() || !missing_meshes.is_empty() {
+                broken_effects.push(format!("{vnum} {}: {:?} {missing_meshes:?}", shine.effect_file, effect.unreadable_elements));
+            }
+        }
+    }
+    assert!(broken_effects.is_empty(), "{broken_effects:#?}");
+    for race in PlayerRace::ALL {
+        let race_data = race_data(&packs, race);
+        let source = AppearanceSource { race, race_data: &race_data, items: &items, assets: &packs };
+        for (vnum, _) in table.iter().filter(|(vnum, _)| items.get(*vnum).is_some_and(|item| item.is_costume(costume_sub_type::WEAPON) && wearable_by(item, race))) {
+            let weapon = resolve_weapon(&source, vnum, 0, false).value.unwrap();
             let expected_hands = if weapon.weapon_type == Some(WeaponType::Dagger) { 2 } else { 1 };
-            assert_eq!(weapon.shine_bones().count(), expected_hands, "{vnum} on {race:?}");
+            assert_eq!(weapon.hand_bones.len(), expected_hands, "{vnum} on {race:?}");
         }
     }
 }

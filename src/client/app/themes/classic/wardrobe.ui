@@ -1,0 +1,47 @@
+// Gardırop, klasik tema. ELLE YAZILMIŞ: özgün client'ta gardırop yoktur, uiscript'i de yok.
+// Kimlikler: docs/client/ui.md, "Gardırop (U22)".
+window#wardrobe {
+    panel#board.board {
+        panel#title-bar.title-bar {
+            button#close.close-button { tooltip "@UI_CLOSE" }
+            text#title "Gardırop"
+        }
+        button#category-body.small-button-selectable { text.button-label "Zırh" }
+        button#category-hair.small-button-selectable { text.button-label "Saç" }
+        button#category-weapon.small-button-selectable { text.button-label "Silah" }
+        button#category-sash.small-button-selectable { text.button-label "Kanat" }
+        button#category-mount.small-button-selectable { text.button-label "Binek" }
+        button#category-pet.small-button-selectable { text.button-label "Pet" }
+        slots#looks
+        text#empty-text ""
+        button#break-button.large-button { text.button-label "Kostüm Kır"  tooltip "Bir kostümü yok edip görünümünü kalıcı olarak ekler" }
+        text#break-hint "Kostüme tıkla. Esc: vazgeç"
+        button#previous-page-button
+        panel#page-number-box { text#page-number "" }
+        button#next-page-button
+        panel#outfit-bar.horizontal-bar { text.bar-title "Kuşanılan görünüm" }
+        slot#look-weapon  slot#look-body  slot#look-hair  slot#look-sash  slot#look-mount  slot#look-pet
+        button#take-all-off-button.large-button { text.button-label "Hepsini çıkar" }
+        panel#presets-bar.horizontal-bar { text.bar-title "Şablonlar" }
+        panel#presets-box.thin-board {
+            list#presets {
+                button.preset {
+                    text.title
+                    button.delete { tooltip "Şablonu sil" }
+                }
+            }
+            panel#preset-scroll-bar.scroll-bar {
+                panel.scroll-bar-track { panel.edge-top  panel.edge-left  panel.edge-bottom  panel.edge-right }
+                button#preset-scroll-bar-up.scroll-bar-up
+                button#preset-scroll-bar-down.scroll-bar-down
+                panel#preset-scroll-bar-handle.scroll-bar-handle
+            }
+        }
+        panel#preset-name-box.slot-bar {
+            panel.edge-top  panel.edge-left  panel.edge-bottom  panel.edge-right
+            input#preset-name
+        }
+        button#save-preset-button.middle-button { text.button-label "Kaydet"  tooltip "Kuşanılan görünümü bu adla saklar" }
+        tooltip#item-tooltip.item-tooltip.thin-board { text.title  text.normal  text.positive  text.negative  text.description }
+    }
+}

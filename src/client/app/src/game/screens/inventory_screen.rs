@@ -55,6 +55,8 @@ const MALL_BUTTON_ID: &str = "mall-button";
 const DRAGON_SOUL_BUTTON_ID: &str = "dragon-soul-button";
 /// Opens and closes the wiki window (`ClickWiki`). A theme may leave it out.
 const WIKI_BUTTON_ID: &str = "wiki-button";
+/// Opens and closes the wardrobe, which the old client does not have. A theme may leave it out.
+const WARDROBE_BUTTON_ID: &str = "wardrobe-button";
 /// Has the server put the bag in order ([`SORT_COMMAND`]). A theme may leave it out.
 const SORT_BUTTON_ID: &str = "sort-button";
 /// What the sort button tells the server, as the old client's script does (`net.SendChatPacket`): the bag (page
@@ -203,6 +205,9 @@ impl InventoryScreen {
         }
         if id == WIKI_BUTTON_ID {
             return Some(InventoryRequest::ToggleWiki);
+        }
+        if id == WARDROBE_BUTTON_ID {
+            return Some(InventoryRequest::ToggleWardrobe);
         }
         if id == SORT_BUTTON_ID {
             return Some(InventoryRequest::SortBag);

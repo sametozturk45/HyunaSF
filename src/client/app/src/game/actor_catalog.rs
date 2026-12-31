@@ -9,15 +9,15 @@ use std::sync::Arc;
 
 use glam::Vec3;
 use hyunasf_assets::client_pack::PackCollection;
-use hyunasf_assets::formats::character::appearance::{AppearanceSource, CharacterAppearance, CharacterParts, WeaponAppearance, resolve_appearance};
+use hyunasf_assets::formats::character::appearance::{AppearanceSource, CharacterAppearance, CharacterParts, UnresolvedReason, resolve_appearance};
 use hyunasf_assets::formats::character::item_catalog::{ItemCatalog, ItemEntry};
-use hyunasf_assets::formats::character::weapon_shine::{WEAPON_SHINE_PATH, WeaponShineTable};
+use hyunasf_assets::formats::character::equipment_shine::{EQUIPMENT_SHINE_PATH, EquipmentShineTable};
 use hyunasf_assets::formats::eter_pack_index::normalize_pack_path;
 use hyunasf_assets::formats::motion::motion_data::{MotionData, MotionEvent, MotionEventKind};
 use hyunasf_assets::formats::motion::motion_list::{MotionList, MotionRegistration};
 use hyunasf_assets::formats::motion::motion_names::{MotionMode, MotionName, motion_name};
 use hyunasf_assets::formats::motion::player_motion_table::{PlayerRace, player_combo_sequences, player_motion_registrations};
-use hyunasf_assets::formats::motion::race_data::RaceData;
+use hyunasf_assets::formats::motion::race_data::{RaceData, Shape, SkinReplacement};
 use hyunasf_assets::formats::motion::race_table::RaceTable;
 
 use super::world_state::AttackMotion;
@@ -32,10 +32,21 @@ pub const CLIENT_LANGUAGE: &str = "tr";
 /// not grant yet).
 const BASIC_COMBO_TYPE: u8 = 0;
 
+/// The body shape that everybody but a dressed player is shown in (`CInstanceBase` sets shape 0).
+fn first_shape_of(race_data: &RaceData) -> Option<&Shape> {
+    race_data.shapes.iter().min_by_key(|shape| shape.index)
+}
+
+/// The textures the first body shape replaces: how animals of one model get their colors. A replacement whose target
+/// `has_texture` does not know is left out, and the model keeps its own texture there (`CActorInstance::SetShape`).
+pub fn skins_of(race_data: &RaceData, has_texture: impl Fn(&str) -> bool) -> Vec<SkinReplacement> {
+    first_shape_of(race_data).map(|shape| shape.skins.iter().filter(|skin| has_texture(&skin.target)).cloned().collect()).unwrap_or_default()
+}
+
 /// The model file of a race description: that of its first body shape, else its base model
 /// (`CActorInstance::SetShape`; some mounts name a base model that does not exist and are shown by their shape).
 pub fn model_file_of(race_data: &RaceData) -> Option<&str> {
-    let first_shape = race_data.shapes.iter().min_by_key(|shape| shape.index).map(|shape| shape.model_file.as_str());
+    let first_shape = first_shape_of(race_data).map(|shape| shape.model_file.as_str());
     first_shape.filter(|path| !path.is_empty()).or(race_data.base_model_file.as_deref()).filter(|path| !path.is_empty())
 }
 
@@ -325,6 +336,8 @@ fn combo_steps(race: PlayerRace, mode: MotionMode) -> Vec<MotionName> {
 pub struct ActorAssets {
     /// Pack path of the model.
     pub model_path: String,
+    /// The textures drawn instead of the model's own.
+    pub skins: Vec<SkinReplacement>,
     pub motions: ActorMotions,
 }
 
@@ -334,18 +347,36 @@ pub const SADDLE_BONE_NAME: &str = "saddle";
 /// (`CActorInstance::__SetMotion` starts the rider's motion on the mount, too).
 const MOUNT_COMBO_STEPS: [MotionName; 3] = [motion_name::COMBO_ATTACK_1, motion_name::COMBO_ATTACK_2, motion_name::COMBO_ATTACK_3];
 
-/// The glow of a held weapon: an effect that plays on a hand as long as the weapon is in it.
+/// The bone the glow of an outfit hangs on, and that of a sash the table names no bone for: the root of the body, where
+/// the effects of the costume sets are made for.
+const BODY_SHINE_BONE_NAME: &str = "Bip01";
+
+/// The glow of worn equipment: an effect that plays on a bone as long as the item is worn.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WeaponShine {
+pub struct EquipmentShine {
     /// Pack path of the `.mse` file.
     pub effect_file: Arc<str>,
-    pub bone_name: &'static str,
+    pub bone_name: Arc<str>,
 }
 
-/// The glow of `weapon`, once for every hand that holds it.
-fn shines_of(weapon: &WeaponAppearance, table: &WeaponShineTable) -> Vec<WeaponShine> {
-    let Some(effect_file) = table.effect_file(weapon.item_vnum).map(Arc::<str>::from) else { return Vec::new() };
-    weapon.shine_bones().map(|bone_name| WeaponShine { effect_file: Arc::clone(&effect_file), bone_name }).collect()
+/// The glow of the worn outfit, the weapon (once for every hand that holds it) and the sash. `armor_part` is the item
+/// of the outfit as the server sends it.
+fn shines_of(appearance: &CharacterAppearance, armor_part: u32, table: &EquipmentShineTable) -> Vec<EquipmentShine> {
+    let weapon_vnum = appearance.weapon.as_ref().map(|weapon| weapon.item_vnum);
+    let hand_bones = appearance.weapon.as_ref().map(|weapon| weapon.hand_bones.as_slice()).unwrap_or_default();
+    let body_bones: &[&'static str] = &[BODY_SHINE_BONE_NAME];
+    let worn = [(Some(armor_part), body_bones), (weapon_vnum, hand_bones), (appearance.sash_item_vnum, body_bones)];
+    let glowing = worn.into_iter().filter_map(|(vnum, usual_bones)| Some((table.shine_of(vnum?)?, usual_bones)));
+    glowing
+        .flat_map(|(entry, usual_bones)| {
+            let effect_file = Arc::<str>::from(entry.effect_file.as_str());
+            let bone_names = match entry.bone_name.as_deref() {
+                Some(bone_name) => vec![bone_name],
+                None => usual_bones.to_vec(),
+            };
+            bone_names.into_iter().map(move |bone_name| EquipmentShine { effect_file: Arc::clone(&effect_file), bone_name: bone_name.into() }).collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 /// How one player looks with what it wears: the parts to draw and the motions of the weapon it holds.
@@ -353,8 +384,8 @@ fn shines_of(weapon: &WeaponAppearance, table: &WeaponShineTable) -> Vec<WeaponS
 pub struct PlayerLook {
     pub race: PlayerRace,
     pub appearance: CharacterAppearance,
-    /// One for every hand that holds a glowing weapon.
-    pub weapon_shines: Vec<WeaponShine>,
+    /// The glow of what it wears, a glowing weapon once for every hand that holds it.
+    pub equipment_shines: Vec<EquipmentShine>,
     pub motions: ActorMotions,
 }
 
@@ -363,8 +394,8 @@ pub struct ActorCatalog {
     /// What the equipment looks like; `None` when the item table could not be read (players then show their
     /// race's base model).
     items: Option<ItemCatalog>,
-    /// Which weapons glow.
-    weapon_shines: WeaponShineTable,
+    /// Which equipment glows.
+    equipment_shines: EquipmentShineTable,
     /// Race number -> its assets; `None` once nothing usable was found.
     assets_by_race: HashMap<u32, Option<ActorAssets>>,
     /// Mob number of a mount -> its assets as a mount: other motions than those of the same animal running free.
@@ -381,9 +412,9 @@ impl ActorCatalog {
         let mut problems = Vec::new();
         let race_table = packs.read(RACE_LIST_FILE).map(|bytes| RaceTable::parse(&bytes)).map_err(|error| problems.push(format!("{error:#}"))).unwrap_or_default();
         let items = ItemCatalog::from_packs(packs, CLIENT_LANGUAGE).map_err(|error| problems.push(format!("{error:#}"))).ok();
-        // Packs without the costume sets have no such table, and no glowing weapons.
-        let weapon_shines = packs.read(WEAPON_SHINE_PATH).map(|bytes| WeaponShineTable::parse(&bytes)).unwrap_or_default();
-        Self { race_table, items, weapon_shines, assets_by_race: HashMap::new(), mounts: HashMap::new(), looks: HashMap::new(), problems }
+        // Packs without the costume sets have no such table, and nothing that glows.
+        let equipment_shines = packs.read(EQUIPMENT_SHINE_PATH).map(|bytes| EquipmentShineTable::parse(&bytes)).unwrap_or_default();
+        Self { race_table, items, equipment_shines, assets_by_race: HashMap::new(), mounts: HashMap::new(), looks: HashMap::new(), problems }
     }
 
     /// What the client knows about the item `vnum` (name, models); `None` for unknown items and when the item
@@ -410,18 +441,21 @@ impl ActorCatalog {
     fn resolve(&self, packs: &PackCollection, race: u32, combo_steps: &[MotionName]) -> Option<ActorAssets> {
         let (race_data, registrations) = self.describe(packs, race)?;
         let model_path = model_file_of(&race_data)?.to_string();
+        let skins = skins_of(&race_data, |path| packs.contains(path));
         let motions = ActorMotions::from_registrations(&registrations, MotionMode::General, combo_steps, false, |path| MotionData::parse(&packs.read(path).ok()?).ok());
-        Some(ActorAssets { model_path, motions })
+        Some(ActorAssets { model_path, skins, motions })
     }
 
     fn resolve_player_look(&self, packs: &PackCollection, race: u32, parts: [u32; 5], is_riding: bool) -> Option<PlayerLook> {
         let player_race = PlayerRace::from_vnum(race)?;
         let items = self.items.as_ref()?;
         let race_data = RaceData::parse(&packs.read(player_race.description_file()).ok()?).ok()?;
-        let appearance = resolve_appearance(&AppearanceSource { race: player_race, race_data: &race_data, items, assets: packs }, CharacterParts::from(parts), is_riding);
+        let mut appearance = resolve_appearance(&AppearanceSource { race: player_race, race_data: &race_data, items, assets: packs }, CharacterParts::from(parts), is_riding);
         let motions = ActorMotions::from_registrations(&player_motion_registrations(player_race), appearance.motion_mode, &combo_steps(player_race, appearance.motion_mode), true, |path| MotionData::parse(&packs.read(path).ok()?).ok());
-        let weapon_shines = appearance.weapon.as_ref().map(|weapon| shines_of(weapon, &self.weapon_shines)).unwrap_or_default();
-        Some(PlayerLook { race: player_race, appearance, weapon_shines, motions })
+        let equipment_shines = shines_of(&appearance, parts[0], &self.equipment_shines);
+        // Equipment that is nothing but its glow has no model on purpose.
+        appearance.unresolved.retain(|unresolved| !matches!(unresolved.reason, UnresolvedReason::ItemHasNoModel { vnum } if self.equipment_shines.shine_of(vnum).is_some()));
+        Some(PlayerLook { race: player_race, appearance, equipment_shines, motions })
     }
 
     /// How a player of `race` looks wearing `parts` (body, weapon, head, hair, sash as the server sends them), on

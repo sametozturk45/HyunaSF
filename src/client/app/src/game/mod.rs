@@ -95,5 +95,6 @@ pub mod skill_use;
 pub mod scripted_input;
 pub mod storage;
 pub mod trade;
+pub mod wardrobe;
 pub mod whispers;
 pub mod world_state;

@@ -1,2 +1,3 @@
 #question-dialog { left: 50%; top: 50%; margin: -56 0 0 -182; width: 364; min-height: 112; padding: 18 18 14 18; gap: 16; justify: between; }
-#message { align-self: center; text-align: center; font-size: 13; }
+/* Gardırobun kırma sorusu üç satırdır: her satır kendi içinde ortalanır. */
+#message { width: 100%; text-align: center; text-wrap: wrap; line-height: 17; font-size: 13; }

@@ -9,6 +9,12 @@ window#inventory.window { background: #00000000; frame-fill: "theme:neo/assets/b
 #sort-button { image: "d:/ymir work/ui/game/inventory/refresh_small_button_01.sub"; }
 #sort-button:hover { image: "d:/ymir work/ui/game/inventory/refresh_small_button_02.sub"; }
 #sort-button:pressed { image: "d:/ymir work/ui/game/inventory/refresh_small_button_03.sub"; }
+#wardrobe-button { width: 16; height: 16; background: #100f10; border-color: #8a8378; }
+.hanger { position: absolute; left: 0; top: 0; width: 16; height: 16; image: "theme:neo/assets/icon-wardrobe.png"; color: #d8cdb8; pointer: none; }
+#wardrobe-button:hover { background: #33251d; border-color: $mint; }
+#wardrobe-button:hover .hanger { color: #ffffff; }
+#wardrobe-button:pressed { background: $mint; }
+#wardrobe-button:pressed .hanger { color: #201811; }
 #wiki-button { image: "d:/ymir work/ui/game/inventory/inv_wiki_00.png"; }
 #wiki-button:hover { image: "d:/ymir work/ui/game/inventory/inv_wiki_01.png"; }
 #wiki-button:pressed { image: "d:/ymir work/ui/game/inventory/inv_wiki_02.png"; }

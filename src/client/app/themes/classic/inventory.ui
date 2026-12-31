@@ -99,4 +99,5 @@ window#inventory {
     button#equipment-page-3.inv-cat-butto-selectable
     button#equipment-page-4.inv-cat-butto-selectable
     button#special-inventory-button { tooltip "Özel Envanter" }
+    button#wardrobe-button { tooltip "Gardırop" }
 }

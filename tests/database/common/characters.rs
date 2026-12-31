@@ -5,6 +5,9 @@ use hyunasf_protocol::generated::common_packets::{AffectElement, NeedLoginLogInf
 use hyunasf_protocol::generated::game_to_db::{AuthLogin, LoginByKey};
 use hyunasf_protocol::generated::headers::{db_to_game, game_to_db};
 use hyunasf_protocol::generated::tables::{AccountTable, LogoutPacket, PlayerItem, PlayerLoadPacket, PlayerTable, QuestTable};
+use hyunasf_protocol::message_codec::MessageCodec;
+use hyunasf_protocol::wardrobe::headers::DB_TO_GAME_WARDROBE;
+use hyunasf_protocol::wardrobe::{StoredWardrobe, WardrobeAnswer};
 use hyunasf_protocol::wire::{FixedCString, WireCodec};
 
 use super::{TestPeer, TestServer, game_core_setup};
@@ -93,6 +96,7 @@ pub async fn request_load(core: &mut TestPeer, fixture: Fixture, handle: u32) {
 pub struct LoadedCharacter {
     pub player: PlayerTable,
     pub login_log: Option<NeedLoginLogInfo>,
+    pub wardrobe: StoredWardrobe,
     pub items: Vec<PlayerItem>,
     pub quests: Vec<QuestTable>,
     pub affects: Vec<AffectElement>,
@@ -116,6 +120,9 @@ pub async fn receive_loaded_character(core: &mut TestPeer, handle: u32) -> Loade
     if login_log.is_some() {
         next = core.receive().await;
     }
+    assert_eq!(next.header, DB_TO_GAME_WARDROBE, "the core has to know the looks before the items");
+    let Ok(WardrobeAnswer::Delivered { wardrobe }) = WardrobeAnswer::from_message_bytes(&next.payload) else { panic!("not a wardrobe") };
+    next = core.receive().await;
     assert_eq!(next.header, db_to_game::ITEM_LOAD);
     let items = decode_counted(&next, 0);
     let quest_frame = core.receive().await;
@@ -125,5 +132,5 @@ pub async fn receive_loaded_character(core: &mut TestPeer, handle: u32) -> Loade
     assert_eq!(affect_frame.header, db_to_game::AFFECT_LOAD);
     let affect_owner = u32::decode(&mut &affect_frame.payload[..]).unwrap();
     let affects = decode_counted(&affect_frame, 4);
-    LoadedCharacter { player, login_log, items, quests, affects, affect_owner }
+    LoadedCharacter { player, login_log, wardrobe, items, quests, affects, affect_owner }
 }

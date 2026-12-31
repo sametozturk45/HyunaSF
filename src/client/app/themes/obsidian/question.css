@@ -1,3 +1,4 @@
 /* Evet / hayır sorusu (obsidian). */
 #question-dialog { left: 50%; top: 50%; margin: -60 0 0 -200; width: 400; min-height: 120; padding: 16 20 14 20; gap: 12; justify: between; }
-#message { align-self: center; text-align: center; text-color: $text-bright; padding: 4 0; }
+/* Gardırobun kırma sorusu üç satırdır: her satır kendi içinde ortalanır. */
+#message { width: 100%; text-align: center; text-wrap: wrap; line-height: 17; text-color: $text-bright; padding: 4 0; }

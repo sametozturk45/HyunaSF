@@ -189,6 +189,31 @@ fn giving_an_item_to_the_fisher_runs_his_take_script_with_that_item() {
 }
 
 #[test]
+fn the_charm_changes_the_sex_after_the_player_agreed() {
+    use hyunasf_game_service::quest::context::QuestItem;
+    const CHARM: u32 = 71_048;
+    let Some(mut runtime) = runtime() else { return };
+    // The race is that of a warrior: 0 the man, 4 the woman. The second answer is "no".
+    for (race, answer, expected) in [(0, 0, 4), (4, 0, 0), (0, 1, 0)] {
+        let player = FakePlayer::with_table(PlayerTable { id: 7, level: 50, job: race, ..PlayerTable::default() }, &[]);
+        runtime.use_item(&player.link, QuestItem { vnum: CHARM, count: 1, ..QuestItem::default() });
+        drain_packets(&player);
+        runtime.resume(&player.link);
+        let question = player.next_page();
+        assert!(question.contains("Dikkat!") && question.contains("[QUESTION "), "{question}");
+        runtime.select(&player.link, answer);
+        let last = player.next_page();
+        assert!(last.ends_with("[DONE]"), "{last}");
+        assert_eq!(player.finish().job_index(), expected);
+    }
+
+    let beginner = FakePlayer::with_table(PlayerTable { id: 7, level: 49, ..PlayerTable::default() }, &[]);
+    runtime.use_item(&beginner.link, QuestItem { vnum: CHARM, count: 1, ..QuestItem::default() });
+    assert!(beginner.next_page().ends_with("[DONE]"));
+    assert_eq!(beginner.finish().job_index(), 0);
+}
+
+#[test]
 fn the_patrol_reward_finishes_the_quest_although_it_names_a_quest_the_tree_does_not_have() {
     let Some(mut runtime) = runtime() else { return };
     let (quest_index, reward, complete) = {

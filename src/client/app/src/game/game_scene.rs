@@ -35,7 +35,7 @@ use hyunasf_protocol::generated::constants::{DRAGON_SOUL_INVENTORY, INVENTORY, I
 use super::actor_animation::{ActorAnimator, ActorSignals, MotionRequest, RequestedMotion};
 use super::area_map::{AreaMapView, AreaMark, PLAYER_MARK_PICTURE_PATH as AREA_MAP_PLAYER_MARK_PICTURE_PATH, area_mark, area_picture_paths, is_player_mark_shown};
 use super::quest_dialogue::{DialogueNames, DialoguePage, write_out_names};
-use super::actor_catalog::{WeaponShine, ActorAssets, ActorCatalog, ActorMotions, CLIENT_LANGUAGE, MotionClip, MotionEffect, MotionEffectPlace, MotionLaunch, PlayerLook, SADDLE_BONE_NAME};
+use super::actor_catalog::{EquipmentShine, ActorAssets, ActorCatalog, ActorMotions, CLIENT_LANGUAGE, MotionClip, MotionEffect, MotionEffectPlace, MotionLaunch, PlayerLook, SADDLE_BONE_NAME};
 use super::actor_fade::ActorFade;
 use super::concealment::{Concealment, ConcealmentBlend, Onlooker};
 use super::actor_sight::ActorSight;
@@ -71,8 +71,10 @@ use super::skill_book::{SKILL_GROUP_COUNT, SUPPORT_SKILL_CELLS, ShownSkillRank, 
 use super::shop::{offer_price_lines, sale_price};
 use super::storage::StoredItem;
 use super::trade::LaidItem;
+use super::wardrobe::CostumeTraits;
 use super::skill_tooltip::skill_tooltip_lines;
 use super::screens::inventory_screen::InventoryItem;
+use super::screens::wardrobe_screen::WardrobeWearer;
 use super::screens::target_screen::{ShownTarget, monster_title, player_title};
 use super::screens::task_bar_screen::{QuickSlotSheet, ShownQuickSlot};
 use super::chest::{ChestLook, cell_over_all_pages};
@@ -178,15 +180,16 @@ const ITEM_OF_ANOTHER_NOTICE: &str = "Bu eşya başkasına ait, şimdilik alamaz
 enum LastingEffectReason {
     /// The actor is in a condition that shows this effect ([`effects_of_conditions`]).
     Condition { effect_file: &'static str, bone_name: &'static str },
-    /// It holds a weapon that glows with this effect in the hand with this bone.
-    WeaponShine { effect_file: Arc<str>, bone_name: &'static str },
+    /// It wears equipment that glows with this effect on this bone.
+    EquipmentShine { effect_file: Arc<str>, bone_name: Arc<str> },
 }
 
 impl LastingEffectReason {
     /// The bone the effect hangs on; empty for the actor's feet.
-    fn bone_name(&self) -> &'static str {
+    fn bone_name(&self) -> &str {
         match self {
-            Self::Condition { bone_name, .. } | Self::WeaponShine { bone_name, .. } => bone_name,
+            Self::Condition { bone_name, .. } => bone_name,
+            Self::EquipmentShine { bone_name, .. } => bone_name,
         }
     }
 }
@@ -372,7 +375,7 @@ struct MountVisual {
 
 impl MountVisual {
     fn load(resources: &ResourceManager, context: &GpuContext, renderer: &Renderer, assets: &ActorAssets, signals: &ActorSignals) -> Result<Self> {
-        let mut model = AnimatedModel::load(resources, context, renderer, &assets.model_path)?;
+        let mut model = AnimatedModel::load_with_skins(resources, context, renderer, &assets.model_path, &assets.skins)?;
         model.bone_world_matrix(SADDLE_BONE_NAME).with_context(|| format!("'{}' iskeletinde '{SADDLE_BONE_NAME}' kemiği yok; üstüne binilemez", assets.model_path))?;
         // A run that can not be read is reported when it is played.
         let run_speed = assets.motions.moving().first().and_then(|run| resources.animation_clip(&run.animation_path).ok()).map(|clip| clip.animation.carrying_speed()).filter(|speed| *speed > 0.0);
@@ -402,7 +405,7 @@ pub(super) struct ActorVisual {
     parts: [u32; 5],
     mount_vnum: u32,
     /// The glow of the weapon in its hands.
-    weapon_shines: Vec<WeaponShine>,
+    equipment_shines: Vec<EquipmentShine>,
     /// It fights with the motions of a two-handed weapon (`CActorInstance::IsTwoHandMode`).
     holds_two_handed: bool,
     /// What the actor sits on; `None` on foot, and when the mount could not be loaded.
@@ -422,11 +425,11 @@ pub(super) struct ActorVisual {
 impl ActorVisual {
     /// Loads the body and the motions of a race as it is (monsters, NPCs, and players whose look is unknown).
     fn load(resources: &ResourceManager, context: &GpuContext, renderer: &Renderer, assets: &ActorAssets, parts: [u32; 5], signals: &ActorSignals) -> Result<Self> {
-        let body = match AnimatedModel::load(resources, context, renderer, &assets.model_path) {
+        let body = match AnimatedModel::load_with_skins(resources, context, renderer, &assets.model_path, &assets.skins) {
             Ok(model) => ActorBody::Animated(Box::new(model)),
             Err(_) => ActorBody::Still(resources.loaded_model(context, renderer, &assets.model_path)?),
         };
-        Ok(Self { body, motions: assets.motions.clone(), animator: ActorAnimator::new(signals), parts, mount_vnum: 0, weapon_shines: Vec::new(), holds_two_handed: false, mount: None, is_on_saddle: false, is_in_sight: false, fade: ActorFade::appearing(), concealment: ConcealmentBlend::settled(1.0), wears_wedding_dress: false })
+        Ok(Self { body, motions: assets.motions.clone(), animator: ActorAnimator::new(signals), parts, mount_vnum: 0, equipment_shines: Vec::new(), holds_two_handed: false, mount: None, is_on_saddle: false, is_in_sight: false, fade: ActorFade::appearing(), concealment: ConcealmentBlend::settled(1.0), wears_wedding_dress: false })
     }
 
     /// Loads a player as it looks with what it wears: the armour's body, the hair, the weapon in its hands
@@ -471,7 +474,7 @@ impl ActorVisual {
         // Whoever wears a wedding dress is there at once.
         let wears_wedding_dress = Outfit::of_shape(body.shape) == Outfit::WeddingDress;
         let fade = if wears_wedding_dress { ActorFade::Solid } else { ActorFade::appearing() };
-        Ok(Self { body: ActorBody::Animated(Box::new(model)), motions: look.motions.clone(), animator: ActorAnimator::new(signals), parts, mount_vnum: 0, weapon_shines: look.weapon_shines.clone(), holds_two_handed: appearance.motion_mode == MotionMode::TwoHandSword, mount: None, is_on_saddle: false, is_in_sight: false, fade, concealment: ConcealmentBlend::settled(1.0), wears_wedding_dress })
+        Ok(Self { body: ActorBody::Animated(Box::new(model)), motions: look.motions.clone(), animator: ActorAnimator::new(signals), parts, mount_vnum: 0, equipment_shines: look.equipment_shines.clone(), holds_two_handed: appearance.motion_mode == MotionMode::TwoHandSword, mount: None, is_on_saddle: false, is_in_sight: false, fade, concealment: ConcealmentBlend::settled(1.0), wears_wedding_dress })
     }
 
     /// Smallest box around the actor's own body in its bind pose, in the body's space.
@@ -836,7 +839,7 @@ impl GameScene {
     }
 
     /// Remembers something that could not be loaded; the same sentence is kept once.
-    fn note_problem(&mut self, problem: String) {
+    pub fn note_problem(&mut self, problem: String) {
         if !self.problems.contains(&problem) {
             self.problems.push(problem);
         }
@@ -1191,6 +1194,17 @@ impl GameScene {
             self.shown_owned_item(&OwnedItem { place: ItemPlace { window: 0, cell: cell_over_all_pages(item) }, vnum: item.vnum, properties }, viewer, texts)
         });
         ShownChest { chest, contents: contents.collect() }
+    }
+
+    /// What the client's tables say about a costume the wardrobe keeps; `None` for an item that is none, or that they have
+    /// no picture for.
+    pub fn costume_traits(&self, vnum: u32) -> Option<CostumeTraits> {
+        self.actor_catalog.item(vnum).and_then(|row| CostumeTraits::of_item(&entry_of_item(row, vnum)))
+    }
+
+    /// What the wardrobe has to know about the played character.
+    pub fn wardrobe_wearer(&self) -> WardrobeWearer {
+        WardrobeWearer { race: self.player_race(), held_weapon: self.worn_weapon_sub_type(WEAR_WEAPON).map(u32::from) }
     }
 
     /// Whether the client's tables call the item a chest (`ITEM_GIFTBOX`), which is what the server goes by too.
@@ -2523,7 +2537,7 @@ impl GameScene {
         problems.into_iter().for_each(|problem| self.note_problem(problem));
     }
 
-    /// Plays the effects of the visible conditions and of glowing weapons on the actors that are shown: an effect starts
+    /// Plays the effects of the visible conditions and of glowing equipment on the actors that are shown: an effect starts
     /// when its reason is first seen on an actor, follows the bone it hangs on
     /// (`CActorInstance::UpdateAttachingInstances`: the bone's matrix, then the actor's) and ends with the reason or
     /// the actor.
@@ -2536,8 +2550,8 @@ impl GameScene {
             let Some(Some(visual)) = self.actor_visuals.get(&actor.vid) else { continue };
             let conditions = effects_of_conditions(|affect_bit| actor.has_affect(affect_bit), actor.is_moving(), visual.holds_two_handed)
                 .map(|&ClientEffect { effect_file, attach_bone, .. }| (LastingEffectReason::Condition { effect_file, bone_name: attach_bone }, effect_file, attach_bone));
-            let weapon_shines = visual.weapon_shines.iter().map(|shine| (LastingEffectReason::WeaponShine { effect_file: Arc::clone(&shine.effect_file), bone_name: shine.bone_name }, &*shine.effect_file, shine.bone_name));
-            for (reason, effect_file, bone_name) in conditions.chain(weapon_shines) {
+            let equipment_shines = visual.equipment_shines.iter().map(|shine| (LastingEffectReason::EquipmentShine { effect_file: Arc::clone(&shine.effect_file), bone_name: Arc::clone(&shine.bone_name) }, &*shine.effect_file, &*shine.bone_name));
+            for (reason, effect_file, bone_name) in conditions.chain(equipment_shines) {
                 let Some(loaded) = self.effect_library.load(&self.resources, context, &self.renderer, effect_file, &mut problems) else { continue };
                 let key = (actor.vid, reason);
                 let playing = self.playing_lasting_effects.entry(key.clone()).or_insert_with(|| PlayingLastingEffect { effect_file: effect_file.into(), instance: loaded.start(u64::from(actor.vid)) });
@@ -2887,12 +2901,12 @@ impl GameScene {
         !self.outgoing_commands.is_empty()
     }
 
-    /// How many effects of visible conditions and of glowing weapons are playing, and how many particles they show (for
+    /// How many effects of visible conditions and of glowing equipment are playing, and how many particles they show (for
     /// automated checks).
     pub fn affect_effect_summary(&self) -> String {
         let particle_count: usize = self.playing_lasting_effects.values().map(|playing| playing.instance.particle_count()).sum();
-        let shine_count = self.playing_lasting_effects.keys().filter(|(_, reason)| matches!(reason, LastingEffectReason::WeaponShine { .. })).count();
-        format!("{} durum efekti · {shine_count} silah parıltısı · {particle_count} parçacık", self.playing_lasting_effects.len() - shine_count)
+        let shine_count = self.playing_lasting_effects.keys().filter(|(_, reason)| matches!(reason, LastingEffectReason::EquipmentShine { .. })).count();
+        format!("{} durum efekti · {shine_count} ekipman parıltısı · {particle_count} parçacık", self.playing_lasting_effects.len() - shine_count)
     }
 
     /// What flew since the character entered the world (for automated checks).

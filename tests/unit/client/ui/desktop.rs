@@ -221,6 +221,36 @@ fn the_overlay_shows_the_carried_item_at_the_pointer() {
 }
 
 #[test]
+fn the_pointer_takes_the_look_a_part_lends_it_as_long_as_its_screen_is_there() {
+    let mut desktop = Desktop::new();
+    let style = format!("{STYLE}\n#sort {{ pointer-image: \"pincers.png\"; pointer-hotspot: 3 5; }}");
+    let inventory = desktop.open(view_of(STRUCTURE, &style), ScreenRole::Window);
+    desktop.layout(SURFACE, &FixedSizes);
+    desktop.pointer_moved(Some(OUTSIDE));
+    assert!(!desktop.draws_pointer() && desktop.paint_overlay(&FixedSizes).is_empty());
+    // A part without a picture leaves the pointer as it is.
+    desktop.set_pointer_look(Some((inventory, "locked")));
+    assert!(!desktop.draws_pointer());
+
+    desktop.set_pointer_look(Some((inventory, "sort")));
+    let overlay = desktop.paint_overlay(&FixedSizes);
+    assert!(desktop.draws_pointer());
+    assert_eq!(overlay.len(), 1);
+    assert!(matches!(&overlay[0].content, PaintContent::Picture { path, .. } if path == "pincers.png"));
+    // At interface scale 2 the place that points is 6 and 10 pixels inside the picture.
+    assert_eq!([overlay[0].rectangle.left, overlay[0].rectangle.top], [OUTSIDE[0] - 6.0, OUTSIDE[1] - 10.0]);
+
+    desktop.set_shown(inventory, false);
+    assert!(!desktop.draws_pointer(), "a hidden screen lends nothing");
+    desktop.set_shown(inventory, true);
+    assert!(desktop.draws_pointer());
+    // The parts of another theme have to be asked for anew.
+    desktop.replace_view(inventory, view_of(STRUCTURE, &style));
+    desktop.layout(SURFACE, &FixedSizes);
+    assert!(!desktop.draws_pointer());
+}
+
+#[test]
 fn a_click_with_the_split_key_asks_for_a_part_of_a_stack_which_is_then_carried() {
     let (mut desktop, inventory) = desktop_with_inventory();
     let potion = bag_cell(&desktop, inventory, 3);

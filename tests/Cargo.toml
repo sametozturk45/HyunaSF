@@ -97,6 +97,10 @@ name = "database_setup_flow"
 path = "database/setup_flow.rs"
 
 [[test]]
+name = "database_wardrobe_flow"
+path = "database/wardrobe_flow.rs"
+
+[[test]]
 name = "gamemaster_commands"
 path = "gamemaster/commands.rs"
 
@@ -135,6 +139,10 @@ path = "in-game/client_storage.rs"
 [[test]]
 name = "in_game_client_trade"
 path = "in-game/client_trade.rs"
+
+[[test]]
+name = "in_game_client_wardrobe"
+path = "in-game/client_wardrobe.rs"
 
 [[test]]
 name = "in_game_client_whisper"

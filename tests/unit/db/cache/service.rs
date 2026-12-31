@@ -352,3 +352,50 @@ async fn a_change_made_during_the_last_flush_is_written_before_the_cache_is_drop
         assert!(!cache.is_logout_pending(1) && !cache.has_owner_set(1) && cache.get_player(1).is_none());
     }
 }
+
+// ---- giving an item up for something else -----------------------------------------------------
+
+/// Item 5 of character 1 with a change that is not written yet.
+async fn service_with_a_changed_item() -> (Arc<RecordingPersistence>, CacheService) {
+    let (persistence, cache) = service();
+    cache.open_owner_set(1);
+    cache.put_item(item(5, 1)).await;
+    (persistence, cache)
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_exchanged_item_is_forgotten_and_never_written_again() {
+    let (persistence, cache) = service_with_a_changed_item().await;
+    assert_eq!(cache.exchange_item(5, 1, 10, async { true }, |done| *done).await, Some(true));
+    assert!(cache.get_item(5).is_none());
+    cache.flush_all().await;
+    assert!(persistence.entries().is_empty(), "the deleted item must not come back");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_item_whose_exchange_failed_is_still_there_with_its_changes() {
+    let (persistence, cache) = service_with_a_changed_item().await;
+    assert_eq!(cache.exchange_item(5, 1, 10, async { false }, |done| *done).await, Some(false));
+    assert!(cache.get_item(5).is_some());
+    cache.flush_all().await;
+    assert_eq!(persistence.entries(), vec!["item 5"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn only_the_very_item_of_its_owner_is_exchanged() {
+    let (_persistence, cache) = service_with_a_changed_item().await;
+    for (item_id, owner, vnum) in [(6, 1, 10), (5, 2, 10), (5, 1, 11)] {
+        let result = cache.exchange_item(item_id, owner, vnum, async { panic!("the database must not be asked") }, |(): &()| true).await;
+        assert_eq!(result, None);
+    }
+    assert!(cache.get_item(5).is_some());
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_item_exchanged_while_the_flusher_writes_is_not_written_afterwards() {
+    let written = while_the_flusher_writes(async |cache| {
+        cache.exchange_item(6, 1, 10, async {}, |()| true).await;
+    })
+    .await;
+    assert!(!written.contains(&"item 6".to_string()), "{written:?}");
+}

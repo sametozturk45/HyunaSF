@@ -1,5 +1,5 @@
 /* inventory, klasik tema. ÜRETİLMİŞ DOSYA: elle düzenlemeyin.
-   Kaynak: uiscript/inventorywindowex.py (tools/client-ui/generate-classic-theme.py).
+   Kaynak: uiscript/inventorywindowex.py (hyunasf-tools classic-theme).
    Ortak kurallar (tahta, başlık çubuğu, slot, ipucu, paylaşılan düğme görünümleri): common.css */
 
 /* --- Bu ekranda birden çok düğmenin paylaştığı görünümler --- */
@@ -110,3 +110,6 @@
 #special-inventory-button { left: 0; top: 128; image: "d:/ymir work/ui/game/inventory/storage_button_01.tga"; }
 #special-inventory-button:hover { image: "d:/ymir work/ui/game/inventory/storage_button_02.tga"; }
 #special-inventory-button:pressed { image: "d:/ymir work/ui/game/inventory/storage_button_03.tga"; }
+#wardrobe-button { left: 0; top: 160; image: "d:/ymir work/ui/game/taskbar/costume_button_01.tga"; }
+#wardrobe-button:hover { image: "d:/ymir work/ui/game/taskbar/costume_button_02.tga"; }
+#wardrobe-button:pressed { image: "d:/ymir work/ui/game/taskbar/costume_button_03.tga"; }

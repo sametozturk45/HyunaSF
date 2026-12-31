@@ -20,6 +20,8 @@ use crate::treasure_chests::{OpenedChest, Reward};
 
 /// `detail` of an item that fell to the ground because the inventory was full.
 pub const NO_ROOM: &str = "NO_ROOM";
+/// The item was broken into a look of the wardrobe.
+pub const WARDROBE: &str = "WARDROBE";
 /// `detail` of an item nobody picked up in time.
 pub const LEFT_ON_GROUND: &str = "LEFT_ON_GROUND";
 /// `detail` of what `/resetalldata` took.

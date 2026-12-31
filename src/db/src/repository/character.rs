@@ -189,7 +189,7 @@ impl CharacterRepository {
             .await?;
 
         let by_player_id = [("quest", "dwPID"), ("affect", "dwPID"), ("guild_member", "pid"), ("myshop_pricelist", "owner_id")];
-        for (base, column) in by_player_id {
+        for (base, column) in by_player_id.into_iter().chain(super::wardrobe::TABLES.map(|base| (base, "player_id"))) {
             if let Err(error) = sqlx::query(&format!("DELETE FROM {} WHERE {column}=?", self.table(base))).bind(player_id).execute(&self.pool).await {
                 tracing::warn!(table = base, player_id, %error, "character cleanup failed");
             }

@@ -38,6 +38,7 @@ say ( gameforge . item_change_sex . _130_say )
 wait ( ) 
 say_title ( gameforge . item_change_sex . _120_sayTitle ) 
 say ( gameforge . item_change_sex . _140_say ) 
+say_reward ( gameforge . item_change_sex . _145_sayReward ) 
 local s = select ( gameforge . locale . guild . yes , gameforge . locale . guild . no ) 
 if 1 == s then 
 say_title ( gameforge . item_change_sex . _120_sayTitle ) 

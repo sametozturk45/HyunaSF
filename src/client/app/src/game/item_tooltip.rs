@@ -20,7 +20,7 @@ mod durations;
 mod sockets;
 mod values;
 
-use hyunasf_assets::formats::character::item_catalog::ItemEntry;
+use hyunasf_assets::formats::character::item_catalog::{ItemEntry, item_type};
 use hyunasf_assets::formats::client_proto::ItemTypedValue;
 use hyunasf_assets::formats::interface_texts::{InterfaceTexts, TextArgument};
 use hyunasf_assets::formats::motion::player_motion_table::{PlayerJob, PlayerRace};
@@ -28,7 +28,7 @@ use hyunasf_client::events::{ItemAttribute, ItemProperties};
 use hyunasf_protocol::apply_types::APPLY_RANDOM;
 use hyunasf_protocol::generated::constants::{
     ACCE_ABSORBED_SOCKET, ACCE_ABSORPTION_SOCKET, APPLY_ACCEDRAIN_RATE, APPLY_MOUNT, ARMOR_EAR, ARMOR_NECK, ARMOR_WRIST, COSTUME_ACCE, ITEM_ANTIFLAG_ASSASSIN, ITEM_ANTIFLAG_FEMALE, ITEM_ANTIFLAG_MALE, ITEM_ANTIFLAG_SHAMAN, ITEM_ANTIFLAG_SURA, ITEM_ANTIFLAG_WARRIOR,
-    ITEM_ANTIFLAG_WOLFMAN, ITEM_ARMOR, ITEM_BELT, ITEM_BLEND, ITEM_COSTUME, ITEM_DS, ITEM_FISH, ITEM_LOTTERY, ITEM_METIN, ITEM_PET, ITEM_PICK, ITEM_QUEST, ITEM_RING, ITEM_ROD, ITEM_SHINING, ITEM_UNIQUE, ITEM_USE, ITEM_WEAPON, LIMIT_LEVEL, WEAPON_QUIVER,
+    ITEM_ANTIFLAG_WOLFMAN, ITEM_ARMOR, ITEM_BELT, ITEM_BLEND, ITEM_COSTUME, ITEM_DS, ITEM_FISH, ITEM_LOTTERY, ITEM_METIN, ITEM_PICK, ITEM_QUEST, ITEM_RING, ITEM_ROD, ITEM_UNIQUE, ITEM_USE, ITEM_WEAPON, LIMIT_LEVEL, WEAPON_QUIVER,
 };
 use hyunasf_ui::TooltipLine;
 
@@ -77,6 +77,9 @@ pub mod line_class {
 const DESCRIPTION_LINE_LENGTH: usize = 35;
 /// Forces a new line inside a description.
 const DESCRIPTION_LINE_BREAK: char = '|';
+/// The types the client's table numbers differently from the server's `ITEM_*` ([`item_type`]).
+const PET_ITEM_TYPE: u32 = item_type::PET as u32;
+const SHINING_ITEM_TYPE: u32 = item_type::SHINING as u32;
 /// The first of the rare bonuses among an item's added bonuses (`ATTRIBUTE_SLOT_RARE_START`).
 const FIRST_RARE_BONUS_INDEX: usize = 5;
 /// The classes that can wear items, as the tooltip names them: (job, flag that forbids it, key of its name).
@@ -87,6 +90,20 @@ const WEARING_CLASSES: [(PlayerJob, u32, &str); 5] = [
     (PlayerJob::Shaman, ITEM_ANTIFLAG_SHAMAN, "TOOLTIP_SHAMAN"),
     (PlayerJob::Wolfman, ITEM_ANTIFLAG_WOLFMAN, "TOOLTIP_WOLFMAN"),
 ];
+/// Whether an item with these `ITEM_ANTIFLAG_*` is not forbidden to the sex of this race; its class is not looked at
+/// (`is_for_sex_of` on the server).
+pub fn is_for_sex_of(anti_flags: u32, race: PlayerRace) -> bool {
+    let sex_flag = if race.is_male() { ITEM_ANTIFLAG_MALE } else { ITEM_ANTIFLAG_FEMALE };
+    anti_flags & sex_flag == 0
+}
+
+/// Whether a character of this race may wear an item with these `ITEM_ANTIFLAG_*`: neither its class nor its sex is
+/// forbidden to.
+pub fn may_race_wear(anti_flags: u32, race: PlayerRace) -> bool {
+    let job_forbidden = WEARING_CLASSES.iter().any(|(job, flag, _)| *job == race.job() && anti_flags & flag != 0);
+    !job_forbidden && is_for_sex_of(anti_flags, race)
+}
+
 /// The marbles that turn the character into a monster; their first socket holds the monster
 /// (`__IsPolymorphItem`).
 const POLYMORPH_MARBLE_VNUMS: std::ops::RangeInclusive<u32> = 70103..=70107;
@@ -187,10 +204,8 @@ impl<'subject> TooltipWriter<'subject> {
             return true;
         }
         let Some(race) = viewer.race else { return false };
-        let job_forbidden = WEARING_CLASSES.iter().any(|(job, flag, _)| *job == race.job() && Self::is_forbidden(entry, *flag));
-        let sex_forbidden = Self::is_forbidden(entry, if race.is_male() { ITEM_ANTIFLAG_MALE } else { ITEM_ANTIFLAG_FEMALE });
         let level_reached = entry.details.limits.iter().filter(|limit| u32::from(limit.kind) == LIMIT_LEVEL).all(|limit| viewer.level >= i64::from(limit.value));
-        !job_forbidden && !sex_forbidden && level_reached
+        may_race_wear(entry.details.anti_flags, race) && level_reached
     }
 
     /// `__SetItemTitle`: an item that carries added bonuses has its name in another color, a polymorph marble
@@ -388,7 +403,7 @@ impl<'subject> TooltipWriter<'subject> {
                     self.jewel_sockets(BELT_MATERIAL_VNUM);
                 }
             }
-            ITEM_PET | ITEM_COSTUME => {
+            PET_ITEM_TYPE | ITEM_COSTUME => {
                 self.limits();
                 self.own_bonuses();
                 if item_type == ITEM_COSTUME && sub_type == COSTUME_ACCE {
@@ -427,7 +442,7 @@ impl<'subject> TooltipWriter<'subject> {
                 self.dragon_soul_stone();
                 self.added_bonuses(0);
             }
-            ITEM_SHINING => {
+            SHINING_ITEM_TYPE => {
                 self.added_bonuses(0);
                 self.look();
             }

@@ -8,6 +8,7 @@
 //! * [`management`]: interventions in the running game, between tools, the db service and the cores (HyunaSF).
 //! * [`message_codec`]: the form of the messages HyunaSF adds between its own programs.
 //! * [`item_id_space`]: who gives out which item ids.
+//! * [`wardrobe`]: the collected looks, between the db service and the cores (HyunaSF).
 //! * [`wire`]: serialisation primitives.
 //! * [`generated`]: packet structs, header ids and constants produced from the
 //!   original C++ headers by `tools/protocol-gen`. Do not edit by hand.
@@ -22,4 +23,5 @@ pub mod generated;
 pub mod item_id_space;
 pub mod management;
 pub mod message_codec;
+pub mod wardrobe;
 pub mod wire;

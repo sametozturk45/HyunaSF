@@ -59,6 +59,8 @@ pub const KNOWN_PROPERTIES: &[&str] = &[
     "image", "image-fit", "frame", "frame-corners", "frame-edges", "frame-fill", "color", "background", "border-color", "border-width", "radius", "shadow", "opacity", "font-size", "text-color", "text-align", "text-wrap", "line-height", "cell-background", "cell-border-color", "cell-border-width", "cell-radius", "cell-highlight", "item-mark", "item-dim", "item-rest", "item-filter", "item-fit", "cell-lock", "fill-axis", "content", "caret-color",
     // How the part answers the pointer (`desktop.rs`).
     "pointer", "drag",
+    // What the pointer looks like while the logic lends it the look of the part (`desktop.rs`).
+    "pointer-image", "pointer-hotspot",
 ];
 
 /// How narrowly a selector picks: ids, classes and states, kinds. Compared in that order.

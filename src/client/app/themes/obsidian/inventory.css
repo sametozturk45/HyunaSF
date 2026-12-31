@@ -6,6 +6,12 @@
 #sort-button { width: 22; height: 22; image: "theme:obsidian/assets/icon-sort-normal.png"; }
 #sort-button:hover { image: "theme:obsidian/assets/icon-sort-hover.png"; }
 #sort-button:pressed { image: "theme:obsidian/assets/icon-sort-pressed.png"; }
+#wardrobe-button { width: 22; height: 22; image: "theme:obsidian/assets/icon-button-normal.png"; }
+.hanger { position: absolute; left: 0; top: 0; width: 22; height: 22; image: "theme:obsidian/assets/icon-wardrobe.png"; color: #c3cfe0; pointer: none; }
+#wardrobe-button:hover { image: "theme:obsidian/assets/icon-button-hover.png"; }
+#wardrobe-button:hover .hanger { color: $gold-bright; }
+#wardrobe-button:pressed { image: "theme:obsidian/assets/icon-button-pressed.png"; }
+#wardrobe-button:pressed .hanger { color: #0e1118; }
 #wiki-button { width: 22; height: 22; image: "theme:obsidian/assets/icon-wiki-normal.png"; }
 #wiki-button:hover { image: "theme:obsidian/assets/icon-wiki-hover.png"; }
 #wiki-button:pressed { image: "theme:obsidian/assets/icon-wiki-pressed.png"; }

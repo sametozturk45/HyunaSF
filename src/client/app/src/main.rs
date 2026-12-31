@@ -68,6 +68,8 @@ struct WindowSession {
     logged_problem_counts: [usize; 2],
     /// `None` while the pointer is free.
     pointer_hold: Option<PointerHold>,
+    /// Whether the window shows the system's pointer.
+    is_pointer_shown: bool,
 }
 
 impl WindowSession {
@@ -81,7 +83,7 @@ impl WindowSession {
         // Which surface format the window got decides how colors reach the screen; worth a line in the log.
         eprintln!("ekran kartı: {}", context.adapter_description());
         let client = GameClient::open(&context, options)?;
-        Ok(Self { window, context, client, last_frame_at: Instant::now(), frame_pacer: FramePacer::default(), logged_problem_counts: [0; 2], pointer_hold: None })
+        Ok(Self { window, context, client, last_frame_at: Instant::now(), frame_pacer: FramePacer::default(), logged_problem_counts: [0; 2], pointer_hold: None, is_pointer_shown: true })
     }
 
     fn resize(&mut self, width: u32, height: u32) {
@@ -92,10 +94,15 @@ impl WindowSession {
     /// Hides and holds the pointer when a mouse button began to turn the camera, and frees it again when that is over.
     fn follow_pointer_hold(&mut self) {
         let is_wanted = self.client.camera_anchor().is_some();
+        // The interface draws its own pointer at times (the pincers of the wardrobe); two of them would be one too many.
+        let is_pointer_shown = !is_wanted && !self.client.draws_pointer();
+        if is_pointer_shown != self.is_pointer_shown {
+            self.is_pointer_shown = is_pointer_shown;
+            self.window.set_cursor_visible(is_pointer_shown);
+        }
         if is_wanted == self.pointer_hold.is_some() {
             return;
         }
-        self.window.set_cursor_visible(!is_wanted);
         if is_wanted {
             self.pointer_hold = Some(if self.window.set_cursor_grab(CursorGrabMode::Locked).is_ok() {
                 PointerHold::Locked
@@ -350,6 +357,7 @@ fn run_screenshot(options: &GameOptions, run: &ScreenshotRun) -> Result<()> {
     println!("dükkân: {}", client.shop_summary());
     println!("depo: {}", client.storage_summary());
     println!("sandık: {}", client.chest_summary());
+    println!("gardırop: {}", client.wardrobe_summary());
     println!("takas: {}", client.trade_summary());
     println!("grup: {}", client.party_summary());
     println!("sohbet: {}", client.chat_summary());

@@ -344,3 +344,12 @@ fn a_worn_dragon_stone_is_neither_drawn_nor_touched_on_the_buffi_page() {
         }
     }
 }
+
+#[test]
+fn the_wardrobe_button_asks_for_the_wardrobe() {
+    let mut host = InterfaceHost::new(ThemeLibrary::discover().unwrap().theme_directory("modern"), InterfaceTexts::default());
+    let mut inventory = InventoryScreen::open(&mut host).unwrap();
+    let button = host.desktop.view(inventory.handle).unwrap().structure().find(WARDROBE_BUTTON_ID).unwrap();
+    let screen = inventory.handle;
+    assert_eq!(inventory.handle_event(&mut host, &InterfaceEvent::ButtonClicked { screen, button }), Some(InventoryRequest::ToggleWardrobe));
+}

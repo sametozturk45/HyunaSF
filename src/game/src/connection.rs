@@ -14,6 +14,7 @@ mod party;
 mod reporting;
 mod storage;
 mod trading;
+mod wardrobe;
 
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
@@ -25,6 +26,7 @@ use hyunasf_protocol::core_relay::headers::{DB_TO_GAME_RELAY, GAME_TO_DB_RELAY};
 use hyunasf_protocol::core_relay::{RelayDelivery, RelayRequest, RelayedWhisper};
 use hyunasf_protocol::db_frame::DbFrame;
 use hyunasf_protocol::message_codec::{MessageCodec, Packed};
+use hyunasf_protocol::wardrobe::headers::DB_TO_GAME_WARDROBE;
 use hyunasf_protocol::generated::client_to_game::{Empire as ClientEmpire, Chat as ClientChat, ChestDropInfo as ClientChestDropInfo, ChestOpen, Handshake as ClientHandshake, ItemMove, ItemUse, ItemUseToItem, DragonSoulRefine as ClientDragonSoulRefine, Login2, Attack as ClientAttack, UseSkill as ClientUseSkill, FlyTargeting as ClientFlyTargeting, Whisper as ClientWhisper, Shoot as ClientShoot, ItemDestroy, ItemDrop, ItemDrop2, ItemPickup as ClientItemPickup, Target as ClientTarget, Move as ClientMove, Login3, OnClick, PlayerCreate, PlayerDelete, PlayerSelect, GiveItem, QuestInputString, Refine as ClientRefine, QuickslotAdd as ClientQuickslotAdd, QuickslotDel as ClientQuickslotDel, QuickslotSwap as ClientQuickslotSwap, ScriptAnswer, ScriptButton, ScriptSelectItem, SellRenewal};
 use hyunasf_protocol::generated::common_packets::{AffectElement, KeyAgreement, KeyAgreementCompleted};
 use hyunasf_protocol::generated::constants::{DS_SUB_HEADER_OPEN, DS_SUB_HEADER_REFINE_FAIL_INVALID_MATERIAL, ITEM_ANTIFLAG_DROP, EMPIRE_MAX_NUM, FUNC_ATTACK, FUNC_COMBO, FUNC_SKILL, PHASE_AUTH, PHASE_CLOSE, PHASE_GAME, PHASE_HANDSHAKE, PHASE_LOADING, PHASE_LOGIN, PHASE_SELECT, PLAYER_PER_ACCOUNT};
@@ -206,6 +208,8 @@ pub struct ClientConnection<S> {
     /// The worn mount that walks beside the character: its mob number and the animal (none when the mob table has no such
     /// number).
     walking_mount: Option<(u32, Option<SummonedCompanion>)>,
+    /// The costume the db service was asked to break. It is out of the inventory until the answer comes.
+    breaking: Option<PlayerItem>,
     /// What was reported to the db service about the character.
     reporting: reporting::Reporting,
     /// Random numbers of this connection's fights (damage rolls).
@@ -263,6 +267,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             activity: ActivityClock::default(),
             pet: None,
             walking_mount: None,
+            breaking: None,
             reporting: Default::default(),
             random: fastrand::Rng::new(),
             fly_targets: Vec::new(),
@@ -728,7 +733,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     fn call_pet(&mut self, slot: inventory::Slot) -> bool {
         let (Some(character), Some(tables)) = (&self.character, self.context.tables.current()) else { return false };
         let proto = character.inventory.get(slot).and_then(|item| tables.item(item.vnum));
-        let Some(table) = proto.and_then(crate::pets::pet_vnum).and_then(|vnum| tables.mobs.get(&vnum)) else {
+        let Some(table) = proto.and_then(|proto| character.pet_look(&tables).or_else(|| crate::pets::pet_vnum(proto))).and_then(|vnum| tables.mobs.get(&vnum)) else {
             warn!(item = proto.map_or(0, |proto| proto.vnum), "the pet item names no animal of the mob table");
             return false;
         };
@@ -1201,6 +1206,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             self.stream.send(&packet).await?;
         }
         self.character = Some(character);
+        self.breaking = None;
         self.soul_refine_open = false;
         self.pending_affects = None;
         self.affects_handed_over = false;
@@ -1290,6 +1296,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         self.settle_walking_mount();
         self.enter_dungeon_view().await?;
         self.resume_pet().await?;
+        self.send_wardrobe().await?;
         self.resume_stored_affects().await
     }
 
@@ -1501,6 +1508,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
                     self.stream.send(&dragon_soul::window_packet(DS_SUB_HEADER_OPEN, None)).await?;
                 }
                 ConnectionRequest::SetSafeboxSize { size } => self.set_safebox_size(size),
+                ConnectionRequest::SexChanged => self.on_sex_changed().await?,
                 ConnectionRequest::AffectsChanged => self.after_affects_changed().await?,
             }
         }
@@ -2397,6 +2405,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
         if let Some(request) = outcome.storage {
             self.on_storage_request(request).await?;
         }
+        if let Some(command) = outcome.wardrobe {
+            self.on_wardrobe_command(command).await?;
+        }
         if outcome.block_mode_changed {
             self.announce_block_mode(true).await?;
         }
@@ -2780,6 +2791,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
             db_to_game::MALL_LOAD => self.on_storage_loaded(StorageKind::Mall, &frame).await,
             db_to_game::SAFEBOX_WRONG_PASSWORD => self.on_storage_password_wrong().await,
             db_to_game::SAFEBOX_CHANGE_PASSWORD_ANSWER => self.on_storage_password_changed(&frame).await,
+            DB_TO_GAME_WARDROBE => self.on_wardrobe_answer(&frame).await,
             DB_TO_GAME_RELAY => self.on_relay_answer(&frame).await,
             db_to_game::EMPIRE_SELECT => self.on_empire_stored(&frame).await,
             db_to_game::PLAYER_CREATE_SUCCESS => self.on_character_created(&frame).await,

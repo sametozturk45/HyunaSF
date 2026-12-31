@@ -22,3 +22,4 @@ pub mod priv_settings;
 pub mod quest;
 pub mod safebox;
 pub mod wallet;
+pub mod wardrobe;

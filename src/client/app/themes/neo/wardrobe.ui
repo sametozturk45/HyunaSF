@@ -1,0 +1,70 @@
+// Gardırop, neo tema: solda saklanan görünümler, sağda kuşanılanlar ve şablonlar.
+// Zorunlu: `category-*` ve `look-*` (body, hair, weapon, sash, mount, pet), `looks` (10 x 6), `previous-page-button`, `next-page-button`,
+// `break-button` (stilindeki `pointer-image` kerpetendir), `presets` (satır şablonu `preset`), `preset-name`, `save-preset-button`.
+// Tek sayfada mantık sayfa düğmelerini ve `page-number`ı, kırma kipi dışında `break-hint`i gizler.
+window#wardrobe.window {
+    panel#header {
+        text#title.window-title "Gardırop"
+        button#close.close-button { tooltip "@UI_CLOSE" }
+    }
+    panel#columns {
+        panel#collection {
+            panel#categories {
+                button#category-body.tab { text "Zırh" }
+                button#category-hair.tab { text "Saç" }
+                button#category-weapon.tab { text "Silah" }
+                button#category-sash.tab { text "Kanat" }
+                button#category-mount.tab { text "Binek" }
+                button#category-pet.tab { text "Pet" }
+            }
+            panel#looks-well.gold-frame {
+                slots#looks
+                text#empty-text
+            }
+            panel#page-row {
+                text#look-count.caption
+                panel.filler
+                button#previous-page-button.chip.page-button { text "<" }
+                text#page-number
+                button#next-page-button.chip.page-button { text ">" }
+            }
+            panel#break-row {
+                button#break-button.chip { text "Kostüm Kır"  tooltip "Bir kostümü yok edip görünümünü kalıcı olarak ekler" }
+                text#break-hint "Kostüme tıkla. Esc: vazgeç"
+            }
+        }
+        panel#outfit {
+            panel#outfit-heading {
+                text.heading "Kuşanılan görünüm"
+                button#take-all-off-button.chip { text "Hepsini çıkar" }
+            }
+            panel#shown-looks.gold-frame {
+                panel.place { slot#look-weapon  text.caption "Silah" }
+                panel.place { slot#look-body  text.caption "Zırh" }
+                panel.place-column {
+                    panel.place { slot#look-hair  text.caption "Saç" }
+                    panel.place { slot#look-mount  text.caption "Binek" }
+                }
+                panel.place-column {
+                    panel.place { slot#look-sash  text.caption "Kanat" }
+                    panel.place { slot#look-pet  text.caption "Pet" }
+                }
+            }
+            panel#presets-heading { text.heading "Şablonlar"  panel.heading-line }
+            panel#presets-well.gold-frame {
+                list#presets {
+                    button.preset {
+                        text.title
+                        button.delete { tooltip "Şablonu sil" }
+                    }
+                }
+                panel#preset-scroll-bar { panel#preset-scroll-bar-handle }
+            }
+            panel#save-row {
+                input#preset-name
+                button#save-preset-button.chip { text "Kaydet"  tooltip "Kuşanılan görünümü bu adla saklar" }
+            }
+        }
+    }
+    tooltip#item-tooltip.item-tooltip { text.title  text.normal  text.positive  text.negative  text.description }
+}

@@ -25,6 +25,7 @@ Belgeler konu klasörlerine ayrılmıştır:
 |---|---|
 | Projenin özeti | [presentation/overview.md](presentation/overview.md) |
 | Projenin şu anki durumu, kararlar, sıradaki işler | [progress/progress.md](progress/progress.md) |
+| Güncelleme notları: oyuncu diliyle ne değişti | [progress/release-notes.md](progress/release-notes.md) |
 | Görev tahtası bitince ne yapılacak | [plans/README.md](plans/README.md) |
 | Bileşenler, katmanlar, tasarım desenleri | [architecture/overview.md](architecture/overview.md) |
 | Geliştirme ortamı, komutlar, araçlar, katkı kuralları, dizin düzeni | [setup/development.md](setup/development.md) |

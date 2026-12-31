@@ -199,6 +199,24 @@ impl CacheService {
         self.write_item_now(write).await;
     }
 
+    /// Gives an item up for something else the database does in one transaction with the deletion of its row (`exchange`).
+    /// Nothing happens (`None`) unless `owner` has that very item. The cached copy is dropped only when `is_done` says that
+    /// the transaction went through, together with an older state that waits to be written; until then nobody writes an
+    /// item, so neither the item nor what it was given up for can be lost or be there twice.
+    pub async fn exchange_item<T>(&self, item_id: u32, owner: u32, vnum: u32, exchange: impl Future<Output = T>, is_done: impl FnOnce(&T) -> bool) -> Option<T> {
+        let _writing = self.use_stored_characters().await;
+        let _row = self.item_row.lock().await;
+        // Every item of a character that is in the game is cached.
+        self.get_item(item_id).filter(|item| item.owner == owner && item.vnum == vnum)?;
+        let result = exchange.await;
+        if is_done(&result) {
+            let mut state = self.lock();
+            state.outgoing_items.remove(&item_id);
+            state.items.evict(item_id);
+        }
+        Some(result)
+    }
+
     /// Drops an item from the cache without writing (safebox/mall items are written directly by their handler).
     pub fn evict_item(&self, item_id: u32) {
         self.lock().items.evict(item_id);

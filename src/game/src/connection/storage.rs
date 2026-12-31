@@ -85,7 +85,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     }
 
     /// A line the client carries out instead of showing it (original `ChatPacket(CHAT_TYPE_COMMAND, ...)`).
-    async fn send_command(&mut self, command: &str) -> Result<(), StreamError> {
+    pub(super) async fn send_command(&mut self, command: &str) -> Result<(), StreamError> {
         self.stream.send(&chat::chat_packet(chat::CHAT_TYPE_COMMAND, 0, 0, command)).await
     }
 
@@ -178,6 +178,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> ClientConnection<S> {
     /// the mall never counted).
     pub(super) fn has_exclusive_window(&self) -> bool {
         self.open_shop.is_some() || self.storages.safebox.is_some()
+    }
+
+    pub(super) fn has_open_mall(&self) -> bool {
+        self.storages.mall.is_some()
     }
 
     /// The others learn whether this player can be asked for a trade.

@@ -13,6 +13,22 @@ fn assets() -> Option<ClientAssets> {
     directory.join("Index").is_file().then(|| ClientAssets::open(&directory, None).unwrap())
 }
 
+/// Normals are unit length when decompression and the vertex layout are right. Some exporters leave a part of the
+/// vertices without a normal (exactly zero in the file, up to 91 % of a mesh); those say nothing about the reader and
+/// are left out of the ratio. A mesh with vertices but no normal at all is a failure: none of the item and monster
+/// models is like that, and a reader that misses the normals would look exactly so.
+fn check_normals(normals: &[[f32; 3]]) -> Result<(), String> {
+    let present: Vec<&[f32; 3]> = normals.iter().filter(|normal| **normal != [0.0; 3]).collect();
+    if present.is_empty() && !normals.is_empty() {
+        return Err(format!("all {} normals are zero", normals.len()));
+    }
+    let unit_normals = present.iter().filter(|normal| ((normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt() - 1.0).abs() < 0.05).count();
+    if unit_normals * 10 < present.len() * 9 {
+        return Err(format!("normals are not unit length ({unit_normals} of {} that are not zero)", present.len()));
+    }
+    Ok(())
+}
+
 fn assert_sane(model: &StaticModel, path: &str) {
     assert!(!model.meshes.is_empty(), "{path}: no mesh");
     for mesh in &model.meshes {
@@ -20,9 +36,9 @@ fn assert_sane(model: &StaticModel, path: &str) {
         assert_eq!(mesh.positions.len(), mesh.texture_coordinates.len(), "{path}");
         assert!(mesh.indices.iter().all(|index| (*index as usize) < mesh.positions.len()), "{path}");
         assert!(mesh.positions.iter().flatten().all(|value| value.is_finite() && value.abs() < 1.0e6), "{path}: wild coordinates");
-        // Normals are unit length when decompression and the vertex layout are right.
-        let unit_normals = mesh.normals.iter().filter(|normal| ((normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt() - 1.0).abs() < 0.05).count();
-        assert!(unit_normals * 10 >= mesh.normals.len() * 9, "{path}: normals are not unit length");
+        if let Err(problem) = check_normals(&mesh.normals) {
+            panic!("{path}: {problem}");
+        }
         assert!(mesh.groups.iter().all(|group| group.first_index + group.index_count <= mesh.indices.len()), "{path}");
     }
 }
@@ -57,6 +73,28 @@ fn old_and_new_format_models_are_read() {
         let file = GrannyFile::parse(&bytes).unwrap();
         assert_eq!(file.revision, 7);
         assert_sane(&StaticModel::from_file(&file).unwrap(), newer_path);
+    }
+}
+
+#[test]
+fn the_normal_check_skips_missing_normals_only() {
+    const UNIT: [f32; 3] = [0.0, 0.6, 0.8];
+    const MISSING: [f32; 3] = [0.0; 3];
+    const WRONG: [f32; 3] = [12.0, -3.0, 40.0];
+    assert!(check_normals(&[UNIT, MISSING, MISSING, MISSING]).is_ok());
+    assert!(check_normals(&[MISSING, MISSING]).is_err());
+    // Missing normals do not hide wrong ones, and a short normal is wrong, not missing.
+    assert!(check_normals(&[UNIT, WRONG, MISSING, MISSING]).is_err());
+    assert!(check_normals(&[UNIT, [0.0, 0.001, 0.0], MISSING]).is_err());
+}
+
+#[test]
+fn a_model_with_missing_normals_is_read() {
+    let Some(assets) = assets() else { return };
+    // 3860 of the 4869 vertices have no normal in the file.
+    let path = "d:/ymir work/item/weapon/kanli_ay_yay.gr2";
+    if let Ok(bytes) = assets.packs().read(path) {
+        assert_sane(&StaticModel::parse(&bytes).unwrap(), path);
     }
 }
 

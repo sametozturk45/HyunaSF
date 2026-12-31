@@ -25,7 +25,7 @@ fn counted_list<T: WireCodec>(elements: &[T]) -> Bytes {
 /// `GD_PLAYER_LOAD`: sends the character, its items, quests and affects.
 ///
 /// Reply order (same as the original): `PLAYER_LOAD_SUCCESS`, `NEED_LOGIN_LOG` (when the account switched
-/// character), `ITEM_LOAD`, `QUEST_LOAD`, `AFFECT_LOAD`.
+/// character), the wardrobe (HyunaSF, [`super::wardrobe`]), `ITEM_LOAD`, `QUEST_LOAD`, `AFFECT_LOAD`.
 ///
 /// Deviation: when the load fails (unknown character, or the account is already playing) the original
 /// still answered the already issued item/quest/affect queries and left an item cache set behind for a
@@ -87,6 +87,9 @@ async fn load_player(context: &HandlerContext, handle: u32, request: &PlayerLoad
         peer.send_packet(db_to_game::NEED_LOGIN_LOG, handle, &NeedLoginLogInfo { player_id: player.id });
     }
     debug!(player_id = player.id, from_cache, "player loaded");
+
+    // Before the items: the core dresses the character when they arrive.
+    super::wardrobe::deliver(context, handle, player.id).await;
 
     let items = load_items(context, &player).await?;
     peer.send_raw(db_to_game::ITEM_LOAD, handle, counted_list(&items));

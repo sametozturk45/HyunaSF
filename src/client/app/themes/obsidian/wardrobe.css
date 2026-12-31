@@ -1,0 +1,54 @@
+/* Gardırop (obsidian): ekranın solunda; sağdaki iki envanter 1280 x 720'de de açıkta kalır, kerpetenle kostüm oradan seçilir. */
+#wardrobe { left: 24; top: 50%; margin: -206 0 0 0; width: 636; padding: 12 12 13 12; gap: 8; }
+#header { direction: row; justify: between; align: center; drag: window; min-height: 22; }
+#columns { direction: row; gap: 12; }
+#collection { width: 360; direction: column; justify: between; gap: 8; }
+#categories { direction: row; gap: 4; }
+#looks-well { height: 222; align: center; justify: center; }
+/* 34'lük karo hücreyi 1 piksel içeriden çizer: 32'lik simgeler büyütülmeden oturur. */
+#looks-tiles { width: 340; height: 204; padding: 1; image: "theme:obsidian/assets/slot-tile-34.png"; image-fit: tile; }
+/* Kuşanılan görünümün işareti renktir: resim yalnız eşyanın üst hücresine çizilir, silah 3 hücredir. */
+#looks { columns: 10; rows: 6; cell-size: 32; gap: 2; item-mark: #f0b45058; }
+#empty-text { position: absolute; left: 46; right: 46; top: 84; padding: 10 14; background: #0a0d14f0; radius: 4; border-color: $line; text-align: center; text-wrap: wrap; line-height: 17; text-color: $muted; }
+#page-row { direction: row; align: center; gap: 8; height: 26; padding: 0 2; }
+.filler { grow: 1; basis: 0; pointer: none; }
+.page-button { min-width: 0; width: 26; height: 26; padding: 0; }
+#page-number { min-width: 40; text-align: center; text-color: $gold-bright; }
+
+/* Kırma kipinde imleç kerpetendir; gösteren nokta çenelerin arasıdır. */
+#break-row { direction: row; align: center; gap: 12; height: 32; }
+#break-button { width: 118; height: 32; pointer-image: "theme:obsidian/assets/pointer-pincers.png"; pointer-hotspot: 5 5; }
+#break-button:selected { image: "theme:obsidian/assets/btn-danger-pressed.png"; }
+#break-button:selected text { text-color: #ffffff; }
+#break-hint { text-color: #f7b7bc; }
+
+#outfit { grow: 1; basis: 0; direction: column; gap: 8; }
+.heading { font-size: 12; text-color: $gold; }
+.heading-line { grow: 1; basis: 0; height: 1; background: $line; }
+#outfit-heading { direction: row; justify: between; align: center; height: 27; padding: 0 0 0 2; }
+#take-all-off-button { height: 25; padding: 0 10; }
+#shown-looks { direction: row; justify: between; height: 134; padding: 9 18; }
+.place { width: 34; direction: column; align: center; gap: 2; }
+.place-column { direction: column; justify: between; height: 116; }
+.place .caption { line-height: 12; }
+#look-weapon { height: 102; }
+#look-body { height: 68; }
+#presets-heading { direction: row; align: center; gap: 10; height: 16; padding: 0 0 0 2; pointer: none; }
+#presets-well { direction: row; gap: 4; height: 110; padding: 7; }
+#presets { grow: 1; basis: 0; height: 100%; }
+.preset { width: 100%; direction: row; align: center; height: 24; padding: 0 5 0 8; radius: 3; }
+.preset:hover { background: #e6c4781c; }
+.preset:pressed { background: $surface-hi; }
+.preset.shown { background: #e6c47826; border-color: $gold-dim; }
+.preset .title { grow: 1; basis: 0; }
+.preset.shown .title { text-color: $gold-bright; }
+.delete { width: 16; height: 16; image: "theme:obsidian/assets/icon-close-normal.png"; opacity: 0.8; }
+.delete:hover { image: "theme:obsidian/assets/icon-close-hover.png"; opacity: 1; }
+.delete:pressed { image: "theme:obsidian/assets/icon-close-pressed.png"; opacity: 1; }
+#preset-scroll-bar { width: 6; height: 100%; radius: 3; background: #0a0d14; }
+#preset-scroll-bar-handle { position: absolute; left: 0; top: 0; width: 6; height: 32; radius: 3; background: #5a4b32; }
+#preset-scroll-bar-handle:hover, #preset-scroll-bar-handle:pressed { background: $gold; }
+#save-row { direction: row; align: center; gap: 6; height: 30; }
+#preset-name { grow: 1; basis: 0; min-width: 0; height: 28; padding: 0 8; image: "theme:obsidian/assets/input-default.png"; frame: 6 6 6 6; font-size: 12; text-align: start center; text-color: $text-bright; caret-color: $gold-bright; }
+#preset-name:focus { image: "theme:obsidian/assets/input-focus.png"; }
+.item-tooltip { position: absolute; }

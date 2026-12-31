@@ -13,6 +13,8 @@ use hyunasf_protocol::wire::WireCodec;
 
 use hyunasf_protocol::wire::FixedCString;
 
+use hyunasf_protocol::wardrobe::LookSlot;
+
 use crate::boot_tables::BootTables;
 use crate::dragon_soul;
 use crate::combat::{Archer, AttackerProfile, DefenderProfile, ElementPercents, HitGain, RaceAttackBonuses, WeaponResists, WeaponStats};
@@ -32,6 +34,7 @@ use crate::map_regions::{MapPlace, is_instance};
 use crate::mounts;
 use crate::party::{EXPERIENCE_ITEM_VNUMS, Leadership, RoleBonuses, SKILL_LEADERSHIP};
 use crate::natural_recovery::{self, Activity, Recoverer};
+use crate::wardrobe::Wardrobe;
 use crate::world::PlayerProgress;
 use hyunasf_protocol::generated::constants::{ADD_CHARACTER_STATE_PARTY, INVENTORY_NORMAL_MAX_NUM, PLAYER_MAX_LEVEL_CONST};
 use crate::item_ids::ItemIdAllocator;
@@ -132,6 +135,10 @@ pub struct PlayerCharacter {
     pub skill_usage: SkillUsage,
     /// The id of the item whose pet is out (see [`crate::pets`]).
     pub(crate) active_pet_item: Option<u32>,
+    /// The looks the player collected and chose; `None` until the db service delivered them.
+    pub(crate) wardrobe: Option<Wardrobe>,
+    /// The animal the wardrobe shows in the place of the mount (refreshed with the gear).
+    pub(crate) mount_look: Option<u32>,
     /// What the worn gear adds to the points (refreshed whenever the equipment changes).
     gear: GearStats,
     /// Seconds the working dragon soul stones were worn since their time was last written down, by wear cell.
@@ -158,7 +165,7 @@ struct GearStats {
 
 impl PlayerCharacter {
     pub fn new(vid: u32, table: PlayerTable, empire: u8) -> Self {
-        let mut character = Self { vid, table, empire, play_time_checkpoint: Instant::now(), inventory: Inventory::default(), gm_level: GmLevel::PLAYER, vitals: Arc::new(Vitals::new(0, 1)), hit_point_recovery: 0, spell_point_recovery: 0, affects: AffectList::default(), quests: PlayerQuests::default(), skill_usage: SkillUsage::default(), active_pet_item: None, gear: GearStats::default(), stone_clocks: Default::default(), sorted_at: None, party: None, is_warping: false };
+        let mut character = Self { vid, table, empire, play_time_checkpoint: Instant::now(), inventory: Inventory::default(), gm_level: GmLevel::PLAYER, vitals: Arc::new(Vitals::new(0, 1)), hit_point_recovery: 0, spell_point_recovery: 0, affects: AffectList::default(), quests: PlayerQuests::default(), skill_usage: SkillUsage::default(), active_pet_item: None, wardrobe: None, mount_look: None, gear: GearStats::default(), stone_clocks: Default::default(), sorted_at: None, party: None, is_warping: false };
         // A character saved with no hit points (or never played) starts with full health.
         let maximum = character.max_hit_points();
         let stored = i64::from(character.table.hp);
@@ -205,6 +212,14 @@ impl PlayerCharacter {
     /// The job number as the database keeps it (0 warrior ... 3 shaman, +4 for the second class).
     pub fn job_index(&self) -> u16 {
         self.table.job
+    }
+
+    /// Original `ChangeSex`: the character becomes the same class in the other sex. Returns whether it did (a wolfman stays
+    /// one). The client shows the new body from the next login on, as the quest tells the player.
+    pub fn change_sex(&mut self) -> bool {
+        let before = self.table.job;
+        self.table.job = equipment::race_of_other_sex(before);
+        self.table.job != before
     }
 
     /// `/resetalldata`: the character becomes the one it was when created (`fresh` is that table). Everything it
@@ -976,9 +991,9 @@ impl PlayerCharacter {
         // bare for a moment. The client only detaches the old weapon when it sees the model without it: without this
         // step an assassin that swaps a dagger for a bow keeps the dagger in the other hand.
         // For the same reason a rider that changes mounts is on foot in between.
-        let mount_before = self.mount_vnum();
+        let mount_before = self.shown_mount_vnum();
         let points_before = self.points_packet().to_wire_bytes();
-        let looked_bare = previous.is_some() && (self.refresh_parts(tables) || self.mount_vnum() != mount_before);
+        let looked_bare = previous.is_some() && (self.refresh_parts(tables) || self.shown_mount_vnum() != mount_before);
         let mut moved = moved;
         (moved.window, moved.pos) = worn_slot;
         mounts::forget_walking_beside(&mut moved, worn_slot);
@@ -1228,12 +1243,12 @@ impl PlayerCharacter {
 
     /// The same when the points moved before already; `points_before` is what the client was told last.
     pub(crate) fn finish_equipment_change_since(&mut self, mut change: ItemChange, points_before: &[u8], tables: Option<&BootTables>) -> ItemChange {
-        let (look_before, mount_before) = (self.update_packet().to_wire_bytes(), self.mount_vnum());
+        let (look_before, mount_before) = (self.update_packet().to_wire_bytes(), self.shown_mount_vnum());
         self.refresh_parts(tables);
         if self.update_packet().to_wire_bytes() != look_before {
             change.packets.push(self.look_since(mount_before));
             change.appearance_changed = true;
-            change.mount_changed = self.mount_vnum() != mount_before;
+            change.mount_changed = self.shown_mount_vnum() != mount_before;
         }
         // The gear moves points (speed, attack, defense, ...): when it did, the client gets them all again.
         let points = self.points_packet().to_wire_bytes();
@@ -1279,13 +1294,29 @@ impl PlayerCharacter {
             costume_sash: worn(equipment::WEAR_COSTUME_SASH),
             costume_weapon: worn(equipment::WEAR_COSTUME_WEAPON),
         };
+        // The looks of the wardrobe go over what is really worn; the bonuses below know nothing of them.
+        let race = self.job_index();
+        let wardrobe = self.wardrobe.as_ref().zip(tables);
+        let look = wardrobe.map_or(look, |(wardrobe, tables)| wardrobe.dress(look, race, tables));
+        let mount_look = wardrobe.and_then(|(wardrobe, tables)| wardrobe.shown_animal(LookSlot::Mount, race, tables));
         let parts = equipment::visible_parts(&look, u32::from(self.table.part_base), self.table.parts[2]);
         let changed = parts != self.table.parts;
         self.table.parts = parts;
-        let listed = equipment::ListedCostumes { body: self.table.costume_armor, hair: self.table.costume_hair, weapon: self.table.costume_weapon }.after_wearing(&look);
+        let listed = equipment::ListedCostumes { body: self.table.costume_armor, hair: self.table.costume_hair, weapon: self.table.costume_weapon };
+        let listed = self.wardrobe.as_ref().map_or(listed, |wardrobe| wardrobe.without_looks(listed)).after_wearing(&look);
+        self.mount_look = mount_look;
         (self.table.costume_armor, self.table.costume_hair, self.table.costume_weapon) = (listed.body, listed.hair, listed.weapon);
         self.gear = self.worn_gear(tables);
         changed
+    }
+
+    /// Takes the costumes that `leaves` names out of the character list.
+    pub(crate) fn unlist_costumes(&mut self, leaves: impl Fn(u32) -> bool) {
+        for listed in [&mut self.table.costume_armor, &mut self.table.costume_hair, &mut self.table.costume_weapon] {
+            if leaves(*listed) {
+                *listed = 0;
+            }
+        }
     }
 
     /// The worn items arrive after the character itself (login): the look and the points follow them. The health
@@ -1373,6 +1404,15 @@ impl PlayerCharacter {
         self.mount_vnum() != 0
     }
 
+    /// The animal everybody sees the character on, 0 on foot: that of its mount, or the one the wardrobe shows in its
+    /// place. Only for the eyes: what the mount does goes by [`Self::mount_vnum`].
+    pub fn shown_mount_vnum(&self) -> u32 {
+        match self.mount_vnum() {
+            0 => 0,
+            own => self.mount_look.unwrap_or(own),
+        }
+    }
+
     /// Gets on the first mount on the ordinary inventory pages (original `do_ride`). `None` when there is none. A
     /// mount the character may not ride yet ends the search with its refusal, like in the original.
     pub fn ride_carried_mount(&mut self, tables: Option<&BootTables>) -> Option<ItemChange> {
@@ -1386,7 +1426,7 @@ impl PlayerCharacter {
     /// The packets that show the current look to somebody who last saw the character on `mount_before`: an update, or
     /// the whole appearance when the mount is another one (see [`ItemChange::mount_changed`]).
     fn look_since(&self, mount_before: u32) -> Vec<u8> {
-        if self.mount_vnum() == mount_before { self.update_packet().to_wire_bytes() } else { self.appearance_packets() }
+        if self.shown_mount_vnum() == mount_before { self.update_packet().to_wire_bytes() } else { self.appearance_packets() }
     }
 
     /// What this character brings to a melee hit. `None` when it cannot strike in melee: it holds a bow (original
@@ -2476,7 +2516,7 @@ impl PlayerCharacter {
             level: u32::from(self.table.level),
             alignment: self.table.alignment.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
             pk_mode: self.pk_mode(),
-            mount_vnum: self.mount_vnum(),
+            mount_vnum: self.shown_mount_vnum(),
             ..CharacterAdditionalInfo::default()
         }
     }
@@ -2492,7 +2532,7 @@ impl PlayerCharacter {
             alignment: self.table.alignment.clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16,
             affect_flag: self.affect_flags(),
             pk_mode: self.pk_mode(),
-            mount_vnum: self.mount_vnum(),
+            mount_vnum: self.shown_mount_vnum(),
             state_flag: self.state_flag(),
             ..CharacterUpdate::default()
         }

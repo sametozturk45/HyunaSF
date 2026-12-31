@@ -46,6 +46,7 @@ use super::screens::ThemedScreen;
 use super::server_list::ServerList;
 use super::shop::{TradeMode, has_walked_away, refusal_text_key, sale_price_lines};
 use super::storage::{StorageCommand, closing_line};
+use super::wardrobe::{BREAKING_HINT_TEXT, UNKNOWN_WARDROBE_TEXT, WardrobeNotice, WardrobeWish, refusal_text};
 use super::trade::{LayingRefusal, OFFERED_ITEM_TEXT, OfferedItem, PARTNER_IS_BUSY_TEXT, PARTNER_TOO_FAR_TEXT, Trade, currency_name, is_within_reach, too_little_text};
 use super::screens::alchemy_items::AlchemyItems;
 use super::screens::dragon_soul_question::{DragonSoulQuestion, StoneMove, StoneQuestionKind};
@@ -71,6 +72,8 @@ use super::screens::chest_screen::ChestScreen;
 use super::screens::shop_question::{Deal, DealTerms, ShopQuestion};
 use super::screens::shop_screen::{ShopRequest, ShopScreen};
 use super::screens::storage_windows::{StorageOrder, StorageWindows};
+use super::screens::wardrobe_question::WardrobeQuestion;
+use super::screens::wardrobe_screen::{WardrobeRequest, WardrobeScreen};
 use super::screens::target_screen::{TargetRequest, TargetScreen};
 use super::screens::task_bar_screen::{TaskBarGauges, TaskBarRequest, TaskBarScreen};
 use super::screens::trade_money_question::TradeMoneyQuestion;
@@ -133,6 +136,8 @@ const DRAGON_SOUL_KEY: KeyCode = KeyCode::KeyO;
 /// With a Control key held: gets on the mount the character carries, or off the one it rides (`__PressGKey`).
 const RIDE_KEY: KeyCode = KeyCode::KeyG;
 const RIDE_COMMAND: &str = "/ride";
+/// Shows and hides the wardrobe, which the old client does not have; `U` did nothing there.
+const WARDROBE_KEY: KeyCode = KeyCode::KeyU;
 /// Shows and hides the character window.
 const CHARACTER_KEY: KeyCode = KeyCode::KeyC;
 /// Shows and hides the area map (the large picture of the whole map).
@@ -288,6 +293,9 @@ pub struct GameClient {
     storages: Option<StorageWindows>,
     /// What is in a chest of the bag and how many of them are to be opened; `None` like the inventory.
     chest: Option<ChestScreen>,
+    /// The looks the player keeps, and the question before a costume is broken for them; `None` like the inventory.
+    wardrobe: Option<WardrobeScreen>,
+    wardrobe_question: Option<WardrobeQuestion>,
     /// Where the character stood when the open shop opened; `None` while the server holds no shop open for it.
     shop_opened_at: Option<Vec2>,
     /// The board that shows whom the played character has selected.
@@ -374,6 +382,8 @@ impl GameClient {
         let party_question = PartyQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let storages = StorageWindows::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let chest = ChestScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let wardrobe = WardrobeScreen::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
+        let wardrobe_question = WardrobeQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let shop_question = ShopQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let item_drop_question = ItemDropQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
         let item_split_question = ItemSplitQuestion::open(&mut interface).map_err(|error| scene.problems.push(format!("{error:#}"))).ok();
@@ -427,6 +437,8 @@ impl GameClient {
             party_question,
             storages,
             chest,
+            wardrobe,
+            wardrobe_question,
             shop_opened_at: None,
             item_drop_question,
             item_split_question,
@@ -688,6 +700,9 @@ impl GameClient {
         if self.chest.is_none() {
             self.chest = ChestScreen::open(&mut self.interface).ok();
         }
+        if self.wardrobe_question.is_none() {
+            self.wardrobe_question = WardrobeQuestion::open(&mut self.interface).ok();
+        }
         if self.item_drop_question.is_none() {
             self.item_drop_question = ItemDropQuestion::open(&mut self.interface).ok();
         }
@@ -716,7 +731,9 @@ impl GameClient {
         // A screen opened only now knows no items yet.
         self.shown_items_revision = None;
         self.shown_sheets = None;
-        let screens: [Option<&dyn ThemedScreen>; 29] = [
+        let screens: [Option<&dyn ThemedScreen>; 31] = [
+            self.wardrobe.as_ref().map(|screen| screen as &dyn ThemedScreen),
+            self.wardrobe_question.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.chest.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.storages.as_ref().map(|screen| screen as &dyn ThemedScreen),
             self.party.as_ref().map(|screen| screen as &dyn ThemedScreen),
@@ -822,6 +839,10 @@ impl GameClient {
     fn handle_interface_events(&mut self) {
         for event in self.interface.desktop.take_events() {
             let Some(event) = self.without_look_into_chest(event) else { continue };
+            // While a costume is to be broken nothing else is done with the items.
+            if self.handle_wardrobe_event(&event) {
+                continue;
+            }
             // An item carried into or out of the shop or a storage or onto the table of a trade, or chosen for one of them, is
             // not the item windows' business.
             if self.handle_storage_event(&event) || self.handle_shop_event(&event) || self.handle_trade_event(&event) {
@@ -855,6 +876,7 @@ impl GameClient {
                     }
                 }
                 Some(InventoryRequest::ToggleWiki) => self.toggle_wiki(),
+                Some(InventoryRequest::ToggleWardrobe) => self.toggle_wardrobe(),
                 None => {}
             }
             if let Some(order) = self.chest.as_mut().and_then(|chest| chest.handle_event(&mut self.interface, &event)) {
@@ -1155,6 +1177,144 @@ impl GameClient {
     /// The chest window in one line, for runs without a window.
     pub fn chest_summary(&self) -> String {
         self.chest.as_ref().map_or_else(|| "ekran okunamadı".to_owned(), ChestScreen::summary)
+    }
+
+    /// Shows the wardrobe when it is hidden, hides it when it is shown.
+    pub fn toggle_wardrobe(&mut self) {
+        if let Some(wardrobe) = &mut self.wardrobe {
+            wardrobe.toggle(&mut self.interface);
+        }
+    }
+
+    /// The server said something about the wardrobe.
+    fn wardrobe_noticed(&mut self, notice: &WardrobeNotice) {
+        let unknown = self.wardrobe.as_mut().map(|wardrobe| wardrobe.apply(&mut self.interface, notice, |vnum| self.scene.costume_traits(vnum))).unwrap_or_default();
+        for vnum in unknown {
+            self.scene.note_problem(format!("gardırop: {vnum} gösterilemiyor, eşya tablolarında bir kostüm olarak yok"));
+        }
+        match notice {
+            WardrobeNotice::Added(vnum) => self.tell(format!("{} gardırobuna eklendi.", self.scene.item_name(*vnum))),
+            WardrobeNotice::Refused(reason) => self.show_popup(&refusal_text(reason)),
+            WardrobeNotice::Unreadable(line) => self.scene.note_problem(format!("gardırop: sunucunun satırı okunamadı: {line}")),
+            _ => {}
+        }
+    }
+
+    /// Hands something the user did to the wardrobe. Returns whether it was the wardrobe's: while a costume is to be
+    /// broken everything that is done with an item is.
+    fn handle_wardrobe_event(&mut self, event: &InterfaceEvent) -> bool {
+        if let Some(costume) = self.wardrobe_question.as_mut().and_then(|question| question.handle_event(&mut self.interface, event)) {
+            self.ask_wardrobe(WardrobeWish::Break { cell: costume.cell, vnum: costume.vnum });
+            return true;
+        }
+        if let Some(request) = self.wardrobe.as_mut().and_then(|wardrobe| wardrobe.handle_event(&mut self.interface, event)) {
+            self.act_on_wardrobe(request);
+            return true;
+        }
+        let is_about_an_item = matches!(event, InterfaceEvent::ItemUsed(_) | InterfaceEvent::ItemLookRequested(_) | InterfaceEvent::ItemMoved { .. } | InterfaceEvent::ItemDroppedOutside { .. } | InterfaceEvent::ItemSplitRequested(_));
+        is_about_an_item && self.is_breaking_costumes()
+    }
+
+    fn act_on_wardrobe(&mut self, request: WardrobeRequest) {
+        match request {
+            WardrobeRequest::Ask(wish) => self.ask_wardrobe(wish),
+            WardrobeRequest::Tell(text) => self.show_popup(text),
+            WardrobeRequest::ChooseCostume => {
+                self.tell(BREAKING_HINT_TEXT.to_owned());
+                // The costumes lie in the special inventory, the pets in the bag.
+                if !self.is_inventory_shown() && self.shown_special_inventory_page().is_none() {
+                    self.toggle_inventory();
+                    self.toggle_special_inventory();
+                }
+            }
+        }
+    }
+
+    /// Asks the server for something of the wardrobe; it answers with command lines.
+    fn ask_wardrobe(&mut self, wish: WardrobeWish) {
+        let offered_places = self.offered_places();
+        if let WardrobeWish::Break { cell, .. } = wish
+            && offered_places.contains(&ItemPlace { window: INVENTORY as u8, cell })
+        {
+            return self.tell(OFFERED_ITEM_TEXT.to_owned());
+        }
+        if !self.wardrobe.as_ref().is_some_and(|wardrobe| wardrobe.wardrobe().is_known()) {
+            return self.show_popup(UNKNOWN_WARDROBE_TEXT);
+        }
+        if let Some(line) = wish.line() {
+            self.say(line);
+        }
+    }
+
+    /// Whether the pointer is the pincers: the next costume clicked is to be broken.
+    fn is_breaking_costumes(&self) -> bool {
+        self.wardrobe.as_ref().is_some_and(WardrobeScreen::is_breaking)
+    }
+
+    /// Puts the pincers away. Returns whether they were out. An open question is answered first.
+    fn stop_breaking_costumes(&mut self) -> bool {
+        if self.wardrobe_question.as_ref().is_some_and(|question| question.asked_costume().is_some()) {
+            return false;
+        }
+        let was_breaking = self.is_breaking_costumes();
+        if let Some(wardrobe) = &mut self.wardrobe {
+            wardrobe.set_breaking(&mut self.interface, false);
+        }
+        was_breaking
+    }
+
+    /// The item in `cell` of the inventory window was clicked with the pincers: the player is asked whether it is to be
+    /// broken, or told why it is not.
+    fn ask_to_break(&mut self, cell: u16) {
+        let Some(item) = self.questioned_item(cell) else { return };
+        let (traits, race) = (self.scene.costume_traits(item.vnum), self.scene.wardrobe_wearer().race);
+        let Some(wardrobe) = self.wardrobe.as_ref().map(WardrobeScreen::wardrobe) else { return };
+        if let Some(reason) = wardrobe.reason_not_to_break(item.vnum, traits.as_ref(), is_worn_cell(cell), race) {
+            return self.show_popup(reason);
+        }
+        let name = self.scene.item_name(item.vnum);
+        if let Some(question) = &mut self.wardrobe_question {
+            question.ask(&mut self.interface, item, &name);
+        }
+    }
+
+    /// Keeps the wardrobe up to date: an item picked up with the pincers, or in the wardrobe, is chosen, not carried.
+    fn update_wardrobe(&mut self) {
+        let wearer = self.scene.wardrobe_wearer();
+        if let Some(request) = self.wardrobe.as_mut().and_then(|wardrobe| wardrobe.update(&mut self.interface, wearer)) {
+            self.act_on_wardrobe(request);
+        }
+        if !self.is_breaking_costumes() {
+            return;
+        }
+        if let Some(from) = self.interface.desktop.carried_item().map(|carried| carried.from) {
+            self.interface.desktop.let_go_of_carried_item();
+            if let Some(place) = self.inventory_place_at(from) {
+                self.ask_to_break(place.cell);
+            }
+        }
+    }
+
+    /// The character leaves: the server tells what is in the wardrobe anew.
+    fn wardrobe_is_over(&mut self) {
+        if let Some(wardrobe) = &mut self.wardrobe {
+            wardrobe.withdraw(&mut self.interface);
+        }
+        if let Some(question) = &mut self.wardrobe_question {
+            question.withdraw(&mut self.interface);
+        }
+    }
+
+    /// Whether the interface draws the pointer itself; the window hides its own one meanwhile.
+    pub fn draws_pointer(&self) -> bool {
+        self.screen == Screen::Playing && self.interface.desktop.draws_pointer()
+    }
+
+    /// The wardrobe in one line, for runs without a window.
+    pub fn wardrobe_summary(&self) -> String {
+        let wardrobe = self.wardrobe.as_ref().map_or_else(|| "ekran okunamadı".to_owned(), |wardrobe| wardrobe.summary(&self.interface));
+        let question = self.wardrobe_question.as_ref().and_then(WardrobeQuestion::message).map_or_else(String::new, |message| format!(" · soru: {}", message.replace('\n', " / ")));
+        format!("{wardrobe}{question}")
     }
 
     /// Asks the selected player for a trade (`TargetBoard.OnExchange`). The windows of both open when the server says so.
@@ -1885,6 +2045,11 @@ impl GameClient {
         {
             question.withdraw(&mut self.interface);
         }
+        if self.wardrobe_question.as_ref().and_then(WardrobeQuestion::asked_costume).is_some_and(|asked| is_outdated(self, asked))
+            && let Some(question) = &mut self.wardrobe_question
+        {
+            question.withdraw(&mut self.interface);
+        }
         if self.item_split_question.as_ref().and_then(ItemSplitQuestion::asked_item).is_some_and(|asked| is_outdated(self, asked))
             && let Some(question) = &mut self.item_split_question
         {
@@ -2140,6 +2305,7 @@ impl GameClient {
         self.shop_is_over();
         self.storages_are_over();
         self.chest_is_over();
+        self.wardrobe_is_over();
         self.trade_is_over();
         self.withdraw_party_question();
         self.leave_chat();
@@ -2208,6 +2374,9 @@ impl GameClient {
                     if let Some(command) = PartyCommand::parse(&message.text) {
                         return self.party_command_came(command);
                     }
+                    if let Some(notice) = WardrobeNotice::parse(&message.text) {
+                        return self.wardrobe_noticed(&notice);
+                    }
                     if let Some(command) = StorageCommand::parse(&message.text) {
                         if let Some(storages) = &mut self.storages {
                             storages.obey(&mut self.interface, command);
@@ -2227,6 +2396,7 @@ impl GameClient {
                 self.shop_is_over();
                 self.storages_are_over();
                 self.chest_is_over();
+                self.wardrobe_is_over();
                 self.trade_is_over();
                 self.withdraw_party_question();
                 let character_name = self.scene.state.player().map_or_else(String::new, |player| player.name.clone());
@@ -2267,6 +2437,7 @@ impl GameClient {
         }
         self.follow_theme_files(elapsed_seconds);
         self.handle_interface_events();
+        self.update_wardrobe();
         self.update_shop();
         self.update_storages();
         self.update_chest();
@@ -2445,6 +2616,7 @@ impl GameClient {
                         chat.start_typing(&mut self.interface);
                     }
                 }
+                KeyCode::Escape if self.stop_breaking_costumes() => {}
                 // The interface first: a carried item is let go, else the topmost window closes.
                 KeyCode::Escape if self.interface.desktop.escape_pressed() => {}
                 KeyCode::Escape => self.clear_target(),
@@ -2460,6 +2632,7 @@ impl GameClient {
                 SPECIAL_INVENTORY_KEY => self.toggle_special_inventory(),
                 DRAGON_SOUL_KEY if is_control_held => self.toggle_dragon_soul_deck(),
                 DRAGON_SOUL_KEY => self.toggle_dragon_soul(),
+                WARDROBE_KEY => self.toggle_wardrobe(),
                 CHARACTER_KEY => self.toggle_character(),
                 AREA_MAP_KEY => self.toggle_area_map(),
                 NEXT_THEME_KEY => self.switch_to_next_theme(),
@@ -2524,6 +2697,10 @@ impl GameClient {
     }
 
     pub fn mouse_button_changed(&mut self, button: MouseButton, pressed: bool) {
+        // The right button puts the pincers away and does nothing else.
+        if pressed && button == MouseButton::Right && self.stop_breaking_costumes() {
+            return;
+        }
         if self.interface_takes_button(button, pressed) {
             return;
         }

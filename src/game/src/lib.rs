@@ -79,6 +79,7 @@ pub mod service_context;
 pub mod spawn_rules;
 pub mod variable_packets;
 pub mod vitals;
+pub mod wardrobe;
 pub mod whisper;
 pub mod world;
 pub mod world_population;

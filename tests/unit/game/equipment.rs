@@ -30,6 +30,17 @@ fn the_job_and_the_sex_of_the_wearer_decide() {
 }
 
 #[test]
+fn the_other_sex_is_the_same_class() {
+    for race in 0..8 {
+        let other = race_of_other_sex(race);
+        assert_eq!(CharacterJob::from_race(other), CharacterJob::from_race(race), "{race}");
+        assert_ne!(is_male(other), is_male(race), "{race}");
+        assert_eq!(race_of_other_sex(other), race);
+    }
+    assert_eq!((race_of_other_sex(8), race_of_other_sex(200)), (8, 200), "a wolfman stays one");
+}
+
+#[test]
 fn level_and_attribute_limits_are_checked() {
     let limited = |kind: u32, value: i32| ItemTable { limits: [ItemLimit { kind: kind as u8, value }, ItemLimit::default()], ..dagger() };
     assert_eq!(check_wearable(&limited(LIMIT_LEVEL, 11), &assassin()), Err(WearRefusal::Level));

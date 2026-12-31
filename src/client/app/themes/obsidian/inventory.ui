@@ -4,6 +4,7 @@ window#inventory.window {
         text#title.window-title "@INVENTORY_TITLE"
         panel#header-buttons {
             button#sort-button { tooltip "Otomatik düzenle" }
+            button#wardrobe-button { image.hanger  tooltip "Gardırop" }
             button#wiki-button { tooltip "Wiki" }
             button#close.close-button { tooltip "@UI_CLOSE" }
         }

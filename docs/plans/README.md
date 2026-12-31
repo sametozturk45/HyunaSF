@@ -12,6 +12,7 @@ bölünmemiş alanları kapsar. Her plan, ilgili ajanların okuyup kendi başlar
 | [apply-random.md](apply-random.md) | Rastgele temel efsun (`APPLY_RANDOM`): Yılan silah / zırh / eldivenleri, Yohara eldiven / takı / tılsım / kalkan / kemerleri; eksik efsun tipleri (2026-12-21) | Files Geliştirici + DB Admin + Tool Geliştirici + Client Geliştirici |
 | [weapon-elements.md](weapon-elements.md) | Silaha element basma (2026-12-27) | Files Geliştirici + DB Admin + Tool Geliştirici + Client Geliştirici |
 | [dungeons.md](dungeons.md) | Zindanlar ve ayrı harita örnekleri: tasarım onaylandı (2026-12-30) | Files Geliştirici + Client Geliştirici |
+| [wardrobe-system.md](wardrobe-system.md) | Gardırop: kostüm kırıp görünümünü saklama, yalnız görüntü olarak kuşanma, şablonlar; istemci (U22) ve sunucu (F4.42) yazıldı, kurallar kullanıcıyla kesinleşti (2026-12-31) | Files Geliştirici + Client Geliştirici + Arayüz Tasarımcısı |
 | [remaining-systems.md](remaining-systems.md) | Zindanlar, binek, evcil hayvan, ejderha taşı, kuşak, PvP, savaş haritaları, etkinlikler ve diğer taşınmamış sistemler | Files Geliştirici + Client Geliştirici |
 
 ## Başlamadan önce: neredeyiz?

@@ -1,6 +1,6 @@
 # İlerleme ve kararlar
 
-Son güncelleme: 2026-12-30 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
+Son güncelleme: 2026-12-31 (aşağıdaki "SON DURUM" başlıkları; faz tabloları 2026-11-28 tarihlidir).
 
 ## Faz durumu
 
@@ -1360,6 +1360,74 @@ canlıda test hesabıyla, başsız: oyuna girip çıkınca seçme ekranı giyili
 fare; canlıda silme; clippy ve workspace testleri koşulmadı (Rust koduna dokunulmadı). Temalar diskten okunur, release client yeniden kurulmadı. **Bulgu:** ComfyUI varsayılan ayarla Flux yüklerken makinenin belleğini
 tüketti (18:06'da çekirdek ComfyUI'yi ve bir tarayıcı sürecini kapattı). Çalışan yol: bellek sınırı (`systemd-run --user -p MemoryMax=16G -p MemorySwapMax=3G`), `start-rocm.sh --fp8_e4m3fn-text-enc
 --disable-pinned-memory --fast-disk` ve `VAEDecodeTiled`; resim başına yaklaşık 18 saniye. **Kullanıcıdan bekleyenler:** on beş görselin ve iki yerleşimin onayı.
+
+**2026-12-31 (F4.41 gardırop, Client Geliştirici, commit'lenmedi):** kullanıcının indirdiği kostüm arşivlerindeki her yeni görünüm oyunda: 1877 eşya (kıyafet, saç, silah, kanat, binek, hayvan) ve 146 mob. Rust client artık
+kıyafetin ve kanadın parıltısını, yalnız efektten oluşan kanat ve silahları da çiziyor. Ayrıntı ve eklenemeyenler: `docs/game/phase4-game-service.md` F4.41; numaralar: `docs/game/wardrobe.md`; parıltı: `docs/client/game.md` "Ekipman parıltısı".
+Doğrulama: clippy sıfır uyarı, workspace testleri 3036 yeşil, 70 atlandı; `test-db.sh` yeşil; iki kural bozuldu, testler yakaladı; canlıda erkek surada iki set, iki binek, bir hayvan. **Doğrulanmadı:** öbür sınıflar ve kadın
+karakterler canlıda, kalan setler tek tek, gerçek pencere, kare hızı ve bellek. Release client ve yığın (channel-1) yeniden kuruldu. **Bulgu:** yeni silah modellerinin bir kısmında normali sıfır köşeler var (çizim düzgün);
+`tools/hyunasf-tools/tests/granny_real_data.rs` örneklemesi bunlara denk gelirse kırılır (şimdi yeşil). **Kullanıcıdan bekleyenler:** arşivin izin notu yüzünden paketlerin herkese açık depoya girip girmeyeceği; eşyaların nasıl elde edileceği ve efsunları.
+
+**2026-12-31 (Araçlar: normali eksik modeller, commit'lenmedi):** F4.41'deki bulgu kapandı: `granny_real_data.rs` normal denetimi tam sıfır normalleri "normali yok" sayar, sıfır olmayanların en az %90'ının birim uzunlukta
+olmasını ister; köşesi olup hiç normali olmayan mesh hatadır. Doğrulama: bütün eşya ve mob modelleri tarandı (2619 model, 6396 mesh): eski kurala 63 mesh takılıyordu, yeni kurala takılan yok, normallerinin hepsi sıfır olan mesh yok;
+`granny_real_data` 7 test yeşil, clippy sıfır uyarı. **Doğrulanmadı:** workspace testlerinin tamamı koşulmadı (yalnız bu test dosyası değişti).
+
+**2026-12-31 (U22 gardırop sistemi, istemci, commit'lenmedi):** kullanıcı isteği: kostüm kırılıp görünümü kalıcı saklanır, saklanan görünüm bonus vermeden kuşanılır, şablon olarak kaydedilir. İstemci yazıldı (`U`, envanter düğmesi, kerpeten imleci,
+kırma sorusu, `modern` ve `classic` temalar; arayüz kitine `pointer-image` / `pointer-hotspot`). **Sunucu dilimi (F4.42) yok: şimdi hiçbir kostüm kırılmaz**, pencere sunucuyu bekler. Tasarım, sözleşme, varsayımlar: `docs/plans/wardrobe-system.md`; ekran: `docs/client/ui.md` "Gardırop (U22)".
+Doğrulama: clippy sıfır uyarı; workspace testleri 3059 yeşil, 70 atlandı, 1 kırmızı (tema sözleşmesi: `neo` / `obsidian` `wardrobe` dosyaları bekleniyor; oyunda `modern`den ödünç alınır); canlıda başsız pencere, kerpeten, soru, iki ret, vazgeçme. **Doğrulanmadı:** kırma / kuşanma / şablon gerçek
+sunucuyla, gerçek pencerede fare. Release client yeniden kuruldu, yığına dokunulmadı. **Kullanıcıdan bekleyenler:** plandaki varsayımlar (hesaba mı karaktere mi, süreli kostüm, kanat, hayvansız görünüm).
+
+**2026-12-31 (Araçlar: klasik envanterde gardırop düğmesi, commit'lenmedi):** U22'nin açık maddesi kapandı: `wardrobe-button` klasik envanterde özel envanter düğmesinin hemen altında (0, 160; resimler `ui/game/taskbar/costume_button_01..03.tga`), ad tablosundan
+(`classic-theme-names.json`, `additional_parts` + `state_rules`) üretildi. Doğrulama: üretimin önceki ve sonraki çıktısında 136 ekrandan yalnız `inventory` değişti; önizleme 2x (temel ve kostüm sayfası, ipucu), 0 uyarı; başsız oyunda (`classic`, test hesabı) tıklama pencereyi açtı (`gardırop: açık`);
+clippy sıfır uyarı; workspace testleri 3059 yeşil, 70 atlandı, 1 kırmızı (`neo` / `obsidian` `wardrobe` dosyaları bekleniyor). `themes/classic/wardrobe.{ui,css}` elle yazılmıştır, üretici karşılaştırması onu atlar. **Doğrulanmadı:** gerçek pencerede fare. Release client'ın yeniden kurulması gerekmedi (temayı klasörden okur).
+
+**2026-12-31 (U22 tema: `neo` ve `obsidian` gardırop, Arayüz Tasarımcısı, commit'lenmedi):** iki temanın `wardrobe` dosyaları, kerpeten imleçleri, envanterde gardırop düğmesi; `question` metni satır satır ortalanıyor. Ayrıntı: `docs/client/ui.md` "Gardırop (U22)".
+Doğrulama: `cargo test -p hyunasf-app --lib` 711 yeşil (tema sözleşmesi kapandı); önizleme üç ölçekte; canlıda başsız iki temada pencere ve kerpeten. **Doğrulanmadı:** dolu gardırop gerçek sunucuyla (F4.42), gerçek pencerede fare; clippy ve workspace testleri koşulmadı
+(Rust koduna dokunulmadı). Temalar diskten okunur, release client yeniden kurulmadı. **Bulgu (Client Geliştirici):** resim olan `item-mark` yüksek eşyada yalnız üst hücreye çizilir (`ui/src/paint.rs`). **Kullanıcıdan bekleyenler:** iki yerleşimin ve kerpetenin onayı.
+
+**2026-12-31 (F4.42 gardırop, sunucu, Files Geliştirici, commit'lenmedi):** gardırop çalışıyor: kostüm kırılıp görünümü hesaba geçiyor, seçilen görünüm bonus vermeden kuşanılıyor (kıyafet, saç, kanat, her silah türü, binek, hayvan), en çok 10 şablon saklanıyor.
+Kırma tek SQL işlemidir; kopmada ya eşya ya görünüm kalır. Ayrıntı: `docs/game/phase4-game-service.md` F4.42; varsayımlar: `docs/plans/wardrobe-system.md`. Yeni betik `60_wardrobe.sql` çalışan hacme uygulandı. Doğrulama: clippy sıfır uyarı; workspace testleri 3082
+yeşil, 73 atlandı; `tools/test-db.sh` yeşil; canlıda test hesabıyla başsız: kıyafet, saç ve binek kostümü kırıldı, görünümler ve `Kış şöleni` şablonu yeniden girişte geri geldi, saldırı ve savunma değişmedi, veritabanında kırılan eşya kalmadı. Yığın (`channel-1`) ve release client
+yenilendi. **Doğrulanmadı:** canlıda silah, binek ve hayvan görünümünün çizimi, karakter seçme ekranı ve ikinci bir oyuncunun gözünden görünüm (testlerde geçti); gerçek pencerede kerpeten; Wine client'ı. **Not:** kurallar
+aşağıdaki paragrafta kesinleşti.
+
+**2026-12-31 (F4.42 gardırop kararları, sunucu, Files Geliştirici, commit'lenmedi):** kullanıcı kararları uygulandı: koleksiyon karakterindir ve karakterle silinir; başka cinsiyetin kostümü kırılamaz (başka sınıfınki kırılır); en çok 20 şablon; cinsiyet değişince
+gardırop boşalır ve bu önceden söylenir. Cinsiyet değişimi (71048, `pc.change_sex`) bunun için taşındı; quest'e ve `translate.lua`'ya uyarı satırı eklendi, quest ağacı yeniden derlendi. Ayrıntı: `docs/game/phase4-game-service.md` F4.42; kurallar: `docs/plans/wardrobe-system.md`.
+Doğrulama: clippy sıfır uyarı; workspace testleri 3086 yeşil, 74 atlandı; `tools/test-db.sh` yeşil; canlıda test hesabıyla başsız uyarı, değişim, boş gardırop ve yeniden giriş. Çalışan hacmin tablosu taşındı (görünümler onları kıran karakterde kaldı), yığın (`channel-1`)
+ve release client yenilendi. **Doğrulanmadı:** canlıda başka cinsiyetten kostümün reddi, karakter silme ve 20 şablon (testlerde geçti); gerçek pencere; Wine client'ı. **Kullanıcıdan bekleyenler:** cinsiyet değişince takılı gerçek kostüm ne olsun (şimdi orijinaldeki gibi
+takılı kalıyor; saç kostümü öteki cinsiyette çizilemeyebiliyor).
+
+**2026-12-31 (U22 kesinleşen kurallar, istemci, commit'lenmedi):** başka cinsiyetin kostümü için kırma sorusu artık açılmaz, "Başka cinsiyetin kostümü kırılamaz." denir; başka sınıfınki kırılabilir. Kırmama nedenleri tek saf fonksiyonda (`Wardrobe::reason_not_to_break`). Ayrıntı: `docs/client/ui.md` "Gardırop (U22)".
+Doğrulama: clippy sıfır uyarı; workspace testleri 3089 yeşil, 74 atlandı; 20 şablon dört temada testte tekerlekle ve önizlemede sonuna kadar kaydırıldı; canlıda test hesabıyla başsız: kadın karakterde erkek kıyafetinin reddi, iki cinsiyete uygun kıyafette soru. **Doğrulanmadı:** 20 şablon gerçek sunucuyla,
+başka sınıfın kostümü canlıda, gerçek pencerede fare. Release client yenilendi, yığına dokunulmadı. **Bulgu:** `modern` özel envanterde iki hücrelik eşyanın hücre çizgisine denk gelen tıklama eşyaya ulaşmıyor gibi (bir noktada görüldü, incelenmedi).
+
+**2026-12-31 (U22 hayvanlar, istemci, commit'lenmedi):** hiçbir hayvan (254 eşya) kırılamıyor ve gardıropta görünemiyordu: client'ın `item_proto`sunda 34'ten büyük eşya türleri sunucudakinden bir eksik (hayvan 35 / 36). Düzeltildi (`item_catalog::item_type`); aynı nedenle hayvan ve parlatma
+eşyalarının ipucu da eksikti. Doğrulama: clippy sıfır uyarı; workspace testleri 3091 yeşil, 74 atlandı; gerçek tablolar testte. Release client yenilendi, yığına dokunulmadı. **Doğrulanmadı:** hayvanı sonuna kadar kırma canlıda, gerçek pencere.
+**Karar (kullanıcı):** GM karakterin gardırobunda bütün kostümler kendiliğinden olacak, sonradan eklenenler dahil; sunucu işi, Files Geliştirici'ye devredildi. Client hazır: gerçek tablolardaki 4384 numara tek seferde yaklaşık 2 ms'de alındı (ölçüm, hayvan düzeltmesinden önce).
+
+**2026-12-31 (F4.42 GM gardırobu, sunucu, Files Geliştirici, commit'lenmedi):** GM karakterin gardırobunda eşya tablosundaki her kostüm, binek ve hayvan kendiliğinden var; kaydedilmez, sonradan eklenen de gelir. GM'liği kalkan karakterde yalnız kırılmış olanlar kalır.
+Ayrıntı: `docs/game/phase4-game-service.md` F4.42 "GM karakterin gardırobu"; varsayımlar: `docs/plans/wardrobe-system.md`. Doğrulama: clippy sıfır uyarı; workspace testleri 3096 yeşil, 74 atlandı; canlıda test hesabının GM karakteriyle başsız: 4374 görünüm, kuşanma, yeniden giriş, çıkarma.
+Yığın (`channel-1`) yenilendi; release client değişmedi. **Doğrulanmadı:** canlıda GM'liği kalkan karakter, GM'de cinsiyet değişimi, kırmanın reddi ve tabloya yeni kostüm ekleme (testlerde geçti); gerçek pencere; Wine client'ı. **Bulgu (Client Geliştirici, karar kullanıcının):** simgesi olmayan 53233, 53234, 71224,
+71225 her GM girişinde ekrana uyarı yazar.
+
+**2027-01-01 (F4.42 GM gardırobunda cinsiyet süzgeci, sunucu, Files Geliştirici, commit'lenmedi):** karar (kullanıcı, 2026-12-31): GM'in gardırobuna yalnız karakterin cinsiyetine uyan görünümler gelir; başka sınıfınkiler listede kalır (`Wardrobe::has_unbroken`).
+Ayrıntı: `docs/game/phase4-game-service.md` F4.42. Doğrulama: clippy sıfır uyarı; workspace testleri 3096 yeşil, 74 atlandı; canlıda test hesabının kadın GM karakteriyle başsız: 4374 yerine 3332 görünüm (yalnız erkeğe özel 1042 eşya gitti). Yığın (`channel-1`) yenilendi; release client değişmedi.
+**Doğrulanmadı:** erkek GM karakter canlıda (testlerde geçti); gerçek pencere.
+**Bulgu:** gardıropta gösterilemeyen 53233, 53234, 71224, 71225'in simge resimleri ve modelleri paketlerde var; yalnız client'ın `item_list.txt`inde satırları eksik. Karar (kullanıcı, 2027-01-01): simgeleri olsun; Client Geliştirici'ye devredildi. (Yapıldı, aşağıda.)
+
+**2027-01-01 (gardıropta gösterilemeyen dört eşya, client verisi, commit'lenmedi):** `hyunasf_costume_tables` paketindeki `item_list.txt`e 53233, 53234, 71224 ve 71225'in simge satırları eklendi; yeni resim çizilmedi. Paketteki öteki 13 dosya ve `Index` bayt bayt aynı.
+Eski paket `build/backup/costume-tables-20270101/` altında; `build/nugano/` içindeki kaynak tablolara da işlendi, yeniden üretince kaybolmaz. Doğrulama: gerçek veri testi (eski pakette kırmızıydı); clippy sıfır uyarı; workspace testleri 3097 yeşil, 74 atlandı; canlıda test hesabının
+kadın GM karakteriyle başsız: 3336 görünüm, dört uyarı yok, dördü de gardıropta göründü, kuşanıldı, çizildi ve geri alındı. Rust kodu değişmedi: release client yeniden kurulmadı, yığına dokunulmadı. **Doğrulanmadı:** bineklere binmek; erkek GM karakter; gerçek pencere; Wine client'ı.
+**Bulgu (client, karar kullanıcının):** Wayne (53234) Bruce'un, Ellie (71225, oyunda "Manu") Manny'nin renkleriyle çiziliyor. `.msm` dosyaları ayrı doku istiyor (`ShapeData` `SourceSkin` / `TargetSkin`); özgün client bunu uygular (`CActorInstance::SetShape`), Rust client canavar, NPC, binek ve hayvanda
+yalnız modeli alır (`actor_catalog::model_file_of`, `game_scene.rs` `AnimatedModel::load`). Aynı yolla renk değiştiren öteki yaratıklar da etkilenir. Öneri: ilk şeklin `skins` listesini `ActorAssets`e ekleyip `load_with_skins`e vermek. (Yapıldı, aşağıda.)
+
+**2027-01-01 (yaratıkların kendi renkleri, client, commit'lenmedi):** karar (kullanıcı, 2027-01-01): düzeltilsin. Canavar, NPC, binek ve hayvan modelleri `.msm`deki doku değişimiyle çiziliyor (`actor_catalog::skins_of`, `ActorAssets::skins`); 622 numara etkilenir. Ayrıntı: `docs/client/game.md`.
+Doğrulama: birim testi + gerçek veri testi; clippy sıfır uyarı; workspace testleri 3099 yeşil, 74 atlandı; canlıda başsız: Wayne ve Ellie ("Manu") kendi renklerinde, Ellie'ye binilince de; görünümler geri alındı. Release client yenilendi, yığına dokunulmadı.
+**Doğrulanmadı:** öteki numaralar tek tek; kare hızı ve doku belleği ölçülmedi (artık yüklenen ek dokular var); gerçek pencere. **Bulgu:** 20364'ün (`npc2/naoki/chick/naoki.dds`) dokusu hiçbir pakette yok, modelin kendi dokusuyla çizilir;
+20419 ve 21022'nin `SourceSkin`i modelin kullandığı dokulardan biri değil, değişim bu yüzden etkisiz (yalnız dosya adları karşılaştırıldı).
+
+**2027-01-01 (31 Aralık - 1 Ocak işleri commit'lendi, indirilen kostümlerin verisi hariç):** yukarıda F4.41'den buraya kadar "commit'lenmedi" yazan bütün işlerin kodu, testleri ve belgeleri commit'tedir. **Commit'lenmeyen, yalnız yerelde duran:** indirilen kostüm arşivinin verisi; arşivin notu
+"kişisel kullanım içindir, paylaşmadan önce tasarımcısından izin al" diyor ve depo herkese açık: `data/client/pack/hyunasf_wardrobe_*`, `hyunasf_costume_tables.*`, `Index`, `data/server/proto/*`, `data/server/game/monster/*` (146 yeni klasör) ve satır sayılarını sabitleyen `tests/modules/proto/real_data.rs`,
+`tests/database/boot_flow.rs`, `tests/database/boot_tables.rs`. Bunlar birlikte commit'lenir ya da birlikte bekler; silme, geri alma. Dört eşyanın simge satırları da bu pakettedir. Pakete bakan iki gardırop testi, paket yoksa atlanır. **Kullanıcıdan bekleyen:** verinin yayınlanıp yayınlanmayacağı.
 
 **Sıradaki (sunucu, kullanıcı sırası 2026-12-17):** ~~F4.20c~~, ~~F4.20d~~ (2026-12-20 yapıldı, F4.20c-2 dahil), ~~AR1 / AR2~~, ~~AR3 / AR4 sunucu kısmı~~, ~~F4.21a binek kostümleri~~ (2026-12-22; ardından öneri F4.21b at) (2026-12-21; canlıya geçti, 2026-12-22; sırada `item_award` atışı kararı; ~~AR7~~ F4.28, 2026-12-27), ~~Q6 köy başlangıç görevleri~~ (Q6a 2026-12-20, Q6b 2026-12-22), F4.12b kalanları (~~durum etkileri~~ F4.23a, 2026-12-23; ~~ok becerileri ve ok hasarı~~ F4.23b, 2026-12-23; ~~buff kaydı ve SP düşümü~~ F4.26, 2026-12-24), araç istekleri (sandık, cube, karışım, balık), sosyal sistemler. **Sıradaki (client, öneri sırası):** U8d-2d (görev penceresinin kalanları: resimler, eşya seçimi, mektup simgeleri; öncelik
 kararı kullanıcının), U8g-3b (haritaların kalanı), sunucuda eşya üstüne eşya (yükseltme, taş sökme, efsun), U8c-2b-2

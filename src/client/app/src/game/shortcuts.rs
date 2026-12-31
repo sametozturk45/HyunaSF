@@ -16,7 +16,7 @@ const fn shortcut(keys: &'static str, action: &'static str) -> Shortcut {
 }
 
 /// The shortcuts in the order they are shown.
-pub const SHORTCUTS: [Shortcut; 15] = [
+pub const SHORTCUTS: [Shortcut; 16] = [
     shortcut("W/A/S/D ya da sol tık", "yürü"),
     shortcut("canavara sol tık (basılı tut) ya da Boşluk", "saldır"),
     shortcut("eşyaya sol tık ya da Z", "yerden al"),
@@ -26,6 +26,7 @@ pub const SHORTCUTS: [Shortcut; 15] = [
     shortcut("I", "envanter"),
     shortcut("K", "özel envanter"),
     shortcut("O", "ejderha taşları (Ctrl + O: etkinleştir)"),
+    shortcut("U", "gardırop"),
     shortcut("C", "karakter"),
     shortcut("M", "harita"),
     shortcut("1-4 / F1-F4", "hızlı erişim"),

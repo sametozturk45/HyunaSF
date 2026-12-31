@@ -19,6 +19,7 @@ use crate::repository::item::ItemRepository;
 use crate::repository::price_list::PriceListRepository;
 use crate::repository::priv_settings::PrivSettingsRepository;
 use crate::repository::wallet::WalletRepository;
+use crate::repository::wardrobe::WardrobeRepository;
 use crate::priv_manager::PrivManager;
 use crate::channel_status::ChannelStatusRegistry;
 use crate::event_flags::EventFlagRegistry;
@@ -201,6 +202,8 @@ pub struct DbState {
     /// Item ids the db hands out itself.
     pub own_item_ids: OwnItemIds,
     pub safeboxes: SafeboxRepository,
+    /// The looks of the accounts and characters.
+    pub wardrobes: WardrobeRepository,
     pub price_lists: PriceListRepository,
     pub wallet: WalletRepository,
     pub event_flags: EventFlagRegistry,
@@ -247,6 +250,7 @@ impl DbState {
         let priv_settings = PrivSettingsRepository::new(pools.common.clone());
         let wallet = WalletRepository::new(pools.account.clone());
         let characters = CharacterRepository::new(pools.player.clone(), config.table_postfix.clone());
+        let wardrobes = WardrobeRepository::new(pools.player.clone(), &config.table_postfix);
         let price_lists = PriceListRepository::new(pools.player.clone(), &config.table_postfix);
         let cache = Arc::new(CacheService::new(config.cache, Arc::new(SqlCachePersistence::new(items.clone(), players.clone(), price_lists.clone()))));
         Self {
@@ -290,6 +294,7 @@ impl DbState {
             award_delivery: tokio::sync::Mutex::new(()),
             own_item_ids: OwnItemIds::default(),
             safeboxes,
+            wardrobes,
             price_lists,
             wallet,
             event_flags: EventFlagRegistry::default(),

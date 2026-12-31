@@ -147,6 +147,8 @@ Fare özellikleri (`desktop.rs`):
 | Özellik | Değerler | Anlamı |
 |---|---|---|
 | `pointer` | `auto` (varsayılan), `none` | `none`: fare parçanın içinden arkadakine geçer |
+| `pointer-image` | resim | ekran mantığı imlece bu parçanın görünümünü verdiği sürece (`Desktop::set_pointer_look`; ör. gardırobun kerpeteni) imlecin yerine çizilir, sistem imleci gizlenir. Parçada yoksa imleç değişmez |
+| `pointer-hotspot` | iki uzunluk (sağa, aşağı) | o resmin gösteren noktası; verilmezse sol üst köşesi |
 | `drag` | `none` (varsayılan), `window`, `part` | `window`: parçaya basıp sürüklemek bütün ekranı taşır; `part`: hiçbir şey taşınmaz, ekran mantığı sürüklenen yolu öğrenir (`InterfaceEvent::PartDragged`; ör. sohbetin boy tutamağı) |
 
 ## Girdi ve davranış (`src/client/ui/src/desktop.rs`, `view.rs`)
@@ -1305,6 +1307,28 @@ Kaynak `introselect.py` + `root/uiscript/selectcharacterwindow.py` ve `introload
   `SetPlayerCostumeArmor` / `Hair` / `Weapon`), Rust sunucu yazmıyor. Files Geliştirici'ye devredildi; client'ta değişiklik gerekmez.
 * **Başsız doğrulama:** giriş ekranı gibi, `--input` içinde hesap yazılıp `key:enter;wait:3` ile seçme ekranına gelinir; `menü:` satırı yerleri, seçimi ve bildirimi yazar. `--login` ile koşu bu ekranda durmaz.
 
+## Gardırop (U22, 2026-12-31)
+
+Kostüm kırıp görünümünü saklama, saklananı yalnız görüntü olarak kuşanma, şablonlar (en çok 20). Gardırop karakterindir: karakter silinince ve cinsiyet değişince boşalır. Özgün client'ta yoktur. Sunucu dilimi F4.42'dir. Kurallar, varsayımlar ve sunucu sözleşmesi: [../plans/wardrobe-system.md](../plans/wardrobe-system.md).
+
+| Parça | Yer |
+|---|---|
+| Model (satırlar, yuvalar, sayfalama, şablonlar) | `app/src/game/wardrobe.rs` |
+| Pencere | `app/src/game/screens/wardrobe_screen.rs` (`wardrobe`) |
+| Kırma sorusu (`question` temasıyla) | `app/src/game/screens/wardrobe_question.rs` |
+| Kerpeten, kime ne sorulduğu | `app/src/game/game_client.rs` (`ask_to_break`, `update_wardrobe`) |
+
+* **Açılış:** `U` tuşu ya da envanterdeki `wardrobe-button` (isteğe bağlı). Görünüme tıklamak kuşanır, kuşanılmışa ya da "Kuşanılan görünüm" yerine tıklamak çıkarır. Değişikliği sunucunun yanıtı yazar.
+* **Kostüm Kır:** imleç kerpeten olur (`break-button` stilindeki `pointer-image`); iki envanter de kapalıysa açılır. O sırada eşyaya yapılan her şey (tıklama, sağ tık, taşıma) kullanmak yerine kırma sorusudur. `Esc`, sağ tık, düğme ya da
+  pencerenin kapanması bitirir; soru açıkken `Esc` önce soruyu kapatır. Kostüm olmayan, takılı, takas masasındaki, zaten gardıropta olan ve başka cinsiyete ait eşya için soru açılmaz, nedeni söylenir
+  (`Wardrobe::reason_not_to_break`). Başka sınıfın kostümü kırılabilir; yalnız kuşanılamaz. Son söz sunucunundur.
+* **Eşya türleri:** client'ın `item_proto`su "buffi" türü olmadan yapılmıştır; 34'ten büyük türler sunucudakinden bir eksiktir (hayvan 35, sunucuda `ITEM_PET` 36). Client kodu bunları `hyunasf_assets` `item_catalog::item_type`tan alır, sunucu sabitinden değil.
+* **Sunucu konuşmadıysa** istek yollanmaz: pencere "Gardırop bilgisi sunucudan bekleniyor." der.
+* **Başsız:** `--input "key:u"`; çıktıda `gardırop: ...` satırı.
+* **`neo` ve `obsidian` temaları** (2026-12-31, Arayüz Tasarımcısı): solda kategori sekmeleri, görünümler, sayfa satırı ve kırma satırı; sağda kuşanılanlar (silah üç, zırh iki hücre yüksek) ve şablonlar. Pencere soldan 24'te, 630 / 636 geniştir: 1280 x 720'de
+  iki envantere de değmez. Kuşanılan görünümün işareti renktir (`item-mark: #f0b45058`), çünkü resim olan işaret eşyanın yalnız üst hücresine çizilir. Kerpeten her temanın kendi `assets/pointer-pincers.png` dosyasıdır (40 x 40, uç 5 5); envanterdeki
+  askı `assets/icon-wardrobe.png` beyazdır, durum rengini stil verir. İkisi de vektör çizimdir: yerel Flux kerpetenin kesişen kollarını kuramadı. `question` penceresinde metin artık satır satır ortalanır (`text-wrap: wrap`).
+
 ## Fare düğmeleri (U8k, 2026-12-22)
 
 Ekran `mouse-buttons`, mantık `game/screens/mouse_buttons_screen.rs`; tuşların ne yaptığı `docs/client/game.md` "Fare
@@ -1828,6 +1852,14 @@ Sıra bağlayıcıdır; her görev bitince buraya işlenir.
       (silme sorusu, boş yer, on iki harflik adlar, dört yükleme görseli), 0 uyarı; oyunun kendisi başsız, 1600x1080: üç temada seçme ve yükleme, `neo`da silme sorusunun açılması. **Doğrulanmadı (bu iki tema):**
       gerçek pencerede fare; canlıda silme. `obsidian`da yalnız "W" gibi en geniş harflerden oluşan on iki harflik ad kartının kenarına değer.
       **Açık:** karakter oluşturma ve krallık seçme ekranları.
+- [x] **U22 Gardırop, istemci** (2026-12-31, Client Geliştirici): ayrıntı "Gardırop (U22)". Doğrulama: clippy sıfır uyarı; workspace testleri 3059 yeşil, 70 atlandı, 1 kırmızı (tema sözleşmesi: `neo` / `obsidian` `wardrobe` dosyaları yok); beş kural bozuldu, testler yakaladı;
+      canlıda test hesabıyla, başsız (`modern`): pencere, kerpeten, kırma sorusu, kostüm olmayan ve takılı eşyanın reddi, `Esc` ve sağ tıkla bitirme; `classic` canlıda yalnız pencerenin açılışı; `neo` ekranı `modern`den ödünç alıyor; önizleme iki temada 1x ve 2x. **Doğrulanmadı:** kırma, kuşanma ve şablonlar gerçek sunucuyla (F4.42 yok, yalnız birim testte);
+      gerçek pencerede fare ve sistem imlecinin gizlenmesi.
+      **Kapandı:** F4.42 (sunucu) ve klasik envanterde `wardrobe-button` (ikisi de 2026-12-31).
+      **Kesinleşen kurallar** (2026-12-31, Client Geliştirici): başka cinsiyetin kostümü için kırma sorusu açılmaz ("Başka cinsiyetin kostümü kırılamaz."). Doğrulama: clippy sıfır uyarı, workspace testleri 3089 yeşil; canlıda test hesabıyla, başsız (`modern`): kadın karakterde erkek
+      kıyafeti reddedildi, iki cinsiyete uygun kıyafette soru açıldı (onaylanmadı); 20 şablonun sonuncusuna dört temada tekerlekle inilip tıklandı (test) ve önizlemede görüldü. **Doğrulanmadı:** 20 şablon gerçek sunucuyla, başka sınıfın kostümü canlıda, gerçek pencerede fare.
+      **`neo` / `obsidian`** (2026-12-31, Arayüz Tasarımcısı): `wardrobe` dosyaları, kerpeten, envanter düğmesi, `question` ortalaması yazıldı; `wiki` 16 satırı kesmeden gösteriyor, değişmedi. Doğrulama: `cargo test -p hyunasf-app --lib` 711 yeşil (yukarıdaki 1 kırmızı kapandı);
+      önizleme 1x, 1,5x, 2x, dolu ve boş; canlıda test hesabıyla, başsız: pencere, kerpeten, kostüm olmayan eşyanın reddi. **Doğrulanmadı:** dolu gardırop gerçek sunucuyla, gerçek pencerede fare, oyunda açılan kırma sorusu (metni yalnız önizlemede).
 
 Paralel (tool-developer-nu0s):
 
@@ -2027,3 +2059,9 @@ Soru / bilgi pencereleri (`item-question`, kaynak `questiondialogitem`; `popup`,
 
 Sunucu sınırları panelin taşıyabildiğinden küçüktür: `GOLD_MAX` = 2.000.000.000, `CHEQUE_MAX` = 1.000
 (`shared/protocol/src/generated/constants.rs`). Sınırları büyütmek ayrı bir sunucu işidir (karar bekliyor).
+
+Gardırop (`wardrobe`, U22; klasikte de elle yazılmış). Zorunlu: `category-body` `category-hair` `category-weapon` `category-sash` `category-mount` `category-pet` (düğme, açık olan `:selected`); aynı altı adla `look-*`
+(tek hücreli `slot`; silah 3, zırh 2 hücre yüksek olabilir); `looks` (`slots`, **10 sütun x 6 satır**; `item-mark` kuşanılan, `item-dim` karakterin giyemediği); `previous-page-button`, `next-page-button` (tek sayfada gizlenir);
+`break-button` (kırma kipinde `:selected`; stilinde `pointer-image` ve `pointer-hotspot` verilmelidir); `presets` (`list`, satır şablonu `button.preset { text.title  button.delete }`; kuşanılan şablonun satırı `shown` sınıfını alır);
+`preset-name` (`input`, 16 harf); `save-preset-button`. Tema bırakabilir: `page-number`, `look-count`, `take-all-off-button`, `empty-text` (gösterilecek bir şey yokken; satır kaydırmalı), `break-hint` (yalnız kırma kipinde), `preset-scroll-bar`
+ve `-handle` / `-up` / `-down`, `close`, `title`, `item-tooltip` (sınıflar `title` `normal` `positive` `negative` `description`). Pencere solda açılmalıdır: envanterler açıkta kalmalı. Envanterde isteğe bağlı `wardrobe-button`.

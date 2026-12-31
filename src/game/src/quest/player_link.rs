@@ -32,6 +32,8 @@ pub enum ConnectionRequest {
     GiveExperience { amount: u32 },
     /// A quest gave the player a timed bonus (`affect.add`): the look and the defense follow.
     AffectsChanged,
+    /// A quest changed the sex of the player (`pc.change_sex`): the wardrobe is emptied and the character stored.
+    SexChanged,
     /// A quest bought the safebox for the account or changed its size in pages (`game.set_safebox_level`).
     SetSafeboxSize { size: u8 },
     /// The alchemist opens the refine window of the dragon soul stones (`ds.open_refine_window`).

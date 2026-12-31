@@ -1,6 +1,6 @@
 //! Unit tests of `src/client/app/src/game/actor_catalog.rs`; compiled into that module as its `tests` child.
 
-use hyunasf_assets::formats::character::appearance::{AttachedWeaponModel, WeaponHand};
+use hyunasf_assets::formats::character::appearance::WeaponAppearance;
 use hyunasf_assets::formats::effect::effect_data::EffectData;
 use hyunasf_assets::formats::granny::animation::Animation;
 use hyunasf_assets::formats::granny::container::GrannyFile;
@@ -20,6 +20,30 @@ fn the_first_shape_wins_over_the_base_model() {
     let monster = RaceData::parse(b"ScriptType RaceDataScript\r\nBaseModelFileName \"d:/ymir work/monster/wolf/wolf.gr2\"\r\n").unwrap();
     assert_eq!(model_file_of(&monster), Some("d:/ymir work/monster/wolf/wolf.gr2"));
     assert_eq!(model_file_of(&RaceData::default()), None);
+}
+
+#[test]
+fn the_first_shape_gives_the_model_its_textures() {
+    let bat = RaceData::parse(b"ScriptType RaceDataScript\r\nBaseModelFileName \"bat.gr2\"\r\nGroup ShapeData\r\n{\r\n    PathName \"\"\r\n    ShapeDataCount 2\r\n    Group ShapeData00\r\n    {\r\n        ShapeIndex 1\r\n        Model \"bat.gr2\"\r\n        SourceSkin \"bat.dds\"\r\n        TargetSkin \"other.dds\"\r\n    }\r\n    Group ShapeData01\r\n    {\r\n        ShapeIndex 0\r\n        Model \"bat.gr2\"\r\n        SourceSkin \"bat.dds\"\r\n        TargetSkin \"silver.dds\"\r\n        SourceSkin2 \"wing.dds\"\r\n        TargetSkin2 \"missing.dds\"\r\n    }\r\n}\r\n").unwrap();
+    assert_eq!(skins_of(&bat, |path| path != "missing.dds"), [SkinReplacement { source: "bat.dds".to_owned(), target: "silver.dds".to_owned() }]);
+    assert!(skins_of(&RaceData::default(), |_| true).is_empty());
+}
+
+/// Pairs of animals that share a model and differ in color; without the packs there is nothing to check.
+#[test]
+fn animals_of_one_model_have_their_own_colors() {
+    let Some(packs) = crate::pack_location::pack_directory().ok().and_then(|directory| PackCollection::open(&directory).ok()) else { return };
+    let mut catalog = ActorCatalog::load(&packs);
+    // The bats Bruce and Wayne, the mammoths Manny and Ellie.
+    for (first, second, second_texture) in [(34_055, 34_056, "halloween_bet_pet2.dds"), (20_246, 20_247, "christmas_2016_mammoth_02.dds")] {
+        let first = catalog.assets(&packs, first).unwrap().clone();
+        let second = catalog.assets(&packs, second).unwrap().clone();
+        assert_eq!(first.model_path.to_lowercase(), second.model_path.to_lowercase());
+        assert!(first.skins.is_empty());
+        assert_eq!(second.skins.len(), 1);
+        assert!(second.skins[0].target.to_lowercase().ends_with(second_texture), "{:?}", second.skins);
+    }
+    assert_eq!(catalog.mount(&packs, 20_247).unwrap().skins.len(), 1, "ridden too");
 }
 
 #[test]
@@ -141,26 +165,36 @@ fn every_mount_of_the_item_table_has_a_saddle_a_run_that_carries_it_and_attacks_
     let mut catalog = ActorCatalog::load(&packs);
     let vnums = mount_vnums();
     assert!(vnums.len() > 100);
-    let (mut missing, mut without_a_run) = (Vec::new(), Vec::new());
+    let (mut missing, mut without_a_saddle, mut without_a_wait, mut without_a_run, mut moving_attacks) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for vnum in vnums {
         let Some((assets, model_bytes)) = catalog.mount(&packs, vnum).cloned().and_then(|assets| packs.read(&assets.model_path).ok().map(|bytes| (assets, bytes))) else {
             missing.push(vnum);
             continue;
         };
         let model = StaticModel::parse(&model_bytes).unwrap();
-        assert!(model.skeletons.iter().any(|skeleton| skeleton.bone_index(SADDLE_BONE_NAME).is_some()), "{vnum} has no saddle");
-        assert!(assets.motions.wait.first().is_some(), "{vnum} can not stand");
+        if !model.skeletons.iter().any(|skeleton| skeleton.bone_index(SADDLE_BONE_NAME).is_some()) {
+            without_a_saddle.push(vnum);
+        }
+        if assets.motions.wait.first().is_none() {
+            without_a_wait.push(vnum);
+        }
         let run = assets.motions.moving().first().map(|run| Animation::all_from_bytes(&packs.read(&run.animation_path).unwrap()).unwrap()[0].carrying_speed());
         if run.is_none_or(|speed| speed < 500.0) {
             without_a_run.push(vnum);
         }
         // The fight keeps a rider in its place during a swing, because no mount moves on in its attack.
         for attack in &assets.motions.attacks {
-            assert_eq!(Animation::all_from_bytes(&packs.read(&attack.clip.animation_path).unwrap()).unwrap()[0].carrying_speed(), 0.0, "{vnum} moves on in its attack {}", attack.motion_name);
+            if Animation::all_from_bytes(&packs.read(&attack.clip.animation_path).unwrap()).unwrap()[0].carrying_speed() != 0.0 {
+                moving_attacks.push((vnum, attack.motion_name));
+            }
         }
     }
+    println!("missing {missing:?}\nsaddle {without_a_saddle:?}\nwait {without_a_wait:?}\nrun {without_a_run:?}\nattacks {moving_attacks:?}");
     assert_eq!(missing, MOUNTS_MISSING_IN_THE_PACKS);
+    assert!(without_a_saddle.is_empty(), "no saddle: {without_a_saddle:?}");
+    assert!(without_a_wait.is_empty(), "can not stand: {without_a_wait:?}");
     assert_eq!(without_a_run, [MOUNT_WITHOUT_A_RUN]);
+    assert!(moving_attacks.is_empty(), "moves on in its attack: {moving_attacks:?}");
 }
 
 /// A moment too short for a bone to get anywhere by moving: what changes within it is a jump.
@@ -182,7 +216,7 @@ fn no_mount_jumps_when_its_wait_begins() {
         let Some(assets) = catalog.mount(&packs, vnum).cloned() else { continue };
         let Ok(model) = packs.read(&assets.model_path) else { continue };
         let skeletons = Skeleton::all_from_file(&GrannyFile::parse(&model).unwrap()).unwrap();
-        let skeleton = skeletons.iter().find(|skeleton| skeleton.bone_index(SADDLE_BONE_NAME).is_some()).unwrap();
+        let skeleton = skeletons.iter().find(|skeleton| skeleton.bone_index(SADDLE_BONE_NAME).is_some()).unwrap_or(&skeletons[0]);
         for (clip, _) in &assets.motions.wait.0 {
             let animation = Animation::all_from_bytes(&packs.read(&clip.animation_path).unwrap()).unwrap().remove(0);
             let bones_at = |time: f32| skeleton.world_transforms(&animation.sample_skeleton(skeleton, time));
@@ -288,14 +322,34 @@ fn an_actor_told_to_walk_walks_unless_it_has_no_walk() {
     assert_eq!(runner.walking().first().unwrap().animation_path, "run.gr2");
 }
 
+/// Somebody in an outfit and wings that holds two daggers.
+fn dressed_appearance() -> CharacterAppearance {
+    let weapon = WeaponAppearance { item_vnum: 57577, weapon_type: None, hand_bones: vec!["equip_right", "equip_left"], models: Vec::new(), specular_power: 0.0 };
+    CharacterAppearance { body: None, hair: None, weapon: Some(weapon), sash: None, sash_item_vnum: Some(690_001), motion_mode: MotionMode::General, unresolved: Vec::new() }
+}
+
+fn glows(appearance: &CharacterAppearance, armor_part: u32, table: &[u8]) -> Vec<(String, String)> {
+    shines_of(appearance, armor_part, &EquipmentShineTable::parse(table)).iter().map(|shine| (shine.effect_file.to_string(), shine.bone_name.to_string())).collect()
+}
+
+fn glow(effect_file: &str, bone_name: &str) -> (String, String) {
+    (effect_file.to_string(), bone_name.to_string())
+}
+
 #[test]
-fn a_glowing_weapon_glows_in_every_hand_that_holds_it() {
-    let table = WeaponShineTable::parse(b"57577\t\"d:/effect/dagger_glow.mse\"\r\n");
-    let model = |hand, bone_name| AttachedWeaponModel { hand, model_path: "dagger.gr2".into(), bone_name };
-    let daggers = WeaponAppearance { item_vnum: 57577, weapon_type: None, models: vec![model(WeaponHand::Right, "equip_right"), model(WeaponHand::Left, "equip_left")], specular_power: 0.0 };
-    let shines = shines_of(&daggers, &table);
-    assert_eq!(shines.iter().map(|shine| (&*shine.effect_file, shine.bone_name)).collect::<Vec<_>>(), [("d:/effect/dagger_glow.mse", "equip_right"), ("d:/effect/dagger_glow.mse", "equip_left")]);
-    assert!(shines_of(&WeaponAppearance { item_vnum: 1000, ..daggers }, &table).is_empty(), "a weapon the table does not name does not glow");
+fn a_glowing_weapon_glows_in_every_hand_that_holds_it_even_without_a_model() {
+    let table = b"57577\t\"d:/effect/dagger_glow.mse\"\r\n";
+    assert_eq!(glows(&dressed_appearance(), 0, table), [glow("d:/effect/dagger_glow.mse", "equip_right"), glow("d:/effect/dagger_glow.mse", "equip_left")]);
+    let other_weapon = WeaponAppearance { item_vnum: 1000, ..dressed_appearance().weapon.unwrap() };
+    assert!(glows(&CharacterAppearance { weapon: Some(other_weapon), ..dressed_appearance() }, 0, table).is_empty(), "a weapon the table does not name does not glow");
+}
+
+#[test]
+fn an_outfit_and_wings_glow_on_the_body_unless_the_table_names_another_bone() {
+    let table = b"600100\t\"d:/effect/costume_glow.mse\"\r\n690001\t\"d:/effect/wings.mse\"\t\"Bip01 Spine2\"\r\n690002\t\"d:/effect/other_wings.mse\"\r\n";
+    assert_eq!(glows(&dressed_appearance(), 600_100, table), [glow("d:/effect/costume_glow.mse", "Bip01"), glow("d:/effect/wings.mse", "Bip01 Spine2")]);
+    assert_eq!(glows(&CharacterAppearance { sash_item_vnum: Some(690_002), ..dressed_appearance() }, 0, table), [glow("d:/effect/other_wings.mse", "Bip01")]);
+    assert!(glows(&CharacterAppearance { sash_item_vnum: None, ..dressed_appearance() }, 0, table).is_empty(), "wings the outfit hides do not glow");
 }
 
 /// The script of a motion with one effect event.

@@ -92,6 +92,7 @@ kalmayınca arenadan silinir.
 | `REQ_SPARE_ITEM_ID_RANGE` (130) | `SpareItemIdRangeHandler` | `ACK_SPARE_ITEM_ID_RANGE` (174) | — |
 | `EMPIRE_SELECT` (15) | `EmpireSelectHandler` | `EMPIRE_SELECT` (49, `u8`) | `player_index`, `player` |
 | `CHANGE_NAME` (44) | `ChangeNameHandler` | `CHANGE_NAME` (121) / `PLAYER_CREATE_ALREADY` (38) / `PLAYER_CREATE_FAILED` (39) | `player` |
+| `GAME_TO_DB_WARDROBE` (245, HyunaSF) | `WardrobeHandler` | `DB_TO_GAME_WARDROBE` (245); gardırop ayrıca `PLAYER_LOAD` yanıtında `ITEM_LOAD`'dan önce gider (F4.42) | `wardrobe_*`, `item` |
 
 ### `LOGIN_BY_KEY` adımları
 

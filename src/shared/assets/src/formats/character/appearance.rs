@@ -334,17 +334,13 @@ pub struct WeaponAppearance {
     pub item_vnum: u32,
     /// `None` when the item's sub type is not a weapon type (it is then drawn in the right hand, like the client).
     pub weapon_type: Option<WeaponType>,
+    /// The bones of the hands that hold it, right hand first: both for daggers, the left one for a bow. A glow of the
+    /// weapon hangs on them (`CInstanceBase::AttachShiningEffect`: `PART_WEAPON`, `PART_WEAPON_LEFT`), also on those of
+    /// a weapon that is nothing but its glow and has no model.
+    pub hand_bones: Vec<&'static str>,
     /// Right hand first; two entries for daggers, claws and a fan on horseback. Empty when no model could be used.
     pub models: Vec<AttachedWeaponModel>,
     pub specular_power: f32,
-}
-
-impl WeaponAppearance {
-    /// The bones a glow of the weapon hangs on: those of every hand that holds it, so both for daggers and the left one
-    /// for a bow (`CInstanceBase::AttachShiningEffect`: `PART_WEAPON`, `PART_WEAPON_LEFT`).
-    pub fn shine_bones(&self) -> impl Iterator<Item = &'static str> {
-        self.models.iter().map(|model| model.bone_name)
-    }
 }
 
 /// The shoulder sash (`CInstanceBase::SetAcce`, `CActorInstance::AttachAcce`).
@@ -392,6 +388,8 @@ pub struct CharacterAppearance {
     pub hair: Option<HairAppearance>,
     pub weapon: Option<WeaponAppearance>,
     pub sash: Option<SashAppearance>,
+    /// The item of the worn sash when the outfit does not hide it, also without a model: some wings are an effect only.
+    pub sash_item_vnum: Option<u32>,
     /// The motion set to play (`CInstanceBase::RefreshState`).
     pub motion_mode: MotionMode,
     /// Every part that could not be resolved as asked, in part order.
@@ -514,7 +512,7 @@ pub fn resolve_weapon(source: &AppearanceSource<'_>, weapon_part: u32, body_shap
         return PartResolution::failed(AppearancePart::Weapon, UnresolvedReason::UnknownItem { vnum: weapon_part });
     };
     let weapon_type = WeaponType::of(item);
-    let mut appearance = WeaponAppearance { item_vnum: weapon_part, weapon_type, models: Vec::new(), specular_power: item.specular_power() };
+    let mut appearance = WeaponAppearance { item_vnum: weapon_part, weapon_type, hand_bones: Vec::new(), models: Vec::new(), specular_power: item.specular_power() };
     let mut unresolved = Vec::new();
     // An item whose sub type is no weapon type goes through the `else` branches of the hand tests: right hand only.
     let hands = [(WeaponHand::Right, AppearancePart::Weapon, weapon_type.is_none_or(WeaponType::in_right_hand)), (WeaponHand::Left, AppearancePart::LeftWeapon, weapon_type.is_some_and(|weapon_type| weapon_type.in_left_hand(mounted)))];
@@ -527,6 +525,7 @@ pub fn resolve_weapon(source: &AppearanceSource<'_>, weapon_part: u32, body_shap
             unresolved.push(UnresolvedPart { part, reason: UnresolvedReason::RaceHasNoBone });
             continue;
         };
+        appearance.hand_bones.push(bone_name);
         match &model_path {
             Ok(model_path) => appearance.models.push(AttachedWeaponModel { hand, model_path: model_path.clone(), bone_name }),
             Err(reason) => unresolved.push(UnresolvedPart { part, reason: reason.clone() }),
@@ -558,18 +557,30 @@ pub fn weapon_motion_mode(items: &ItemCatalog, weapon_part: u32, body_shape: u32
     }
 }
 
-/// The sash for a sash part (`CInstanceBase::SetAcce` -> `CActorInstance::AttachAcce`).
-pub fn resolve_sash(source: &AppearanceSource<'_>, sash_part: u32, body_shape: u32) -> PartResolution<SashAppearance> {
+/// The item behind a sash part and whether it asks for the back effect, too: `Ok(None)` for no sash, `Err` with the
+/// reason when the outfit hides it or nobody knows the item.
+fn worn_sash(items: &ItemCatalog, sash_part: u32, body_shape: u32) -> Result<Option<(u32, &ItemEntry, bool)>, UnresolvedReason> {
     if sash_part == 0 {
-        return PartResolution::nothing();
+        return Ok(None);
     }
     if Outfit::of_shape(body_shape) != Outfit::Normal {
-        return PartResolution::failed(AppearancePart::Sash, UnresolvedReason::HiddenByOutfit { shape: body_shape });
+        return Err(UnresolvedReason::HiddenByOutfit { shape: body_shape });
     }
     let back_effect = sash_part % SASH_BACK_EFFECT_MODULUS >= SASH_BACK_EFFECT_OFFSET;
     let item_vnum = if back_effect { sash_part - SASH_BACK_EFFECT_OFFSET } else { sash_part };
-    let Some(item) = source.items.get(item_vnum) else {
-        return if item_vnum == 0 { PartResolution::nothing() } else { PartResolution::failed(AppearancePart::Sash, UnresolvedReason::UnknownItem { vnum: item_vnum }) };
+    match items.get(item_vnum) {
+        Some(item) => Ok(Some((item_vnum, item, back_effect))),
+        None if item_vnum == 0 => Ok(None),
+        None => Err(UnresolvedReason::UnknownItem { vnum: item_vnum }),
+    }
+}
+
+/// The sash for a sash part (`CInstanceBase::SetAcce` -> `CActorInstance::AttachAcce`).
+pub fn resolve_sash(source: &AppearanceSource<'_>, sash_part: u32, body_shape: u32) -> PartResolution<SashAppearance> {
+    let (item_vnum, item, back_effect) = match worn_sash(source.items, sash_part, body_shape) {
+        Ok(Some(worn)) => worn,
+        Ok(None) => return PartResolution::nothing(),
+        Err(reason) => return PartResolution::failed(AppearancePart::Sash, reason),
     };
     let Some(listed_path) = item.model_path.as_deref() else {
         return PartResolution::failed(AppearancePart::Sash, UnresolvedReason::ItemHasNoModel { vnum: item_vnum });
@@ -590,9 +601,10 @@ pub fn resolve_appearance(source: &AppearanceSource<'_>, parts: CharacterParts, 
     let hair = resolve_hair(source, parts.hair);
     let weapon = resolve_weapon(source, parts.weapon, body_shape, mounted);
     let sash = resolve_sash(source, parts.sash, body_shape);
+    let sash_item_vnum = worn_sash(source.items, parts.sash, body_shape).ok().flatten().map(|(item_vnum, ..)| item_vnum);
     let motion_mode = weapon_motion_mode(source.items, parts.weapon, body_shape, mounted);
     let unresolved = [body.unresolved, hair.unresolved, weapon.unresolved, sash.unresolved].concat();
-    CharacterAppearance { body: body.value, hair: hair.value, weapon: weapon.value, sash: sash.value, motion_mode, unresolved }
+    CharacterAppearance { body: body.value, hair: hair.value, weapon: weapon.value, sash: sash.value, sash_item_vnum, motion_mode, unresolved }
 }
 
 #[cfg(test)]

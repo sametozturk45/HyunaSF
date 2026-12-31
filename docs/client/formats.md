@@ -655,7 +655,7 @@ Kaynak: `UserInterface/InstanceBase.cpp` (`SetArmor`, `SetHair`, `SetWeapon`, `S
 |---|---|---|
 | `item_list.txt` (kök; `ENABLE_LOAD_ITEM_LIST_FROM_ROOT`, `locale/<dil>/` kopyaları kullanılmaz) | `vnum  TÜR  simge  [model]` (sekmeli) | `character::item_list::ItemAssetTable` |
 | `item_scale.txt` (kök) | `vnum  JOB_X  M/F  x  y  z  [parçacık]`, yüzde; satır `vnum..=vnum+4` için geçerli | `character::item_scale::ItemScaleTable` |
-| `shining.txt` (kök, `hyunasf_costumes` paketi; özgün client'ta yok) | `vnum  "efekt.mse"`; silah kostümünün parıltısı | `character::weapon_shine::WeaponShineTable` |
+| `shining.txt` (kök, `hyunasf_costume_tables` paketi; özgün client'ta yok) | `vnum  "efekt.mse"  ["kemik"]`; kıyafetin, silah kostümünün ve kanadın parıltısı | `character::equipment_shine::EquipmentShineTable` |
 | `locale/<dil>/item_proto` | ikili tablo; 156 baytlık kayıtta tip @58, alt tip @59, anti bayrak @62, 6 değer @111, parlaklık @154 | `client_proto::ClientItemTable` (`details()`) |
 | `locale/<dil>/mob_proto` | ikili tablo; numara + adlar | `client_proto::ClientMobTable` |
 | üçünün birleşimi (`CItemManager`) | numara → tip, değerler, simge, model, ölçek | `character::item_catalog::ItemCatalog` |

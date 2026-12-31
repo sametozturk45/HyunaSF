@@ -1,0 +1,58 @@
+/* Gardırop (neo): ekranın solunda; sağdaki iki envanter 1280 x 720'de de açıkta kalır, kerpetenle kostüm oradan seçilir. */
+#wardrobe { left: 24; top: 50%; margin: -202 0 0 0; width: 630; gap: 8; padding: 9 9 11 9; }
+window#wardrobe.window { background: #00000000; frame-fill: "theme:neo/assets/board-content-seamless.png"; shadow: none; }
+#header { direction: row; justify: between; align: center; min-height: 30; padding: 1 3 5 3; drag: window; border-color: #56412d; border-width: 0 0 1 0; }
+#title { font-size: 17; text-color: #f0d7ac; }
+#columns { direction: row; gap: 12; }
+#collection { width: 364; direction: column; justify: between; gap: 8; }
+#categories { direction: row; gap: 4; }
+#looks-well { height: 226; align: center; justify: center; }
+/* Kuşanılan görünümün işareti renktir: resim yalnız eşyanın üst hücresine çizilir, silah 3 hücredir. */
+#looks { columns: 10; rows: 6; cell-size: 32; gap: 2; item-mark: #f0b45058; }
+#empty-text { position: absolute; left: 46; right: 46; top: 86; padding: 10 14; background: #100f10f0; radius: 4; border-color: $stroke; text-align: center; text-wrap: wrap; line-height: 17; text-color: $muted; }
+#page-row { direction: row; align: center; gap: 8; height: 26; padding: 0 2; }
+.filler { grow: 1; basis: 0; pointer: none; }
+.page-button { min-width: 0; width: 26; height: 26; padding: 0; }
+#page-number { min-width: 40; text-align: center; text-color: $mint; }
+
+/* Kırma kipinde imleç kerpetendir; gösteren nokta çenelerin arasıdır. */
+#break-row { direction: row; align: center; gap: 12; height: 32; }
+#break-button { width: 116; height: 32; background: #7a3128 #541f1b; border-color: #d2a258; pointer-image: "theme:neo/assets/pointer-pincers.png"; pointer-hotspot: 5 5; }
+#break-button text { text-color: #f5e6c4; }
+#break-button:hover { background: #94402f #6b2921; border-color: #f0c884; }
+#break-button:pressed { background: #541f1b; border-color: #d2a258; }
+#break-button:selected { background: #c24a33 #8c2a20; border-color: #f7dfb0; }
+#break-button:pressed text, #break-button:selected text { text-color: #ffffff; }
+#break-hint { text-color: $mint; }
+
+#outfit { grow: 1; basis: 0; direction: column; gap: 8; }
+.heading { font-size: 13; text-color: #e1c491; }
+#outfit-heading { direction: row; justify: between; align: center; height: 28; padding: 0 0 0 3; }
+#take-all-off-button { height: 24; padding: 0 10; }
+#take-all-off-button text { font-size: 11; }
+#shown-looks { direction: row; justify: between; height: 134; padding: 12 18; }
+.place { width: 32; direction: column; align: center; gap: 2; }
+.place-column { direction: column; justify: between; height: 110; }
+.place .caption { line-height: 12; }
+#look-weapon { height: 96; }
+#look-body { height: 64; }
+#presets-heading { direction: row; align: center; gap: 10; height: 16; padding: 0 0 0 3; pointer: none; }
+#presets-well { direction: row; gap: 4; height: 118; padding: 11; }
+#presets { grow: 1; basis: 0; height: 100%; }
+.preset { width: 100%; direction: row; align: center; height: 24; padding: 0 5 0 8; radius: 3; }
+.preset:hover { background: #e2b97824; }
+.preset:pressed { background: #4c3028; }
+.preset.shown { background: #632a25; border-color: #d2a258; }
+.preset .title { grow: 1; basis: 0; }
+.preset.shown .title { text-color: $mint; }
+.delete { width: 14; height: 14; image: "d:/ymir work/ui/public/close_button_01.sub"; opacity: 0.75; }
+.delete:hover { image: "d:/ymir work/ui/public/close_button_02.sub"; opacity: 1; }
+.delete:pressed { image: "d:/ymir work/ui/public/close_button_03.sub"; opacity: 1; }
+#preset-scroll-bar { width: 8; height: 100%; radius: 4; background: $surface-inset; border-color: #473528; }
+#preset-scroll-bar-handle { position: absolute; left: 0; top: 0; width: 8; height: 32; radius: 4; background: #977044; }
+#preset-scroll-bar-handle:hover, #preset-scroll-bar-handle:pressed { background: $mint; }
+#save-row { direction: row; align: center; gap: 6; height: 30; }
+#preset-name { grow: 1; basis: 0; min-width: 0; height: 28; padding: 0 8; background: $surface-inset; radius: 3; border-color: $stroke; font-size: 12; text-align: start center; text-color: #ffffff; caret-color: $mint; }
+#preset-name:hover { border-color: #a27a45; }
+#preset-name:focus { background: #1d1611; border-color: $mint; }
+.item-tooltip { position: absolute; }

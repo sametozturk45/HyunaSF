@@ -1695,3 +1695,108 @@ Karakter seçme ekranı (U20) kostümü `player` tablosunun `costume_armor`, `co
 **`/resetalldata`** alanları olduğu gibi bırakır: eşyalar silinse de listede son giyilen kostüm görünür.
 
 Kod: `equipment.rs` (`ListedCostumes`), `player_character.rs` (`refresh_gear`). Testler: `tests/unit/game/{equipment,player_character}.rs`, `tests/player/persistence.rs`, `tests/database/player_flow.rs`.
+
+## F4.41 — gardırop: indirilen kostüm, kanat, binek ve hayvanlar (2026-12-31, commit'lenmedi)
+
+Kullanıcının indirdiği arşivlerdeki (Saki2 kostüm arşivi ve 10 tekil set) her görünüm oyuna eklendi: 1877 eşya, 146 mob.
+Numaraların tamamı: [wardrobe.md](wardrobe.md).
+
+| Tür | Eşya | Numara |
+|---|---|---|
+| Kıyafet, saç, silah kostümü | 340, 301, 952 | `600000 + set x 100 + sıra` |
+| Kanat (`COSTUME_ACCE`) | 138 | 690001-690138 |
+| Binek | 72 (mob 21000-21071) | setin içinde |
+| Hayvan (`PET_PAY`) | 74 (mob 35000-35073) | setin içinde |
+
+- **Kurallar kış setleriyle aynı** (F4.25): kanat kuşaktır, bineğin mob'u `APPLY_MOUNT`'tadır, eşyalar efsunsuz ve sınırsızdır. Kıyafet ile
+  saçın şekil numarası eşyanın kendi numarasıdır. Kanat numarasının son üç hanesi 500'ün altında kalmalıdır (client arka efekti ondan seçer).
+- **Eklenmeyenler:** oyunda zaten olanlar (saç 359, kıyafet 228, hayvan 113, binek 93, kanat 76, silah 74) ve aynı görünümün kopyaları; 9 pençe
+  (Lycan silahı), 7 kazma / olta görünümü ve 6 aura (kostüm türleri sunucuda yok); "Kutup predatörü"nün üç rengi (eyeri ve koşusu
+  olmayan yaban ayısı).
+- **Sunucu verisi:** `data/server/proto/*` (sona eklendi), hareketler `data/server/game/monster/<ad>/`.
+- **Client verisi:** paketler `hyunasf_wardrobe_1..3` (1,6 GB) ve yeniden kurulan `hyunasf_costume_tables` (artık `shining.txt` de içinde).
+  `Index`'te `hyunasf_costume_tables` yerinde (20. sıra) kalmalıdır: en üste alınınca `root` paketinin eski tabloları kazandı. Yeni paketler
+  `hyunasf_fix`'ten hemen öncedir; eski dosyaların hiçbirinin kazananı değişmedi (listeyle karşılaştırıldı).
+- **Simge:** arşivde simgesi olmayan 73 eşyanın simgesi modelinden çizildi.
+- **Arşivde eksik dosyalar:** Noel perisi hayvanının kanat efektleri, Noel ejderi hayvanının ateşi, beş efektli mamutun efekti ve birkaç
+  parıltının tek dokusu hiçbir arşivde yok; bunlar o parça olmadan görünür.
+- **Yeniden üretmek:** betikler `build/nugano/scripts/` (`all.sh`), git'te değildir.
+
+**Doğrulama:** kurulu paketlerdeki 13.776 dosya kaynağıyla bayt bayt aynı; her yeni eşyanın model, doku, efekt ve hareketi paketlerde izlendi
+(yalnız yukarıdaki eksikler). Bütün giyilebilir eşyaların modeli bulunuyor, bütün bineklerin eyeri ve koşusu var (testler). Canlıda (test
+hesabı, erkek sura, başsız): Lanetli Bekçi ve Prizma Altın setleri (kıyafet, saç, silah, efekt kanat), Saf Melek ve Samuray Ruhu binekleri,
+Samuray Ruhu hayvanı. **Doğrulanmadı:** canlıda öbür sınıflar, kadın karakterler ve kalan setlerin tek tek görünümü; gerçek pencere; özgün
+(Wine) client'a kurulmadı.
+
+## F4.42 — gardırop sistemi: kostüm kırma, görünüm kuşanma, şablonlar (2026-12-31, commit'lenmedi)
+
+Kullanıcı isteği; orijinalde karşılığı yoktur. Kararlar, varsayımlar ve client ile konuşulan satırlar: [../plans/wardrobe-system.md](../plans/wardrobe-system.md).
+F4.41'in "gardırop"u başka şeydir (eklenen kostüm eşyaları).
+
+**Kayıt** (`tools/docker/mariadb/init/60_wardrobe.sql`, var olan hacimde bir kez elle):
+
+| Tablo | Anahtar | İçerik |
+|---|---|---|
+| `wardrobe_collection` | karakter + vnum | karakterin görünümleri; kırılan eşyanın numarası, zaman |
+| `wardrobe_look` | karakter + yuva | kuşanılan görünümler |
+| `wardrobe_preset`, `wardrobe_preset_look` | karakter + numara (+ yuva) | şablonlar; ad UTF-8 bayttır |
+
+Yuva numaraları `LookSlot`tadır (`hyunasf_protocol::wardrobe`) ve kayıtlı oldukları için değişmez. Karakter silinince hepsi gider.
+
+**Mesajlar:** `hyunasf_protocol::wardrobe`, başlık 245 (iki yönde de HyunaSF'nin). Db servisi gardırobu her karakterle birlikte ve **eşyalardan önce** yollar: karakter hiçbir an görünümsüz görülmez. Okunamazsa
+giriş bozulmaz; karakter gardıropsuz gelir ve her isteği `busy` alır.
+
+**Kırma bölünmezdir:**
+
+1. Çekirdek eşyayı envanterden çıkarır, bekletir ve db servisine sorar. Eşya için kayıt ya da silme yollamaz: bu arada kullanılamaz, satılamaz, verilemez.
+2. Db servisi tek SQL işleminde (transaction) koleksiyona ekler ve eşya satırını siler. Aynı görünümün ikincisini tablonun anahtarı engeller. Önbellekteki eşya yalnız işlem tamamlanınca düşer (`CacheService::exchange_item`);
+   o sürede hiçbir eşya yazılmaz, yani gecikmiş bir kayıt silineni geri getiremez. İşlem bitirilirken bağlantı koparsa koleksiyona bakılır.
+3. `Broken` gelirse görünüm gardıroptadır (`WardrobeAdded`, olay kaydı `ItemDelete` / `WARDROBE`). `NotBroken` gelirse eşya yerine döner; yeri dolduysa ilk boş yere, o da yoksa yere.
+
+Arada bağlantı koparsa db servisinin kararı geçerlidir: oyuncu bir sonraki girişte ya eşyayı ya görünümü bulur.
+
+**Reddedilenler:** takılı kostüm (`worn`), dışarıdaki hayvanın eşyası (`in-use`), gardıropta olan (`owned`), hücrede başka eşya (`gone`); takas, dükkân, depo, nesne market deposu, yükseltme ya da ejderha taşı penceresi açıkken ve önceki kırma
+sürerken `busy`.
+
+**Görünüm yalnız görüntüdür:**
+
+- `refresh_gear` giyilenleri okur, `Wardrobe::dress` seçilen görünümleri üstüne koyar, `visible_parts` parçaları bundan çıkarır. Bonuslar (`worn_gear`) görünümü bilmez; testler puanların değişmediğini sabitler.
+- **Silah:** eldeki silahın türü için seçilen görünüm; o türde görünüm yoksa takılı silah kostümü eskisi gibi.
+- **Binek:** `mount_vnum()` gerçek binektir (hız, tecrübe bonusu, biniş kuralları); çevreye `shown_mount_vnum()` gider. Yanında yürüyen binek de görünümdekidir.
+- **Hayvan:** görünüm değişince dışarıdaki hayvan gidip yeni hâliyle gelir; eşyası ve bonusu değişmez.
+- Irk ve cinsiyet hem kuşanırken hem **gösterirken** denetlenir: sınıfı değişen karakterde uymayan görünüm saklı kalır, çizilmez. Kostümün seviye sınırı görünüm için aranmaz (client da aramaz).
+- **Kırılabilenler:** başka sınıfın kostümü kırılır, başka cinsiyetinki `wrong-wearer` alır (`equipment::is_for_sex_of`).
+- **Karakter listesi** görünümü izler; çıkarılan görünüm listede kalmaz. Gerçek kostümde F4.40 davranışı aynen sürer.
+
+**Cinsiyet değişimi** (`pc.change_sex`, orijinal `CHARACTER::ChangeSex`; quest `item_change_sex`, eşya 71048): karakter aynı sınıfın öteki cinsiyeti olur. Bununla birlikte `pc.get_sex` ve `pc.is_polymorphed` (dönüşme taşınmadı: hep hayır) yazıldı;
+bunlar yokken quest eşyayı almadan duruyordu. Orijinaldeki gibi oyuncu yeni bedenini çıkıp girince görür, quest bunu söyler. Orijinalden farklar (karar, kullanıcı, 2026-12-31):
+
+- Gardırop boşalır: koleksiyon, görünüm, şablonlar (`empty_wardrobe`, `WardrobeRequest::Empty`). Db servisi önce karakterin yeni cinsiyetini yazar, sonra dört tabloyu tek işlemde boşaltır. Gerçek kostümlere dokunulmaz.
+- Quest onay sorusunun üstünde bunu söyler (`translate.lua` `gameforge.item_change_sex._145_sayReward`, windows-1254).
+- `pc.is_married` / `pc.is_engaged` evlilik taşınana dek hep hayır der: evlilere konan yasak o zaman işler.
+
+**GM karakterin gardırobu** (karar, kullanıcı, 2026-12-31: "GM karakterde tüm kostümlerin vb ekli olması gerekir. Oyuna sonradan kostüm eklesem de olması lazım."):
+
+- `slot_of_item` yuva veren ve karakterin **cinsiyetine** uyan her eşya GM'in gardırobundadır (cinsiyet süzgeci: karar, kullanıcı, 2026-12-31); başka sınıfınkiler de listededir. Liste her istendiğinde o anki `BootTables`tan çıkarılır, kaydedilmez: `item_proto`ya eklenen kostüm, servisler tabloyu yeniden okuyunca (yığın yeniden başlayınca) kendiliğinden gelir.
+  Varsayım: "GM", `is_game_master()` olan her düzeydir.
+- `Wardrobe::is_collected` gerçekten kırılanı, `Wardrobe::has_look` kuşanılabileni söyler. Kırma isteği `has_look`a bakar: GM'de `owned`, öteki cinsiyetin kostümünde `wrong-wearer` alır; hiçbiri yok olmaz. Sınıf ve cinsiyet kuşanırken aynen denetlenir.
+- **Karakter listesi:** `without_looks` yalnız kırılanları siler; yoksa GM'in gerçek kostümleri de listeden düşerdi. Kırılmamış bir görünüm çıkarılınca listeden `unlist_looks` ile ayrılır.
+- **GM'liği kalkan karakter:** `load_wardrobe` kuşanılanlardan ve şablonlardan kırılmamış görünümleri ayıklar; gösterilmez, client'a adı gitmez. Satırlar veritabanında, görünümler ya da şablon yeniden kaydedilene dek durur; karakter o arada yeniden GM olursa
+  geri gelirler. Karakter seçme listesi, karakter bir kez girene kadar GM'ken görünen son kostümü gösterir.
+- **Cinsiyet değişimi:** kuşanılanlar ve şablonlar gider, yeni cinsiyetin görünümleri hemen yollanır.
+- Gerçek tabloda karakterin cinsiyetine göre yaklaşık 3200-3350 numara, 70 kadar satır (en uzunu 400 baytın altında) eder. Satırlar tek `send` ile gider; client akışında giden kuyruk olmadığı için bir sınıra takılmaz.
+- Doğrulama (canlı, başsız, test hesabının GM karakteri): kadın karakterde 3332 görünüm göründü (cinsiyet süzgecinden önce 4374), hiç kırılmamış 671001 kuşanıldı, yeniden girişte duruyordu, çıkarıldı. Kalan dört eşyanın (53233, 53234, 71224, 71225)
+  yalnız client'ın `item_list.txt`inde satırı yoktu; 2027-01-01'de eklendi (simge resimleri paketteydi): görünüm sayısı 3336 oldu, girişteki uyarılar kalktı. Tablolarda simgesi olmayan bir kostüm eklenirse client onu gösteremez ve
+  her GM girişinde uyarır; sunucu bunu bilemez.
+
+**Bilinen sınırlar:** kuşanma ve şablon kaydı veritabanında başarısız olursa yalnız loga yazılır, oyuncuya söylenmez (`PLAYER_SAVE` gibi). Aynı bağlantıda karakter seçmeye dönünce liste eskidir (F4.40). Özgün (Wine) client'ın penceresi yok; onu kullanan oyuncu
+başkalarının görünümünü yine görür.
+
+Kod: `src/game/src/wardrobe.rs` (kurallar), `connection/wardrobe.rs`, `commands.rs` (`UseWardrobe`), `player_character.rs`, `mounts.rs`; db: `handlers/wardrobe.rs`, `repository/wardrobe.rs`, `cache/service.rs`; `src/shared/protocol/src/wardrobe.rs`.
+Testler: `tests/unit/game/wardrobe.rs`, `tests/unit/db/cache/service.rs`, `tests/unit/shared/protocol/wardrobe.rs`, `tests/in-game/client_wardrobe.rs` (Rust client ile kır → kuşan → şablon → yeniden giriş), `tests/database/wardrobe_flow.rs`.
+
+**Canlı doğrulama (2026-12-31, başsız client, test hesabı):** kıyafet, saç ve binek kostümü kırıldı; kıyafet ve saç görünümü alttaki gerçek kostümün yerine çizildi; şablon ve görünümler yeniden girişte geri geldi. Cinsiyet
+değişimi (71048): uyarı Türkçe göründü, kabul edilince gardırop dört tabloda da boşaldı, başka karakterin koleksiyonu kaldı, yürüyen binek yeniden gerçek bineğe döndü, bir sonraki girişte karakter kadındı. Canlıda denenmeyenler: silah ve hayvan görünümü,
+binilen binekte görünüm, ikinci oyuncunun gözünden görünüm, karakter listesi, takılı ve başka cinsiyetten kostümün reddi, karakter silme, Wine client'ı.
+
+**Bulgu (karar kullanıcının):** cinsiyet değişince takılı gerçek kostüm orijinaldeki gibi takılı kalır; öteki cinsiyette modeli olmayan saç kostümü çizilemez (client `ırkın 610302 numaralı saçı yok` der, karakter saçsız görünür).

@@ -26,6 +26,7 @@ pub mod price_list;
 pub mod priv_handlers;
 pub mod safebox;
 pub mod setup;
+pub mod wardrobe;
 
 use hyunasf_protocol::generated::headers::game_to_db;
 
@@ -81,6 +82,7 @@ pub fn register_all(registry: &mut HandlerRegistry) {
 
     core_reports::register(registry);
     core_relay::register(registry);
+    wardrobe::register(registry);
     party::register(registry);
     guild::register(registry);
     guild_war::register(registry);

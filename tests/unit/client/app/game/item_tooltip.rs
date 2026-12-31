@@ -151,6 +151,13 @@ fn a_weapon_tells_its_level_power_bonuses_and_wearers() {
     assert_eq!(lines[5..11], expected(&[("Saldırı hızı +22%", "positive"), ("", "-"), ("Max. HP +500", "bonus"), ("Güç +-3", "negative"), ("Güç +4", "rare-bonus"), ("UNKNOWN_TYPE[250] 1", "rare-bonus")]));
 }
 
+#[test]
+fn the_seal_of_a_pet_tells_its_bonuses() {
+    let seal = item(607_712, "Samuray Ruhu Peti", ClientItemDetails { item_type: item_type::PET, applies: applies((APPLY_STR, 5)), ..ClientItemDetails::default() });
+    let lines = written(&seal, &ItemProperties { count: 1, ..ItemProperties::default() }, 30);
+    assert!(lines.contains(&("Güç +5".to_owned(), "positive")), "{lines:?}");
+}
+
 /// A serpent sword: its three table bonuses are random ones (`APPLY_RANDOM` with the numbers of their groups).
 fn serpent_sword() -> ItemEntry {
     let applies = [typed(APPLY_RANDOM, 18), typed(APPLY_RANDOM, 19), typed(APPLY_RANDOM, 20)];

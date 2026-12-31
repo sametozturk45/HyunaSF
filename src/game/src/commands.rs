@@ -28,6 +28,7 @@ use crate::mounts;
 use crate::player_character::PlayerCharacter;
 use crate::safebox::{StorageKind, StorageRequest};
 use crate::vitals::REVIVE_PROTECTION;
+use crate::wardrobe::{WardrobeCommand, WardrobeRefusal};
 use crate::world::World;
 
 /// Hit points a character has when it stands up again (the wish: just a few, not half of the health).
@@ -78,6 +79,8 @@ pub struct CommandOutcome {
     pub party: Option<PartyCommand>,
     /// What the player wants of its safebox or of the mall.
     pub storage: Option<StorageRequest>,
+    /// What the player wants of its wardrobe, or why the line asks for nothing that can be done.
+    pub wardrobe: Option<Result<WardrobeCommand, WardrobeRefusal>>,
     /// What the command did to the items (a mount put on or taken off).
     pub item_change: Option<ItemChange>,
     /// Monsters that are to appear around the character.
@@ -180,6 +183,12 @@ impl CommandRegistry {
         commands.insert("mall_password", Box::new(UseStorage { usage: "Usage: mall_password <password>", request: |words| StorageRequest::EnterPassword(StorageKind::Mall, word(words, 0)) }));
         commands.insert("mall_close", Box::new(UseStorage { usage: "Usage: mall_close", request: |_| StorageRequest::Close(StorageKind::Mall) }));
         commands.insert("click_mall", Box::new(UseStorage { usage: "Usage: click_mall", request: |_| StorageRequest::AskPassword(StorageKind::Mall) }));
+        commands.insert("wardrobe_break", Box::new(UseWardrobe { usage: "Usage: wardrobe_break <cell> <vnum>", request: WardrobeCommand::read_break }));
+        commands.insert("wardrobe_wear", Box::new(UseWardrobe { usage: "Usage: wardrobe_wear <vnum>", request: WardrobeCommand::read_wear }));
+        commands.insert("wardrobe_take_off", Box::new(UseWardrobe { usage: "Usage: wardrobe_take_off <slot>|all", request: WardrobeCommand::read_take_off }));
+        commands.insert("wardrobe_preset_save", Box::new(UseWardrobe { usage: "Usage: wardrobe_preset_save <name>", request: WardrobeCommand::read_save_preset }));
+        commands.insert("wardrobe_preset_wear", Box::new(UseWardrobe { usage: "Usage: wardrobe_preset_wear <number>", request: WardrobeCommand::read_wear_preset }));
+        commands.insert("wardrobe_preset_delete", Box::new(UseWardrobe { usage: "Usage: wardrobe_preset_delete <number>", request: WardrobeCommand::read_delete_preset }));
         Self { commands }
     }
 
@@ -861,6 +870,26 @@ impl GameCommand for UseStorage {
 
     fn run(&self, _context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
         CommandOutcome { storage: Some((self.request)(arguments)), ..CommandOutcome::default() }
+    }
+}
+
+/// The commands of the wardrobe (HyunaSF, [`crate::wardrobe`]); the window of the client sends them.
+struct UseWardrobe {
+    usage: &'static str,
+    request: fn(&[&str]) -> Result<WardrobeCommand, WardrobeRefusal>,
+}
+
+impl GameCommand for UseWardrobe {
+    fn minimum_level(&self) -> GmLevel {
+        GmLevel::PLAYER
+    }
+
+    fn usage(&self) -> &'static str {
+        self.usage
+    }
+
+    fn run(&self, _context: &mut CommandContext, arguments: &[&str]) -> CommandOutcome {
+        CommandOutcome { wardrobe: Some((self.request)(arguments)), ..CommandOutcome::default() }
     }
 }
 

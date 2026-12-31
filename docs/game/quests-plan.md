@@ -196,3 +196,7 @@ Quest scripts: the existing compiled `object/` tree is used now; a Rust port of 
 
 * **The storekeeper done** (F4.37, 2026-12-29; `api/world.rs`): `game.open_safebox`, `game.open_mall` and `game.set_safebox_level`. The quest `stash`
   (NPC 9005) sells the safebox and opens both storages (`tests/quest/dialogue.rs`). `game.get_safebox_level` is not written: no script calls it.
+
+* **The change of the sex done** (F4.42, 2026-12-31; `api/player.rs`): `pc.change_sex`, `pc.get_sex` and `pc.is_polymorphed` (always no: polymorphing is
+  not ported). The quest `item_change_sex` (item 71048) runs to its end; beyond the original it empties the wardrobe and says so before it asks
+  (`tests/quest/dialogue.rs`, `tests/in-game/client_wardrobe.rs`).

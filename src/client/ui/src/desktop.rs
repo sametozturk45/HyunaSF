@@ -7,6 +7,8 @@
 //! |---|---|---|
 //! | `pointer` | `auto` (default), `none` | `none` lets the pointer through to what is behind the part |
 //! | `drag` | `none` (default), `window`, `part` | `window`: pressing the part and moving the mouse moves its whole screen; `part`: the logic is told how far the part was dragged ([`InterfaceEvent::PartDragged`]) and decides what that changes (the height of the chat) |
+//! | `pointer-image` | a picture | what the pointer looks like while the logic lends it the look of this part ([`Desktop::set_pointer_look`]) |
+//! | `pointer-hotspot` | two lengths | the place of that picture (right and down from its corner) that points; the corner without it |
 //!
 //! What the kinds do: a `button` is clicked by pressing and releasing on it (the part with the id `close` hides
 //! its screen instead); an item in a `slot` / `slots` part is picked up by a click or by dragging, carried at the
@@ -160,6 +162,8 @@ pub struct Desktop {
     is_split_key_held: bool,
     /// The key that turns a secondary click on an item into a request to see what is in it is down.
     is_look_key_held: bool,
+    /// The part whose `pointer-image` the pointer looks like; `None` for the pointer of the window system.
+    pointer_look: Option<(ScreenHandle, ElementId)>,
     /// A screen to move to the pointer once its parts have their sizes ([`Self::show_at_pointer`]).
     pending_pointer_placement: Option<ScreenHandle>,
     events: Vec<InterfaceEvent>,
@@ -206,6 +210,7 @@ impl Desktop {
             return false;
         }
         self.release_screen(handle);
+        self.pointer_look = self.pointer_look.filter(|(screen, _)| *screen != handle);
         // What the user did with the old parts and nobody has acted on yet names parts that are about to be gone.
         // A screen that was hidden stays hidden, and that the logic may still want to hear.
         self.events.retain(|event| event.screen() != handle || matches!(event, InterfaceEvent::ScreenHidden { .. }));
@@ -310,6 +315,29 @@ impl Desktop {
     /// Says whether the key that asks for a look into an item (Control) is down.
     pub fn set_look_key_held(&mut self, is_held: bool) {
         self.is_look_key_held = is_held;
+    }
+
+    /// Lends the pointer the look of the part `id` of a screen (the style's `pointer-image`), for as long as a click
+    /// means something special (breaking a costume); `None` gives it its own look back. A theme whose part has no such
+    /// picture leaves the pointer as it is, and so does a screen that is not shown.
+    pub fn set_pointer_look(&mut self, part: Option<(ScreenHandle, &str)>) {
+        self.pointer_look = part.and_then(|(screen, id)| Some((screen, self.view(screen)?.structure().find(id)?)));
+    }
+
+    /// The picture the pointer looks like, and the place of it that points (theme pixels from its top left corner).
+    fn pointer_picture(&self) -> Option<(ElementId, String, [f32; 2])> {
+        let (screen, part) = self.pointer_look.filter(|(screen, _)| self.is_shown(*screen))?;
+        let style = self.view(screen)?.style(part)?;
+        let hotspot = match style.values("pointer-hotspot") {
+            [right, down] => [right, down].map(|length| length.as_number().unwrap_or(0.0)),
+            _ => [0.0; 2],
+        };
+        Some((part, style.text("pointer-image")?.to_owned(), hotspot))
+    }
+
+    /// Whether the interface draws the pointer itself: the one of the window system has to be hidden then.
+    pub fn draws_pointer(&self) -> bool {
+        self.pointer_picture().is_some()
     }
 
     /// Where the pointer lies inside the part `id` of the screen `handle` ([`ScreenView::point_inside`]); `None`
@@ -694,8 +722,19 @@ impl Desktop {
         true
     }
 
-    /// What is drawn over every screen: the tooltip of the part under the pointer, or the item carried at it.
+    /// What is drawn over every screen: the tooltip of the part under the pointer, or the item carried at it, and the
+    /// pointer itself while it has the look of a part.
     pub fn paint_overlay(&self, content_measurer: &dyn ContentMeasurer) -> Vec<PaintCommand> {
+        let mut commands = self.paint_what_the_pointer_is_on(content_measurer);
+        if let (Some(pointer), Some(surface), Some((element, path, hotspot))) = (self.pointer, self.surface, self.pointer_picture()) {
+            let [width, height] = content_measurer.picture_size(&path).unwrap_or_default().map(|side| side * surface.scale);
+            let rectangle = LayoutRectangle { left: (pointer[0] - hotspot[0] * surface.scale).round(), top: (pointer[1] - hotspot[1] * surface.scale).round(), width, height };
+            commands.push(PaintCommand { element, rectangle, clip: None, content: PaintContent::Picture { path, tint: [1.0; 4], frame_insets: None, tiled: false } });
+        }
+        commands
+    }
+
+    fn paint_what_the_pointer_is_on(&self, content_measurer: &dyn ContentMeasurer) -> Vec<PaintCommand> {
         let (Some(pointer), Some(surface)) = (self.pointer, self.surface) else { return Vec::new() };
         if let Some(carried) = &self.carried {
             let [width, height] = content_measurer.picture_size(&carried.icon).unwrap_or_default().map(|side| side * surface.scale);

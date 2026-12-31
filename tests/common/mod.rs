@@ -7,6 +7,8 @@ pub use hyunasf_game_service::connection::{ClientConnection, SAVE_INTERVAL};
 pub use hyunasf_protocol::core_relay::headers::{DB_TO_GAME_RELAY, GAME_TO_DB_RELAY};
 pub use hyunasf_protocol::core_relay::{RelayDelivery, RelayRequest, RelayedWhisper, ReturnAddress, WhisperRefusal};
 pub use hyunasf_protocol::message_codec::{MessageCodec, Packed};
+use hyunasf_protocol::wardrobe::headers::{DB_TO_GAME_WARDROBE, GAME_TO_DB_WARDROBE};
+use hyunasf_protocol::wardrobe::{BreakRefusal, StoredWardrobe, WardrobeAnswer, WardrobeRequest};
 pub use hyunasf_protocol::generated::tables::AccountTable;
 pub use std::sync::Arc;
 pub use tokio::io::AsyncRead;
@@ -229,6 +231,9 @@ async fn connect_to_fake_db(
     // The storages of the account (everybody plays on account 5), by item id, and their password: a potion waits in the mall.
     let mut stored_in_storages: std::collections::BTreeMap<u32, PlayerItem> = [(MALL_ITEM_ID, PlayerItem { id: MALL_ITEM_ID, window: 4, pos: 0, vnum: 27001, count: 5, owner: 5, ..PlayerItem::default() })].into();
     let mut storage_password = "000000".to_string();
+    // The wardrobe of `collector` (nobody else gets one) and the costumes that were broken for it, by item id.
+    let mut wardrobe = StoredWardrobe::default();
+    let mut broken_items: std::collections::BTreeSet<u32> = std::collections::BTreeSet::new();
     tokio::spawn(async move {
         while let Some(frame) = outbound.recv().await {
             if let Some(frames) = &frames {
@@ -250,6 +255,7 @@ async fn connect_to_fake_db(
                         "newbie" => 0,
                         "archer" => ARCHER_ID,
                         "cutthroat" => CUTTHROAT_ID,
+                        "collector" => COLLECTOR_ID,
                         NEIGHBOUR_NAME => NEIGHBOUR_ID,
                         _ => 900,
                     };
@@ -306,6 +312,10 @@ async fn connect_to_fake_db(
                     let request = PlayerLoadPacket::decode(&mut &frame.payload[..]).unwrap();
                     let table = PlayerTable { id: request.player_id, name: FixedCString::from_text(if request.player_id == NEIGHBOUR_ID { NEIGHBOUR_NAME } else { "hero" }), level: 1, st: 6, ht: 4, dx: 3, iq: 3, hp: 760, sp: 260, x: 1000, y: 1000, gold: if request.player_id == NEIGHBOUR_ID { NEIGHBOUR_GOLD } else { 0 }, ..PlayerTable::default() };
                     let mut table = table;
+                    // Old enough to change its sex.
+                    if request.player_id == COLLECTOR_ID {
+                        table.level = 50;
+                    }
                     if let Some(place) = stored_places.get(&request.player_id) {
                         [table.x, table.y, table.map_index, table.exit_x, table.exit_y, table.exit_map_index] = *place;
                     }
@@ -315,10 +325,17 @@ async fn connect_to_fake_db(
                     responder.route(DbFrame { header: db_to_game::PLAYER_LOAD_SUCCESS, handle: frame.handle, payload: Bytes::from(table.to_wire_bytes()) });
                     // The account plays this character for the first time since its login.
                     responder.route(DbFrame { header: db_to_game::NEED_LOGIN_LOG, handle: frame.handle, payload: Bytes::new() });
+                    if request.player_id == COLLECTOR_ID {
+                        let answer = WardrobeAnswer::Delivered { wardrobe: wardrobe.clone() };
+                        responder.route(DbFrame { header: DB_TO_GAME_WARDROBE, handle: frame.handle, payload: Bytes::from(answer.to_message_bytes()) });
+                    }
                     // The items follow, like the real db service sends them: one carried item, or bow and arrows.
                     let carried = PlayerItem { id: if request.player_id == NEIGHBOUR_ID { NEIGHBOUR_ITEM_ID } else { 77 }, window: 1, pos: 6, vnum: 11, count: 3, ..PlayerItem::default() };
                     let worn = |id, cell: u8, vnum, count| PlayerItem { id, window: 2, pos: u16::from(cell), vnum, count, ..PlayerItem::default() };
                     let mut owned = if shoots { vec![worn(78, WEAR_WEAPON, BOW_VNUM, 1), worn(79, WEAR_ARROW, ARROW_VNUM, 200)] } else { vec![carried] };
+                    if request.player_id == COLLECTOR_ID {
+                        owned = COLLECTOR_ITEMS.into_iter().map(|(id, cell, vnum)| PlayerItem { id, window: 1, pos: cell, vnum, count: 1, ..PlayerItem::default() }).filter(|item| !broken_items.contains(&item.id)).collect();
+                    }
                     owned.iter_mut().for_each(|item| (item.window, item.pos, item.sockets) = stored_items.get(&item.id).copied().unwrap_or((item.window, item.pos, item.sockets)));
                     owned.retain(|item| !stored_in_storages.contains_key(&item.id));
                     let mut items = bytes::BytesMut::new();
@@ -365,6 +382,25 @@ async fn connect_to_fake_db(
                         responder.route(DbFrame { header: DB_TO_GAME_RELAY, handle: frame.handle, payload: Bytes::from(answer.to_message_bytes()) });
                     }
                 }
+                GAME_TO_DB_WARDROBE => match WardrobeRequest::from_message_bytes(&frame.payload).unwrap() {
+                    WardrobeRequest::Break { item_id, vnum, .. } => {
+                        let answer = if vnum == UNBREAKABLE_COSTUME {
+                            WardrobeAnswer::NotBroken { item_id, refusal: BreakRefusal::Failed }
+                        } else {
+                            wardrobe.collected.push(vnum);
+                            broken_items.insert(item_id);
+                            WardrobeAnswer::Broken { item_id, vnum }
+                        };
+                        responder.route(DbFrame { header: DB_TO_GAME_WARDROBE, handle: frame.handle, payload: Bytes::from(answer.to_message_bytes()) });
+                    }
+                    WardrobeRequest::KeepLooks { looks, .. } => wardrobe.looks = looks,
+                    WardrobeRequest::KeepPreset { preset, .. } => {
+                        wardrobe.presets.retain(|stored| stored.number != preset.number);
+                        wardrobe.presets.push(preset);
+                    }
+                    WardrobeRequest::DeletePreset { number, .. } => wardrobe.presets.retain(|stored| stored.number != number),
+                    WardrobeRequest::Empty { .. } => wardrobe = StoredWardrobe::default(),
+                },
                 game_to_db::QUEST_SAVE => {
                     let mut rows = &frame.payload[..];
                     while !rows.is_empty() {
@@ -593,6 +629,25 @@ pub async fn read_chat(client: &mut TestClient) -> (u8, u32, String) {
     assert_eq!(head.header, game_to_client::CHAT);
     let text = client.read(usize::from(head.size) - fixed).await;
     (head.kind, head.id, String::from_utf8(text).unwrap())
+}
+
+/// The character of the account `collector`: the only one with a wardrobe, and with costumes to break.
+pub const COLLECTOR_ID: u32 = 905;
+/// An outfit, a second item of the same kind, an outfit the db service fails to break, two pet items and what changes the sex: id, cell, vnum.
+pub const COLLECTOR_ITEMS: [(u32, u16, u32); 6] = [(801, 0, OUTFIT), (802, 1, OUTFIT), (803, 2, UNBREAKABLE_COSTUME), (804, 3, PET_SEAL), (805, 4, OTHER_PET_SEAL), (806, 5, SEX_CHANGE_CHARM)];
+pub const OUTFIT: u32 = 41_003;
+pub const UNBREAKABLE_COSTUME: u32 = 41_004;
+pub const PET_SEAL: u32 = 57_581;
+pub const OTHER_PET_SEAL: u32 = 57_582;
+pub const SEX_CHANGE_CHARM: u32 = 71_048;
+
+/// Item table entries for what the collector carries; the two pet items call these animals.
+pub fn costume_tables(pet_vnum: u32, other_pet_vnum: u32) -> Vec<hyunasf_protocol::generated::tables::ItemTable> {
+    use hyunasf_protocol::generated::constants::{COSTUME_BODY, ITEM_COSTUME, ITEM_PET, ITEM_QUEST, PET_PAY};
+    use hyunasf_protocol::generated::tables::ItemTable;
+    let costume = |vnum| ItemTable { vnum, size: 1, kind: ITEM_COSTUME as u8, sub_type: COSTUME_BODY as u8, ..ItemTable::default() };
+    let seal = |vnum, animal: u32| ItemTable { vnum, size: 1, kind: ITEM_PET as u8, sub_type: PET_PAY as u8, values: [animal as i32, 0, 0, 0, 0, 0], ..ItemTable::default() };
+    vec![costume(OUTFIT), costume(UNBREAKABLE_COSTUME), seal(PET_SEAL, pet_vnum), seal(OTHER_PET_SEAL, other_pet_vnum), ItemTable { vnum: SEX_CHANGE_CHARM, size: 1, kind: ITEM_QUEST as u8, ..ItemTable::default() }]
 }
 
 /// Item table entries for the item tests: vnum 11 is a weapon for everybody, vnum 12 a weapon the fake warrior

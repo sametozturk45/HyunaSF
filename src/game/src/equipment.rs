@@ -46,7 +46,7 @@ pub const WEAR_COSTUME_WEAPON: u8 = 23;
 
 /// The value of a costume's item table row that says what it looks like: the hair number of a hair costume, the
 /// weapon kind (a weapon sub type) of a weapon costume.
-const COSTUME_LOOK_VALUE_INDEX: usize = 3;
+pub(crate) const COSTUME_LOOK_VALUE_INDEX: usize = 3;
 /// Indices of the look parts (original `PART_MAIN`, `PART_WEAPON`, `PART_HEAD`, `PART_HAIR`, `PART_ACCE`).
 const PART_BODY_INDEX: usize = 0;
 const PART_WEAPON_INDEX: usize = 1;
@@ -150,25 +150,20 @@ pub fn is_male(race: u16) -> bool {
     matches!(race, 0 | 2 | 5 | 7 | 8)
 }
 
+/// The same class in the other sex (original `ChangeSex`). There is no female wolfman: that race stays what it is, and so
+/// does a number that is no race.
+pub fn race_of_other_sex(race: u16) -> u16 {
+    match race {
+        0..=3 => race + 4,
+        4..=7 => race - 4,
+        _ => race,
+    }
+}
+
 /// May this character wear the item, and where does it go? Checks in the order of the original.
 pub fn check_wearable(proto: &ItemTable, wearer: &Wearer) -> Result<u8, WearRefusal> {
     let cell = wear_cell(proto).ok_or(WearRefusal::NotWearable)?;
-
-    let job_flag = match CharacterJob::from_race(wearer.race) {
-        Some(CharacterJob::Warrior) => ITEM_ANTIFLAG_WARRIOR,
-        Some(CharacterJob::Assassin) => ITEM_ANTIFLAG_ASSASSIN,
-        Some(CharacterJob::Sura) => ITEM_ANTIFLAG_SURA,
-        Some(CharacterJob::Shaman) => ITEM_ANTIFLAG_SHAMAN,
-        Some(CharacterJob::Wolfman) => ITEM_ANTIFLAG_WOLFMAN,
-        None => 0,
-    };
-    if proto.anti_flags & job_flag != 0 {
-        return Err(WearRefusal::Job);
-    }
-    let sex_flag = if is_male(wearer.race) { ITEM_ANTIFLAG_MALE } else { ITEM_ANTIFLAG_FEMALE };
-    if proto.anti_flags & sex_flag != 0 {
-        return Err(WearRefusal::Sex);
-    }
+    check_race(proto, wearer.race)?;
     for limit in &proto.limits {
         let (value, refusal) = match u32::from(limit.kind) {
             LIMIT_LEVEL => (i32::from(wearer.level), WearRefusal::Level),
@@ -183,6 +178,28 @@ pub fn check_wearable(proto: &ItemTable, wearer: &Wearer) -> Result<u8, WearRefu
         }
     }
     Ok(cell)
+}
+
+/// Whether the item is made for the class and the sex of a character of this race (0 to 7).
+pub fn check_race(proto: &ItemTable, race: u16) -> Result<(), WearRefusal> {
+    let job_flag = match CharacterJob::from_race(race) {
+        Some(CharacterJob::Warrior) => ITEM_ANTIFLAG_WARRIOR,
+        Some(CharacterJob::Assassin) => ITEM_ANTIFLAG_ASSASSIN,
+        Some(CharacterJob::Sura) => ITEM_ANTIFLAG_SURA,
+        Some(CharacterJob::Shaman) => ITEM_ANTIFLAG_SHAMAN,
+        Some(CharacterJob::Wolfman) => ITEM_ANTIFLAG_WOLFMAN,
+        None => 0,
+    };
+    if proto.anti_flags & job_flag != 0 {
+        return Err(WearRefusal::Job);
+    }
+    if is_for_sex_of(proto, race) { Ok(()) } else { Err(WearRefusal::Sex) }
+}
+
+/// Whether the item is made for the sex of the race, whatever class it is for.
+pub fn is_for_sex_of(proto: &ItemTable, race: u16) -> bool {
+    let sex_flag = if is_male(race) { ITEM_ANTIFLAG_MALE } else { ITEM_ANTIFLAG_FEMALE };
+    proto.anti_flags & sex_flag == 0
 }
 
 /// Whether the time of an item that lasts until a moment (`LIMIT_REAL_TIME`, `LIMIT_REAL_TIME_START_FIRST_USE`; the

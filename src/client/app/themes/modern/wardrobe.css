@@ -1,0 +1,40 @@
+/* Gardırop: ekranın solunda açılır, envanterler (sağda) açıkta kalsın ki kerpetenle kostüm seçilebilsin. */
+#wardrobe { left: 24; top: 50%; margin: -196 0 0 0; width: 590; }
+#look-count { position: absolute; left: 0; top: 6; }
+#columns { direction: row; gap: 14; }
+#collection { width: 354; gap: 8; direction: column; }
+#categories { direction: row; gap: 2; }
+#looks-well { height: 218; justify: center; align: center; }
+#looks { columns: 10; rows: 6; cell-size: 32; gap: 2; }
+#empty-text { position: absolute; left: 40; right: 40; top: 92; text-align: center; text-wrap: wrap; line-height: 16; text-color: $muted; }
+#page-row { direction: row; align: center; gap: 8; height: 30; }
+.filler { grow: 1; basis: 0; pointer: none; }
+#page-number { text-align: center; }
+.page-button { width: 24; height: 24; justify: center; align: center; background: #2a231f #161210; border-color: $line; }
+.page-button:hover { background: #3a2f28 #1e1815; border-color: $bronze; }
+.page-button:pressed { background: #0f0c0b #1c1613; border-color: $bronze-bright; }
+.page-button:disabled { opacity: 0.4; }
+
+/* Kırma kipinde imleç kerpetendir; ucu resmin sol üstündedir. */
+#break-button { pointer-image: "theme:modern/assets/pointer-pincers.png"; pointer-hotspot: 9 7; }
+#break-button:selected { background: #c2302a #7a1417; border-color: #ffb08c; }
+#break-hint { text-color: $ember; }
+
+#outfit { grow: 1; basis: 0; direction: column; gap: 8; }
+#shown-looks { direction: row; justify: between; align: end; height: 94; padding: 6 4; }
+.place { width: 32; direction: column; align: center; gap: 2; }
+#look-weapon, #look-body { height: 64; }
+#take-all-off-button { height: 26; }
+#presets-well { direction: row; gap: 4; height: 96; padding: 4; }
+#presets { grow: 1; basis: 0; height: 100%; }
+.preset { direction: row; align: center; height: 24; padding: 0 4 0 8; }
+.preset:hover { background: #a5855826; }
+.preset.shown { background: #8e151980; }
+.preset .title { grow: 1; basis: 0; }
+.preset.shown .title { text-color: $bone-bright; }
+.delete { width: 16; height: 16; image: "theme:modern/assets/icon-close.png"; color: $muted; }
+.delete:hover { color: $ember; }
+#preset-scroll-bar { height: 100%; }
+#save-row { direction: row; gap: 6; }
+#preset-name { grow: 1; basis: 0; height: 28; }
+#save-preset-button { min-width: 0; width: 68; height: 28; padding: 0; }
